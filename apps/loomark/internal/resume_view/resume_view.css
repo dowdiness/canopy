@@ -13,7 +13,11 @@
   color: var(--lm-muted); font-size: 13px; text-decoration: none;
 }
 .loomark-resume .note { margin: 4px 0 16px; color: var(--lm-muted); font-size: 13px; }
-.loomark-resume .project { margin-top: 28px; }
+.loomark-resume .left-off { margin-top: 12px; }
+.loomark-resume .note-name { margin-left: 6px; color: var(--lm-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.loomark-resume .earlier { margin-top: 40px; }
+.loomark-resume .earlier-title { padding-top: 16px; border-top: 1px solid var(--lm-rule); color: var(--lm-muted); font-size: 13px; font-weight: 500; }
+.loomark-resume .note-section { margin-top: 24px; }
 .loomark-resume h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
 .loomark-resume h3 {
   margin: 16px 0 4px; color: var(--lm-muted);
@@ -27,7 +31,7 @@
   font: inherit;
 }
 .loomark-resume .entry-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--writing); }
-.loomark-resume .entry-source { flex: none; color: var(--lm-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.loomark-resume .entry-project { flex: none; color: var(--lm-muted); font-size: 12px; }
 @media (hover: hover) and (pointer: fine) {
   .loomark-resume .entry:hover, .loomark-resume .link:hover {
     background: color-mix(in oklab, var(--lm-ink) 6%, transparent); color: var(--lm-ink);

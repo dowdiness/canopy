@@ -366,11 +366,14 @@ _Avoid_: form, schema
 **Resume**:
 A screen over the Document index, reached by its Resume link, listing the list
 items written under 試したこと, 判断, 未解決事項, and 次にやること headings
-(or Observations, Decisions, Open questions, and Next steps) in every document
-held on this device, grouped by the enclosing project heading. Each entry shows
-its recorded text exactly and its document's Derived name; entries are never
-merged, ranked, completed, or dropped, and an empty list means only that no
-such headings were found. Choosing one performs a Document switch that selects
+(or Observations, Decisions, Open questions, and Next steps) in documents held
+on this device. It first shows where the person left off: the Next steps and
+Open questions of the most recently changed document that has any, under its
+Derived name. Below it, `All notes` lists every document with
+entries, newest first, with all their kinds. Each entry shows its recorded text
+exactly and its project heading, if any; entries are never merged, ranked,
+completed, or dropped, and an empty list means only that no such headings were
+found. Choosing one performs a Document switch that selects
 the entry's range, only while the document still has the exact text it was
 read from. Back returns to Resume with focus on the chosen entry. It is derived
 from Document text on each showing and keeps no record of its own.

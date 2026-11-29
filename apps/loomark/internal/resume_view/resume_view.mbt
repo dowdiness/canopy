@@ -25,115 +25,158 @@ pub(all) struct Choice[K] {
 
 ///|
 let kinds : Array[(@resume_entries.EntryKind, String)] = [
-  (Observation, "Tried"),
-  (Decision, "Decisions"),
-  (OpenQuestion, "Open questions"),
   (NextStep, "Next steps"),
+  (OpenQuestion, "Open questions"),
+  (Decision, "Decisions"),
+  (Observation, "Tried"),
 ]
 
 ///|
-priv struct Item[K] {
-  choice : Choice[K]
-  kind : @resume_entries.EntryKind
-  project : String?
+/// One document's entries, most recently changed documents first.
+priv struct Note[K] {
+  key : K
   name : String
+  source : String
+  entries : Array[@resume_entries.ResumeEntry]
 }
 
 ///|
-fn[K : Eq + Hash + Show] items(
+fn[K : Eq + Hash] notes(
   sources : Array[Source[K]],
-) -> (Array[Item[K]], Array[String]) {
-  let items = []
+) -> (Array[Note[K]], Array[String]) {
+  let notes = []
   let unread = []
   let documents = @resume_entries.extract(
     sources.map(source => (source.key, source.text)),
   )
   for i, document in documents {
     let name = sources[i].name
-    guard document.entries is Some(entries) else {
-      unread.push(name)
-      continue
-    }
-    for entry in entries {
-      let id = "resume-\{document.key}-\{entry.start}"
-      items.push({
-        choice: {
+    match document.entries {
+      None => unread.push(name)
+      Some([]) => ()
+      Some(entries) =>
+        notes.push({
           key: document.key,
+          name,
           source: document.source,
-          start: entry.start,
-          end: entry.end,
-          id,
-        },
-        kind: entry.kind,
-        project: entry.project,
-        name,
-      })
+          entries,
+        })
     }
   }
-  (items, unread)
+  (notes, unread)
 }
 
 ///|
-fn[K] item_view(item : Item[K], on_choose : Emit[Choice[K]]) -> Html {
-  let choice = item.choice
+fn is_open(kind : @resume_entries.EntryKind) -> Bool {
+  kind is (NextStep | OpenQuestion)
+}
+
+///|
+fn[K : Show] entry_view(
+  note : Note[K],
+  entry : @resume_entries.ResumeEntry,
+  place : String,
+  on_choose : Emit[Choice[K]],
+) -> Html {
+  let id = "resume-\{place}-\{note.key}-\{entry.start}"
+  let choice = {
+    key: note.key,
+    source: note.source,
+    start: entry.start,
+    end: entry.end,
+    id,
+  }
+  let project = match entry.project {
+    Some(project) => @html.span(class="entry-project", project)
+    None => @html.nothing
+  }
   @html.li([
     @html.button(
-      id=choice.id,
+      id~,
       type_="button",
       class="entry",
       on_click=on_choose(choice),
       [
         @html.span(
           class="entry-text",
-          choice.source[choice.start:choice.end].to_owned(),
+          note.source[entry.start:entry.end].to_owned(),
         ),
-        @html.span(class="entry-source", item.name),
+        project,
       ],
     ),
   ])
 }
 
 ///|
-/// Entries from lists under kind headings in `sources`, most recently changed
-/// first, grouped by project and kind. Nothing is merged, ranked, or dropped.
+fn[K : Show] kinds_view(
+  note : Note[K],
+  shown : (@resume_entries.EntryKind) -> Bool,
+  place : String,
+  on_choose : Emit[Choice[K]],
+) -> Array[Html] {
+  kinds.filter_map(pair => {
+    let (kind, label) = pair
+    guard shown(kind) else { None }
+    let listed = note.entries.filter(entry => entry.kind == kind)
+    guard !listed.is_empty() else { None }
+    Some(
+      @html.div(class="kind", [
+        @html.h3(label),
+        @html.ul(listed.map(entry => entry_view(note, entry, place, on_choose))),
+      ]),
+    )
+  })
+}
+
+///|
+/// Where the person left off: the Next steps and Open questions of the most
+/// recently changed note that has any, then every note's entries, newest
+/// first. Nothing is merged, ranked, or dropped.
 pub fn[K : Eq + Hash + Show] view(
   sources : Array[Source[K]],
   notes_href~ : String,
   on_choose : Emit[Choice[K]],
 ) -> Html {
-  let (items, unread) = items(sources)
-  let projects : Array[String?] = []
-  for item in items {
-    if !projects.contains(item.project) {
-      projects.push(item.project)
-    }
-  }
-  let sections = projects.map(project => {
-    let groups = kinds.filter_map(pair => {
-      let (kind, label) = pair
-      let listed = items.filter(item => {
-        item.project == project && item.kind == kind
-      })
-      guard !listed.is_empty() else { None }
-      Some(
-        @html.div(class="kind", [
-          @html.h3(label),
-          @html.ul(listed.map(item => item_view(item, on_choose))),
-        ]),
+  let (notes, unread) = notes(sources)
+  let latest = notes
+    .iter()
+    .find_first(note => note.entries.iter().any(entry => is_open(entry.kind)))
+  let left_off = match latest {
+    Some(note) =>
+      @html.section(
+        class="left-off",
+        [
+          @html.h2([
+            @html.text("Where you left off "),
+            @html.span(class="note-name", note.name),
+          ]),
+          ..kinds_view(note, is_open, "latest", on_choose),
+        ],
       )
-    })
-    @html.section(
-      class="project",
-      [@html.h2(project.unwrap_or("No project")), ..groups],
-    )
-  })
-  let empty = if items.is_empty() {
-    @html.p(
-      class="note",
-      "Nothing to list. Lists under headings such as ## 判断 or ### 次にやること appear here.",
-    )
-  } else {
+    None =>
+      @html.p(
+        class="note",
+        "No Next steps or Open questions yet. Lists under ## 次にやること or ## 未解決事項 appear here.",
+      )
+  }
+  let earlier = if notes.is_empty() {
     @html.nothing
+  } else {
+    @html.section(
+      class="earlier",
+      [
+        @html.h2(class="earlier-title", "All notes"),
+        ..notes.map(note => {
+          @html.section(
+            class="note-section",
+            [
+              @html.h2(note.name),
+              ..kinds_view(note, _ => true, "all", on_choose),
+            ],
+          )
+        }),
+      ],
+    )
   }
   let unread = unread.map(name => {
     @html.p(class="note", "Could not read \{name}")
@@ -146,13 +189,9 @@ pub fn[K : Eq + Hash + Show] view(
           @html.a(href=notes_href, class="link", "Notes"),
           @html.h1("Resume"),
         ]),
-        @html.p(
-          class="note",
-          "Lists found under 試したこと, 判断, 未解決事項, and 次にやること headings. Choose one to read it where it was written.",
-        ),
-        empty,
+        left_off,
+        earlier,
         ..unread,
-        ..sections,
       ],
     ),
   ])
