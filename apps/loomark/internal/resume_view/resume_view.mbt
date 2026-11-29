@@ -105,7 +105,9 @@ fn[K : Show] entry_view(
     id,
   }
   guard kinds.iter().find_first(k => k.0 == entry.kind)
-    is Some((_, mark, class, label))
+    is Some((_, mark, class, label)) else {
+    return @html.nothing
+  }
   let project = match entry.project {
     Some(project) => @html.span(class="entry-project", project)
     None => @html.nothing
