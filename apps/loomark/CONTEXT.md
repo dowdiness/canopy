@@ -369,9 +369,11 @@ items written under 試したこと, 判断, 未解決事項, and 次にやる�
 (or Observations, Decisions, Open questions, and Next steps) in documents held
 on this device. It first shows where the person left off: the Next steps and
 Open questions of the most recently changed document that has any, under its
-Derived name. Below it, `All notes` lists every document with
-entries, newest first, with all their kinds. Each entry shows its recorded text
-exactly and its project heading, if any; entries are never merged, ranked,
+Derived name, on a sheet of paper. Below it, a timeline lists every document
+with entries, newest first, with all their kinds. Each entry shows its recorded
+text without its list marker, a mark for its kind (→ next step, ? open
+question, ◆ decision, · tried) with the kind as its accessible name, and its
+project heading, if any. The screen carries no explanatory text; entries are never merged, ranked,
 completed, or dropped, and an empty list means only that no such headings were
 found. Choosing one performs a Document switch that selects
 the entry's range, only while the document still has the exact text it was

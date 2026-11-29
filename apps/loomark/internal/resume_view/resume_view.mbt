@@ -24,11 +24,12 @@ pub(all) struct Choice[K] {
 }
 
 ///|
-let kinds : Array[(@resume_entries.EntryKind, String)] = [
-  (NextStep, "Next steps"),
-  (OpenQuestion, "Open questions"),
-  (Decision, "Decisions"),
-  (Observation, "Tried"),
+/// Each kind's mark, class, and accessible name, in the order shown.
+let kinds : Array[(@resume_entries.EntryKind, String, String, String)] = [
+  (NextStep, "→", "next", "Next step"),
+  (OpenQuestion, "?", "open", "Open question"),
+  (Decision, "◆", "decision", "Decision"),
+  (Observation, "·", "tried", "Tried"),
 ]
 
 ///|
@@ -72,6 +73,23 @@ fn is_open(kind : @resume_entries.EntryKind) -> Bool {
 }
 
 ///|
+/// The entry's text without its list marker; the range still covers it.
+fn shown_text(text : String) -> String {
+  let trimmed = text.trim_start(chars=" \t")
+  for marker in ["- ", "* ", "+ "] {
+    if trimmed.has_prefix(marker) {
+      return trimmed.exact_view(start=marker.length()).to_owned()
+    }
+  }
+  match trimmed.find(". ") {
+    Some(dot) if dot > 0 &&
+      trimmed.exact_view(end=dot).iter().all(c => c >= '0' && c <= '9') =>
+      trimmed.exact_view(start=dot + 2).to_owned()
+    _ => trimmed.to_owned()
+  }
+}
+
+///|
 fn[K : Show] entry_view(
   note : Note[K],
   entry : @resume_entries.ResumeEntry,
@@ -86,20 +104,28 @@ fn[K : Show] entry_view(
     end: entry.end,
     id,
   }
+  guard kinds.iter().find_first(k => k.0 == entry.kind)
+    is Some((_, mark, class, label))
   let project = match entry.project {
     Some(project) => @html.span(class="entry-project", project)
     None => @html.nothing
   }
-  @html.li([
+  @html.li(class="entry-\{class}", [
     @html.button(
       id~,
       type_="button",
       class="entry",
+      title="Open in \{note.name}",
       on_click=on_choose(choice),
       [
         @html.span(
+          class="mark",
+          attrs=@html.Attrs::build().role("img").aria_label(label),
+          mark,
+        ),
+        @html.span(
           class="entry-text",
-          note.source[entry.start:entry.end].to_owned(),
+          shown_text(note.source[entry.start:entry.end].to_owned()),
         ),
         project,
       ],
@@ -108,30 +134,30 @@ fn[K : Show] entry_view(
 }
 
 ///|
-fn[K : Show] kinds_view(
+fn[K : Show] entries_view(
   note : Note[K],
   shown : (@resume_entries.EntryKind) -> Bool,
   place : String,
   on_choose : Emit[Choice[K]],
-) -> Array[Html] {
-  kinds.filter_map(pair => {
-    let (kind, label) = pair
-    guard shown(kind) else { None }
-    let listed = note.entries.filter(entry => entry.kind == kind)
-    guard !listed.is_empty() else { None }
-    Some(
-      @html.div(class="kind", [
-        @html.h3(label),
-        @html.ul(listed.map(entry => entry_view(note, entry, place, on_choose))),
-      ]),
-    )
-  })
+) -> Html {
+  @html.ul(
+    class="entries",
+    kinds
+    .filter(k => shown(k.0))
+    .map(k => {
+      note.entries
+      .filter(entry => entry.kind == k.0)
+      .map(entry => entry_view(note, entry, place, on_choose))
+    })
+    .flatten(),
+  )
 }
 
 ///|
 /// Where the person left off: the Next steps and Open questions of the most
-/// recently changed note that has any, then every note's entries, newest
-/// first. Nothing is merged, ranked, or dropped.
+/// recently changed note that has any, as a sheet of paper; below, every
+/// note's entries on a timeline, newest first. Nothing is merged, ranked, or
+/// dropped.
 pub fn[K : Eq + Hash + Show] view(
   sources : Array[Source[K]],
   notes_href~ : String,
@@ -144,53 +170,59 @@ pub fn[K : Eq + Hash + Show] view(
   let left_off = match latest {
     Some(note) =>
       @html.section(
-        class="left-off",
+        class="sheet",
+        attrs=@html.Attrs::build().aria_label("Where you left off"),
         [
-          @html.h2([
-            @html.text("Where you left off "),
-            @html.span(class="note-name", note.name),
-          ]),
-          ..kinds_view(note, is_open, "latest", on_choose),
+          @html.h2(class="sheet-date", note.name),
+          entries_view(note, is_open, "latest", on_choose),
         ],
       )
+    // The shape a note takes to appear here, drawn as an empty sheet.
     None =>
-      @html.p(
-        class="note",
-        "No Next steps or Open questions yet. Lists under ## 次にやること or ## 未解決事項 appear here.",
+      @html.section(
+        class="sheet empty",
+        attrs=@html.Attrs::build().aria_label("Nothing to resume yet"),
+        [
+          @html.p(class="ghost", "## 次にやること"),
+          @html.p(class="ghost-line", "- …"),
+          @html.p(class="ghost", "## 未解決事項"),
+          @html.p(class="ghost-line", "- …"),
+        ],
       )
   }
-  let earlier = if notes.is_empty() {
+  let timeline = if notes.is_empty() {
     @html.nothing
   } else {
-    @html.section(
-      class="earlier",
-      [
-        @html.h2(class="earlier-title", "All notes"),
-        ..notes.map(note => {
-          @html.section(
-            class="note-section",
-            [
-              @html.h2(note.name),
-              ..kinds_view(note, _ => true, "all", on_choose),
-            ],
-          )
-        }),
-      ],
+    @html.ol(
+      class="timeline",
+      attrs=@html.Attrs::build().aria_label("All notes"),
+      notes.map(note => {
+        @html.li(class="day", [
+          @html.h2(class="day-date", note.name),
+          entries_view(note, _ => true, "all", on_choose),
+        ])
+      }),
     )
   }
   let unread = unread.map(name => {
-    @html.p(class="note", "Could not read \{name}")
+    @html.p(class="unread", "Could not read \{name}")
   })
   @html.div(class="loomark-resume", [
     @html.main_(
       class="resume",
       [
         @html.header(class="bar", [
-          @html.a(href=notes_href, class="link", "Notes"),
+          @html.a(
+            href=notes_href,
+            class="back",
+            title="Back to Notes",
+            attrs=@html.Attrs::build().aria_label("Back to Notes"),
+            "←",
+          ),
           @html.h1("Resume"),
         ]),
         left_off,
-        earlier,
+        timeline,
         ..unread,
       ],
     ),

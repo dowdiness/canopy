@@ -1133,8 +1133,9 @@
 /* The Document index (internal/document_index/document_index.css), shown
    over the Editor with Loomark's tokens. Covered by the Editor, it stays
    laid out, so its cards keep their places and its grid width stays
-   measured; hidden content is neither focusable nor read. */
-.loomark-index {
+   measured; hidden content is neither focusable nor read. Resume
+   (internal/resume_view/resume_view.css) uses the same tokens. */
+.loomark-index, .loomark-resume {
   --lm-foundation: var(--color-lm-foundation);
   --lm-surface: var(--color-lm-surface);
   --lm-paper: var(--color-lm-paper);

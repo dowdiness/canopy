@@ -1,43 +1,71 @@
 /* The Resume view's own styles, scoped to `.loomark-resume`, using the
    host's Loomark tokens as the Document index does. */
-.loomark-resume { font: 14px/1.5 var(--ui); color: var(--lm-ink); }
+.loomark-resume {
+  --edge: color-mix(in oklab, var(--lm-ink) 9%, transparent);
+  --hover: color-mix(in oklab, var(--lm-ink) 6%, transparent);
+  --amber: oklch(0.62 0.12 70);
+  font: 14px/1.5 var(--ui); color: var(--lm-ink);
+}
 .loomark-resume :focus-visible { outline: 2px solid var(--lm-accent); outline-offset: 2px; }
-.loomark-resume .resume { max-width: 720px; margin: 0 auto; padding: 0 24px 96px; }
+.loomark-resume .resume { max-width: 680px; margin: 0 auto; padding: 0 24px 96px; }
 .loomark-resume .bar {
-  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px;
-  padding: 12px 0; background: var(--lm-foundation);
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px;
+  padding: 8px 0 12px; background: var(--lm-foundation);
+}
+.loomark-resume .back {
+  display: inline-grid; place-items: center; width: 36px; height: 36px; margin-left: -8px;
+  border-radius: 8px; color: var(--lm-muted); font-size: 18px; text-decoration: none;
 }
 .loomark-resume h1 { margin: 0; font-size: 15px; font-weight: 500; }
-.loomark-resume .link {
-  padding: 6px 8px; margin-left: -8px; border-radius: 8px;
-  color: var(--lm-muted); font-size: 13px; text-decoration: none;
+
+/* The note to resume from: a sheet of the document's paper, as on the index. */
+.loomark-resume .sheet {
+  margin: 8px 0 40px; padding: 20px 20px 14px; border-radius: 14px;
+  background: var(--lm-paper);
+  box-shadow: 0 0 0 1px var(--edge), 0 1px 2px oklch(0.2 0.01 70 / 0.05), 0 16px 40px -12px oklch(0.2 0.01 70 / 0.16);
 }
-.loomark-resume .note { margin: 4px 0 16px; color: var(--lm-muted); font-size: 13px; }
-.loomark-resume .left-off { margin-top: 12px; }
-.loomark-resume .note-name { margin-left: 6px; color: var(--lm-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
-.loomark-resume .earlier { margin-top: 40px; }
-.loomark-resume .earlier-title { padding-top: 16px; border-top: 1px solid var(--lm-rule); color: var(--lm-muted); font-size: 13px; font-weight: 500; }
-.loomark-resume .note-section { margin-top: 24px; }
-.loomark-resume h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
-.loomark-resume h3 {
-  margin: 16px 0 4px; color: var(--lm-muted);
-  font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase;
+.loomark-resume .sheet-date { margin: 0 0 8px; color: var(--lm-muted); font: 500 13px/1 var(--mono); }
+.loomark-resume .sheet .entry { padding: 10px 10px; font-size: 17px; }
+.loomark-resume .sheet .entry-open .entry, .loomark-resume .sheet li.entry-open .entry { font-size: 15px; }
+.loomark-resume .sheet.empty { box-shadow: 0 0 0 1px var(--edge); background: transparent; border: 1px dashed var(--edge); }
+.loomark-resume .ghost, .loomark-resume .ghost-line { margin: 0; color: var(--lm-muted); opacity: 0.6; font-family: var(--writing); }
+.loomark-resume .ghost-line { margin-bottom: 10px; }
+
+/* Every note on a timeline, newest first. */
+.loomark-resume .timeline { position: relative; margin: 0; padding: 0 0 0 20px; list-style: none; }
+.loomark-resume .timeline::before {
+  content: ""; position: absolute; left: 4px; top: 6px; bottom: 6px; width: 1px; background: var(--edge);
 }
-.loomark-resume ul { margin: 0; padding: 0; list-style: none; }
+.loomark-resume .day { position: relative; margin-bottom: 20px; }
+.loomark-resume .day::before {
+  content: ""; position: absolute; left: -20px; top: 5px; width: 9px; height: 9px;
+  border-radius: 50%; background: var(--lm-foundation); box-shadow: inset 0 0 0 1.5px var(--lm-muted);
+}
+.loomark-resume .day-date { margin: 0 0 2px; color: var(--lm-muted); font: 500 12px/20px var(--mono); }
+
+.loomark-resume .entries { margin: 0; padding: 0; list-style: none; }
 .loomark-resume .entry {
-  display: flex; gap: 16px; align-items: baseline; width: 100%;
-  padding: 8px 10px; margin: 0 -10px; border: 0; border-radius: 8px;
-  background: transparent; color: inherit; text-align: left; cursor: pointer;
-  font: inherit;
+  display: flex; gap: 10px; align-items: baseline; width: 100%;
+  padding: 6px 10px; margin: 0 -10px; border: 0; border-radius: 8px;
+  background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit;
+  transition: background-color 150ms ease;
 }
+.loomark-resume .mark { flex: none; width: 1.1em; text-align: center; font-weight: 600; }
+.loomark-resume .entry-next .mark { color: var(--lm-accent); }
+.loomark-resume .entry-open .mark { color: var(--amber); }
+.loomark-resume .entry-decision .mark { color: var(--lm-ink); font-size: 0.8em; }
+.loomark-resume .entry-tried .mark { color: var(--lm-muted); }
+.loomark-resume .entry-tried .entry-text { color: var(--lm-muted); }
 .loomark-resume .entry-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--writing); }
 .loomark-resume .entry-project { flex: none; color: var(--lm-muted); font-size: 12px; }
+.loomark-resume .unread { color: var(--lm-danger); font-size: 13px; }
 @media (hover: hover) and (pointer: fine) {
-  .loomark-resume .entry:hover, .loomark-resume .link:hover {
-    background: color-mix(in oklab, var(--lm-ink) 6%, transparent); color: var(--lm-ink);
-  }
+  .loomark-resume .entry:hover, .loomark-resume .back:hover { background: var(--hover); color: var(--lm-ink); }
+  .loomark-resume .entry::after { content: "↗"; flex: none; color: var(--lm-muted); opacity: 0; transition: opacity 150ms ease; }
+  .loomark-resume .entry:hover::after, .loomark-resume .entry:focus-visible::after { opacity: 1; }
 }
 @media (max-width: 520px) {
   .loomark-resume .resume { padding: 0 16px 96px; }
-  .loomark-resume .entry { flex-direction: column; gap: 2px; min-height: 44px; }
+  .loomark-resume .entry { min-height: 44px; flex-wrap: wrap; }
+  .loomark-resume .entry-project { flex-basis: 100%; padding-left: calc(1.1em + 10px); }
 }
