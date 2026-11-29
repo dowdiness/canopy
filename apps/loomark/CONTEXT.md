@@ -308,7 +308,8 @@ shows no image thumbnail or change time, marks an Unsaved document with the
 document whose text is empty keeps a short card with no placeholder text and an
 accessible `Empty document` label.
 
-The header holds a Search field and a New button; the screen is named `Notes`
+The header holds a Search field, the Today and Resume links, and a New button;
+the screen is named `Notes`
 for assistive technology only, and shows no document count. Search narrows the
 cards, case-insensitively, to documents whose Document text contains the query,
 marks the matching text, and counts `n of m` while a query is entered; a document known only from the remote catalog is matched
@@ -343,6 +344,37 @@ page (a New document opens), or when the URL names a document (that document
 opens). An empty repository opens it too, with the Welcome document as its
 only card.
 _Avoid_: Document list, catalog, dashboard, home screen, file browser
+
+**Daily note**:
+A Loomark document whose first line, trimmed, is `# YYYY-MM-DD`. It is
+identified by its Document text alone, with no separate identity, name, or
+metadata; changing that line makes it an ordinary document. Today in the
+Document index reads the local date on the device clock when followed and
+opens the most recently changed Daily note for it, or creates one only when
+none exists. Nothing opens or creates a Daily note automatically, and New is
+unchanged. A day without a note is not reported.
+_Avoid_: journal entry, diary, daily file
+
+**Daily template**:
+A Loomark document whose first line is `# Daily template`. A new Daily note
+copies its text after the first line under the date heading once, at
+creation; without one, the note holds only the heading. Changing or deleting
+it never changes earlier notes. Its sections are suggestions, not required
+fields.
+_Avoid_: form, schema
+
+**Resume**:
+A screen over the Document index, reached by its Resume link, listing the list
+items written under 試したこと, 判断, 未解決事項, and 次にやること headings
+(or Observations, Decisions, Open questions, and Next steps) in every document
+held on this device, grouped by the enclosing project heading. Each entry shows
+its recorded text exactly and its document's Derived name; entries are never
+merged, ranked, completed, or dropped, and an empty list means only that no
+such headings were found. Choosing one performs a Document switch that selects
+the entry's range, only while the document still has the exact text it was
+read from. Back returns to Resume with focus on the chosen entry. It is derived
+from Document text on each showing and keeps no record of its own.
+_Avoid_: dashboard, task list, summary
 
 **Index navigation**:
 Moving between the Document index and the Editor through browser history. The
