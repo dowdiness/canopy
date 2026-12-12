@@ -47,7 +47,9 @@ test "save inserts only at unobserved key" {
   )
   let (saved, _) = reconcile_scan([
     @indexed_db.Entry::StringRecord(source_key(test_document_id("new")), "bad"),
+    rentry("existing", "original"),
   ])
+  let saved = saved.apply(Stored(command_doc("existing"))).unwrap()
   assert_false(
     @debug.to_string(save(saved, command_doc("new"), _ => @cmd.none)).contains(
       "IndexedDBApply",
@@ -90,6 +92,34 @@ test "sync start atomically publishes replica and retires local source" {
     _ => @cmd.none,
   )
   assert_true(@debug.to_string(command).contains("IndexedDBApply(2)"))
+}
+
+///|
+test "a remote Store cannot overwrite an unreadable replica" {
+  let document = command_doc("bad")
+  let key = replica_key(test_account(), document.id())
+  let write = DocumentReplica::receive(
+    test_account(),
+    document,
+    test_revision(1.0),
+  ).store()
+  for
+    entry in [@indexed_db.Entry::StringRecord(key, "{}"), UnsupportedValue(key)] {
+    let (saved, _) = reconcile_scan([entry])
+    let result : Result[SavedDocuments, ReplicaApplyError] = Ok(
+      saved.apply_replica_write(write),
+    ) catch {
+      e => Err(e)
+    }
+    assert_eq(result, Err(StorageKeyConflict))
+    let emitted = []
+    let command = persist_replica_write(saved, write, result => {
+      emitted.push(result)
+      @cmd.none
+    })
+    assert_false(@debug.to_string(command).contains("IndexedDBApply"))
+    assert_eq(emitted, [Err(InvalidReplica)])
+  }
 }
 
 ///|

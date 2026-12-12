@@ -89,7 +89,6 @@ fn view(
     }
   })
   let on_mode = emit.map(mode => ModeSelected(mode))
-  let remote_documents = model.map(model => remote_documents(model.sync()))
   let account = model.map(model => account_status(model.sync()))
   let durability = model.map(document_durability)
   let replica_persistence = model.map(document_replica_persistence)
@@ -133,8 +132,7 @@ fn view(
       (attention, persistence)
     },
   )
-  let membership = page.map(document_membership)
-  let remote_seeds = remote_documents.map2(membership, remote_document_seeds)
+  let remote_seeds = model.map(remote_documents).map(remote_document_seeds)
   let recent_seeds = page.map2(remote_seeds, (page, remote) => {
     match page {
       Editing(editing) => recent_document_seeds(editing, remote)

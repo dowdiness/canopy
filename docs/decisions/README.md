@@ -57,8 +57,8 @@ Exploratory proposals are listed separately in
 - [Authority-owned remote admission transition](2026-08-19-authority-owned-remote-admission-transition.md)
   — consumes one opaque EGW admission transition, reconciles exact effects without a full authority snapshot, and bounds grapheme-safe snapshot fallback.
 - [Loomark Source repository](2026-08-29-loomark-source-repository.md)
-  — makes versioned Source records independently authoritative, derives the
-  Catalog in memory, atomically migrates `active`, and keeps normal saves to one
+  — makes versioned Source records independently authoritative, derives names
+  on demand, and keeps normal saves to one
   Source transaction; its Source shape, empty-repository behavior, ordering,
   and completion policy are partially superseded by the following ADR.
 - [Loomark document deletion](2026-08-31-loomark-document-deletion.md)

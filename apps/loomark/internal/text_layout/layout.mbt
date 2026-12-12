@@ -154,7 +154,7 @@ fn TextMirror::sync_text(self : TextMirror, text : String) -> Unit {
       }
       for index in 0..<retained_count {
         let position = replacement.first + index
-        let before = self.source.lines()[position]
+        let before = self.source[position]
         let after = replacement.inserted[index]
         if before != after {
           // Replace only the changed span so Chromium can reuse line shaping.
@@ -266,7 +266,7 @@ fn TextMirror::line_top(
 ) -> Double {
   let position = self.source.position(offset)
   let line = self.line_rect(position.line)
-  let text = self.source.lines()[position.line]
+  let text = self.source[position.line]
   if text.is_empty() {
     return line.get_top() - self.top()
   }

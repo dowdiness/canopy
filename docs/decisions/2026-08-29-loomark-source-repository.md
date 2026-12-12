@@ -1,4 +1,4 @@
-# Loomark persists authoritative Sources and derives its Catalog in memory
+# Loomark persists authoritative Sources and derives names on demand
 
 **Date:** 2026-08-29
 
@@ -28,9 +28,8 @@ when its ownership is uncertain.
 
 Document names are presentation derived from Canonical Markdown. Opening must
 scan every Source to discover valid documents, isolate corruption, and preserve
-unsupported schemas. That same scan can derive the complete Catalog. Persisting
-an additional aggregate Catalog would not avoid Source scanning or Markdown
-name derivation; it would add unrelated metadata rewrites, repair transactions,
+unsupported schemas. Persisting an aggregate Catalog would not avoid Source
+scanning. It would add unrelated metadata rewrites, repair transactions,
 cache-specific failures, and a crash window to every normal save.
 
 ## Decision
@@ -44,7 +43,7 @@ The `loomark` IndexedDB database remains at version `1` with object store
 - legacy `active` and old record shapes are unsupported and remain preserved;
 - every other key is preserved and reported as unknown or unsupported.
 
-No Catalog record is persisted. A Source value contains exactly `document_id` and `text`, and the key suffix must equal the payload identity. Opening scans the complete store through Rabbita's IndexedDB provider, decodes each Source independently, derives a name from parsed text, sorts valid Documents lexically by ID, and returns a deterministic in-memory Catalog. Only after that `SavedDocuments` value is accepted does a
+No Catalog record is persisted. A Source value contains exactly `document_id` and `text`, and the key suffix must equal the payload identity. Opening scans the complete store through Rabbita's IndexedDB provider, decodes each Source independently, and indexes valid Documents by ID in MoonBit core's immutable `SortedMap`. This preserves lexical iteration and lets replacement share unchanged subtrees with the previous snapshot. Only after that `SavedDocuments` value is accepted does a
 valid `editing-document` value select its exact Source. Missing, empty,
 non-string, stale, or unknown values use the deterministic first Source without
 repair or storage writes. Malformed values, identity mismatches, unsupported
@@ -89,10 +88,9 @@ inline content, takes the first non-empty readable line, and skips structures
 without readable text. It does not parse raw HTML, scan raw lines as a fallback,
 or infer frontmatter when the Markdown parser has no frontmatter extension.
 
-`SavedDocuments` derives its Catalog from accepted Document text. The
-application may derive a temporary name from current unsaved text for Recent
-documents presentation, but that projection is neither persisted nor another
-Source authority.
+`SavedDocuments` retains no local name catalog. Export and the Document index
+derive names from the selected text on demand. The remote account catalog
+contains sync metadata and is independent of this local projection.
 
 Repository issues describe malformed, unsupported, or unknown records observed
 by the latest complete scan rather than an append-only incident history.
@@ -103,10 +101,9 @@ issues.
 
 - Replacing one document performs one Source transaction and never rewrites
   unrelated Source or metadata records.
-- Source discovery, corruption isolation, and Catalog derivation have one
-  authority path.
+- Source discovery and corruption isolation share one scan.
 - No missing, stale, malformed, or unwritable metadata record can hide a Source.
-- The open path still pays the essential complete-scan and name-derivation cost.
+- Opening still scans all records but does not parse Markdown for local names.
 - Fixed-schema Source encoding uses MoonBit core JSON escaping while strict
   decode and exact text round trips remain covered in MoonBit.
 - Unsupported legacy records cannot shadow a valid two-field Source and remain
@@ -117,8 +114,12 @@ issues.
   selection authority or a Source durability claim.
 - Import adds no second persistence path: accepted text uses the existing
   New-origin save, failure, and Retry behavior.
-- SavedDocuments reconciliation observes the exact observed `source/v1` keys, including
-  malformed and unsupported records.
+- `SavedDocuments` indexes replicas by account and then document ID in immutable
+  `SortedMap`s. An account scan visits only that account's documents. Removing
+  a replica releases its key without updating a separate list of observed keys.
+- Decoded records establish key ownership. Scan issues protect unreadable Source
+  and replica keys from overwrite. Replica writes use the same transition for
+  validation before dispatch and acknowledgment against the latest snapshot.
 - A persisted discovery accelerator requires a separate measured decision and a
   validation protocol that cannot become document authority.
 

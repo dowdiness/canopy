@@ -180,30 +180,33 @@ fn parsed_document_id(value : String) -> @source_repository.DocumentId? {
 }
 
 ///|
-fn replace_record(
+fn record_index(records : Array[Record], key : Key) -> Int32? {
+  records[:].search_by(record => record.key() == key)
+}
+
+///|
+fn locate_record(records : Array[Record], key : Key) -> (Int32, Record)? {
+  record_index(records, key).map(i => (i, records[i]))
+}
+
+///|
+fn replace_at(
   records : Array[Record],
-  key : Key,
-  update : (Record) -> Record,
+  index : Int32,
+  record : Record,
 ) -> Array[Record] {
-  records.map(record => {
-    if record.key() == key {
-      update(record)
-    } else {
-      record
-    }
-  })
+  let next = records[:].to_owned()
+  next[index] = record
+  next
 }
 
 ///|
 fn find_record(records : Array[Record], key : Key) -> Record? {
-  records
-  .exact_view()
-  .search_by(record => record.key() == key)
-  .map(i => records[i])
+  record_index(records, key).map(i => records[i])
 }
 
 ///|
-/// Record order carries no meaning; the Document index orders by Change time.
+/// Pending edits follow record order. The document index sorts by change time.
 fn add_record(records : Array[Record], record : Record) -> Array[Record] {
   [record] + records
 }
@@ -239,22 +242,18 @@ fn begin_save(
         [PersistSource(operation)],
       )
     }
-    Replica(account, ReplicaAvailable | ReplicaFailed(_), _) =>
+    Replica(account, ReplicaAvailable | ReplicaFailed(_) as deletion, _) =>
       match saved.replica(account, record.document.id()) {
         Some(durable) =>
           (
-            { ..record, persistence: Replica(account, ReplicaAvailable, Idle), },
+            { ..record, persistence: Replica(account, deletion, Idle), },
             [SaveReplica({ durable, document: record.document, })],
           )
         None =>
           (
             {
               ..record,
-              persistence: Replica(
-                account,
-                ReplicaAvailable,
-                Failed(InvalidSource),
-              ),
+              persistence: Replica(account, deletion, Failed(InvalidSource)),
             },
             [],
           )
@@ -288,9 +287,8 @@ fn request_save(
 
 ///|
 pub fn Model::Model(saved : @source_repository.SavedDocuments) -> Model {
-  let sources = saved
+  let records : Array[Record] = saved
     .all()
-    .to_owned()
     .map(document => {
       persistence: Source(Existing, Writable(Idle, None)),
       document,
@@ -298,14 +296,15 @@ pub fn Model::Model(saved : @source_repository.SavedDocuments) -> Model {
       edit: Idle,
       lead_source: Available(document.text()),
     })
-  let replicas = saved
-    .replicas()
-    .filter_map(replica => {
-      replica.document().map(document => replica_record(replica, document))
-    })
+    .to_array()
+  for replica in saved.replicas() {
+    if replica.document() is Some(document) {
+      records.push(replica_record(replica, document))
+    }
+  }
   {
     saved,
-    records: sources + replicas,
+    records,
     visible_account: None,
     last_autosave_id: 0,
     last_working_copy_version: 0,

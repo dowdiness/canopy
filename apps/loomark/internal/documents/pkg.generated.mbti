@@ -167,7 +167,6 @@ pub fn Model::fallback_document(Self, Key) -> Key?
 pub fn Model::hide_accounts(Self) -> Self
 pub fn Model::is_composing(Self, Key) -> Bool
 pub fn Model::is_ephemeral_new(Self, Key) -> Bool
-pub fn Model::known_keys(Self) -> Array[Key]
 pub fn Model::local_durability(Self, @replica_persistence.State) -> LocalDurability
 pub fn Model::not_equal(Self, Self) -> Bool
 pub fn Model::open_replica(Self, @source_repository.DocumentReplica) -> RemoteOpen
@@ -179,6 +178,7 @@ pub fn Model::replica_owner(Self, Key) -> (@source_repository.AccountId, @source
 pub fn Model::resume_hint(Self, Key) -> @source_repository.EditingDocumentHint?
 pub fn Model::save_changes(Self) -> Transition raise DeleteError
 pub fn Model::save_status(Self, Key) -> SaveStatus?
+pub fn Model::settled_text(Self, Key) -> String?
 pub fn Model::snapshot(Self) -> @source_repository.SavedDocuments
 pub fn Model::start_sync(Self, StartSync) -> (Self, Array[Action]) raise ActionError
 pub fn Model::sync_start(Self, Key, @source_repository.AccountId) -> SyncStart

@@ -18,6 +18,8 @@ test "text positions after a line break belong to the following line" {
   let empty = lines.position(3)
   let next = lines.position(4)
   let end = lines.position(6)
+  assert_eq(lines[empty.line], "")
+  assert_eq(lines[next.line], "cd")
   assert_eq((start.line, start.column), (0, 0))
   assert_eq((line_end.line, line_end.column), (0, 2))
   assert_eq((empty.line, empty.column), (1, 0))
@@ -33,16 +35,16 @@ test "panic an offset outside the text is a caller error" {
 ///|
 test "selected lines distinguish a caret from an exclusive range at a line start" {
   let source = @text_lines.TextLines("😀\n\nlast\n")
-  guard source.selected_lines(4, 4) is Caret(2) else {
+  guard source.selected_lines(start=4, end=4) is Caret(2) else {
     fail("a caret at the line start belongs to that line")
   }
-  guard source.selected_lines(1, 4) is Span(first=0, last=1) else {
+  guard source.selected_lines(start=1, end=4) is Span(first=0, last=1) else {
     fail("a range excludes the line beginning at its end")
   }
-  guard source.selected_lines(9, 9) is Caret(3) else {
+  guard source.selected_lines(start=9, end=9) is Caret(3) else {
     fail("EOF after a newline belongs to the trailing empty line")
   }
-  guard @text_lines.TextLines("").selected_lines(0, 0) is Caret(0) else {
+  guard @text_lines.TextLines("").selected_lines(start=0, end=0) is Caret(0) else {
     fail("empty text has a caret line")
   }
 }

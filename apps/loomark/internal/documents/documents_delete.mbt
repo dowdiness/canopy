@@ -18,14 +18,45 @@ fn issue_delete(
 
 ///|
 pub fn Model::delete(self : Self, key : Key) -> Delete raise DeleteError {
-  guard find_record(self.records, key) is Some(record) else {
+  guard locate_record(self.records, key) is Some((index, record)) else {
     raise DocumentMissing(key)
   }
+  let (model, plan) = self.prepare_delete(record)
+  match plan {
+    Pending => AlreadyPending
+    Remove =>
+      Accepted(
+        transition({ ..model, records: remove_record(self.records, key), }, []),
+      )
+    Keep(updated, effects) =>
+      Accepted(
+        transition(
+          { ..model, records: replace_at(self.records, index, updated), },
+          effects,
+        ),
+      )
+  }
+}
+
+///|
+priv enum DeletePlan {
+  Pending
+  Remove
+  Keep(Record, ReadOnlyArray[Action])
+}
+
+///|
+/// Leave collection updates to the caller so a batch can build its records once.
+fn Model::prepare_delete(
+  self : Self,
+  record : Record,
+) -> (Model, DeletePlan) raise DeleteError {
+  let key = record.key()
   match record.persistence {
     StartingSync(_, _, _) | Forking(_, _) =>
       raise OwnershipTransferInProgress(key)
     Source(_, WaitingToDelete(_, _, _) | Deleting(_, _))
-    | Replica(_, ReplicaPending, _) => AlreadyPending
+    | Replica(_, ReplicaPending, _) => (self, Pending)
     Source(origin, Writable(save, _)) => {
       let operation : DeleteOperation = {
         key,
@@ -42,55 +73,30 @@ pub fn Model::delete(self : Self, key : Key) -> Delete raise DeleteError {
               WaitingToDelete(active, operation, pending),
             ),
           }
-          return Accepted(
-            transition(
-              {
-                ..model,
-                records: replace_record(model.records, key, _ => record),
-              },
-              [],
-            ),
-          )
+          return (model, Keep(record, []))
         }
         Idle => Idle
         Waiting(window) => Waiting(window)
         Failed(failure) => Failed(failure)
       }
       if model.saved.find(record.document.id()) is None {
-        return Accepted(
-          transition({ ..model, records: remove_record(model.records, key), }, []),
-        )
+        return (model, Remove)
       }
       let (record, effects) = issue_delete(
         record, origin, operation, restoration,
       )
-      Accepted(
-        transition(
-          { ..model, records: replace_record(model.records, key, _ => record), },
-          effects,
-        ),
-      )
+      (model, Keep(record, effects))
     }
-    Replica(account, deletion, autosave) => {
+    Replica(account, ReplicaAvailable | ReplicaFailed(_), autosave) => {
       guard self.saved.replica(account, record.document.id()) is Some(durable) else {
         raise ReplicaMissing(key)
       }
-      let effects : ReadOnlyArray[Action] = match deletion {
-        ReplicaFailed(_) => [RetryReplica(account, record.document.id())]
-        ReplicaAvailable =>
-          [DeleteReplica({ durable, document: record.document, })]
-        ReplicaPending => []
-      }
+      let edit : ReplicaEdit = { durable, document: record.document, }
       let record = {
         ..record,
         persistence: Replica(account, ReplicaPending, autosave),
       }
-      Accepted(
-        transition(
-          { ..self, records: replace_record(self.records, key, _ => record), },
-          effects,
-        ),
-      )
+      (self, Keep(record, [DeleteReplica(edit)]))
     }
   }
 }
@@ -129,7 +135,7 @@ fn delete_failed(
   operation : DeleteOperation,
   failure : @source_repository.DeleteFailure,
 ) -> Update {
-  guard find_record(model.records, operation.key) is Some(record) &&
+  guard locate_record(model.records, operation.key) is Some((index, record)) &&
     record.persistence is Source(origin, Deleting(active, restoration)) &&
     active == operation else {
     return Superseded
@@ -153,13 +159,5 @@ fn delete_failed(
     }
     Idle | Failed(_) => (record, [])
   }
-  Applied(
-    transition(
-      {
-        ..model,
-        records: replace_record(model.records, operation.key, _ => record),
-      },
-      effects,
-    ),
-  )
+  applied_record(model, index, record, effects)
 }

@@ -21,29 +21,34 @@ pub enum LocalSaveFailure {
 /// leave the caller's model untouched; effects are returned only on success.
 pub fn Model::save_changes(self : Self) -> Transition raise DeleteError {
   let mut next = self
+  let records : Array[Record] = Array(capacity=self.records.length())
   let actions : Array[Action] = []
   for previous in self.records {
-    let key = previous.key()
     let (record, effects) = match previous.edit {
-      Waiting(_) if previous.delete_status() != DeletePending =>
+      Waiting(_) if !(previous.delete_status()
+        is (DeletePending | DeletePersistenceFailed(_))) =>
         accept_pending(next.saved, previous)
       _ => (previous, [])
     }
     for effect in effects {
       actions.push(effect)
     }
-    next = { ..next, records: replace_record(next.records, key, _ => record), }
-    match previous.delete_status() {
-      DeleteFailed(_) | DeletePersistenceFailed(_) =>
-        match next.delete(key) {
-          Accepted(transition) => {
-            next = transition.model
-            for effect in transition.effects {
+    // Pre-deletion autosave windows must not race the deletion retry.
+    match record.delete_status() {
+      DeleteFailed(_) | DeletePersistenceFailed(_) => {
+        let (updated, plan) = next.prepare_delete(record)
+        next = updated
+        match plan {
+          Keep(record, effects) => {
+            records.push(record)
+            for effect in effects {
               actions.push(effect)
             }
           }
-          AlreadyPending => ()
+          Pending => records.push(record)
+          Remove => ()
         }
+      }
       _ => {
         let (updated, record, effects) = if record.save_failure() is Some(_) &&
           !is_composing(record.edit) &&
@@ -53,17 +58,15 @@ pub fn Model::save_changes(self : Self) -> Transition raise DeleteError {
           let (record, effects) = flush_visibility(next.saved, record)
           (next, record, effects)
         }
-        next = {
-          ..updated,
-          records: replace_record(updated.records, key, _ => record),
-        }
+        next = updated
+        records.push(record)
         for effect in effects {
           actions.push(effect)
         }
       }
     }
   }
-  transition(next, ReadOnlyArray::from_array(actions))
+  transition({ ..next, records, }, ReadOnlyArray::from_array(actions))
 }
 
 ///|

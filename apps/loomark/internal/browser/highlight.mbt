@@ -78,8 +78,8 @@ pub fn highlight_occurrences(
       let paint_in = (element : @dom.Element) => {
         let ranges = []
         for text in text_nodes(element) {
-          for found in query.occurrences(text_data(text)) {
-            ranges.push(text_range(text, found.0, found.1))
+          for (start, end) in query.occurrences(text_data(text)) {
+            ranges.push(text_range(text, start, end))
           }
         }
         set_highlight(name, FixedArray::from_array(ranges))

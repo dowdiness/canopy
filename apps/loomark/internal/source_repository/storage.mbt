@@ -161,20 +161,10 @@ pub fn persist_replica_write(
   write : ReplicaWrite,
   msg : @cmd.Emit[Result[Unit, ReplicaFailure]],
 ) -> @cmd.Cmd {
-  let replica = write.replica()
-  guard (match write {
-    Store(_) | Remove(_) => true
-    Fork(_, recovery) =>
-      saved.find(recovery.id()) is None &&
-      !saved.observed(source_key(recovery.id()))
-    PromoteSource(_) if replica.document() is Some(document) =>
-      saved.find(replica.document_id()) == Some(document) &&
-      !saved.observed_replicas(
-        replica_key(replica.account(), replica.document_id()),
-      )
-    PromoteSource(_) => false
-  }) else {
-    return msg(Err(ReplicaFailure::InvalidReplica))
+  // Check the same transition before touching storage and again against the
+  // latest snapshot on completion. Never publish the speculative snapshot.
+  ignore(saved.apply_replica_write(write)) catch {
+    _ => return msg(Err(ReplicaFailure::InvalidReplica))
   }
   document_store.apply(replica_mutations(write), outcome => {
     msg(replica_result(outcome))
@@ -208,7 +198,7 @@ pub fn save(
   msg : @cmd.Emit[SaveResult],
 ) -> @cmd.Cmd {
   let key = source_key(document.id())
-  guard saved.find(document.id()) is Some(_) || !saved.observed(key) else {
+  guard saved.can_store(document.id()) else {
     return msg(SaveFailed(SaveFailure::InvalidSource))
   }
   document_store.set(key, encode_document(document), outcome => {
@@ -249,7 +239,7 @@ pub fn create(
   let id = DocumentId::parse(random_uuid()) catch {
     _ => return msg(CreateFailed(CreateFailure::DocumentIdentityUnavailable))
   }
-  guard saved.find(id) is None && !saved.observed(source_key(id)) else {
+  guard saved.find(id) is None && !saved.blocked(source_key(id)) else {
     return msg(CreateFailed(CreateFailure::DocumentIdentityUnavailable))
   }
   msg(Created(id, ChangeTime::now()))

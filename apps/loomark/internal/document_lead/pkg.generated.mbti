@@ -6,24 +6,13 @@ import {
 }
 
 // Values
-pub fn derive_name(String) -> DerivedName
+pub fn derive_name(String) -> String
 
 pub fn extract(String) -> DocumentLead
 
 // Errors
 
 // Types and methods
-pub struct DerivedName {
-  // private fields
-}
-pub fn DerivedName::equal(Self, Self) -> Bool
-pub fn DerivedName::not_equal(Self, Self) -> Bool
-pub fn DerivedName::text(Self) -> String
-pub fn DerivedName::to_repr(Self) -> @debug.Repr
-pub fn DerivedName::update(Self, String) -> Self
-pub impl Eq for DerivedName
-pub impl @debug.Debug for DerivedName
-
 #derive(Eq, Hash, @debug.Debug)
 type DocumentLead
 pub fn DocumentLead::description(Self) -> String

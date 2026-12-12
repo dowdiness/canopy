@@ -1,76 +1,59 @@
 ///|
 #derive(Eq)
 priv struct RemoteDocuments {
-  account : @source_repository.AccountId?
+  account : @source_repository.AccountId
   entries : Array[@source_repository.RemoteEntry]
-}
-
-///|
-#derive(Eq)
-priv struct DocumentMembership {
-  keys : Array[@documents.Key]
+  replicas : @sorted_map.SortedMap[
+    @source_repository.DocumentId,
+    @source_repository.DocumentReplica,
+  ]
   can_activate : Bool
 }
 
 ///|
-fn document_membership(page : Page) -> DocumentMembership {
-  match page {
-    Editing(editing) =>
-      {
-        keys: editing.documents.known_keys(),
-        can_activate: editing.can_activate(),
-      }
-    Loading(_, _) | OpeningNew(_, _) | Recovery(_, _) =>
-      { keys: [], can_activate: false, }
+fn remote_documents(model : Model) -> RemoteDocuments? {
+  guard model.page is Editing(editing) &&
+    model.sync().session() is Current(account, _) else {
+    return None
   }
-}
-
-///|
-fn remote_documents(sync : @sync.State) -> RemoteDocuments {
-  {
-    account: match sync.session() {
-      @sync.Session::Current(account, _) => Some(account)
-      _ => None
-    },
-    entries: sync.catalog(),
-  }
+  Some({
+    account,
+    entries: model.sync().catalog(),
+    replicas: editing.documents.snapshot().replicas_for(account),
+    can_activate: editing.can_activate(),
+  })
 }
 
 ///|
 fn remote_document_seeds(
-  remote : RemoteDocuments,
-  membership : DocumentMembership,
+  remote : RemoteDocuments?,
 ) -> Array[
   (@source_repository.IndexKey, @recent_documents.Seed[@documents.Key]),
 ] {
-  match remote.account {
-    Some(account) =>
-      remote.entries.filter_map(entry => {
-        guard entry
-          is @source_repository.RemoteEntry::Present(id, _, preview, changed_at) else {
-          return None
-        }
-        let key = @documents.Key::replica(account, id)
-        guard !membership.keys.contains(key) else { return None }
-        Some(
-          (
-            @source_repository.IndexKey(changed_at, id),
-            @recent_documents.Seed::Seed(
-              docid=key,
-              source=preview,
-              selection=if membership.can_activate {
-                @recent_documents.Selection::Selectable
-              } else {
-                @recent_documents.Selection::Blocked
-              },
-              deletion=@recent_documents.DeletionAvailability::Blocked,
-              status=@recent_documents.RowStatus::Saved,
-            ),
-          ),
-        )
-      })
-    None => []
-  }
+  guard remote is Some(remote) else { return [] }
+  remote.entries.filter_map(entry => {
+    guard entry
+      is @source_repository.RemoteEntry::Present(id, _, preview, changed_at) else {
+      return None
+    }
+    guard !remote.replicas.contains(id) else { return None }
+    Some(
+      (
+        @source_repository.IndexKey(changed_at, id),
+        @recent_documents.Seed::Seed(
+          docid=@documents.Key::replica(remote.account, id),
+          source=preview,
+          selection=if remote.can_activate {
+            @recent_documents.Selection::Selectable
+          } else {
+            @recent_documents.Selection::Blocked
+          },
+          deletion=@recent_documents.DeletionAvailability::Blocked,
+          status=@recent_documents.RowStatus::Saved,
+        ),
+      ),
+    )
+  })
 }
 
 ///|
@@ -96,6 +79,7 @@ fn listed_rows(
 ) -> Array[
   (@source_repository.IndexKey, @recent_documents.Seed[@documents.Key]),
 ] {
+  let can_activate = editing.can_activate()
   let saved = editing.documents
     .recent()
     .map(item => {
@@ -108,7 +92,7 @@ fn listed_rows(
       } = item
       let selection = if id == editing.activation.key {
         @recent_documents.Selection::Editing
-      } else if editing.can_select(id) {
+      } else if can_activate && selectable(deletion_status) {
         @recent_documents.Selection::Selectable
       } else {
         @recent_documents.Selection::Blocked
@@ -151,6 +135,6 @@ fn listed_rows(
       )
     })
   let rows = saved + remote
-  rows.sort_by((left, right) => @source_repository.index_order(left.0, right.0))
+  rows.sort_by_key(row => row.0)
   rows
 }

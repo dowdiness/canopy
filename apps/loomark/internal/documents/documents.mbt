@@ -47,14 +47,24 @@ pub fn Model::sync_start(
   key : Key,
   account : @source_repository.AccountId,
 ) -> SyncStart {
-  match find_record(self.records, key) {
-    Some(record) if record.persistence is StartingSync(owner, _, _) &&
-      owner == account => Starting
-    Some(record) if record.persistence is Source(Existing, Writable(Idle, None)) &&
-      record.edit is Idle &&
+  guard find_record(self.records, key) is Some(record) else {
+    return Unavailable
+  }
+  self.record_sync_start(record, account)
+}
+
+///|
+fn Model::record_sync_start(
+  self : Self,
+  record : Record,
+  account : @source_repository.AccountId,
+) -> SyncStart {
+  match record.persistence {
+    StartingSync(owner, _, _) if owner == account => Starting
+    Source(Existing, Writable(Idle, None)) if record.edit is Idle &&
       self.saved.find(record.document.id()) == Some(record.document) &&
       self.saved.replica(account, record.document.id()) is None =>
-      Ready({ key, account, document: record.document, })
+      Ready({ key: record.key(), account, document: record.document, })
     _ => Unavailable
   }
 }
@@ -68,10 +78,20 @@ pub fn Model::remote_state(
   catalog_head : @source_repository.RemoteHead?,
 ) -> RemoteState {
   let key = Key::replica(replica.account(), replica.document_id())
-  guard find_record(self.records, key) is Some(record) &&
-    replica.live() is Some(live) else {
+  guard find_record(self.records, key) is Some(record) else {
     return Unavailable
   }
+  self.record_remote_state(record, replica, catalog_head)
+}
+
+///|
+fn Model::record_remote_state(
+  self : Self,
+  record : Record,
+  replica : @source_repository.DocumentReplica,
+  catalog_head : @source_repository.RemoteHead?,
+) -> RemoteState {
+  guard replica.live() is Some(live) else { return Unavailable }
   let knowledge = replica.remote_knowledge(catalog_head)
   let relation = live.relation(record.document, knowledge)
   let action = if record.persistence is Replica(account, ReplicaAvailable, Idle) &&
@@ -82,7 +102,7 @@ pub fn Model::remote_state(
     self.saved.replica(account, replica.document_id()) == Some(replica) &&
     replica.remote_update() is Some(update) &&
     knowledge.head() == Some(update.head()) {
-    Some({ key, version: record.version, update, })
+    Some({ key: record.key(), version: record.version, update, })
   } else {
     None
   }
@@ -107,7 +127,11 @@ pub fn Model::accept_remote(
   catalog_head : @source_repository.RemoteHead?,
   action : AcceptRemote,
 ) -> RemoteAcceptance raise ActionError {
-  let current = match self.remote_state(replica, catalog_head) {
+  let key = Key::replica(replica.account(), replica.document_id())
+  guard locate_record(self.records, key) is Some((index, record)) else {
+    raise ExpiredAction
+  }
+  let current = match self.record_remote_state(record, replica, catalog_head) {
     UpdateAvailable(current) | DeletionAvailable(current) => current
     _ => raise ExpiredAction
   }
@@ -118,7 +142,7 @@ pub fn Model::accept_remote(
   match action.update.remote() {
     @source_repository.RemoteDocument::Present(_, _) => {
       guard accepted.document() is Some(document) else { raise ExpiredAction }
-      let records = replace_record(self.records, action.key, _ => {
+      let records = replace_at(self.records, index, {
         document,
         version,
         persistence: Replica(replica.account(), ReplicaAvailable, Idle),
@@ -149,13 +173,15 @@ pub fn StartSync::document_id(self : Self) -> @source_repository.DocumentId {
 ///|
 /// The first listed document in the Document index other than `excluding`.
 pub fn Model::fallback_document(self : Self, excluding : Key) -> Key? {
-  let candidates = self.records.filter(record => {
-    record.key() != excluding &&
-    self.record_is_visible(record) &&
-    record.delete_status() != DeletePending &&
-    !(record.persistence is Source(EphemeralNew, _))
-  })
-  @source_repository.first_in_index(candidates[:], record => {
+  let candidates = self.records
+    .iter()
+    .filter(record => {
+      record.key() != excluding &&
+      self.record_is_visible(record) &&
+      record.delete_status() != DeletePending &&
+      !(record.persistence is Source(EphemeralNew, _))
+    })
+  @source_repository.first_in_index(candidates, record => {
     record.document.index_key()
   }).map(record => record.key())
 }
@@ -233,13 +259,25 @@ pub fn Model::delete_status(self : Self, key : Key) -> DeleteStatus? {
 }
 
 ///|
+fn Model::listed_source(self : Self, record : Record) -> String? {
+  guard self.record_is_visible(record) &&
+    record.lead_source is Available(source) else {
+    return None
+  }
+  Some(source)
+}
+
+///|
+/// Text accepted for listing, independent of the current save or IME state.
+pub fn Model::settled_text(self : Self, key : Key) -> String? {
+  find_record(self.records, key).bind(record => self.listed_source(record))
+}
+
+///|
 /// The documents listed in the Document index, in no particular order.
 pub fn Model::recent(self : Self) -> Array[ListedDocument] {
   self.records.filter_map(record => {
-    guard self.record_is_visible(record) &&
-      record.lead_source is Available(source) else {
-      return None
-    }
+    guard self.listed_source(record) is Some(source) else { return None }
     Some({
       key: record.key(),
       source,
@@ -248,15 +286,6 @@ pub fn Model::recent(self : Self) -> Array[ListedDocument] {
       index_key: record.document.index_key(),
     })
   })
-}
-
-///|
-/// Includes durable deleting/tombstoned Replicas without a Recent documents row.
-pub fn Model::known_keys(self : Self) -> Array[Key] {
-  self.records.map(record => record.key()) +
-  self.saved
-  .replicas()
-  .map(replica => Key::replica(replica.account(), replica.document_id()))
 }
 
 ///|

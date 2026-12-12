@@ -55,6 +55,12 @@ pub(all) suberror ExpiredRetry {
 #derive(Eq, Debug)
 priv enum LaneState {
   Persisting(Attempt, @source_repository.ReplicaWrite?)
+  DeleteQueued(Attempt, @source_repository.LocalDeletion)
+  Deleting(
+    Attempt,
+    @source_repository.LocalDeletion,
+    @source_repository.ReplicaWrite?,
+  )
   Failed(
     Int32,
     @source_repository.ReplicaWrite,
@@ -63,34 +69,18 @@ priv enum LaneState {
 }
 
 ///|
-#derive(Eq, Debug)
-priv struct Lane {
-  account : @source_repository.AccountId
-  document_id : @source_repository.DocumentId
-  state : LaneState
-}
+type LaneKey = (@source_repository.AccountId, @source_repository.DocumentId)
 
 ///|
 #derive(Eq, Debug)
 pub struct State {
-  priv lanes : Array[Lane]
+  priv lanes : @sorted_map.SortedMap[LaneKey, LaneState]
   priv last_attempt_id : Int32
 }
 
 ///|
 pub fn State::State() -> State {
-  { lanes: [], last_attempt_id: 0, }
-}
-
-///|
-fn State::find(
-  self : Self,
-  account : @source_repository.AccountId,
-  document_id : @source_repository.DocumentId,
-) -> Int32? {
-  self.lanes
-  .exact_view()
-  .search_by(lane => lane.account == account && lane.document_id == document_id)
+  { lanes: @sorted_map.SortedMap::empty(), last_attempt_id: 0, }
 }
 
 ///|
@@ -103,61 +93,52 @@ fn State::attempt(
 }
 
 ///|
-fn State::replace(self : Self, index : Int32, state : LaneState) -> Self {
-  {
-    ..self,
-    lanes: self.lanes.mapi((i, lane) => {
-      if i == index {
-        { ..lane, state, }
-      } else {
-        lane
-      }
-    }),
-  }
+fn State::replace(self : Self, key : LaneKey, state : LaneState) -> Self {
+  { ..self, lanes: self.lanes.insert(key, state), }
 }
 
 ///|
-fn State::remove(self : Self, index : Int32) -> Self {
-  let lanes = self.lanes.copy()
-  lanes.remove(index) |> ignore
-  { ..self, lanes, }
-}
-
-///|
-/// Local edits branch from durable state after a failed write. The failed
-/// candidate remains available only through its Retry capability.
-pub fn State::editing_base(
+fn State::start_write(
   self : Self,
-  durable : @source_repository.DocumentReplica,
-) -> @source_repository.DocumentReplica {
-  match self.find(durable.account(), durable.document_id()) {
-    None => durable
-    Some(index) =>
-      match self.lanes[index].state {
-        Persisting(_, Some(waiting)) => waiting.replica()
-        Persisting(active, None) => active.write.replica()
-        Failed(_, _, _) => durable
-      }
+  key : LaneKey,
+  write : @source_repository.ReplicaWrite,
+) -> (Self, Attempt) {
+  let (self, attempt) = self.attempt(write)
+  (self.replace(key, Persisting(attempt, None)), attempt)
+}
+
+///|
+fn State::start_deletion(
+  self : Self,
+  key : LaneKey,
+  deletion : @source_repository.LocalDeletion,
+) -> (Self, Attempt) {
+  let (self, attempt) = self.attempt(deletion.write)
+  (self.replace(key, Deleting(attempt, deletion, None)), attempt)
+}
+
+///|
+fn State::remove(self : Self, key : LaneKey) -> Self {
+  { ..self, lanes: self.lanes.remove(key), }
+}
+
+///|
+fn LaneState::latest(self : Self) -> @source_repository.ReplicaWrite {
+  match self {
+    Persisting(_, Some(write))
+    | Deleting(_, _, Some(write))
+    | Failed(_, write, _) => write
+    Persisting(active, None) | Deleting(active, _, None) => active.write
+    DeleteQueued(_, deletion) => deletion.write
   }
 }
 
 ///|
-/// Protocol outcomes apply to the newest candidate carrying their operation,
-/// including a failed write. This preserves newer eligible text when an older
-/// remote acknowledgment arrives later.
-pub fn State::protocol_base(
+pub fn State::pending_write(
   self : Self,
-  durable : @source_repository.DocumentReplica,
-) -> @source_repository.DocumentReplica {
-  match self.find(durable.account(), durable.document_id()) {
-    None => durable
-    Some(index) =>
-      match self.lanes[index].state {
-        Persisting(_, Some(waiting)) => waiting.replica()
-        Persisting(active, None) => active.write.replica()
-        Failed(_, write, _) => write.replica()
-      }
-  }
+  key : LaneKey,
+) -> @source_repository.ReplicaWrite? {
+  self.lanes.get(key).map(LaneState::latest)
 }
 
 ///|
@@ -166,17 +147,7 @@ pub fn State::pending(
   account : @source_repository.AccountId,
   document_id : @source_repository.DocumentId,
 ) -> @source_repository.DocumentReplica? {
-  match self.find(account, document_id) {
-    None => None
-    Some(index) =>
-      Some(
-        match self.lanes[index].state {
-          Persisting(_, Some(waiting)) => waiting.replica()
-          Persisting(active, None) => active.write.replica()
-          Failed(_, write, _) => write.replica()
-        },
-      )
-  }
+  self.pending_write((account, document_id)).map(write => write.replica())
 }
 
 ///|
@@ -186,31 +157,16 @@ pub fn State::pending_writes(
   self : Self,
 ) -> Iter[@source_repository.ReplicaWrite] {
   self.lanes
-  .iter()
+  .values()
   .flat_map(lane => {
-    match lane.state {
-      Persisting(active, waiting) =>
+    match lane {
+      Persisting(active, waiting) | Deleting(active, _, waiting) =>
         Some(active.write).iter().concat(waiting.iter())
+      DeleteQueued(active, deletion) =>
+        Some(active.write).iter().concat(Some(deletion.write).iter())
       Failed(_, write, _) => Some(write).iter()
     }
   })
-}
-
-///|
-/// The exact failed write, including atomic ownership and recovery operations.
-pub fn State::failed_write(
-  self : Self,
-  account : @source_repository.AccountId,
-  document_id : @source_repository.DocumentId,
-) -> @source_repository.ReplicaWrite? {
-  match self.find(account, document_id) {
-    None => None
-    Some(index) =>
-      match self.lanes[index].state {
-        Failed(_, write, _) => Some(write)
-        Persisting(_, _) => None
-      }
-  }
 }
 
 ///|
@@ -219,14 +175,12 @@ pub fn State::status(
   account : @source_repository.AccountId,
   document_id : @source_repository.DocumentId,
 ) -> Status {
-  match self.find(account, document_id) {
+  match self.lanes.get((account, document_id)) {
     None => Current
-    Some(index) =>
-      match self.lanes[index].state {
-        Persisting(_, _) => Status::Persisting
-        Failed(failed_attempt, _, failure) =>
-          Retryable({ account, document_id, failed_attempt, }, failure)
-      }
+    Some(Persisting(_, _) | Deleting(_, _, _) | DeleteQueued(_, _)) =>
+      Status::Persisting
+    Some(Failed(failed_attempt, _, failure)) =>
+      Retryable({ account, document_id, failed_attempt, }, failure)
   }
 }
 
@@ -235,33 +189,84 @@ pub fn State::submit(
   self : Self,
   write : @source_repository.ReplicaWrite,
 ) -> (Self, Attempt?) {
-  let replica = write.replica()
-  let account = replica.account()
-  let document_id = replica.document_id()
-  match self.find(account, document_id) {
-    None => {
-      let (self, attempt) = self.attempt(write)
-      let lane : Lane = {
-        account,
-        document_id,
-        state: Persisting(attempt, None),
-      }
-      ({ ..self, lanes: self.lanes + [lane], }, Some(attempt))
+  let key = write.replica().identity()
+  let write = match self.lanes.get(key) {
+    Some(Persisting(active, waiting)) => {
+      let next = waiting.map_or(write, current => current.coalesce(write))
+      return (self.replace(key, Persisting(active, Some(next))), None)
     }
-    Some(index) =>
-      match self.lanes[index].state {
-        Persisting(active, waiting) => {
-          let waiting = match waiting {
-            Some(current) => current.coalesce(write)
-            None => write
-          }
-          (self.replace(index, Persisting(active, Some(waiting))), None)
-        }
-        Failed(_, retained, _) => {
-          let (self, attempt) = self.attempt(retained.coalesce(write))
-          (self.replace(index, Persisting(attempt, None)), Some(attempt))
-        }
-      }
+    // A late ordinary store cannot supersede a confirmed deletion.
+    Some(DeleteQueued(_, _) | Deleting(_, _, _)) => return (self, None)
+    Some(Failed(_, retained, _)) => retained.coalesce(write)
+    None => write
+  }
+  let (self, attempt) = self.start_write(key, write)
+  (self, Some(attempt))
+}
+
+///|
+/// A queued deletion can still absorb a receipt. Once its write has started,
+/// the resolved write must follow it in a separate transaction.
+pub fn State::submit_receipt(
+  self : Self,
+  base : @source_repository.DocumentReplica,
+  receipt : @source_repository.DeliveryReceipt,
+) -> (Self, Attempt?) raise @source_repository.ReceiptMismatch {
+  let key = base.identity()
+  let lane = match self.lanes.get(key) {
+    Some(DeleteQueued(active, deletion)) =>
+      DeleteQueued(active, deletion.with_receipt(receipt))
+    Some(Deleting(active, deletion, _)) => {
+      let resolved = deletion.with_receipt(receipt)
+      Deleting(active, resolved, Some(resolved.write))
+    }
+    _ => return self.submit(receipt.apply(base))
+  }
+  (self.replace(key, lane), None)
+}
+
+///|
+/// Documents owns failures until the first write carrying its deletion commits.
+/// A receipt queued behind that commit belongs to persistence again.
+pub fn State::submit_deletion(
+  self : Self,
+  deletion : @source_repository.LocalDeletion,
+) -> (Self, Attempt?) {
+  let key = deletion.write.replica().identity()
+  match self.lanes.get(key) {
+    Some(Persisting(active, _)) =>
+      (self.replace(key, DeleteQueued(active, deletion)), None)
+    Some(Deleting(_, _, _) | DeleteQueued(_, _)) =>
+      abort("deletion already pending")
+    Some(Failed(_, _, _)) | None => {
+      let (self, attempt) = self.start_deletion(key, deletion)
+      (self, Some(attempt))
+    }
+  }
+}
+
+///|
+pub(all) enum LaneStep {
+  Current
+  Wait
+  Retrying(State, Attempt)
+}
+
+///|
+/// Decide whether remote work can proceed from the same lookup that admits
+/// a local retry. Only a previously rendered control needs a Retry token.
+pub fn State::advance(
+  self : Self,
+  key : LaneKey,
+  retry_failed~ : Bool,
+) -> LaneStep {
+  match self.lanes.get(key) {
+    None => Current
+    Some(Failed(_, retained, _)) if retry_failed => {
+      let (state, attempt) = self.start_write(key, retained)
+      Retrying(state, attempt)
+    }
+    Some(_) => Wait
   }
 }
 
@@ -270,13 +275,12 @@ pub fn State::retry(
   self : Self,
   retry : Retry,
 ) -> (Self, Attempt) raise ExpiredRetry {
-  guard self.find(retry.account, retry.document_id) is Some(index) &&
-    self.lanes[index].state is Failed(failed_attempt, retained, _) &&
+  let key = (retry.account, retry.document_id)
+  guard self.lanes.get(key) is Some(Failed(failed_attempt, retained, _)) &&
     failed_attempt == retry.failed_attempt else {
     raise ExpiredRetry
   }
-  let (self, attempt) = self.attempt(retained)
-  (self.replace(index, Persisting(attempt, None)), attempt)
+  self.start_write(key, retained)
 }
 
 ///|
@@ -286,33 +290,46 @@ pub fn State::complete(
   result : Result[Unit, @source_repository.ReplicaFailure],
 ) -> (Self, Completion) raise StaleAttempt {
   let replica = attempt.write.replica()
-  guard self.find(replica.account(), replica.document_id()) is Some(index) &&
-    self.lanes[index].state is Persisting(active, waiting) &&
-    active == attempt else {
-    raise StaleAttempt
+  let key = replica.identity()
+  guard self.lanes.get(key) is Some(lane) else { raise StaleAttempt }
+  let active = match lane {
+    Persisting(active, _) | DeleteQueued(active, _) | Deleting(active, _, _) =>
+      active
+    Failed(_, _, _) => raise StaleAttempt
   }
-  match result {
-    Ok(_) =>
-      match waiting {
-        None => (self.remove(index), Current(active.write))
-        Some(write) => {
-          let (self, next) = self.attempt(write)
-          (
-            self.replace(index, Persisting(next, None)),
-            Superseded(active.write, next),
-          )
-        }
+  guard active == attempt else { raise StaleAttempt }
+  match (result, lane) {
+    (Ok(_), DeleteQueued(_, deletion)) => {
+      let (self, next) = self.start_deletion(
+        key,
+        deletion.after_commit(replica),
+      )
+      (self, Superseded(active.write, next))
+    }
+    (Ok(_), Persisting(_, waiting) | Deleting(_, _, waiting)) => {
+      guard waiting is Some(write) else {
+        return (self.remove(key), Current(active.write))
       }
-    Err(failure) => {
+      let (self, next) = self.start_write(key, write)
+      (self, Superseded(active.write, next))
+    }
+    (Err(failure), DeleteQueued(_, deletion) | Deleting(_, deletion, _)) => {
+      let state = match deletion.restore() {
+        Some(live) =>
+          self.replace(key, Failed(active.id, live.store(), failure))
+        None => self.remove(key)
+      }
+      (state, Failed(deletion.write, failure))
+    }
+    (Err(failure), Persisting(_, waiting)) => {
       if active.write is @source_repository.ReplicaWrite::PromoteSource(_) {
-        return (self.remove(index), Failed(active.write, failure))
+        return (self.remove(key), Failed(active.write, failure))
       }
-      let retained = match waiting {
-        Some(write) => active.write.coalesce(write)
-        None => active.write
-      }
+      let retained = waiting.map_or(active.write, write => {
+        active.write.coalesce(write)
+      })
       (
-        self.replace(index, Failed(active.id, retained, failure)),
+        self.replace(key, Failed(active.id, retained, failure)),
         Retryable(
           retained,
           {
@@ -324,6 +341,7 @@ pub fn State::complete(
         ),
       )
     }
+    (_, Failed(_, _, _)) => raise StaleAttempt
   }
 }
 

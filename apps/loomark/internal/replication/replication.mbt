@@ -71,46 +71,61 @@ pub fn State::with_protocol(self : Self, protocol : @sync.State) -> Self {
 }
 
 ///|
-pub fn State::editing_base(
+/// Only live stores can be replaced. Transfers and removals own their writes.
+fn State::editing_base(
   self : Self,
   durable : @source_repository.DocumentReplica,
-) -> @source_repository.DocumentReplica {
-  self.persistence.editing_base(durable)
+) -> @source_repository.DocumentReplica? {
+  match self.persistence.pending_write(durable.identity()) {
+    None => Some(durable)
+    Some(Store(candidate)) if candidate.document() is Some(_) =>
+      Some(candidate.editing_base(durable))
+    Some(_) => None
+  }
+}
+
+///|
+pub fn State::delete_local(
+  self : Self,
+  durable : @source_repository.DocumentReplica,
+  working : @source_repository.Document,
+) -> (Self, Effect?) {
+  guard self.editing_base(durable) is Some(base) else {
+    abort("deletion requires an editable replica")
+  }
+  let (protocol, deletion) = self.protocol.delete(base, working, durable~)
+  let (persistence, attempt) = self.persistence.submit_deletion(deletion)
+  ({ protocol, persistence, }, attempt.map(value => Effect::Persist(value)))
 }
 
 ///|
 /// Admit eligible local text before any retry can replay an obsolete candidate.
-/// Matching failed live Stores retain their protocol facts; returning to durable
-/// text replaces an obsolete Store through the ordinary persistence lane.
+/// Keep receipt and baseline facts when updating a failed live Store. A failed
+/// atomic transfer must still be retried by its owner.
 pub fn State::save_local(
   self : Self,
   durable : @source_repository.DocumentReplica,
   working : @source_repository.Document,
 ) -> (Self, Effect?) {
-  let text = working.text()
-  if self.persistence.failed_write(durable.account(), durable.document_id())
-    is Some(@source_repository.ReplicaWrite::Store(retained)) &&
-    retained.document() is Some(current) &&
-    durable.document() is Some(committed) {
-    if current.text() == text {
-      return self.retry_document(durable.account(), durable.document_id())
-    }
-    if committed.text() == text {
-      return self.submit(durable.rewrite())
-    }
-  }
-  let base = self.persistence.editing_base(durable)
+  guard self.editing_base(durable) is Some(base) else { return (self, None) }
   let (protocol, write) = self.protocol.save(base, working)
   let self = { ..self, protocol, }
   match write {
     Some(write) => self.submit(write)
-    None => (self, None)
+    None =>
+      match self.status(durable.account(), durable.document_id()) {
+        Retryable(_, _) => self.submit(base.store())
+        // Undo can release interrupted sync without changing durable text.
+        // Leave explicit retries and blocked deliveries alone.
+        Current if self.activity(durable) is Idle =>
+          self.settle_replica(durable)
+        _ => (self, None)
+      }
   }
 }
 
 ///|
-/// The newest Replica fact available to pure projections. Failed writes remain
-/// visible here even though new edits correctly branch from durable state.
+/// The newest Replica fact available to projections, including failed writes.
 pub fn State::head(
   self : Self,
   durable : @source_repository.DocumentReplica,
@@ -118,14 +133,6 @@ pub fn State::head(
   self.persistence
   .pending(durable.account(), durable.document_id())
   .unwrap_or(durable)
-}
-
-///|
-pub fn State::protocol_base(
-  self : Self,
-  durable : @source_repository.DocumentReplica,
-) -> @source_repository.DocumentReplica {
-  self.persistence.protocol_base(durable)
 }
 
 ///|
@@ -213,15 +220,10 @@ pub fn State::retry_document(
   account : @source_repository.AccountId,
   document_id : @source_repository.DocumentId,
 ) -> (Self, Effect?) {
-  match self.persistence.status(account, document_id) {
-    @replica_persistence.Status::Retryable(retry, _) => {
-      let result = Some(self.retry_save(retry)) catch { _ => None }
-      match result {
-        Some((self, effect)) => (self, Some(effect))
-        None => (self, None)
-      }
-    }
-    Current | Persisting => (self, None)
+  match self.persistence.advance((account, document_id), retry_failed=true) {
+    Retrying(persistence, attempt) =>
+      ({ ..self, persistence, }, Some(Persist(attempt)))
+    Current | Wait => (self, None)
   }
 }
 
@@ -232,25 +234,14 @@ pub fn State::complete(
   result : Result[Unit, @source_repository.ReplicaFailure],
 ) -> (Self, @replica_persistence.Completion) raise @replica_persistence.StaleAttempt {
   let (persistence, completion) = self.persistence.complete(attempt, result)
-  ({ ..self, persistence, }, completion)
-}
-
-///|
-/// Admit an accepted delivery receipt against the newest causal Replica head.
-/// A resulting write enters its persistence lane; work errors stay with the caller.
-pub fn State::acknowledge_delivery(
-  self : Self,
-  durable : @source_repository.DocumentReplica,
-  attempt : @sync.DeliveryAttempt,
-  revision : @source_repository.SavedRevision,
-) -> (Self, Effect?) raise @sync.WorkError {
-  let base = self.persistence.protocol_base(durable)
-  let (protocol, write) = self.protocol.acknowledged(base, attempt, revision)
-  let self = { ..self, protocol, }
-  match write {
-    Some(write) => self.submit(write)
-    None => (self, None)
+  let protocol = match completion {
+    Current(Remove(replica) | Fork(replica, _)) =>
+      self.protocol.forget_replica(replica.identity())
+    Current(Store(replica)) if replica.is_deleted() =>
+      self.protocol.forget_replica(replica.identity())
+    _ => self.protocol
   }
+  ({ protocol, persistence, }, completion)
 }
 
 ///|
@@ -266,33 +257,36 @@ pub fn State::finish_delivery(
   guard saved.replica(attempt.account(), attempt.document_id()) is Some(durable) else {
     raise @sync.WorkError::StaleWork
   }
-  match result {
+  let base = self.head(durable)
+  let (protocol, receipt) = match result {
     Acknowledged(revision) =>
-      self.acknowledge_delivery(durable, attempt, revision)
+      self.protocol.acknowledged(base, attempt, revision)
     RevisionConflict => {
-      let base = self.persistence.protocol_base(durable)
       let protocol = self.protocol.revision_conflict(base, attempt)
-      { ..self, protocol, }.settle_replica(durable)
+      return { ..self, protocol, }.settle_replica(durable)
     }
-    DocumentTooLarge | OperationRejected => {
-      let base = self.persistence.protocol_base(durable)
-      let (protocol, write) = match result {
-        DocumentTooLarge => self.protocol.delivery_too_large(base, attempt)
-        OperationRejected => self.protocol.operation_rejected(base, attempt)
-        _ => abort("definitive rejection")
-      }
-      let self = { ..self, protocol, }
-      match write {
-        Some(write) => self.submit(write)
-        None => (self, None)
-      }
-    }
-    AccountChanged | Unavailable => {
-      let base = self.persistence.protocol_base(durable)
+    // A DELETE carries no document text. Retiring its ID on an unexpected
+    // size error would immediately schedule the same deletion again.
+    DocumentTooLarge if base.directive() is Send(operation) &&
+      operation.content() is Delete => {
       let protocol = self.protocol.delivery_failed(base, attempt)
-      ({ ..self, protocol, }, None)
+      return ({ ..self, protocol, }, None)
+    }
+    DocumentTooLarge | OperationRejected =>
+      self.protocol.operation_rejected(
+        base,
+        attempt,
+        too_large=result is DocumentTooLarge,
+      )
+    AccountChanged | Unavailable => {
+      let protocol = self.protocol.delivery_failed(base, attempt)
+      return ({ ..self, protocol, }, None)
     }
   }
+  let (persistence, attempt) = self.persistence.submit_receipt(base, receipt) catch {
+    _ => raise @sync.WorkError::StaleWork
+  }
+  ({ protocol, persistence, }, attempt.map(value => Effect::Persist(value)))
 }
 
 ///|
@@ -305,23 +299,36 @@ pub fn State::receive_remote(
   attempt : @sync.ReadAttempt,
   remote : @source_repository.RemoteDocument,
 ) -> (Self, Effect?) raise @sync.WorkError {
-  let base = self.persistence.protocol_base(durable)
+  let base = self.head(durable)
   let (protocol, write) = self.protocol.received(base, attempt, remote)
   let self = { ..self, protocol, }
   match write {
     Some(write) => self.submit(write)
+    None if protocol.activity(base) is Retryable(_) => (self, None)
     None => self.settle_replica(durable)
   }
 }
 
 ///|
-fn State::advance_selection(
+fn State::advance(
   self : Self,
+  key : (@source_repository.AccountId, @source_repository.DocumentId),
   replica : @source_repository.DocumentReplica?,
+  retry_failed~ : Bool,
 ) -> (Self, Effect?) {
+  match self.persistence.advance(key, retry_failed~) {
+    Current => ()
+    Wait => return (self, None)
+    Retrying(persistence, attempt) =>
+      return ({ ..self, persistence, }, Some(Persist(attempt)))
+  }
   let (protocol, step) = self.protocol.advance_selection(replica)
   let self = { ..self, protocol, }
   match step {
+    Wait if replica is Some(replica) => {
+      let (protocol, action) = protocol.advance(replica)
+      ({ ..self, protocol, }, action.map(value => Effect::Network(value)))
+    }
     @sync.SelectionStep::Wait => (self, None)
     Fetch(attempt) =>
       (self, Some(Effect::Network(@sync.Action::OpenRemote(attempt))))
@@ -336,33 +343,18 @@ pub fn State::select(
   self : Self,
   saved : @source_repository.SavedDocuments,
   document_id : @source_repository.DocumentId,
-) -> (Self, Array[Effect]) {
+) -> (Self, Effect?) {
   guard self.protocol.remote_entry(document_id)
     is Some(@source_repository.RemoteEntry::Present(_, _, _, _)) &&
     self.protocol.session() is @sync.Session::Current(account, _) else {
-    return (self, [])
+    return (self, None)
   }
   let protocol = self.protocol.select(document_id)
-  let self = { ..self, protocol, }
-  match self.persistence.status(account, document_id) {
-    @replica_persistence.Status::Current => {
-      let replica = saved.replica(account, document_id)
-      let (self, selection) = self.advance_selection(replica)
-      let (self, sync) = match replica {
-        Some(replica) => self.settle_replica(replica)
-        None => (self, None)
-      }
-      let effects = [selection, sync].filter_map(effect => effect)
-      (self, effects)
-    }
-    Persisting => (self, [])
-    Retryable(retry, _) => {
-      let (self, effect) = self.retry_save(retry) catch {
-        _ => (self, abort("projected retry must remain current"))
-      }
-      (self, [effect])
-    }
-  }
+  { ..self, protocol, }.advance(
+    (account, document_id),
+    saved.replica(account, document_id),
+    retry_failed=true,
+  )
 }
 
 ///|
@@ -395,7 +387,8 @@ pub fn State::take_selection(
   self : Self,
   saved : @source_repository.SavedDocuments,
 ) -> (Self, SelectedReplica?, Effect?) {
-  guard self.protocol.ready_selection() is Some((intent, account, document_id)) &&
+  guard self.protocol.ready_selection()
+    is Some({ intent, account, document_id, }) &&
     self.protocol.session() is @sync.Session::Current(current, _) &&
     current == account &&
     self.persistence.status(account, document_id)
@@ -425,71 +418,41 @@ pub fn State::settle_replica(
   self : Self,
   replica : @source_repository.DocumentReplica,
 ) -> (Self, Effect?) {
-  let account = replica.account()
   guard self.protocol.session() is @sync.Session::Current(current, _) &&
-    current == account &&
-    self.persistence.status(account, replica.document_id())
-    is @replica_persistence.Status::Current else {
+    current == replica.account() else {
     return (self, None)
   }
-  let (self, selection) = self.advance_selection(Some(replica))
-  guard selection is None else { return (self, selection) }
-  let (protocol, action) = self.protocol.advance(replica)
-  ({ ..self, protocol, }, action.map(value => Effect::Network(value)))
+  self.advance(replica.identity(), Some(replica), retry_failed=false)
 }
 
 ///|
-/// Resume durable failures first, then start remote work only for lanes that
-/// are already current. This is the single account-recovery ordering rule.
-pub fn State::resume_account(
-  self : Self,
-  saved : @source_repository.SavedDocuments,
-  account : @source_repository.AccountId,
-) -> (Self, Array[Effect]) {
-  saved
-  .replicas_for(account)
-  .fold(init=(self, []), (state, replica) => {
-    let (replication, effects) = state
-    let (replication, effects) = match
-      replication.status(account, replica.document_id()) {
-      @replica_persistence.Status::Retryable(retry, _) => {
-        let (replication, effect) = replication.retry_save(retry) catch {
-          _ => (replication, abort("projected retry must remain current"))
-        }
-        (replication, effects + [effect])
-      }
-      Current | Persisting => (replication, effects)
-    }
-    let (replication, effect) = replication.settle_replica(replica)
-    (
-      replication,
-      match effect {
-        Some(effect) => effects + [effect]
-        None => effects
-      },
-    )
-  })
-}
-
-///|
+/// Account recovery retries failed writes. Discovery only advances current lanes.
 pub fn State::settle_account(
   self : Self,
   saved : @source_repository.SavedDocuments,
   account : @source_repository.AccountId,
+  retry_failed~ : Bool,
 ) -> (Self, Array[Effect]) {
+  guard self.protocol.session() is @sync.Session::Current(current, _) &&
+    current == account else {
+    return (self, [])
+  }
+  let mut state = self
+  let effects = []
   saved
   .replicas_for(account)
-  .fold(init=(self, []), (state, replica) => {
-    let (replication, effects) = state
-    let (replication, effect) = replication.settle_replica(replica)
-    (
-      replication,
-      match effect {
-        Some(effect) => effects + [effect]
-        None => effects
-      },
+  .each((_, replica) => {
+    let (next, effect) = state.advance(
+      replica.identity(),
+      Some(replica),
+      retry_failed~,
     )
+    state = next
+    if effect is Some(effect) {
+      effects.push(effect)
+    }
   })
+  (state, effects)
 }
 
 ///|

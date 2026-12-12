@@ -160,11 +160,7 @@ priv struct EditingDocument {
 /// The active document's text as Recent documents last settled it, which
 /// lags typing by a short pause.
 fn EditingDocument::settled_text(self : Self) -> String? {
-  self.documents
-  .recent()
-  .iter()
-  .find_first(listed => listed.key == self.activation.key)
-  .map(listed => listed.source)
+  self.documents.settled_text(self.activation.key)
 }
 
 ///|

@@ -118,10 +118,7 @@ pub fn measure_caret(
   let position = measured.source.position(offset)
   let line = mirror.line_rect(position.line)
   let (edge, top, height) = match
-    @text_lines.caret_glyph(
-      measured.source.lines()[position.line],
-      position.column,
-    ) {
+    @text_lines.caret_glyph(measured.source[position.line], position.column) {
     EmptyLine => (line.get_left(), line.get_top(), line.get_height())
     Before(start~, end~) => {
       guard mirror.glyph_rects(position.line, start, end) is [glyph, ..] else {

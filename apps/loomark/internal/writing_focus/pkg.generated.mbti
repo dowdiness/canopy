@@ -124,7 +124,7 @@ pub struct WritingGroups {
   // private fields
 }
 pub fn WritingGroups::WritingGroups(@text_lines.TextLines) -> Self
-pub fn WritingGroups::focus_lines(Self, Int32, Int32) -> LineRange raise @text_lines.InvalidSelection
+pub fn WritingGroups::focus_lines(Self, start~ : Int32, end~ : Int32) -> LineRange raise @text_lines.InvalidSelection
 pub fn WritingGroups::focus_range(Self, LineRange, top~ : Double, bottom~ : Double) -> Range raise InvalidRange
 
 pub(all) enum WritingIntent {

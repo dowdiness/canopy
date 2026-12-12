@@ -34,6 +34,13 @@ pub fn TextLines::lines(self : TextLines) -> ArrayView[String] {
 }
 
 ///|
+/// Index by zero-based line number, not UTF-16 offset.
+#alias("_[_]")
+pub fn TextLines::at(self : Self, line : Int32) -> String {
+  self.lines[line]
+}
+
+///|
 fn TextLines::line_at(self : TextLines, offset : Int32) -> Int32 {
   match self.starts.binary_search(offset) {
     Ok(index) => index
@@ -75,8 +82,8 @@ pub suberror InvalidSelection {
 /// Parse both endpoints together. Resolved lines never repeat offset checks.
 pub fn TextLines::selected_lines(
   self : TextLines,
-  start : Int32,
-  end : Int32,
+  start~ : Int32,
+  end~ : Int32,
 ) -> SelectedLines raise InvalidSelection {
   guard 0 <= start && start <= end && end <= self.text.length() else {
     raise OutsideText(start~, end~, length=self.text.length())

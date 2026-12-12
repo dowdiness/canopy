@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/immut/sorted_map",
   "dowdiness/loomark/internal/browser",
   "dowdiness/loomark/internal/document_lead",
   "moonbit-community/rabbita/cmd",

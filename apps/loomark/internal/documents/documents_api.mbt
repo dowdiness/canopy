@@ -6,13 +6,13 @@ fn transition(model : Model, effects : ReadOnlyArray[Action]) -> Transition {
 ///|
 fn applied_record(
   model : Model,
-  key : Key,
+  index : Int32,
   record : Record,
   effects : ReadOnlyArray[Action],
 ) -> Update {
   Applied(
     transition(
-      { ..model, records: replace_record(model.records, key, _ => record), },
+      { ..model, records: replace_at(model.records, index, record), },
       effects,
     ),
   )
@@ -46,16 +46,17 @@ pub fn Model::edit(
   text : String,
   changed_at : @source_repository.ChangeTime,
 ) -> Edit raise EditError {
-  guard find_record(self.records, key) is Some(record) else {
+  guard record_index(self.records, key) is Some(index) else {
     raise DocumentMissing(key)
   }
+  let record = self.records[index]
   guard record.delete_status() != DeletePending else {
     raise PendingDeletion(key)
   }
   if record.document.text() == text {
     return SameText
   }
-  let (model, effects) = apply_text(self, record, text, changed_at)
+  let (model, effects) = apply_text(self, index, text, changed_at)
   Changed(transition(model, effects))
 }
 
@@ -86,7 +87,7 @@ pub fn Model::update(self : Self, message : Msg) -> Update raise UpdateError {
       )
     }
     CompositionStarted(key) => {
-      guard find_record(self.records, key) is Some(record) &&
+      guard locate_record(self.records, key) is Some((index, record)) &&
         record.delete_status() != DeletePending else {
         return Superseded
       }
@@ -95,10 +96,10 @@ pub fn Model::update(self : Self, message : Msg) -> Update raise UpdateError {
         Idle => ComposingIdle
         ComposingIdle | ComposingWaiting(_) | ComposingReady => return Unchanged
       }
-      applied_record(self, key, { ..record, edit, }, [])
+      applied_record(self, index, { ..record, edit, }, [])
     }
     CompositionEnded(key) => {
-      guard find_record(self.records, key) is Some(record) else {
+      guard locate_record(self.records, key) is Some((index, record)) else {
         return Superseded
       }
       let (record, effects) = match record.edit {
@@ -109,10 +110,10 @@ pub fn Model::update(self : Self, message : Msg) -> Update raise UpdateError {
           finish_composition(self.saved, { ..record, edit: Waiting(revision), })
         Idle | Waiting(_) => return Unchanged
       }
-      applied_record(self, key, record, effects)
+      applied_record(self, index, record, effects)
     }
     RetrySave(key) => {
-      guard find_record(self.records, key) is Some(record) else {
+      guard locate_record(self.records, key) is Some((index, record)) else {
         raise DocumentMissing(key)
       }
       guard record.delete_status() != DeletePending else {
@@ -121,10 +122,10 @@ pub fn Model::update(self : Self, message : Msg) -> Update raise UpdateError {
       guard record.save_failure() is Some(_) else { return Unchanged }
       guard !is_composing(record.edit) else { raise CompositionInProgress(key) }
       let (model, record, effects) = request_save(self, record)
-      applied_record(model, key, record, effects)
+      applied_record(model, index, record, effects)
     }
     VisibilityFlush(key) => {
-      guard find_record(self.records, key) is Some(record) &&
+      guard locate_record(self.records, key) is Some((index, record)) &&
         record.delete_status() != DeletePending else {
         return Superseded
       }
@@ -133,7 +134,7 @@ pub fn Model::update(self : Self, message : Msg) -> Update raise UpdateError {
       if flushed == record && effects.is_empty() {
         return Unchanged
       }
-      applied_record(self, key, flushed, effects)
+      applied_record(self, index, flushed, effects)
     }
     VisibilityFlushAll => {
       let effects : Array[Action] = []
@@ -154,7 +155,7 @@ pub fn Model::update(self : Self, message : Msg) -> Update raise UpdateError {
       )
     }
     ApplyPendingEdit(key, revision) => {
-      guard find_record(self.records, key) is Some(record) &&
+      guard locate_record(self.records, key) is Some((index, record)) &&
         record.delete_status() != DeletePending else {
         return Superseded
       }
@@ -165,10 +166,10 @@ pub fn Model::update(self : Self, message : Msg) -> Update raise UpdateError {
           ({ ..record, edit: ComposingReady, }, [])
         _ => return Superseded
       }
-      applied_record(self, key, record, effects)
+      applied_record(self, index, record, effects)
     }
     DismissDeleteFailure(key) => {
-      guard find_record(self.records, key) is Some(record) else {
+      guard locate_record(self.records, key) is Some((index, record)) else {
         raise DocumentMissing(key)
       }
       guard record.persistence is Source(origin, Writable(save, Some(_))) else {
@@ -176,7 +177,7 @@ pub fn Model::update(self : Self, message : Msg) -> Update raise UpdateError {
       }
       applied_record(
         self,
-        key,
+        index,
         { ..record, persistence: Source(origin, Writable(save, None)), },
         [],
       )
@@ -200,10 +201,11 @@ pub fn Model::update(self : Self, message : Msg) -> Update raise UpdateError {
         return Superseded
       }
       let (record, effects) = mark_eligible(self.saved, record, window)
-      applied_record(self, record.key(), record, effects)
+      applied_record(self, index, record, effects)
     }
-    Saved(operation, document) => save_succeeded(self, operation, document)
-    SaveFailed(operation, failure) => save_failed(self, operation, failure)
+    Saved(operation, document) => complete_save(self, operation, Ok(document))
+    SaveFailed(operation, failure) =>
+      complete_save(self, operation, Err(failure))
     Deleted(operation, document_id) =>
       delete_succeeded(self, operation, document_id)
     DeleteFailed(operation, failure) => delete_failed(self, operation, failure)

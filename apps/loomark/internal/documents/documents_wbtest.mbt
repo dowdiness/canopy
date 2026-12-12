@@ -172,7 +172,10 @@ test "replica completion distinguishes current, superseded, and deletion failure
   }
   let (lane, active) = @replica_persistence.State().submit(write)
   guard active is Some(active) else { fail("active write") }
-  let (lane, next) = lane.submit(replica.rewrite())
+  guard test_edit(replica, "queued edit") is Persist(queued) else {
+    fail("edit")
+  }
+  let (lane, next) = lane.submit(queued)
   guard next is None else { fail("newer write must wait") }
   let (_, completion) = lane.complete(active, Ok(()))
   guard Msg::from_replica_completion(write, completion, Some(mounted))
@@ -188,12 +191,8 @@ test "replica completion distinguishes current, superseded, and deletion failure
     is Some(ReplicaDeletionFailed(_, StorageUnavailable)) else {
     fail("deletion failure must be shown")
   }
-  guard Msg::from_replica_completion(
-      write,
-      @replica_persistence.Completion::Failed(write, StorageUnavailable),
-      Some(mounted),
-    )
-    is None else {
+  let (_, failure) = lane.complete(active, Err(StorageUnavailable))
+  guard Msg::from_replica_completion(write, failure, Some(mounted)) is None else {
     fail("ordinary write failure stays with the persistence lane")
   }
 }

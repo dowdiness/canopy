@@ -23,67 +23,24 @@ test "derive_name uses the first parser-recognized readable line" {
       ("#   \n", ""),
     ] {
     let (source, expected) = fixture
-    assert_eq(derive_name(source).text(), expected)
+    assert_eq(derive_name(source), expected)
   }
 }
 
 ///|
 test "malformed and recovered sources remain total" {
-  assert_eq(derive_name("# [unterminated\n").text(), "[unterminated")
+  assert_eq(derive_name("# [unterminated\n"), "[unterminated")
 }
 
 ///|
-test "DerivedName equality ignores its reuse certificate" {
-  assert_eq(derive_name("# Stable"), derive_name("# Stable\n"))
+test "references and continued paragraphs" {
+  assert_eq(derive_name("# [Name]\n"), "[Name]")
+  assert_eq(derive_name("# [Name]\n\n[Name]: /destination\n"), "Name")
+  assert_eq(derive_name("*Name\ncontinued*\n"), "Name")
 }
 
 ///|
-test "derived name updates through its certified prefix" {
-  let stable = derive_name("# Stable\n\nOld body\n")
-  assert_eq(stable.text(), "Stable")
-  assert_eq(stable.update("# Stable\n\nNew body\n"), stable)
-  assert_eq(
-    derive_name("# Stable\r\nOld body\r\n")
-    .update("# Stable\r\nNew body\r\n")
-    .text(),
-    "Stable",
-  )
-  assert_eq(
-    derive_name("- item\n  # Listed\n").update("- item\n  # Changed\n").text(),
-    "item",
-  )
-  assert_eq(
-    derive_name("# Stable\n\nOld body\n")
-    .update("# Changed\n\nNew body\n")
-    .text(),
-    "Changed",
-  )
-  assert_eq(
-    derive_name("# )bad\n\nOld body\n").update("# )bad\n\nNew body\n").text(),
-    ")bad",
-  )
-}
-
-///|
-test "reference definitions invalidate reusable prefixes" {
-  assert_eq(
-    derive_name("[Name]\n").update("[Name]\n\n[Name]: /destination\n").text(),
-    "Name",
-  )
-  assert_eq(
-    derive_name("# [Name]\n")
-    .update("# [Name]\n\n[Name]: /destination\n")
-    .text(),
-    "Name",
-  )
-}
-
-///|
-test "uncertified and empty names reparse on update" {
-  assert_eq(
-    derive_name("# )bad\n\nOld body\n").update("# )bad\n\nOld body\n").text(),
-    ")bad",
-  )
-  assert_eq(derive_name("\n").update("\n# Later\n").text(), "Later")
-  assert_eq(derive_name("plain").update("plain\n").text(), "plain")
+test "bench: derive name for large document" (b : @bench.T) {
+  let source = "# Stable\n" + String::make(256 * 1024, 'x')
+  b.bench(fn() { b.keep(derive_name(source)) })
 }

@@ -182,12 +182,25 @@ test "local and remote documents share one Change time order" {
     )
   }
 
+  let other = @source_repository.AccountId::parse("other") catch {
+    _ => abort("account")
+  }
+  let snapshot = saved
+    .apply_replica(
+      @source_repository.DocumentReplica(other, at("middle remote", 20)),
+    )
+    .apply_replica(@source_repository.DocumentReplica(account, at("known", 50)))
   let remote_seeds = remote_document_seeds(
-    {
-      account: Some(account),
-      entries: [remote("middle remote", 20.0), remote("newest remote", 40.0)],
-    },
-    { keys: [], can_activate: true, },
+    Some({
+      account,
+      entries: [
+        remote("middle remote", 20.0),
+        remote("newest remote", 40.0),
+        remote("known", 50.0),
+      ],
+      replicas: snapshot.replicas_for(account),
+      can_activate: true,
+    }),
   )
   let seeds = recent_document_seeds(
     { ..test_editing(), documents: @documents.Model(saved), },
@@ -196,4 +209,84 @@ test "local and remote documents share one Change time order" {
   assert_eq(seeds.map(seed => seed.source()), [
     "newest remote", "newer local", "middle remote", "older local",
   ])
+}
+
+///|
+test "URL membership matches the index for remote, hidden and deleting replicas" {
+  let account = @source_repository.AccountId::parse("owner")
+  let other = @source_repository.AccountId::parse("other")
+  let id = document_id("one")
+  let revision = @source_repository.SavedRevision::parse(1)
+  let entry = @source_repository.RemoteEntry::Present(
+    id,
+    revision,
+    "remote",
+    test_change_time(1),
+  )
+  let sync = discovered_sync(account, entry)
+  let saved = test_synced_snapshot(account)
+  let deleting = saved.apply_replica_write(
+    saved.replica(account, id).unwrap().request_deletion(),
+  )
+  let live = @documents.Model(saved).project_account(account)
+  let key = @documents.Key::replica(account, id)
+  let pending = expect_document_delete(live, key).model
+  for
+    (documents, expected) in [
+      (@documents.Model(test_synced_snapshot(other)), true),
+      (live, true),
+      (pending, true),
+      (live.hide_accounts(), false),
+      (@documents.Model(deleting).project_account(account), false),
+    ] {
+    let editing = { ..test_editing(), documents, }
+    let model = test_model(Editing(editing), sync)
+    let rows = listed_documents(model, editing).filter(row => {
+      row.1.docid() == key
+    })
+    assert_eq(rows.length(), if expected { 1 } else { 0 })
+    assert_eq(is_listed(model, editing, key), expected)
+    assert_false(is_listed(model, editing, @documents.Key::replica(other, id)))
+  }
+}
+
+///|
+test "recent rows agree with activation and settled text during edits and deletion" {
+  let editing = test_editing()
+  let one = source_key("one")
+  let pending = expect_document_delete(editing.documents, source_key("two"))
+  guard pending.effects is [DeleteSource(op)] else { fail("deletion") }
+  let failed = expect_document_update(
+      pending.model,
+      DeleteFailed(op, WriteFailed),
+    ).model
+  let composing = expect_document_update(
+      editing.documents,
+      CompositionStarted(one),
+    ).model
+  let changed = expect_document_edit(editing.documents, one, "new").model
+  let created = editing.documents.create(
+      document_id("new"),
+      test_change_time(1.0),
+    ).model
+  for
+    documents in [
+      editing.documents,
+      pending.model,
+      failed,
+      composing,
+      changed,
+      created,
+    ] {
+    let current = { ..editing, documents, }
+    for row in recent_document_seeds(current, []).to_array() {
+      let key = row.docid()
+      assert_eq(
+        row.selection() is Selectable,
+        current.selectable_activation(key) is Some(_),
+      )
+      assert_eq(documents.settled_text(key), Some(row.source()))
+    }
+    assert_eq(documents.settled_text(source_key("new")), None)
+  }
 }

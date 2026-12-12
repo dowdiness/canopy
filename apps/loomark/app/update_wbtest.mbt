@@ -33,15 +33,6 @@ fn expect_document_delete(
 }
 
 ///|
-fn Page::documents_state(self : Self) -> @documents.Model? {
-  match self {
-    Editing(editing) => Some(editing.documents)
-    OpeningNew(preparing, _) => Some(preparing.documents)
-    Loading(_, _) | Recovery(_, _) => None
-  }
-}
-
-///|
 fn document_id(value : String) -> @source_repository.DocumentId {
   let mut hash = 0
   for byte in value {
@@ -159,15 +150,11 @@ fn begin_replica(
 ) -> (Model, @replica_persistence.Attempt) {
   let saved = model.page.saved_documents().unwrap()
   let durable = saved.replica(account, document.id()).unwrap()
-  let base = model.replication.editing_base(durable)
-  let (sync, write) = model.sync().save(base, document)
-  let (persistence, attempt) = model.replication
-    .persistence()
-    .submit(write.unwrap())
-  (
-    { ..model, replication: @replication.State(protocol=sync, persistence~), },
-    attempt.unwrap(),
-  )
+  guard model.replication.save_local(durable, document)
+    is (replication, Some(Persist(attempt))) else {
+    abort("expected a local write")
+  }
+  ({ ..model, replication, }, attempt)
 }
 
 ///|
@@ -369,9 +356,10 @@ test "delivery receipt enters the replica writer before becoming durable" {
   let revision = @source_repository.SavedRevision::parse(1.0) catch {
     _ => abort("valid revision")
   }
-  let (expected, write) = sync.acknowledged(replica, delivery, revision)
-  let write = write.unwrap()
-  let (_, attempt) = @replica_persistence.State().submit(write)
+  let (expected, receipt) = sync.acknowledged(replica, delivery, revision)
+  let (_, attempt) = @replica_persistence.State().submit_receipt(
+    replica, receipt,
+  )
   let attempt = attempt.unwrap()
   let (acknowledging, _) = test_root_update(
     test_model(page, sync),
@@ -510,9 +498,10 @@ test "account resolution retries a failed receipt replica" {
   let revision = @source_repository.SavedRevision::parse(1.0) catch {
     _ => abort("valid revision")
   }
-  let (_, write) = sync.acknowledged(replica, delivery, revision)
-  let write = write.unwrap()
-  let (_, attempt) = @replica_persistence.State().submit(write)
+  let (_, receipt) = sync.acknowledged(replica, delivery, revision)
+  let (_, attempt) = @replica_persistence.State().submit_receipt(
+    replica, receipt,
+  )
   let (persisting, _) = test_root_update(
     test_model(page, sync),
     Sync(
@@ -562,9 +551,8 @@ test "account retry keeps an Undo made while replica storage is in flight" {
     _ => abort("valid revision")
   }
   let (sync, acknowledgment) = sync.acknowledged(replica, delivery, revision)
-  let acknowledgment = acknowledgment.unwrap()
-  let (persistence, acknowledgment_attempt) = @replica_persistence.State().submit(
-    acknowledgment,
+  let (persistence, acknowledgment_attempt) = @replica_persistence.State().submit_receipt(
+    replica, acknowledgment,
   )
   let acknowledgment_attempt = acknowledgment_attempt.unwrap()
   let model = {
@@ -1060,7 +1048,6 @@ test "revision conflict waits for recovery identity before atomic persistence" {
   let (expected, write) = awaiting_recovery.recover(
     diverged, recovery, recovery_id,
   )
-  let write = write.unwrap()
   guard write is @source_repository.Fork(_, recovery_document) else {
     fail("atomic recovery")
   }
@@ -1121,6 +1108,90 @@ test "revision conflict waits for recovery identity before atomic persistence" {
     editing.documents.text(@documents.Key::replica(account, document_id("one"))),
     Some("remote"),
   )
+}
+
+///|
+test "recovery preserves the last change time when edits return to in-flight text" {
+  let account = @source_repository.AccountId::parse("account")
+  let key = @documents.Key::replica(account, document_id("one"))
+  let base = @source_repository.DocumentReplica::receive(
+    account,
+    documents_test_document("one", "base"),
+    @source_repository.SavedRevision::parse(1),
+  )
+  let remote = @source_repository.RemoteDocument::Present(
+    @source_repository.SavedRevision::parse(2),
+    @source_repository.Content("remote", test_change_time(0)),
+  )
+  guard replica_edit(base, "local").reconcile(remote) is Persist(divergence) else {
+    fail("divergence")
+  }
+  let durable = divergence.replica()
+  let saved = @source_repository.SavedDocuments::from_documents([])
+    .unwrap()
+    .apply_replica(durable)
+  guard current_sync(account).advance(durable)
+    is (sync, Some(CreateRecovery(recovery))) else {
+    fail("recovery")
+  }
+  let model = test_model(
+    Editing({
+      ..test_editing(),
+      activation: { key, generation: 0, },
+      documents: @documents.Model(saved).project_account(account),
+    }),
+    sync,
+  )
+  fn type_text(model : Model, text : String, at : Double) -> Model {
+    test_root_update(
+      model,
+      TextChanged(
+        0,
+        @text_change.TextChange::ReplaceAll(text),
+        test_change_time(at),
+      ),
+    ).0
+  }
+  let (saving, edit) = make_replica_eligible(type_text(model, "new", 1), key)
+  let (_, active) = begin_replica(model, account, edit.document())
+  // The second quiet window closes on the same text as the first write.
+  let (latest, _) = make_replica_eligible(
+    type_text(type_text(saving, "other", 2), "new", 3),
+    key,
+  )
+  let recovery_id = document_id("recovery")
+  let (forking, _) = test_root_update(
+    latest,
+    Sync(RecoveryCreated(recovery, Created(recovery_id, test_change_time(4)))),
+  )
+  guard forking.replication.persistence().complete(active, Ok(()))
+    is (_, Superseded(_, fork)) else {
+    fail("fork queued behind edit")
+  }
+  guard fork.write() is Fork(_, snapshot) else { fail("atomic fork") }
+  assert_eq(snapshot.text(), "new")
+  assert_eq(snapshot.changed_at(), test_change_time(3))
+  let (advanced, _) = test_root_update(
+    forking,
+    Sync(ReplicaWriteCompleted(active, Ok(()))),
+  )
+  let recovered = @documents.Key::source(recovery_id)
+  guard advanced.page is Editing(editing) else { fail("editor") }
+  let transition = expect_document_update(
+    editing.documents,
+    ReplicaSettled(fork.write(), Some(recovered)),
+  )
+  assert_true(transition.effects.is_empty())
+  let (done, _) = test_root_update(
+    advanced,
+    Sync(ReplicaWriteCompleted(fork, Ok(()))),
+  )
+  let reopened = @documents.Model(done.page.saved_documents().unwrap())
+  assert_eq(
+    reopened.document(recovered).unwrap().changed_at(),
+    test_change_time(3),
+  )
+  assert_eq(reopened.text(recovered), Some("new"))
 }
 
 ///|
@@ -1513,7 +1584,7 @@ fn select_remote(
   guard key is @documents.Key::Replica(_, _) else { abort("remote key") }
   let saved = model.page.saved_documents().unwrap()
   guard model.replication.select(saved, entry.document_id())
-    is (expected, [@replication.Network(@sync.OpenRemote(attempt))]) else {
+    is (expected, Some(@replication.Network(@sync.OpenRemote(attempt)))) else {
     abort("expected remote open")
   }
   let (selected, _) = test_root_update(model, DocumentSelected(key))
@@ -1577,7 +1648,7 @@ test "Example selection supersedes a pending remote open" {
     fetching,
     ExampleSelected(editing.activation, example_text),
   )
-  assert_eq(creating.sync().selection(), None)
+  assert_false(creating.sync().has_selection())
   guard creating.page is Editing(creating_editor) &&
     creating_editor.creation is Some(creation) else {
     fail("example creation must own its request")
@@ -1690,7 +1761,7 @@ test "remote selection persists its received replica before activation" {
   )
   let saved = initial.page.saved_documents().unwrap()
   guard initial.replication.select(saved, entry.document_id())
-    is (expected, [@replication.Network(@sync.OpenRemote(open))]) else {
+    is (expected, Some(@replication.Network(@sync.OpenRemote(open)))) else {
     fail("open")
   }
   let (fetching, _) = test_root_update(initial, DocumentSelected(key))
@@ -1753,12 +1824,12 @@ test "remote tombstone persists without activating its Replica" {
     discovered_sync(account, entry),
   )
   guard initial.replication.select(saved, entry.document_id())
-    is (replication, [@replication.Network(@sync.GetRemote(read))]) else {
+    is (replication, Some(@replication.Network(@sync.GetRemote(read)))) else {
     fail("refresh")
   }
   let fetching = { ..initial, replication, }
   let tombstone = @source_repository.RemoteDocument::Deleted(second)
-  let base = fetching.replication.protocol_base(replica)
+  let base = fetching.replication.head(replica)
   let (sync, write) = fetching.sync().received(base, read, tombstone) catch {
       _ => abort("remote tombstone rejected")
     }
@@ -1771,7 +1842,7 @@ test "remote tombstone persists without activating its Replica" {
     Sync(RemoteCompleted(read, @document_http.RemoteResult::Found(tombstone))),
   )
   assert_eq(storing.replication, expected)
-  assert_eq(storing.sync().selection(), None)
+  assert_false(storing.sync().has_selection())
   guard storing.page is Editing(editing) else { fail("editing") }
   assert_true(editing.activation.key == source_key("one"))
 
@@ -1898,7 +1969,7 @@ test "selection waits for a catalog revision discovered during persistence" {
   assert_true(
     stored_first.replication.activity(durable) is @sync.Activity::Working,
   )
-  assert_true(stored_first.sync().selection() is Some(_))
+  assert_true(stored_first.sync().has_selection())
 }
 
 ///|
@@ -1976,7 +2047,7 @@ test "an unopened available Replica opens without reloading" {
   let available = discover_entry(available, account, second_entry)
   let saved = available.page.saved_documents().unwrap()
   guard available.replication.select(saved, second_entry.document_id())
-    is (expected, [@replication.Persist(open_attempt)]) else {
+    is (expected, Some(@replication.Persist(open_attempt))) else {
     fail("open retained revision")
   }
   let (storing, _) = test_root_update(available, DocumentSelected(key))
@@ -1985,7 +2056,7 @@ test "an unopened available Replica opens without reloading" {
   guard opened.page is Editing(editing) else { fail("editing") }
   assert_true(editing.activation.key == key)
   assert_eq(editing.documents.text(key), Some("second text"))
-  assert_eq(opened.sync().selection(), None)
+  assert_false(opened.sync().has_selection())
 }
 
 ///|
@@ -2038,7 +2109,7 @@ test "remote selection retries failed Replica durability before GET" {
   let newer = discover_entry(failed, account, second_entry)
   let saved = newer.page.saved_documents().unwrap()
   guard newer.replication.select(saved, second_entry.document_id())
-    is (expected_retrying, [@replication.Persist(retry_attempt)]) else {
+    is (expected_retrying, Some(@replication.Persist(retry_attempt))) else {
     fail("durability retry")
   }
   let (retrying, _) = test_root_update(newer, DocumentSelected(key))
@@ -2082,7 +2153,7 @@ test "remote persistence never interrupts an active composition" {
   )
   let saved = initial.page.saved_documents().unwrap()
   guard initial.replication.select(saved, entry.document_id())
-    is (_, [@replication.Network(@sync.OpenRemote(open))]) else {
+    is (_, Some(@replication.Network(@sync.OpenRemote(open)))) else {
     fail("open")
   }
   let (fetching, _) = test_root_update(initial, DocumentSelected(key))
@@ -2121,7 +2192,7 @@ test "remote persistence never interrupts an active composition" {
   guard activated.page is Editing(editing) else { fail("editing") }
   assert_true(editing.activation.key == source_key("one"))
   assert_eq(editing.documents.text(key), None)
-  assert_true(activated.sync().selection() is Some(_))
+  assert_true(activated.sync().has_selection())
   let durable = editing.documents
     .snapshot()
     .replica(account, remote_id)
@@ -2418,7 +2489,7 @@ test "an edit after replica failure immediately replaces the failed write" {
   let durable = saved.replica(account, document.id()).unwrap()
   assert_eq(
     replacing.replication
-    .editing_base(durable)
+    .head(durable)
     .document()
     .map(document => document.text()),
     Some("small"),
@@ -2456,9 +2527,12 @@ fn begin_active_replica_deletion() -> (
   }
 
   let durable = saved.replica(account, document_id("one")).unwrap()
-  let (_, write) = sync.delete(durable, test_working(durable, "one"))
-  let (_, attempt) = @replica_persistence.State().submit(write)
-  (deleting, attempt.unwrap(), key)
+  let (_, effect) = model.replication.delete_local(
+    durable,
+    pending.documents.document(key).unwrap(),
+  )
+  guard effect is Some(Persist(attempt)) else { abort("local deletion") }
+  (deleting, attempt, key)
 }
 
 ///|
@@ -2517,7 +2591,11 @@ test "failed active deletion remains visible and retryable" {
 }
 
 ///|
-test "editing after failed deletion supersedes it and becomes durable" {
+fn edit_after_failed_deletion() -> (
+  Model,
+  @replica_persistence.Attempt,
+  @documents.Key,
+) {
   let (deleting, attempt, key) = begin_active_replica_deletion()
   let (failed, _) = test_root_update(
     deleting,
@@ -2536,13 +2614,61 @@ test "editing after failed deletion supersedes it and becomes durable" {
       test_change_time(0.0),
     ),
   )
+  (edited, attempt, key)
+}
+
+///|
+test "bulk save accepts the newer edit instead of retrying a failed deletion" {
+  let (edited, attempt, key) = edit_after_failed_deletion()
+  let (saving, _, _) = save_changes(edited, @cmd.Emit(_ => @cmd.none))
+  guard saving.page is Editing(current) else { fail("editing") }
+  assert_true(current.documents.delete_status(key) is Some(Deletable))
+  let original = attempt.write().replica()
+  let pending = saving.replication
+    .persistence()
+    .pending(original.account(), original.document_id())
+    .unwrap()
+  assert_eq(pending.document().unwrap().text(), "after failure")
+}
+
+///|
+test "undo to saved text supersedes a failed deletion even on bulk retry" {
+  let (edited, attempt, key) = edit_after_failed_deletion()
+  let (undo, _) = test_root_update(
+    edited,
+    TextChanged(
+      0,
+      @text_change.TextChange::ReplaceAll("one"),
+      test_change_time(1.0),
+    ),
+  )
+  guard undo.page is Editing(editing) else { fail("editing") }
+  let (accepted, _) = test_root_update(
+    undo,
+    ApplyPendingEdit(key, pending_revision(editing.documents, key)),
+  )
+  let (saving, _, _) = save_changes(accepted, @cmd.Emit(_ => @cmd.none))
+  assert_eq(saving.replication.persistence().pending_writes().to_array(), [])
+  let original = attempt.write().replica()
+  assert_true(
+    saving.replication.status(original.account(), original.document_id())
+    is Current,
+  )
+  assert_true(
+    saving.page.documents_state().unwrap().save_status(key) is Some(Clean),
+  )
+}
+
+///|
+test "editing after failed deletion supersedes it and becomes durable" {
+  let (edited, attempt, key) = edit_after_failed_deletion()
   guard edited.page is Editing(editing) else { fail("editing") }
   let revision = pending_revision(editing.documents, key)
   let saved = editing.documents.snapshot()
   let account = attempt.write().replica().account()
   let document_id = attempt.write().replica().document_id()
   let durable = saved.replica(account, document_id).unwrap()
-  let base = edited.replication.editing_base(durable)
+  let base = edited.replication.head(durable)
   let (protocol, replacement) = edited
     .sync()
     .save(

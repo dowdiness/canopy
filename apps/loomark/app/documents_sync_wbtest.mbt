@@ -170,11 +170,11 @@ test "failed deletion persistence restores the document and exact retry" {
   )
   let transition = expect_document_delete(failed, token)
   let retry = transition.effects
-  guard retry is [@documents.Action::RetryReplica(owner, document)] &&
-    owner == account &&
-    document == document_id("shared") else {
-    fail("retry is owned by the persistence lane")
+  guard retry is [@documents.Action::DeleteReplica(retried)] else {
+    fail("Documents must retry against the current replica")
   }
+  assert_eq(retried.durable(), edit.durable())
+  assert_eq(retried.document(), edit.document())
 }
 
 ///|

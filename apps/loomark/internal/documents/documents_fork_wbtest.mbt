@@ -95,6 +95,43 @@ test "fork transfers the working copy after an eligible Replica edit" {
     .project_account(account)
   assert_eq(projected.text(original), None)
   assert_eq(projected.text(recovery), Some("latest"))
+  let (settled, effects) = fork_applied(
+    projected.update(ReplicaSettled(write, Some(recovery))),
+  )
+  guard effects is [PersistSource(operation)] else {
+    fail("the fork committed an older version of the working copy")
+  }
+  assert_eq(operation.key, recovery)
+  assert_eq(operation.document.text(), "latest")
+  let (done, _) = fork_applied(
+    settled.update(Saved(operation, operation.document)),
+  )
+  assert_eq(Model(done.snapshot()).text(recovery), Some("latest"))
+}
+
+///|
+test "an older fork waits for composition to end before saving the latest text" {
+  let (documents, _, original, write) = fork_fixture()
+  let (documents, _) = fork_changed(documents, original, "latest")
+  let (documents, _) = fork_applied(
+    documents.update(
+      ApplyPendingEdit(original, pending_revision(documents, original)),
+    ),
+  )
+  let (documents, _) = fork_applied(
+    documents.update(CompositionStarted(original)),
+  )
+  let documents = documents.begin_fork(write) catch { _ => abort("valid fork") }
+  let recovery = Key::source(document_id("recovery"))
+  let (documents, effects) = fork_applied(
+    documents.update(ReplicaSettled(write, None)),
+  )
+  assert_true(effects.is_empty())
+  let (_, effects) = fork_applied(documents.update(CompositionEnded(recovery)))
+  guard effects is [PersistSource(operation)] else {
+    fail("save after composition")
+  }
+  assert_eq(operation.document.text(), "latest")
 }
 
 ///|
@@ -151,9 +188,10 @@ test "a newer committed Replica refreshes the unmounted branch created by a fork
   let (documents, _, original, fork) = fork_fixture()
   let recovery = Key::source(document_id("recovery"))
   let documents = documents.begin_fork(fork) catch { _ => abort("valid fork") }
-  let (documents, _) = fork_applied(
+  let (documents, effects) = fork_applied(
     documents.update(ReplicaSettled(fork, Some(recovery))),
   )
+  assert_true(effects.is_empty())
   assert_eq(documents.text(original), Some("remote"))
 
   let revision = @source_repository.SavedRevision::parse(3.0) catch {

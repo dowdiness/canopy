@@ -9,7 +9,7 @@ fn focused_lines(
   start : Int32,
   end : Int32,
 ) -> @writing_focus.LineRange raise {
-  groups.focus_lines(start, end)
+  groups.focus_lines(start~, end~)
 }
 
 ///|
@@ -107,14 +107,22 @@ test "a caret on a blank writing line keeps the preceding thought readable" {
 test "the outer groups extend to the document edges and inner edges are measured" {
   let text = groups("first\n\nsecond\n\nthird")
   let range = (start, top, bottom) => {
-    let focus = text.focus_range(text.focus_lines(start, start), top~, bottom~)
+    let focus = text.focus_range(
+      text.focus_lines(start~, end=start),
+      top~,
+      bottom~,
+    )
     (focus.start, focus.end)
   }
   assert_eq(range(0, 14.0, 44.0), (0.0, 44.0))
   assert_eq(range(8, 74.0, 104.0), (74.0, 104.0))
   assert_eq(range(15, 134.0, 164.0), (134.0, @double.infinity))
   let empty = groups("")
-  let whole = empty.focus_range(empty.focus_lines(0, 0), top=14.0, bottom=44.0)
+  let whole = empty.focus_range(
+    empty.focus_lines(start=0, end=0),
+    top=14.0,
+    bottom=44.0,
+  )
   assert_eq((whole.start, whole.end), (0.0, @double.infinity))
 }
 
@@ -123,7 +131,7 @@ test "selection outside its text is rejected rather than clamped" {
   let layout = groups("abc")
   for (start, end) in [(0, 4), (2, 1)] {
     let result : Result[@writing_focus.LineRange, @text_lines.InvalidSelection] = Ok(
-      layout.focus_lines(start, end),
+      layout.focus_lines(start~, end~),
     ) catch {
       error => Err(error)
     }

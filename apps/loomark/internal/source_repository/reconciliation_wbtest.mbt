@@ -13,7 +13,7 @@ fn rentry(id : String, text : String) -> @indexed_db.Entry {
 }
 
 ///|
-test "reconciliation derives catalog and preserves unrelated observations" {
+test "reconciliation orders documents and preserves unrelated observations" {
   let (saved, selected) = reconcile_scan([
     rentry("b", "# B\n"),
     rentry("a", "# A\n"),
@@ -21,7 +21,7 @@ test "reconciliation derives catalog and preserves unrelated observations" {
   ])
   guard selected is Some(selected) else { fail("missing selection") }
   assert_eq(selected.id(), test_document_id("a"))
-  assert_eq(saved.all().map(x => x.id()), [
+  assert_eq(saved.all().map(Document::id).to_array(), [
     test_document_id("a"),
     test_document_id("b"),
   ])
@@ -38,7 +38,7 @@ test "reconciliation isolates malformed unknown and unsupported records" {
     @indexed_db.Entry::UnsupportedKey(4),
   ])
   assert_eq(selected, None)
-  assert_eq(saved.all(), [])
+  assert_eq(saved.all().count(), 0)
   assert_eq(saved.issues(), [
     RepositoryIssue::InvalidSource("source/v1/bad"),
     RepositoryIssue::InvalidSource("source/v1/binary"),
@@ -86,17 +86,53 @@ test "duplicate valid payload ids are not admitted twice" {
       encode_document(rdoc("a", "other")),
     ),
   ])
-  assert_eq(saved.all().map(x => x.id()), [test_document_id("a")])
+  assert_eq(saved.all().map(Document::id).to_array(), [test_document_id("a")])
   assert_eq(saved.issues(), [
     RepositoryIssue::InvalidSource(source_key(test_document_id("b"))),
   ])
 }
 
 ///|
+test "a repeated source key keeps its first valid document" {
+  let (saved, _) = reconcile_scan([rentry("a", "first"), rentry("a", "second")])
+  assert_eq(saved.all().to_array(), [rdoc("a", "first")])
+  assert_eq(saved.issues(), [InvalidSource(source_key(test_document_id("a")))])
+}
+
+///|
+test "replica scans and insertions use lexical account order then document ID" {
+  let aa = test_account(value="aa")
+  let z = test_account(value="z")
+  let first = DocumentReplica(aa, rdoc("a", "first"))
+  let middle = DocumentReplica(aa, rdoc("b", "middle"))
+  let last = DocumentReplica(z, rdoc("a", "last"))
+  fn entry(replica : DocumentReplica) -> @indexed_db.Entry {
+    @indexed_db.Entry::StringRecord(
+      replica_key(replica.account(), replica.document_id()),
+      encode_replica(replica),
+    )
+  }
+  let (saved, _) = reconcile_scan([
+    entry(last),
+    entry(first),
+    entry(DocumentReplica(aa, rdoc("a", "duplicate"))),
+  ])
+  assert_eq(saved.issues(), [
+    InvalidDocumentReplica(replica_key(aa, first.document_id())),
+  ])
+  let next = saved.apply_replica(middle)
+  assert_eq(saved.replicas().to_array(), [first, last])
+  assert_eq(next.replicas().to_array(), [first, middle, last])
+  assert_eq(next.replica(aa, first.document_id()), Some(first))
+  assert_eq(next.replica(z, first.document_id()), Some(last))
+  assert_eq(next.replica(z, middle.document_id()), None)
+}
+
+///|
 test "opening empty scan is ready without writing" {
   let (saved, selected) = reconcile_scan([])
+  assert_eq(saved.all().count(), 0)
   assert_eq(selected, None)
-  assert_eq(saved.catalog().entries(), [])
 }
 
 ///|
@@ -118,10 +154,13 @@ test "legacy sources remain readable beside account-scoped replicas" {
     ),
   ])
   assert_eq(selected, Some(rdoc("legacy", "legacy text")))
-  assert_eq(saved.all(), [rdoc("legacy", "legacy text")])
-  assert_eq(saved.replicas_for(test_account()), [account_a])
-  assert_eq(saved.replicas_for(test_account(value="account-b")), [account_b])
-  assert_eq(saved.replicas_for(test_account(value="account-c")), [])
+  assert_eq(saved.all().to_array(), [rdoc("legacy", "legacy text")])
+  assert_eq(saved.replicas_for(test_account()).values().to_array(), [account_a])
+  assert_eq(
+    saved.replicas_for(test_account(value="account-b")).values().to_array(),
+    [account_b],
+  )
+  assert_true(saved.replicas_for(test_account(value="account-c")).is_empty())
   assert_eq(saved.issues(), [])
 }
 
@@ -134,7 +173,7 @@ test "malformed sync data is isolated without hiding legacy sources" {
     @indexed_db.Entry::StringRecord("replica/malformed", "malformed"),
   ])
   assert_eq(selected, Some(rdoc("legacy", "safe")))
-  assert_eq(saved.replicas_for(test_account()), [])
+  assert_true(saved.replicas_for(test_account()).is_empty())
   assert_eq(saved.issues(), [
     RepositoryIssue::InvalidDocumentReplica(key),
     RepositoryIssue::InvalidDocumentReplica("replica/malformed"),
@@ -147,7 +186,7 @@ test "index order puts the latest Change time first and breaks ties by Document 
   let tied = IndexKey(ChangeTime(5.0), test_document_id("b"))
   let older = IndexKey(ChangeTime(4.0), test_document_id("0"))
   let keys = [older, tied, first]
-  keys.sort_by(index_order)
+  keys.sort()
   assert_true(keys == [first, tied, older])
 }
 

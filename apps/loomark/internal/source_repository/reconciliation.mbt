@@ -2,11 +2,9 @@
 fn reconcile_scan(
   entries : Array[@indexed_db.Entry],
 ) -> (SavedDocuments, Document?) {
-  let documents : Array[Document] = []
-  let replicas : Array[DocumentReplica] = []
+  let mut documents = @sorted_map.SortedMap::empty()
+  let mut accounts = @sorted_map.SortedMap::empty()
   let issues : Array[RepositoryIssue] = []
-  let observed : Array[String] = []
-  let observed_replicas : Array[String] = []
   let mut editing : DocumentId? = None
   for entry in entries {
     match entry {
@@ -14,24 +12,25 @@ fn reconcile_scan(
         if key == EDITING_DOCUMENT_KEY {
           editing = Some(DocumentId::parse(encoded)) catch { _ => None }
         } else if key.strip_prefix(SOURCE_KEY_PREFIX) is Some(_) {
-          observed.push(key)
           match decode_document(key, encoded) {
-            Some(document) if documents
-              .iter()
-              .all(existing => existing.id() != document.id()) =>
-              documents.push(document)
+            Some(document) if !documents.contains(document.id()) =>
+              documents = documents.insert(document.id(), document)
             _ => issues.push(InvalidSource(key))
           }
         } else if key.strip_prefix(REPLICA_KEY_PREFIX) is Some(_) {
-          observed_replicas.push(key)
           match decode_replica(key, encoded) {
-            Some(replica) if replicas
-              .iter()
-              .all(existing => {
-                existing.account() != replica.account() ||
-                existing.document_id() != replica.document_id()
-              }) => replicas.push(replica)
-            _ => issues.push(InvalidDocumentReplica(key))
+            Some(replica) => {
+              let (account, id) = replica.identity()
+              let group = accounts
+                .get(account)
+                .unwrap_or(@sorted_map.SortedMap::empty())
+              if group.contains(id) {
+                issues.push(InvalidDocumentReplica(key))
+              } else {
+                accounts = accounts.insert(account, group.insert(id, replica))
+              }
+            }
+            None => issues.push(InvalidDocumentReplica(key))
           }
         } else if key.strip_prefix("source/v") is Some(_) {
           issues.push(UnsupportedSourceSchema(key))
@@ -40,10 +39,8 @@ fn reconcile_scan(
         }
       @indexed_db.Entry::UnsupportedValue(key) =>
         if key.strip_prefix(SOURCE_KEY_PREFIX) is Some(_) {
-          observed.push(key)
           issues.push(InvalidSource(key))
         } else if key.strip_prefix(REPLICA_KEY_PREFIX) is Some(_) {
-          observed_replicas.push(key)
           issues.push(InvalidDocumentReplica(key))
         } else if key == EDITING_DOCUMENT_KEY {
           ()
@@ -54,9 +51,7 @@ fn reconcile_scan(
         issues.push(UnsupportedKey(position))
     }
   }
-  let saved = rebuild_saved_documents(
-    documents, issues, observed, replicas, observed_replicas,
-  )
+  let saved : SavedDocuments = { documents, accounts, issues_value: issues, }
   let selected = match editing.bind(id => saved.find(id)) {
     Some(document) => Some(document)
     None => first_in_index(saved.all(), Document::index_key)

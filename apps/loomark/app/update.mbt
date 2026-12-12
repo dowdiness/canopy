@@ -72,7 +72,7 @@ fn decode_import(bytes : Bytes) -> String? {
 ///|
 fn export_payload(editing : EditingDocument) -> (String, String) {
   let text = editing.documents.text(editing.activation.key).unwrap_or("")
-  let name = @document_lead.derive_name(text).text()
+  let name = @document_lead.derive_name(text)
   let filename = if !name.is_empty() { name + ".md" } else { "untitled.md" }
   (filename, text)
 }
@@ -123,18 +123,21 @@ fn EditingDocument::can_activate(self : Self) -> Bool {
 }
 
 ///|
+fn selectable(status : @documents.DeleteStatus) -> Bool {
+  match status {
+    DeletePending => false
+    NotDeletable | Deletable | DeleteFailed(_) | DeletePersistenceFailed(_) =>
+      true
+  }
+}
+
+///|
 fn EditingDocument::selectable_activation(
   self : Self,
   key : @documents.Key,
 ) -> ActivationTarget? {
   guard self.can_activate() && key != self.activation.key else { return None }
-  guard (match self.documents.delete_status(key) {
-    Some(NotDeletable)
-    | Some(Deletable)
-    | Some(DeleteFailed(_))
-    | Some(DeletePersistenceFailed(_)) => true
-    _ => false
-  }) else {
+  guard self.documents.delete_status(key) is Some(status) && selectable(status) else {
     return None
   }
   activation_target(self.documents, key)
@@ -148,11 +151,6 @@ fn activation_target(
   documents
   .document(key)
   .map(document => { key, document, resume_hint: documents.resume_hint(key), })
-}
-
-///|
-fn EditingDocument::can_select(self : Self, key : @documents.Key) -> Bool {
-  self.selectable_activation(key) is Some(_)
 }
 
 ///|
@@ -217,9 +215,7 @@ fn activate_open(
   let (replication, opened, effect) = model.replication.take_selection(saved)
   let command = @cmd.batch([
     command,
-    effect
-    .map(value => run_replication_effect(saved, value, emit))
-    .unwrap_or(@cmd.none),
+    effect.map_or(@cmd.none, value => run_replication_effect(saved, value, emit)),
   ])
   guard opened is Some(opened) else {
     return ({ ..model, replication, }, command)
@@ -434,7 +430,7 @@ fn update_page(
           // the person has written here; only an empty repository is a first visit.
           let creation : Creation = {
             request_id: 1,
-            intent: if saved.replicas().is_empty() {
+            intent: if saved.replicas().next() is None {
               first_document
             } else {
               NewDocument
@@ -930,12 +926,17 @@ fn update_page(
 }
 
 ///|
-fn Page::saved_documents(self : Self) -> @source_repository.SavedDocuments? {
+fn Page::documents_state(self : Self) -> @documents.Model? {
   match self {
-    Editing(editing) => Some(editing.documents.snapshot())
-    OpeningNew(preparing, _) => Some(preparing.documents.snapshot())
+    Editing(editing) => Some(editing.documents)
+    OpeningNew(preparing, _) => Some(preparing.documents)
     Loading(_, _) | Recovery(_, _) => None
   }
+}
+
+///|
+fn Page::saved_documents(self : Self) -> @source_repository.SavedDocuments? {
+  self.documents_state().map(documents => documents.snapshot())
 }
 
 ///|
@@ -1028,13 +1029,20 @@ fn submit_replica(
   guard model.page.saved_documents() is Some(saved) else {
     return (model, @cmd.none)
   }
-  let (replication, effect) = model.replication.submit(write)
-  let model = { ..model, replication, }
+  apply_replication(model, saved, model.replication.submit(write), emit)
+}
+
+///|
+fn apply_replication(
+  model : Model,
+  saved : @source_repository.SavedDocuments,
+  transition : (@replication.State, @replication.Effect?),
+  emit : @rabbita.Emit[Msg],
+) -> (Model, @rabbita.Cmd) {
+  let (replication, effect) = transition
   (
-    model,
-    effect
-    .map(value => run_replication_effect(saved, value, emit))
-    .unwrap_or(@cmd.none),
+    { ..model, replication, },
+    effect.map_or(@cmd.none, value => run_replication_effect(saved, value, emit)),
   )
 }
 
@@ -1046,116 +1054,63 @@ fn apply_document_actions(
   actions : ArrayView[@documents.Action],
   emit : @rabbita.Emit[Msg],
 ) -> (Model, @rabbita.Cmd) {
-  let (model, commands) = actions.fold(init=(model, []), (state, action) => {
-    let (model, commands) = state
-    match action {
-      @documents.Action::SaveReplica(edit) => {
-        guard model.page.saved_documents() is Some(saved) else {
-          return (model, commands)
-        }
-        let (replication, effect) = model.replication.save_local(
-          edit.durable(),
-          edit.document(),
+  guard !actions.is_empty() && model.page.saved_documents() is Some(saved) else {
+    return (model, @cmd.none)
+  }
+  let commands = []
+  let replication = actions.fold(init=model.replication, (state, action) => {
+    let (next, effect) = match action {
+      SaveReplica(edit) => state.save_local(edit.durable(), edit.document())
+      DeleteReplica(edit) => state.delete_local(edit.durable(), edit.document())
+      StoreReplica(write) => state.submit(write)
+      RetryReplica(account, document_id) =>
+        state.retry_document(account, document_id)
+      ArmMaximum(id) => {
+        commands.push(
+          @cmd.delay(emit(DocumentMaximumElapsed(id)), AUTOSAVE_MAXIMUM_MS),
         )
-        let model = { ..model, replication, }
-        match effect {
-          Some(effect) =>
-            (model, commands + [run_replication_effect(saved, effect, emit)])
-          None => (model, commands)
-        }
+        return state
       }
-      @documents.Action::DeleteReplica(edit) => {
-        let durable = edit.durable()
-        let base = model.replication.editing_base(durable)
-        let (sync, write) = model.sync().delete(base, edit.document())
-        let (model, command) = submit_replica(
-          model.with_sync(sync),
-          write,
-          emit,
-        )
-        (model, commands + [command])
-      }
-      @documents.Action::StoreReplica(write) => {
-        let (model, command) = submit_replica(model, write, emit)
-        (model, commands + [command])
-      }
-      @documents.Action::RetryReplica(account, document_id) => {
-        let saved = match model.page.saved_documents() {
-          Some(saved) => saved
-          None => return (model, commands)
-        }
-        let (replication, effect) = model.replication.retry_document(
-          account, document_id,
-        )
-        let command = effect
-          .map(value => run_replication_effect(saved, value, emit))
-          .unwrap_or(@cmd.none)
-        ({ ..model, replication, }, commands + [command])
-      }
-      ArmMaximum(id) =>
-        (
-          model,
-          commands +
-          [@cmd.delay(emit(DocumentMaximumElapsed(id)), AUTOSAVE_MAXIMUM_MS)],
-        )
       PersistSource(operation) => {
-        let saved = model.page.saved_documents().unwrap()
-        (
-          model,
-          commands +
-          [
-            @source_repository.save(
-              saved,
-              operation.document,
-              emit.map(result => {
-                match result {
-                  @source_repository.SaveResult::Stored(document) =>
-                    DocumentSaved(operation, document)
-                  SaveFailed(failure) => DocumentSaveFailed(operation, failure)
-                }
-              }),
-            ),
-          ],
+        commands.push(
+          @source_repository.save(
+            saved,
+            operation.document,
+            emit.map(result => {
+              match result {
+                @source_repository.SaveResult::Stored(document) =>
+                  DocumentSaved(operation, document)
+                SaveFailed(failure) => DocumentSaveFailed(operation, failure)
+              }
+            }),
+          ),
         )
+        return state
       }
       DeleteSource(operation) => {
-        let saved = model.page.saved_documents().unwrap()
-        (
-          model,
-          commands +
-          [
-            @source_repository.delete(
-              saved,
-              operation.document_id,
-              emit.map(result => {
-                match result {
-                  @source_repository.DeleteResult::Deleted(document_id) =>
-                    DocumentDeleted(operation, document_id)
-                  DeleteFailed(failure) =>
-                    DocumentDeleteFailed(operation, failure)
-                }
-              }),
-            ),
-          ],
+        commands.push(
+          @source_repository.delete(
+            saved,
+            operation.document_id,
+            emit.map(result => {
+              match result {
+                @source_repository.DeleteResult::Deleted(document_id) =>
+                  DocumentDeleted(operation, document_id)
+                DeleteFailed(failure) =>
+                  DocumentDeleteFailed(operation, failure)
+              }
+            }),
+          ),
         )
+        return state
       }
     }
+    if effect is Some(effect) {
+      commands.push(run_replication_effect(saved, effect, emit))
+    }
+    next
   })
-  (model, @cmd.batch(commands))
-}
-
-///|
-fn submit_sync_replica(
-  model : Model,
-  sync : @sync.State,
-  write : @source_repository.ReplicaWrite?,
-  emit : @rabbita.Emit[Msg],
-) -> (Model, @rabbita.Cmd) {
-  let model = model.with_sync(sync)
-  match write {
-    Some(write) => submit_replica(model, write, emit)
-    None => (model, @cmd.none)
-  }
+  ({ ..model, replication, }, @cmd.batch(commands))
 }
 
 ///|
@@ -1246,28 +1201,12 @@ fn settle_replica(
   guard model.page.saved_documents() is Some(saved) else {
     return (model, @cmd.none)
   }
-  let (replication, effect) = model.replication.settle_replica(replica)
-  let model = { ..model, replication, }
-  (
+  apply_replication(
     model,
-    effect
-    .map(value => run_replication_effect(saved, value, emit))
-    .unwrap_or(@cmd.none),
+    saved,
+    model.replication.settle_replica(replica),
+    emit,
   )
-}
-
-///|
-fn resume_account(
-  model : Model,
-  account : @source_repository.AccountId,
-  emit : @rabbita.Emit[Msg],
-) -> (Model, @rabbita.Cmd) {
-  guard model.page.saved_documents() is Some(saved) else {
-    return (model, @cmd.none)
-  }
-  let (replication, effects) = model.replication.resume_account(saved, account)
-  let model = { ..model, replication, }
-  (model, run_replication_effects(saved, effects, emit))
 }
 
 ///|
@@ -1275,11 +1214,16 @@ fn settle_account(
   model : Model,
   account : @source_repository.AccountId,
   emit : @rabbita.Emit[Msg],
+  retry_failed~ : Bool,
 ) -> (Model, @rabbita.Cmd) {
   guard model.page.saved_documents() is Some(saved) else {
     return (model, @cmd.none)
   }
-  let (replication, effects) = model.replication.settle_account(saved, account)
+  let (replication, effects) = model.replication.settle_account(
+    saved,
+    account,
+    retry_failed~,
+  )
   let model = { ..model, replication, }
   (model, run_replication_effects(saved, effects, emit))
 }
@@ -1729,7 +1673,12 @@ fn reduce(
           let page = model.page.project_account(account)
           let model = model.with_sync(sync)
           let model = { ..model, page, }
-          let (model, schedule) = resume_account(model, account, emit)
+          let (model, schedule) = settle_account(
+            model,
+            account,
+            emit,
+            retry_failed=true,
+          )
           let (sync, discovery) = discover(model.sync(), account, emit)
           return (model.with_sync(sync), @cmd.batch([schedule, discovery]))
         }
@@ -1748,7 +1697,12 @@ fn reduce(
       guard accepted else { return (model, @cmd.none) }
       match result {
         @document_http.DiscoveryResult::Discovered(_) =>
-          settle_account(model.with_sync(sync), account, emit)
+          settle_account(
+            model.with_sync(sync),
+            account,
+            emit,
+            retry_failed=false,
+          )
         AccountChanged => {
           let (sync, command) = resolve_changed_account(sync, account, emit)
           (model.with_sync(sync), command)
@@ -1757,14 +1711,13 @@ fn reduce(
       }
     }
     Sync(ReplicaWriteCompleted(attempt, result)) => {
-      guard model.page.saved_documents() is Some(saved) else {
+      guard model.page.documents_state() is Some(_) else {
         return (model, @cmd.none)
       }
-      let transition = Some(model.replication.complete(attempt, result)) catch {
-        _ => None
-      }
-      guard transition is Some((replication, completion)) else {
-        return (model, @cmd.none)
+      let (replication, completion) = model.replication.complete(
+        attempt, result,
+      ) catch {
+        _ => return (model, @cmd.none)
       }
       let mounted = match model.page {
         Editing(editing) => Some(editing.activation.key)
@@ -1796,7 +1749,11 @@ fn reduce(
             None => (model, @cmd.none)
           }
         }
-        Superseded(_, next) => (model, persist_replica(saved, next, emit))
+        Superseded(_, next) =>
+          match model.page.saved_documents() {
+            Some(saved) => (model, persist_replica(saved, next, emit))
+            None => (model, @cmd.none)
+          }
         Retryable(_, _, _) | Failed(_, _) => (model, @cmd.none)
       }
       (model, @cmd.batch([page_command, page_actions_command, continuation]))
@@ -1820,15 +1777,12 @@ fn reduce(
               }
             return (model.with_sync(sync), @cmd.none)
           }
-          let transition = Some(
-            model.sync().prepared(attempt, durable, operation_id),
-          ) catch {
-            _ => None
-          }
-          guard transition is Some((sync, write)) else {
-            return (model, @cmd.none)
-          }
-          submit_sync_replica(model, sync, write, emit)
+          let (sync, write) = model
+            .sync()
+            .prepared(attempt, durable, operation_id) catch {
+              _ => return (model, @cmd.none)
+            }
+          submit_replica(model.with_sync(sync), write, emit)
         }
       }
     Sync(DeliveryCompleted(attempt, result)) => {
@@ -1836,19 +1790,11 @@ fn reduce(
       guard model.page.saved_documents() is Some(saved) else {
         return (model, @cmd.none)
       }
-      let transition = Some(
-        model.replication.finish_delivery(saved, attempt, result),
-      ) catch {
+      let transition = model.replication.finish_delivery(saved, attempt, result) catch {
         // A delayed response cannot complete a different durable operation.
-        _ => None
+        _ => return (model, @cmd.none)
       }
-      guard transition is Some((replication, effect)) else {
-        return (model, @cmd.none)
-      }
-      let model = { ..model, replication, }
-      let command = effect
-        .map(value => run_replication_effect(saved, value, emit))
-        .unwrap_or(@cmd.none)
+      let (model, command) = apply_replication(model, saved, transition, emit)
       if result is @replication.DeliveryResult::AccountChanged {
         let (sync, lookup) = resolve_changed_account(
           model.sync(),
@@ -1867,20 +1813,10 @@ fn reduce(
           guard model.page.saved_documents() is Some(saved) else {
             return (model, @cmd.none)
           }
-          let transition = Some(
-            model.replication.opened(saved, attempt, remote),
-          ) catch {
-            _ => None
+          let transition = model.replication.opened(saved, attempt, remote) catch {
+            _ => return (model, @cmd.none)
           }
-          guard transition is Some((replication, effect)) else {
-            return (model, @cmd.none)
-          }
-          (
-            { ..model, replication, },
-            effect
-            .map(value => run_replication_effect(saved, value, emit))
-            .unwrap_or(@cmd.none),
-          )
+          apply_replication(model, saved, transition, emit)
         }
         AccountChanged | Unavailable => {
           let sync = model.sync().open_failed(attempt) catch {
@@ -1904,24 +1840,15 @@ fn reduce(
       }
       match result {
         @document_http.RemoteResult::Found(remote) => {
-          let transition = Some(
-            model.replication.receive_remote(durable, attempt, remote),
+          let transition = model.replication.receive_remote(
+            durable, attempt, remote,
           ) catch {
-            _ => None
+            _ => return (model, @cmd.none)
           }
-          guard transition is Some((replication, effect)) else {
-            return (model, @cmd.none)
-          }
-          let model = { ..model, replication, }
-          (
-            model,
-            effect
-            .map(value => run_replication_effect(saved, value, emit))
-            .unwrap_or(@cmd.none),
-          )
+          apply_replication(model, saved, transition, emit)
         }
         AccountChanged | Unavailable => {
-          let base = model.replication.protocol_base(durable)
+          let base = model.replication.head(durable)
           let sync = model.sync().remote_failed(base, attempt) catch {
               _ => return (model, @cmd.none)
             }
@@ -1935,33 +1862,25 @@ fn reduce(
       }
     }
     Sync(RecoveryCreated(attempt, result)) => {
-      guard result is @source_repository.CreateResult::Created(recovery_id, _) else {
-        let sync = model.sync().recovery_failed(attempt) catch {
-            _ => return (model, @cmd.none)
-          }
-        return (model.with_sync(sync), @cmd.none)
-      }
-      guard model.page.saved_documents() is Some(saved) &&
+      guard result is @source_repository.CreateResult::Created(recovery_id, _) &&
+        model.page.saved_documents() is Some(saved) &&
         saved.replica(attempt.account(), attempt.document_id()) is Some(durable) else {
         let sync = model.sync().recovery_failed(attempt) catch {
             _ => return (model, @cmd.none)
           }
         return (model.with_sync(sync), @cmd.none)
       }
-      let base = model.replication.protocol_base(durable)
-      let transition = Some(model.sync().recover(base, attempt, recovery_id)) catch {
-        _ => None
+      let (sync, fork) = model
+        .sync()
+        .recover(model.replication.head(durable), attempt, recovery_id) catch {
+          _ => return (model, @cmd.none)
+        }
+      // Consume the ID request even if deletion still owns the working copy.
+      let model = model.with_sync(sync)
+      guard model.page.begin_fork(fork) is Some(page) else {
+        return (model, @cmd.none)
       }
-      guard transition is Some((sync, write)) else { return (model, @cmd.none) }
-      let page = match write {
-        Some(fork) =>
-          match model.page.begin_fork(fork) {
-            Some(page) => page
-            None => return (model, @cmd.none)
-          }
-        None => model.page
-      }
-      submit_sync_replica({ ..model, page, }, sync, write, emit)
+      submit_replica({ ..model, page, }, fork, emit)
     }
     DocumentSelected(@documents.Key::Replica(account, document_id)) if model.page
       is Editing(editing) &&
@@ -1975,9 +1894,12 @@ fn reduce(
         model.page.saved_documents() is Some(saved) else {
         return (model, @cmd.none)
       }
-      let (replication, effects) = model.replication.select(saved, document_id)
-      let command = run_replication_effects(saved, effects, emit)
-      ({ ..model, replication, }, command)
+      apply_replication(
+        model,
+        saved,
+        model.replication.select(saved, document_id),
+        emit,
+      )
     }
     message => {
       let model = if message.supersedes_remote_selection() {

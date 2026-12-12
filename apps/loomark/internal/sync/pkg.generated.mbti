@@ -158,6 +158,13 @@ pub fn Retry::not_equal(Self, Self) -> Bool
 pub fn Retry::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
+pub struct Selection {
+  intent : SelectionIntent
+  account : @source_repository.AccountId
+  document_id : @source_repository.DocumentId
+}
+
+#derive(Eq, @debug.Debug)
 pub enum SelectionActivity {
   Idle
   Working
@@ -211,7 +218,7 @@ pub struct State {
   // private fields
 }
 pub fn State::State() -> Self
-pub fn State::acknowledged(Self, @source_repository.DocumentReplica, DeliveryAttempt, @source_repository.SavedRevision) -> (Self, @source_repository.ReplicaWrite?) raise WorkError
+pub fn State::acknowledged(Self, @source_repository.DocumentReplica, DeliveryAttempt, @source_repository.SavedRevision) -> (Self, @source_repository.DeliveryReceipt) raise WorkError
 pub fn State::activity(Self, @source_repository.DocumentReplica) -> Activity
 pub fn State::advance(Self, @source_repository.DocumentReplica) -> (Self, Action?)
 pub fn State::advance_selection(Self, @source_repository.DocumentReplica?) -> (Self, SelectionStep)
@@ -221,23 +228,24 @@ pub fn State::begin_lookup(Self) -> (Self, Int32) raise LookupBlocked
 pub fn State::cancel_selection(Self) -> Self
 pub fn State::catalog(Self) -> Array[@source_repository.RemoteEntry]
 pub fn State::complete_selection(Self, SelectionIntent) -> Self raise WorkError
-pub fn State::delete(Self, @source_repository.DocumentReplica, @source_repository.Document) -> (Self, @source_repository.ReplicaWrite)
+pub fn State::delete(Self, @source_repository.DocumentReplica, @source_repository.Document, durable~ : @source_repository.DocumentReplica) -> (Self, @source_repository.LocalDeletion)
 pub fn State::delivery_failed(Self, @source_repository.DocumentReplica, DeliveryAttempt) -> Self raise WorkError
-pub fn State::delivery_too_large(Self, @source_repository.DocumentReplica, DeliveryAttempt) -> (Self, @source_repository.ReplicaWrite?) raise WorkError
 pub fn State::discovered(Self, @source_repository.AccountId, DiscoveryId, Array[@source_repository.RemoteEntry]?) -> (Self, Bool)
 pub fn State::discovering(Self) -> Bool
 pub fn State::equal(Self, Self) -> Bool
+pub fn State::forget_replica(Self, (@source_repository.AccountId, @source_repository.DocumentId)) -> Self
+pub fn State::has_selection(Self) -> Bool
 pub fn State::logged_out(Self, LogoutAttempt, Bool) -> (Self, AccountSelection?) raise WorkError
 pub fn State::not_equal(Self, Self) -> Bool
 pub fn State::observation(Self) -> Observation
 pub fn State::open_failed(Self, OpenAttempt) -> Self raise WorkError
 pub fn State::opened(Self, OpenAttempt, @source_repository.RemoteDocument) -> (Self, @source_repository.ReplicaWrite?) raise WorkError
-pub fn State::operation_rejected(Self, @source_repository.DocumentReplica, DeliveryAttempt) -> (Self, @source_repository.ReplicaWrite?) raise WorkError
+pub fn State::operation_rejected(Self, @source_repository.DocumentReplica, DeliveryAttempt, too_large~ : Bool) -> (Self, @source_repository.DeliveryReceipt) raise WorkError
 pub fn State::planning_failed(Self, OperationAttempt) -> Self raise WorkError
-pub fn State::prepared(Self, OperationAttempt, @source_repository.DocumentReplica, @source_repository.OperationId) -> (Self, @source_repository.ReplicaWrite?) raise WorkError
-pub fn State::ready_selection(Self) -> (SelectionIntent, @source_repository.AccountId, @source_repository.DocumentId)?
+pub fn State::prepared(Self, OperationAttempt, @source_repository.DocumentReplica, @source_repository.OperationId) -> (Self, @source_repository.ReplicaWrite) raise WorkError
+pub fn State::ready_selection(Self) -> Selection?
 pub fn State::received(Self, @source_repository.DocumentReplica, ReadAttempt, @source_repository.RemoteDocument) -> (Self, @source_repository.ReplicaWrite?) raise WorkError
-pub fn State::recover(Self, @source_repository.DocumentReplica, RecoveryAttempt, @source_repository.DocumentId) -> (Self, @source_repository.ReplicaWrite?) raise WorkError
+pub fn State::recover(Self, @source_repository.DocumentReplica, RecoveryAttempt, @source_repository.DocumentId) -> (Self, @source_repository.ReplicaWrite) raise WorkError
 pub fn State::recovery_failed(Self, RecoveryAttempt) -> Self raise WorkError
 pub fn State::remote_entry(Self, @source_repository.DocumentId) -> @source_repository.RemoteEntry?
 pub fn State::remote_failed(Self, @source_repository.DocumentReplica, ReadAttempt) -> Self raise WorkError
@@ -248,7 +256,6 @@ pub fn State::retry_selection(Self, SelectionRetry) -> (Self, Action) raise Work
 pub fn State::revision_conflict(Self, @source_repository.DocumentReplica, DeliveryAttempt) -> Self raise WorkError
 pub fn State::save(Self, @source_repository.DocumentReplica, @source_repository.Document) -> (Self, @source_repository.ReplicaWrite?)
 pub fn State::select(Self, @source_repository.DocumentId) -> Self
-pub fn State::selection(Self) -> (SelectionIntent, @source_repository.AccountId, @source_repository.DocumentId)?
 pub fn State::selection_activity(Self) -> SelectionActivity
 pub fn State::session(Self) -> Session
 pub fn State::to_repr(Self) -> @debug.Repr

@@ -186,7 +186,7 @@ test "delivery capability prevents operation-id ABA" {
   guard state.advance(replica) is (state, Some(Deliver(second, _))) else {
     fail("second delivery")
   }
-  let stale : Result[(State, @source_repository.ReplicaWrite?), WorkError] = Ok(
+  let stale : Result[(State, @source_repository.DeliveryReceipt), WorkError] = Ok(
     state.acknowledged(replica, first, revision(1.0)),
   ) catch {
     error => Err(error)
@@ -274,10 +274,14 @@ test "editing a blocked payload admits a new save" {
   guard state.advance(replica) is (state, Some(Deliver(attempt, _))) else {
     fail("delivery")
   }
-  let (state, rejected) = state.delivery_too_large(replica, attempt) catch {
+  let (state, rejected) = state.operation_rejected(
+    replica,
+    attempt,
+    too_large=true,
+  ) catch {
     _ => abort("current delivery")
   }
-  let blocked = rejected.unwrap().replica()
+  let blocked = rejected.apply(replica).replica()
   assert_eq(state.activity(blocked), Activity::Blocked)
   let (state, changed) = state.save(blocked, test_working(blocked, "small"))
   let changed = changed.unwrap().replica()
@@ -299,10 +303,14 @@ test "selection preserves a blocked delivery" {
   guard state.advance(replica) is (state, Some(Deliver(attempt, _))) else {
     fail("delivery")
   }
-  let (blocked, rejected) = state.delivery_too_large(replica, attempt) catch {
+  let (blocked, rejected) = state.operation_rejected(
+    replica,
+    attempt,
+    too_large=true,
+  ) catch {
     _ => abort("current delivery")
   }
-  let replica = rejected.unwrap().replica()
+  let replica = rejected.apply(replica).replica()
   guard blocked.select(replica.document_id()).advance_selection(Some(replica))
     is (selected, SelectionStep::Wait) else {
     fail("selection")
@@ -310,7 +318,18 @@ test "selection preserves a blocked delivery" {
   assert_eq(selected.activity(replica), Activity::Blocked)
   let cancelled = selected.cancel_selection()
   assert_eq(cancelled.activity(replica), Activity::Blocked)
-  assert_eq(cancelled.advance(replica).1, None)
+  // Cancelling selection does not cancel the normal catalog refresh.
+  guard cancelled.advance(replica) is (reading, Some(GetRemote(read))) else {
+    fail("refresh newer revision without uploading")
+  }
+  let remote = @source_repository.RemoteDocument::Present(
+    revision(1.0),
+    @source_repository.Content("remote", test_change_time(1)),
+  )
+  guard reading.received(replica, read, remote) is (observed, Some(write)) else {
+    fail("record divergent text")
+  }
+  assert_true(observed.advance(write.replica()).1 is Some(CreateRecovery(_)))
 }
 
 ///|
@@ -325,8 +344,9 @@ test "durable deletion plans and delivers one delete operation" {
   let (state, deletion) = state.delete(
     replica,
     test_working(replica, "latest local text"),
+    durable=replica,
   )
-  let deleting = deletion.replica()
+  let deleting = deletion.write.replica()
   guard state.advance(deleting) is (state, Some(CreateOperation(attempt))) else {
     fail("delete operation draft")
   }
@@ -335,7 +355,7 @@ test "durable deletion plans and delivers one delete operation" {
   let (state, prepared) = state.prepared(attempt, deleting, test_operation_id()) catch {
     _ => abort("current delete draft")
   }
-  let pending = prepared.unwrap().replica()
+  let pending = prepared.replica()
   guard state.advance(pending) is (state, Some(Deliver(delivery, operation))) else {
     fail("delete delivery")
   }
@@ -345,7 +365,7 @@ test "durable deletion plans and delivers one delete operation" {
   let (_, acknowledged) = state.acknowledged(pending, delivery, revision(2.0)) catch {
     _ => abort("delete acknowledgment")
   }
-  assert_true(acknowledged.unwrap().replica().is_deleted())
+  assert_true(acknowledged.apply(pending).replica().is_deleted())
 }
 
 ///|
@@ -379,8 +399,9 @@ test "deletion invalidates an in-flight conflict recovery" {
   let (state, deletion) = recovering.delete(
     replica,
     test_working(replica, "local"),
+    durable=replica,
   )
-  let deleting = deletion.replica()
+  let deleting = deletion.write.replica()
   assert_true(state.advance(deleting).1 is Some(CreateOperation(_)))
   let delayed = try
     state.recover(deleting, attempt, test_document_id(value="recovery"))
@@ -546,7 +567,7 @@ test "a tombstone ends a pending remote open" {
     @source_repository.RemoteDocument::Deleted(revision(2.0)),
   )
   assert_eq(write, None)
-  assert_eq(state.selection(), None)
+  assert_false(state.has_selection())
   assert_true(
     state.remote_entry(test_document_id())
     is Some(@source_repository.RemoteEntry::Deleted(_, _)),
@@ -570,7 +591,7 @@ test "catalog tombstone retires an older open fetch" {
   let retired = with_catalog(fetching, account, [
     @source_repository.RemoteEntry::Deleted(test_document_id(), revision(2.0)),
   ])
-  assert_eq(retired.selection(), None)
+  assert_false(retired.has_selection())
   let stale : Result[(State, @source_repository.ReplicaWrite?), WorkError] = Ok(
     retired.opened(
       attempt,
@@ -610,7 +631,7 @@ test "catalog tombstone retires an open awaiting durability" {
   let retired = with_catalog(persisting, account, [
     @source_repository.RemoteEntry::Deleted(test_document_id(), revision(2.0)),
   ])
-  assert_eq(retired.selection(), None)
+  assert_false(retired.has_selection())
 }
 
 ///|
@@ -831,7 +852,7 @@ test "a tombstone for an existing Replica uses the ordinary refresh lane" {
     write.replica().directive(),
     @source_repository.ReplicaDirective::UpdateAvailable(tombstone),
   )
-  assert_eq(state.selection(), None)
+  assert_false(state.has_selection())
 }
 
 ///|
@@ -1083,14 +1104,13 @@ test "duplicate logout completion is stale while old delivery remains valid" {
     error => Err(error)
   }
   assert_eq(duplicate, Err(WorkError::StaleWork))
-  let (acknowledged, write) = logged_out.acknowledged(
+  let (acknowledged, receipt) = logged_out.acknowledged(
     replica,
     delivery,
     revision(1.0),
   )
   assert_true(acknowledged.session() is NoAccount)
-  guard write is Some(write) else { fail("old-account receipt remains valid") }
-  assert_eq(write.replica().baseline_revision(), 1.0)
+  assert_eq(receipt.apply(replica).replica().baseline_revision(), 1.0)
 }
 
 ///|

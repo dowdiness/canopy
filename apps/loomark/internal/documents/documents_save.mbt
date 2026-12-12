@@ -1,19 +1,4 @@
 ///|
-fn acknowledged_document(
-  saved : @source_repository.SavedDocuments,
-  key : Key,
-) -> @source_repository.Document? {
-  match key {
-    Source(document_id) => saved.find(document_id)
-    Replica(account, document_id) =>
-      match saved.replica(account, document_id) {
-        Some(replica) => replica.document()
-        None => None
-      }
-  }
-}
-
-///|
 pub fn Model::begin_fork(
   self : Self,
   write : @source_repository.ReplicaWrite,
@@ -44,50 +29,47 @@ pub fn Model::begin_fork(
 }
 
 ///|
-/// The working copy holding `text` (`Document::working`), so returning to a
-/// version the document already has leaves nothing to save.
+/// Only a Source can cancel its window by returning to acknowledged text.
+/// Replica edits must reach the persistence lane even on Undo.
 fn working_document(
   saved : @source_repository.SavedDocuments,
   record : Record,
   text : String,
   changed_at : @source_repository.ChangeTime,
-) -> @source_repository.Document {
+) -> (@source_repository.Document, Bool) {
   match record.key() {
     Replica(account, document_id) if saved
       .replica(account, document_id)
       .bind(replica => replica.live())
-      is Some(live) => live.working(text, changed_at)
-    Source(document_id) =>
-      record.document.working(
-        text,
-        changed_at,
-        known=saved
-          .find(document_id)
-          .map(saved => [saved.content()])
-          .unwrap_or([]),
+      is Some(live) => (live.working(text, changed_at), false)
+    Source(id) if saved.find(id) is Some(original) && original.text() == text =>
+      (
+        original,
+        record.persistence is Source(_, _) && !record.has_source_write(),
       )
-    Replica(_, _) => record.document.update(text, changed_at)
+    _ => (record.document.update(text, changed_at), false)
   }
 }
 
 ///|
 fn apply_text(
   documents : Model,
-  record : Record,
+  index : Int32,
   text : String,
   changed_at : @source_repository.ChangeTime,
 ) -> (Model, ReadOnlyArray[Action]) {
-  let key = record.key()
-  let acknowledged = acknowledged_document(documents.saved, key)
-  let document = working_document(documents.saved, record, text, changed_at)
+  let record = documents.records[index]
+  let (document, clean) = working_document(
+    documents.saved,
+    record,
+    text,
+    changed_at,
+  )
   let lead_source = match record.lead_source {
     Unlisted => LeadSource::Available(text)
     source => source
   }
-  // Replica writes compare against the persistence lane, not its older durable snapshot.
-  let clean = record.persistence is Source(_, _) &&
-    acknowledged == Some(document)
-  let (documents, window) = if clean && !record.has_source_write() {
+  let (documents, window) = if clean {
     (documents, None)
   } else {
     match record.pending_window() {
@@ -116,6 +98,14 @@ fn apply_text(
   } else {
     Idle
   }
+  // The edit supersedes deletion immediately, even before IME composition ends.
+  let record = match record.persistence {
+    Source(origin, Writable(save, Some(_))) =>
+      { ..record, persistence: Source(origin, Writable(save, None)), }
+    Replica(account, ReplicaFailed(_), autosave) =>
+      { ..record, persistence: Replica(account, ReplicaAvailable, autosave), }
+    _ => record
+  }
   let record = {
     ..record.schedule(window),
     document,
@@ -130,13 +120,13 @@ fn apply_text(
     }
     _ => (record, [])
   }
-  (
-    {
-      ..documents,
-      records: add_record(remove_record(documents.records, key), record),
-    },
-    effects,
-  )
+  // Keep the most recently edited record first without rebuilding the tail.
+  let records = documents.records[:].to_owned()
+  if index > 0 {
+    documents.records[:index].blit_to(records, dst_offset=1)
+  }
+  records[0] = record
+  ({ ..documents, records, }, effects)
 }
 
 ///|
@@ -205,26 +195,9 @@ fn flush_visibility(
 }
 
 ///|
-priv enum SaveCompletion {
-  Continue(Record, LocalDocumentOrigin, AutosaveWindow?, DeletionFailure?)
-  Delete(Record, LocalDocumentOrigin, DeleteOperation, AutosaveWindow?)
-}
-
-///|
-fn current_save(
-  documents : Model,
-  operation : SaveOperation,
-) -> SaveCompletion? {
-  guard find_record(documents.records, operation.key) is Some(record) else {
-    return None
-  }
-  match record.persistence {
-    Source(origin, Writable(Saving(active, pending), failure)) if active ==
-      operation => Some(Continue(record, origin, pending, failure))
-    Source(origin, WaitingToDelete(active, deletion, pending)) if active ==
-      operation => Some(Delete(record, origin, deletion, pending))
-    _ => None
-  }
+priv enum AfterSave {
+  Continue(DeletionFailure?)
+  Delete(DeleteOperation)
 }
 
 ///|
@@ -240,126 +213,66 @@ fn resume_autosave(
 }
 
 ///|
-fn save_succeeded(
+fn complete_save(
   documents : Model,
   operation : SaveOperation,
-  document : @source_repository.Document,
+  result : Result[@source_repository.Document, @source_repository.SaveFailure],
 ) -> Update raise UpdateError {
-  guard current_save(documents, operation) is Some(completion) else {
+  guard locate_record(documents.records, operation.key) is Some((index, record)) &&
+    record.persistence is Source(origin, lifecycle) else {
     return Superseded
   }
-  guard document == operation.document else {
-    raise DocumentMismatch(operation.key)
+  let (pending, after) = match lifecycle {
+    Writable(Saving(active, pending), failure) if active == operation =>
+      (pending, AfterSave::Continue(failure))
+    WaitingToDelete(active, deletion, pending) if active == operation =>
+      (pending, AfterSave::Delete(deletion))
+    _ => return Superseded
   }
-  guard documents.saved.apply(
-      @source_repository.RepositoryChange::Stored(document),
-    )
-    is Some(saved) else {
-    raise InvalidAcknowledgment(operation.key)
-  }
-  let (record, effects) = match completion {
-    Continue(record, _, pending, failure) => {
-      let autosave : Autosave = if record.document == document {
-        Idle
-      } else {
-        match pending {
-          Some(window) => Waiting(window)
-          None => Idle
-        }
+  let (saved, origin, acknowledged) = match result {
+    Ok(document) => {
+      guard document == operation.document else {
+        raise DocumentMismatch(operation.key)
       }
+      guard documents.saved.apply(Stored(document)) is Some(saved) else {
+        raise InvalidAcknowledgment(operation.key)
+      }
+      (saved, LocalDocumentOrigin::Existing, Some(document))
+    }
+    Err(_) =>
+      (documents.saved, origin, documents.saved.find(record.document.id()))
+  }
+  let autosave : Autosave = if acknowledged == Some(record.document) {
+    Idle
+  } else {
+    match (pending, result) {
+      (Some(window), _) => Waiting(window)
+      (None, Err(failure)) => Failed(failure)
+      (None, Ok(_)) => Idle
+    }
+  }
+  let (record, effects) = match after {
+    Continue(deletion) =>
       resume_autosave(saved, {
-        ..record,
-        persistence: Source(
-          Existing,
-          Writable(SourceSave::from_autosave(autosave), failure),
-        ),
-      })
-    }
-    Delete(record, _, deletion, pending) => {
-      let restoration : Autosave = if record.document == document {
-        Idle
-      } else {
-        match pending {
-          Some(window) => Waiting(window)
-          None => Idle
-        }
-      }
-      issue_delete(record, Existing, deletion, restoration)
-    }
-  }
-  Applied(
-    transition(
-      {
-        ..documents,
-        saved,
-        records: replace_record(documents.records, operation.key, _ => record),
-      },
-      effects,
-    ),
-  )
-}
-
-///|
-fn save_failed(
-  documents : Model,
-  operation : SaveOperation,
-  failure : @source_repository.SaveFailure,
-) -> Update {
-  guard current_save(documents, operation) is Some(completion) else {
-    return Superseded
-  }
-  let (record, effects) = match completion {
-    Continue(record, origin, pending, deletion) => {
-      let autosave : Autosave = if documents.saved.find(record.document.id()) ==
-        Some(record.document) {
-        Idle
-      } else {
-        match pending {
-          Some(window) => Waiting(window)
-          None => Failed(failure)
-        }
-      }
-      resume_autosave(documents.saved, {
         ..record,
         persistence: Source(
           origin,
           Writable(SourceSave::from_autosave(autosave), deletion),
         ),
       })
-    }
-    Delete(record, origin, deletion, pending) => {
-      if documents.saved.find(record.document.id()) is None {
-        return Applied(
-          transition(
-            {
-              ..documents,
-              records: remove_record(documents.records, operation.key),
-            },
-            [],
-          ),
-        )
-      }
-      let restoration : Autosave = if documents.saved.find(record.document.id()) ==
-        Some(record.document) {
-        Idle
-      } else {
-        match pending {
-          Some(window) => Waiting(window)
-          None => Failed(failure)
-        }
-      }
-      issue_delete(record, origin, deletion, restoration)
-    }
+    Delete(_) if acknowledged is None =>
+      return Applied(
+        transition(
+          {
+            ..documents,
+            records: remove_record(documents.records, operation.key),
+          },
+          [],
+        ),
+      )
+    Delete(deletion) => issue_delete(record, origin, deletion, autosave)
   }
-  Applied(
-    transition(
-      {
-        ..documents,
-        records: replace_record(documents.records, operation.key, _ => record),
-      },
-      effects,
-    ),
-  )
+  applied_record({ ..documents, saved, }, index, record, effects)
 }
 
 ///|
@@ -374,7 +287,7 @@ fn refresh_replica_record(
     return { ..documents, records: remove_record(documents.records, key), }
   }
   guard previous is Some(previous) else { return documents }
-  match find_record(documents.records, key) {
+  match locate_record(documents.records, key) {
     None if previous.document() is None => {
       let (documents, version) = allocate_working_copy_version(documents)
       {
@@ -385,12 +298,12 @@ fn refresh_replica_record(
         }),
       }
     }
-    Some(record) => {
-      guard record.persistence is Replica(account, deletion, autosave) &&
+    Some((index, record)) => {
+      guard record.persistence is Replica(account, ReplicaAvailable, autosave) &&
         account == replica.account() else {
         return documents
       }
-      let restore = previous.document() is None || deletion is ReplicaFailed(_)
+      let restore = previous.document() is None
       let refresh = mounted != Some(key) &&
         previous.document() == Some(record.document) &&
         autosave is Idle &&
@@ -402,7 +315,7 @@ fn refresh_replica_record(
           document.text() == record.document.text() {
           return {
             ..documents,
-            records: replace_record(documents.records, key, record => {
+            records: replace_at(documents.records, index, {
               ..record,
               document,
             }),
@@ -413,7 +326,7 @@ fn refresh_replica_record(
       let (documents, version) = allocate_working_copy_version(documents)
       {
         ..documents,
-        records: replace_record(documents.records, key, _ => {
+        records: replace_at(documents.records, index, {
           ..replica_record(replica, document),
           version,
         }),
@@ -431,7 +344,7 @@ fn fail_replica_deletion(
 ) -> Update raise UpdateError {
   let replica = write.replica()
   let key = Key::replica(replica.account(), replica.document_id())
-  guard find_record(documents.records, key) is Some(record) &&
+  guard locate_record(documents.records, key) is Some((index, record)) &&
     record.persistence is Replica(account, ReplicaPending, autosave) else {
     return Superseded
   }
@@ -440,19 +353,11 @@ fn fail_replica_deletion(
     replica.is_deleted() else {
     raise InvalidAcknowledgment(key)
   }
-  let record = {
+  let (record, effects) = resume_autosave(documents.saved, {
     ..record,
     persistence: Replica(account, ReplicaFailed(failure), autosave),
-  }
-  Applied(
-    transition(
-      {
-        ..documents,
-        records: replace_record(documents.records, key, _ => record),
-      },
-      [],
-    ),
-  )
+  })
+  applied_record(documents, index, record, effects)
 }
 
 ///|
@@ -461,6 +366,15 @@ fn advance_replica(
   write : @source_repository.ReplicaWrite,
 ) -> Update raise UpdateError {
   let replica = write.replica()
+  // A delivery receipt can queue behind a local deletion. Once the deletion
+  // commits, a failure of the receipt must not reopen the deleted document.
+  if replica.document() is None &&
+    documents.delete_status(
+      Key::replica(replica.account(), replica.document_id()),
+    )
+    is Some(DeletePending) {
+    return settle_replica(documents, write, None)
+  }
   let saved = documents.saved.apply_replica_write(write) catch {
     _ =>
       raise InvalidAcknowledgment(
@@ -533,10 +447,15 @@ fn settle_replica(
             ),
           )
         Some((record, recovery, autosave)) => {
-          let autosave = if record.document == recovery {
-            Autosave::Idle
+          // The recovery snapshot can predate an already accepted edit.
+          // Transfer that edit to the Source without restarting its timer.
+          let (documents, autosave) = if record.document == recovery {
+            (documents, Autosave::Idle)
+          } else if autosave is Idle {
+            let (next, window) = allocate_autosave(documents)
+            (next, Autosave::Waiting({ ..window, eligibility: Eligible, }))
           } else {
-            autosave
+            (documents, autosave)
           }
           let recovered = {
             ..record,
@@ -581,13 +500,14 @@ pub fn Model::start_sync(
   documents : Model,
   action : StartSync,
 ) -> (Model, Array[Action]) raise ActionError {
-  guard documents.sync_start(action.key, action.account) == Ready(action) else {
+  guard locate_record(documents.records, action.key) is Some((index, current)) &&
+    documents.record_sync_start(current, action.account) == Ready(action) else {
     raise ExpiredAction
   }
   (
     {
       ..documents,
-      records: replace_record(documents.records, action.key, current => {
+      records: replace_at(documents.records, index, {
         ..current,
         persistence: StartingSync(action.account, action.document, Idle),
       }),
@@ -619,8 +539,8 @@ fn complete_sync_start(
   }
   let (saved, persistence) = match failure {
     None => {
-      guard documents.saved.apply_sync_start(replica) is Some(saved) else {
-        raise InvalidAcknowledgment(key)
+      let saved = documents.saved.apply_replica_write(write) catch {
+        _ => raise InvalidAcknowledgment(key)
       }
       let autosave = if record.document == source {
         Autosave::Idle

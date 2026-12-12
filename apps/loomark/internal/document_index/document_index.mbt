@@ -256,7 +256,7 @@ pub fn[K : Show] card_delete_dom_id(key : K) -> String {
 
 ///|
 fn[K] derived_name(card : Card[K]) -> String {
-  match @document_lead.derive_name(card.text).text() {
+  match @document_lead.derive_name(card.text) {
     "" => "Unnamed document"
     name => name
   }

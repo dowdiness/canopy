@@ -40,8 +40,9 @@ Keep the Source repository under `internal/source_repository`, alongside the
 other Loomark-internal features. This supersedes the original app-scoped
 placement: Recent documents still receives resolved inputs rather than importing
 the repository, but that dependency rule is no longer enforced by package visibility.
-`source_repository` consumes the narrow name-analysis API from `document_lead`;
-it no longer owns Markdown traversal or exports `derive_name` to the app.
+`source_repository` uses `document_lead.extract` for remote previews only.
+Export and the Document index call `document_lead.derive_name` directly;
+local reconciliation and save acknowledgments require no Markdown analysis.
 
 Documents retains the latest source selected for lead preparation, not a
 computed Document lead. Existing and imported documents seed that source; a New

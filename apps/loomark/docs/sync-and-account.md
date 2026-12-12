@@ -100,7 +100,8 @@ When both the local device and the server receive independent edits, Loomark nev
 
 Deleting a synced document enters a durable `Deleting` state:
 - An open target remains visible with editing disabled, while a non-open target shows progress in Recent documents, until deletion commits to local IndexedDB.
-- The background sync engine delivers an HTTP `DELETE` to the server.
+- An outstanding save can still succeed or be rejected while the deletion is pending. If the local deletion fails, Loomark keeps that outcome with the last admitted edit. Autosave resumes once the edit is eligible and IME composition has ended, whichever event came first.
+- The background sync engine resolves any outstanding save before delivering an HTTP `DELETE` to the server.
 - Once acknowledged, the client replaces the record with a lightweight, text-free `Tombstone` to prevent stale peer devices from resurrecting the document.
 
 ---
@@ -109,8 +110,11 @@ Deleting a synced document enters a durable `Deleting` state:
 
 - **Idempotent Operations:** Every mutation, delivery, and remote fetch carries an opaque typed attempt ID. Rabbita commands round-trip this ID unchanged, ensuring late or out-of-order HTTP responses cannot corrupt state.
 - **Decoupled Catalog:** The remote catalog (document listing) is transient and stored in memory, not in IndexedDB. It stores a lightweight 80-character Markdown lead rather than full document bodies.
-- **Lazy Remote Reads:** Clicking a remote-only document fetches its body on demand. The editor only activates the document after its initial replica successfully writes to IndexedDB.
-- **Error Backoff:** Definitive client errors (HTTP 413 Payload Too Large, HTTP 422 Unprocessable Content) retire the rejected operation immediately and wait for user edits, preventing infinite retry loops. Transient network drops leave operations intact for automatic retry upon reconnection.
+- **Lazy Remote Reads:** Clicking a remote-only document fetches its body on demand. The editor only activates the document after its initial replica successfully writes to IndexedDB. Syncing another document does not cancel the selection.
+- **Read retries:** A response below the requested revision, or a conflict read no newer than the baseline, leaves the read available for retry. Loomark ignores late responses from superseded attempts.
+- **Oversized text (HTTP 413):** Loomark remembers the last rejected text in memory per account and document. It skips uploads of that text, including after Undo or a failed deletion. Different text can sync, and remote reads, conflict recovery and deletion can still proceed. A successful delivery, removal or completed recovery fork clears the rejection. Reloading the page also clears it.
+- **Reused operation ID (HTTP 422):** Loomark retires the rejected ID. A pending deletion remains a deletion and gets a new ID even if the document had unsynced edits. An unexpected 413 on DELETE keeps the original operation available for retry without immediately resending it.
+- **Interrupted delivery:** When the outcome is uncertain, Loomark retries the same operation ID on reconnection.
 
 ---
 

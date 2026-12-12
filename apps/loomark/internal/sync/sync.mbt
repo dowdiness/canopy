@@ -168,7 +168,7 @@ pub(all) enum Observation {
 
 ///|
 #derive(Eq, Debug)
-priv struct Selection {
+pub struct Selection {
   intent : SelectionIntent
   account : @source_repository.AccountId
   document_id : @source_repository.DocumentId
@@ -284,23 +284,15 @@ fn Catalog::account(self : Self) -> @source_repository.AccountId? {
 priv enum NetworkState {
   Running(Work)
   RetryPending(Work)
-  Blocked(@source_repository.OperationDraft)
 }
 
 ///|
-#derive(Eq, Debug)
-priv struct Network {
-  account : @source_repository.AccountId
-  document_id : @source_repository.DocumentId
-  state : NetworkState
-}
+type NetworkKey = (@source_repository.AccountId, @source_repository.DocumentId)
 
 ///|
 priv enum Next {
   NoWork
-  NetworkRunning
-  Restart(Int32)
-  NetworkBlocked
+  Restart(Work)
   Deliver(@source_repository.PendingOperation)
   Fetch(@source_repository.SavedRevision)
   Recover
@@ -341,7 +333,8 @@ pub struct State {
   priv session : Session
   priv catalog : Catalog
   priv opening : Opening
-  priv network : Array[Network]
+  priv network : @sorted_map.SortedMap[NetworkKey, NetworkState]
+  priv rejected_text : @sorted_map.SortedMap[NetworkKey, String]
   priv last_lookup_id : Int32
   priv last_logout_id : Int32
   priv last_discovery_id : Int32
@@ -355,7 +348,8 @@ pub fn State::State() -> State {
     session: SessionUnavailable,
     catalog: Catalog::Unbound,
     opening: Opening::Idle,
-    network: [],
+    network: @sorted_map.SortedMap::empty(),
+    rejected_text: @sorted_map.SortedMap::empty(),
     last_lookup_id: 0,
     last_logout_id: 0,
     last_discovery_id: 0,
@@ -542,9 +536,7 @@ fn merge_catalog(
       None => merged.push(candidate)
     }
   }
-  merged.sort_by((left, right) => {
-    left.document_id().value().lexical_compare(right.document_id().value())
-  })
+  merged.sort_by_key(@source_repository.RemoteEntry::document_id)
   merged
 }
 
@@ -778,7 +770,7 @@ pub fn State::advance_selection(
         AwaitSync => ({ ..self, opening: Selected(selection), }, Wait)
         Unavailable => ({ ..self, opening: Opening::Idle, }, Wait)
       }
-    Some(_) => ({ ..self, opening: Opening::Idle, }, Wait)
+    Some(_) => (self, Wait)
     None => {
       let (self, id) = self.attempt_id()
       let attempt : OpenAttempt = { id, selection, }
@@ -852,35 +844,14 @@ pub fn State::retry_selection(
 }
 
 ///|
-pub fn State::selection(
-  self : Self,
-) -> (
-  SelectionIntent,
-  @source_repository.AccountId,
-  @source_repository.DocumentId,
-)? {
-  match self.opening {
-    Selected(selection) | Persisting(selection) | Ready(selection) =>
-      Some((selection.intent, selection.account, selection.document_id))
-    Fetching(attempt) | Failed(attempt) => {
-      let selection = attempt.selection
-      Some((selection.intent, selection.account, selection.document_id))
-    }
-    Idle => None
-  }
+pub fn State::has_selection(self : Self) -> Bool {
+  !(self.opening is Idle)
 }
 
 ///|
-pub fn State::ready_selection(
-  self : Self,
-) -> (
-  SelectionIntent,
-  @source_repository.AccountId,
-  @source_repository.DocumentId,
-)? {
+pub fn State::ready_selection(self : Self) -> Selection? {
   match self.opening {
-    Ready(selection) =>
-      Some((selection.intent, selection.account, selection.document_id))
+    Ready(selection) => Some(selection)
     Idle | Selected(_) | Fetching(_) | Failed(_) | Persisting(_) => None
   }
 }
@@ -899,14 +870,14 @@ pub fn State::complete_selection(
 }
 
 ///|
-fn State::find_network(
+fn State::blocks_save(
   self : Self,
-  account : @source_repository.AccountId,
-  document_id : @source_repository.DocumentId,
-) -> Int32? {
-  self.network
-  .exact_view()
-  .search_by(task => task.account == account && task.document_id == document_id)
+  replica : @source_repository.DocumentReplica,
+) -> Bool {
+  self.rejected_text.get(replica.identity()) is Some(text) &&
+  replica.directive() is CreateOperation(draft) &&
+  draft.content() is Save(content) &&
+  content.text() == text
 }
 
 ///|
@@ -914,24 +885,13 @@ pub fn State::activity(
   self : Self,
   replica : @source_repository.DocumentReplica,
 ) -> Activity {
-  let account = replica.account()
-  let document_id = replica.document_id()
-  match self.find_network(account, document_id) {
-    None => Idle
-    Some(index) => {
-      let task = self.network[index]
-      guard task.state.accepts(replica) else { return Idle }
-      match task.state {
-        RetryPending(work) =>
-          Retryable({
-            account: task.account,
-            document_id: task.document_id,
-            failed_attempt: work.attempt_id(),
-          })
-        Blocked(_) => Blocked
-        Running(_) => Working
-      }
-    }
+  let (account, document_id) = replica.identity()
+  match self.network.get((account, document_id)) {
+    Some(Running(work)) if work.accepts(replica) => Working
+    Some(RetryPending(work)) if work.accepts(replica) =>
+      Retryable({ account, document_id, failed_attempt: work.attempt_id(), })
+    _ if self.blocks_save(replica) => Blocked
+    _ => Idle
   }
 }
 
@@ -947,16 +907,13 @@ pub fn State::retry(
     durable.document_id() == retry.document_id &&
     self.session is Current(current, _) &&
     current == retry.account &&
-    self.find_network(retry.account, retry.document_id) is Some(index) else {
-    raise StaleWork
-  }
-  let task = self.network[index]
-  guard task.state is RetryPending(work) &&
+    self.network.get((retry.account, retry.document_id))
+    is Some(RetryPending(work)) &&
     work.attempt_id() == retry.failed_attempt &&
     work.accepts(durable) else {
     raise StaleWork
   }
-  self.restart(index, work, durable)
+  self.restart(work, durable)
 }
 
 ///|
@@ -981,14 +938,9 @@ fn State::next(
   guard self.session is Current(current, _) && current == account else {
     return NoWork
   }
-  match self.find_network(account, document_id) {
-    Some(index) =>
-      return match self.network[index].state {
-        RetryPending(work) if work.accepts(replica) => Restart(index)
-        RetryPending(_) => NoWork
-        Blocked(_) => NetworkBlocked
-        Running(_) => NetworkRunning
-      }
+  match self.network.get((account, document_id)) {
+    Some(RetryPending(work)) => return Restart(work)
+    Some(Running(_)) => return NoWork
     None => ()
   }
   match replica.directive() {
@@ -998,14 +950,12 @@ fn State::next(
         Some(revision) => Fetch(revision)
         None => Recover
       }
+    CreateOperation(draft) if draft.content() is Delete => Plan(draft)
     CreateOperation(draft) =>
-      match draft.content() {
-        @source_repository.PendingContent::Save(_) =>
-          match self.newer_revision(replica) {
-            Some(revision) => Fetch(revision)
-            None => Plan(draft)
-          }
-        Delete => Plan(draft)
+      match self.newer_revision(replica) {
+        Some(revision) => Fetch(revision)
+        None if self.blocks_save(replica) => NoWork
+        None => Plan(draft)
       }
     Synchronized | UpdateAvailable(_) =>
       match self.newer_revision(replica) {
@@ -1016,28 +966,26 @@ fn State::next(
 }
 
 ///|
-fn State::remove_network(self : Self, index : Int32) -> Self {
-  let network = self.network.copy()
-  network.remove(index) |> ignore
-  { ..self, network, }
+fn State::remove_network(self : Self, key : NetworkKey) -> Self {
+  { ..self, network: self.network.remove(key), }
+}
+
+///|
+pub fn State::forget_replica(self : Self, key : NetworkKey) -> Self {
+  {
+    ..self,
+    network: self.network.remove(key),
+    rejected_text: self.rejected_text.remove(key),
+  }
 }
 
 ///|
 fn State::replace_network(
   self : Self,
-  index : Int32,
+  key : NetworkKey,
   state : NetworkState,
 ) -> Self {
-  {
-    ..self,
-    network: self.network.mapi((i, task) => {
-      if i == index {
-        { ..task, state, }
-      } else {
-        task
-      }
-    }),
-  }
+  { ..self, network: self.network.insert(key, state), }
 }
 
 ///|
@@ -1073,19 +1021,6 @@ fn Work::accepts(
     Recover(_) =>
       replica.directive()
       is @source_repository.ReplicaDirective::RecoveryRequired
-  }
-}
-
-///|
-fn NetworkState::accepts(
-  self : Self,
-  replica : @source_repository.DocumentReplica,
-) -> Bool {
-  match self {
-    Running(work) | RetryPending(work) => work.accepts(replica)
-    Blocked(blocked) =>
-      replica.directive() ==
-      @source_repository.ReplicaDirective::CreateOperation(blocked)
   }
 }
 
@@ -1143,14 +1078,9 @@ fn Work::action(
 ///|
 fn State::restart(
   self : Self,
-  index : Int32,
   failed : Work,
   durable : @source_repository.DocumentReplica,
 ) -> (Self, Action) raise WorkError {
-  guard self.network[index].state == RetryPending(failed) &&
-    failed.accepts(durable) else {
-    raise StaleWork
-  }
   let (self, id) = self.attempt_id()
   let running = match (failed, self.newer_revision(durable)) {
     (Read(attempt), Some(current)) if attempt.read is Refresh(previous) =>
@@ -1168,7 +1098,13 @@ fn State::restart(
     _ => failed.renew(id)
   }
   let action = running.action(durable)
-  (self.replace_network(index, Running(running)), action)
+  (
+    self.replace_network(
+      (durable.account(), durable.document_id()),
+      Running(running),
+    ),
+    action,
+  )
 }
 
 ///|
@@ -1176,9 +1112,10 @@ fn State::retain_compatible_network(
   self : Self,
   replica : @source_repository.DocumentReplica,
 ) -> Self {
-  match self.find_network(replica.account(), replica.document_id()) {
-    Some(index) if !self.network[index].state.accepts(replica) =>
-      self.remove_network(index)
+  let key = (replica.account(), replica.document_id())
+  match self.network.get(key) {
+    Some(Running(work) | RetryPending(work)) if !work.accepts(replica) =>
+      self.remove_network(key)
     Some(_) | None => self
   }
 }
@@ -1208,17 +1145,19 @@ pub fn State::delete(
   self : Self,
   replica : @source_repository.DocumentReplica,
   working : @source_repository.Document,
-) -> (Self, @source_repository.ReplicaWrite) {
-  let replica = match replica.edit(working) {
-    @source_repository.EditPlan::Persist(write) => write.replica()
-    Unchanged => replica
-    Unavailable => abort("deletion requested without a live replica")
-  }
-  let write = replica.request_deletion() catch {
+  durable~ : @source_repository.DocumentReplica,
+) -> (Self, @source_repository.LocalDeletion) {
+  let deletion = replica.local_deletion(durable, working~) catch {
     _ => abort("live replica rejected deletion")
   }
-  let self = self.retain_compatible_network(write.replica())
-  (self, write)
+  // A save receipt still applies, but a read begun for the live document
+  // could turn the pending deletion back into a live conflict.
+  let key = replica.identity()
+  let self = match self.network.get(key) {
+    Some(Running(Read(_)) | RetryPending(Read(_))) => self.remove_network(key)
+    _ => self.retain_compatible_network(deletion.write.replica())
+  }
+  (self, deletion)
 }
 
 ///|
@@ -1231,11 +1170,8 @@ pub fn State::advance(
   let account = durable.account()
   let document_id = durable.document_id()
   match self.next(durable) {
-    Restart(index) => {
-      guard self.network[index].state is RetryPending(work) else {
-        abort("restart requires failed work")
-      }
-      let (self, action) = self.restart(index, work, durable) catch {
+    Restart(work) => {
+      let (self, action) = self.restart(work, durable) catch {
         _ => abort("compatible failed work must restart")
       }
       (self, Some(action))
@@ -1248,13 +1184,8 @@ pub fn State::advance(
         document_id,
         operation_id: operation.operation_id(),
       }
-      let task : Network = {
-        account,
-        document_id,
-        state: Running(Work::Deliver(attempt)),
-      }
       (
-        { ..self, network: self.network + [task], },
+        self.replace_network((account, document_id), Running(Deliver(attempt))),
         Some(Action::Deliver(attempt, operation)),
       )
     }
@@ -1266,43 +1197,31 @@ pub fn State::advance(
         document_id,
         read: ReplicaRead::Refresh(revision),
       }
-      let task : Network = {
-        account,
-        document_id,
-        state: Running(Work::Read(attempt)),
-      }
       (
-        { ..self, network: self.network + [task], },
+        self.replace_network((account, document_id), Running(Read(attempt))),
         Some(Action::GetRemote(attempt)),
       )
     }
     Recover => {
       let (self, id) = self.attempt_id()
       let attempt : RecoveryAttempt = { id, account, document_id, }
-      let task : Network = {
-        account,
-        document_id,
-        state: Running(Work::Recover(attempt)),
-      }
       (
-        { ..self, network: self.network + [task], },
+        self.replace_network((account, document_id), Running(Recover(attempt))),
         Some(Action::CreateRecovery(attempt)),
       )
     }
     Plan(draft) => {
       let (self, id) = self.attempt_id()
       let attempt : OperationAttempt = { id, account, document_id, }
-      let task : Network = {
-        account,
-        document_id,
-        state: Running(Work::Prepare(attempt, draft)),
-      }
       (
-        { ..self, network: self.network + [task], },
+        self.replace_network(
+          (account, document_id),
+          Running(Prepare(attempt, draft)),
+        ),
         Some(Action::CreateOperation(attempt)),
       )
     }
-    NoWork | NetworkRunning | NetworkBlocked => (self, None)
+    NoWork => (self, None)
   }
 }
 
@@ -1312,17 +1231,16 @@ pub fn State::prepared(
   attempt : OperationAttempt,
   durable : @source_repository.DocumentReplica,
   operation_id : @source_repository.OperationId,
-) -> (Self, @source_repository.ReplicaWrite?) raise WorkError {
-  guard self.find_network(durable.account(), durable.document_id())
-    is Some(index) &&
-    self.network[index].state is Running(Prepare(active, draft)) &&
+) -> (Self, @source_repository.ReplicaWrite) raise WorkError {
+  let key = (durable.account(), durable.document_id())
+  guard self.network.get(key) is Some(Running(Prepare(active, draft))) &&
     active == attempt &&
     durable.directive() ==
     @source_repository.ReplicaDirective::CreateOperation(draft) else {
     raise StaleWork
   }
-  let self = self.remove_network(index)
-  (self, Some(draft.start(operation_id)))
+  let self = self.remove_network(key)
+  (self, draft.start(operation_id))
 }
 
 ///|
@@ -1330,13 +1248,13 @@ pub fn State::planning_failed(
   self : Self,
   attempt : OperationAttempt,
 ) -> Self raise WorkError {
-  guard self.find_network(attempt.account, attempt.document_id) is Some(index) &&
-    self.network[index].state is Running(work) &&
+  let key = (attempt.account, attempt.document_id)
+  guard self.network.get(key) is Some(Running(work)) &&
     work is Prepare(active, _) &&
     active == attempt else {
     raise StaleWork
   }
-  self.replace_network(index, RetryPending(work))
+  self.replace_network(key, RetryPending(work))
 }
 
 ///|
@@ -1344,14 +1262,13 @@ fn State::delivery(
   self : Self,
   durable : @source_repository.DocumentReplica,
   attempt : DeliveryAttempt,
-) -> Int32 raise WorkError {
-  guard self.find_network(durable.account(), durable.document_id())
-    is Some(index) &&
-    self.network[index].state is Running(Deliver(active)) &&
+) -> NetworkKey raise WorkError {
+  let key = (durable.account(), durable.document_id())
+  guard self.network.get(key) is Some(Running(Deliver(active))) &&
     active == attempt else {
     raise StaleWork
   }
-  index
+  key
 }
 
 ///|
@@ -1360,12 +1277,9 @@ pub fn State::acknowledged(
   durable : @source_repository.DocumentReplica,
   attempt : DeliveryAttempt,
   revision : @source_repository.SavedRevision,
-) -> (Self, @source_repository.ReplicaWrite?) raise WorkError {
-  let index = self.delivery(durable, attempt)
-  let write = durable.acknowledge(attempt.operation_id, revision) catch {
-    _ => raise StaleWork
-  }
-  (self.remove_network(index), Some(write))
+) -> (Self, @source_repository.DeliveryReceipt) raise WorkError {
+  let key = self.delivery(durable, attempt)
+  (self.forget_replica(key), Accepted(attempt.operation_id, revision))
 }
 
 ///|
@@ -1374,8 +1288,8 @@ pub fn State::delivery_failed(
   durable : @source_repository.DocumentReplica,
   attempt : DeliveryAttempt,
 ) -> Self raise WorkError {
-  let index = self.delivery(durable, attempt)
-  self.replace_network(index, RetryPending(Work::Deliver(attempt)))
+  let key = self.delivery(durable, attempt)
+  self.replace_network(key, RetryPending(Work::Deliver(attempt)))
 }
 
 ///|
@@ -1384,14 +1298,14 @@ pub fn State::revision_conflict(
   durable : @source_repository.DocumentReplica,
   attempt : DeliveryAttempt,
 ) -> Self raise WorkError {
-  let index = self.delivery(durable, attempt)
+  let key = self.delivery(durable, attempt)
   let read : ReadAttempt = {
     id: attempt.id,
     account: attempt.account,
     document_id: attempt.document_id,
     read: ReplicaRead::ResolveConflict(attempt.operation_id),
   }
-  self.replace_network(index, RetryPending(Work::Read(read)))
+  self.replace_network(key, RetryPending(Work::Read(read)))
 }
 
 ///|
@@ -1399,15 +1313,14 @@ fn State::remote_fetch(
   self : Self,
   durable : @source_repository.DocumentReplica,
   attempt : ReadAttempt,
-) -> Int32 raise WorkError {
-  guard self.find_network(durable.account(), durable.document_id())
-    is Some(index) &&
-    self.network[index].state.accepts(durable) &&
-    self.network[index].state is Running(Read(active)) &&
+) -> NetworkKey raise WorkError {
+  let key = (durable.account(), durable.document_id())
+  guard self.network.get(key) is Some(Running(Read(active))) &&
+    Work::Read(active).accepts(durable) &&
     active == attempt else {
     raise StaleWork
   }
-  index
+  key
 }
 
 ///|
@@ -1416,54 +1329,8 @@ pub fn State::remote_failed(
   durable : @source_repository.DocumentReplica,
   attempt : ReadAttempt,
 ) -> Self raise WorkError {
-  let index = self.remote_fetch(durable, attempt)
-  self.replace_network(index, RetryPending(Work::Read(attempt)))
-}
-
-///|
-fn State::reject_delivery(
-  self : Self,
-  durable : @source_repository.DocumentReplica,
-  attempt : DeliveryAttempt,
-  block : Bool,
-) -> (Self, @source_repository.ReplicaWrite?) raise WorkError {
-  let index = self.delivery(durable, attempt)
-  let write = durable.reject_operation(attempt.operation_id) catch {
-    _ => raise StaleWork
-  }
-  let self = if block {
-    guard write.replica().directive()
-      is @source_repository.ReplicaDirective::CreateOperation(draft) &&
-      draft.content() is @source_repository.PendingContent::Save(_) else {
-      raise StaleWork
-    }
-    self.replace_network(index, Blocked(draft))
-  } else {
-    self.remove_network(index)
-  }
-  (self, Some(write))
-}
-
-///|
-pub fn State::delivery_too_large(
-  self : Self,
-  durable : @source_repository.DocumentReplica,
-  attempt : DeliveryAttempt,
-) -> (Self, @source_repository.ReplicaWrite?) raise WorkError {
-  guard durable.directive()
-    is @source_repository.ReplicaDirective::Send(operation) &&
-    operation.operation_id() == attempt.operation_id else {
-    raise StaleWork
-  }
-  let unchanged = match (durable.is_deleting(), operation.content()) {
-    (false, @source_repository.PendingContent::Save(content)) =>
-      durable
-      .document()
-      .map(document => document.text() == content.text())
-      .unwrap_or(false)
-    (true, Save(_)) | (_, Delete) => false
-  }
-  self.reject_delivery(durable, attempt, unchanged)
+  let key = self.remote_fetch(durable, attempt)
+  self.replace_network(key, RetryPending(Work::Read(attempt)))
 }
 
 ///|
@@ -1471,26 +1338,18 @@ pub fn State::operation_rejected(
   self : Self,
   durable : @source_repository.DocumentReplica,
   attempt : DeliveryAttempt,
-) -> (Self, @source_repository.ReplicaWrite?) raise WorkError {
-  self.reject_delivery(durable, attempt, false)
-}
-
-///|
-fn reconcile(
-  durable : @source_repository.DocumentReplica,
-  read : ReplicaRead,
-  remote : @source_repository.RemoteDocument,
-) -> @source_repository.ReconcilePlan raise WorkError {
-  match read {
-    ReplicaRead::ResolveConflict(operation_id) =>
-      durable.reject_conflict(operation_id, remote) catch {
-        _ => raise StaleWork
-      }
-    Refresh(expected) => {
-      guard remote.revision() >= expected.value() else { raise StaleWork }
-      durable.reconcile(remote)
-    }
+  too_large~ : Bool,
+) -> (Self, @source_repository.DeliveryReceipt) raise WorkError {
+  let key = self.delivery(durable, attempt)
+  let self = self.remove_network(key)
+  let self = if too_large &&
+    durable.directive() is @source_repository.ReplicaDirective::Send(operation) &&
+    operation.content() is @source_repository.PendingContent::Save(content) {
+    { ..self, rejected_text: self.rejected_text.insert(key, content.text()), }
+  } else {
+    self
   }
+  (self, Rejected(attempt.operation_id))
 }
 
 ///|
@@ -1500,17 +1359,30 @@ pub fn State::received(
   attempt : ReadAttempt,
   remote : @source_repository.RemoteDocument,
 ) -> (Self, @source_repository.ReplicaWrite?) raise WorkError {
-  let index = self.remote_fetch(durable, attempt)
+  let key = self.remote_fetch(durable, attempt)
+  let plan = match attempt.read {
+    ResolveConflict(operation_id) =>
+      durable.reject_conflict(operation_id, remote) catch {
+        RevisionMismatch =>
+          return (self.replace_network(key, RetryPending(Read(attempt))), None)
+        _ => raise StaleWork
+      }
+    Refresh(expected) => {
+      guard remote.revision() >= expected.value() else {
+        return (self.replace_network(key, RetryPending(Read(attempt))), None)
+      }
+      durable.reconcile(remote)
+    }
+  }
   let self = self.observe_remote(
     durable.account(),
     durable.document_id(),
     remote,
   )
-  let plan = reconcile(durable, attempt.read, remote)
   match plan {
     @source_repository.ReconcilePlan::Unchanged =>
-      (self.remove_network(index), None)
-    Persist(write) => (self.remove_network(index), Some(write))
+      (self.remove_network(key), None)
+    Persist(write) => (self.remove_network(key), Some(write))
   }
 }
 
@@ -1520,16 +1392,15 @@ pub fn State::recover(
   durable : @source_repository.DocumentReplica,
   attempt : RecoveryAttempt,
   recovery_id : @source_repository.DocumentId,
-) -> (Self, @source_repository.ReplicaWrite?) raise WorkError {
-  guard self.find_network(durable.account(), durable.document_id())
-    is Some(index) &&
-    self.network[index].state.accepts(durable) &&
-    self.network[index].state is Running(Recover(active)) &&
+) -> (Self, @source_repository.ReplicaWrite) raise WorkError {
+  let key = durable.identity()
+  guard self.network.get(key) is Some(Running(Recover(active))) &&
+    Work::Recover(active).accepts(durable) &&
     active == attempt else {
     raise StaleWork
   }
   let write = durable.fork(recovery_id) catch { _ => raise StaleWork }
-  (self.remove_network(index), Some(write))
+  (self.remove_network(key), write)
 }
 
 ///|
@@ -1537,12 +1408,12 @@ pub fn State::recovery_failed(
   self : Self,
   attempt : RecoveryAttempt,
 ) -> Self raise WorkError {
-  guard self.find_network(attempt.account, attempt.document_id) is Some(index) &&
-    self.network[index].state is Running(Recover(active)) &&
+  let key = (attempt.account, attempt.document_id)
+  guard self.network.get(key) is Some(Running(Recover(active))) &&
     active == attempt else {
     raise StaleWork
   }
-  self.replace_network(index, RetryPending(Work::Recover(attempt)))
+  self.replace_network(key, RetryPending(Work::Recover(attempt)))
 }
 
 ///|

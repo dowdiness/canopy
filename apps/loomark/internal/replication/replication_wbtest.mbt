@@ -126,8 +126,8 @@ test "a durable remote selection is taken exactly once" {
     .unwrap()
     .apply_replica(durable)
   let state = State(protocol=test_open_protocol(account))
-  let (state, effects) = state.select(saved, test_document().id())
-  assert_eq(effects, [])
+  let (state, effect) = state.select(saved, test_document().id())
+  assert_eq(effect, None)
   guard state.take_selection(saved) is (state, Some(opened), None) else {
     fail("durable open")
   }
@@ -146,7 +146,7 @@ test "a remote selection cannot be taken from a busy Replica lane" {
   let (state, effect) = state.submit(edited_received_write())
   guard effect is Some(Persist(attempt)) else { fail("persistence effect") }
   let (state, selected) = state.select(saved, test_document().id())
-  assert_eq(selected, [])
+  assert_eq(selected, None)
   assert_eq(state.take_selection(saved).1, None)
 
   let (state, completion) = state.complete(attempt, Ok(()))
@@ -172,7 +172,7 @@ test "remote selection resumes ordinary sync after the matching commit" {
   let (state, effect) = state.submit(edited_write())
   guard effect is Some(Persist(attempt)) else { fail("persistence effect") }
   let (state, selected) = state.select(saved, test_document().id())
-  assert_eq(selected, [])
+  assert_eq(selected, None)
 
   let (state, _) = state.complete(attempt, Ok(()))
   guard state.settle_replica(attempt.write().replica()).1
@@ -197,7 +197,7 @@ test "remote selection retries failed Replica durability instead of reading" {
     attempt,
     Err(@source_repository.ReplicaFailure::StorageUnavailable),
   )
-  guard state.select(saved, test_document().id()).1 is [Persist(_)] else {
+  guard state.select(saved, test_document().id()).1 is Some(Persist(_)) else {
     fail("durability retry")
   }
 }
@@ -208,7 +208,7 @@ test "remote open retry creates a fresh network attempt" {
   let saved = @source_repository.SavedDocuments::from_documents([]).unwrap()
   let state = State(protocol=test_open_protocol(account))
   guard state.select(saved, test_document().id())
-    is (state, [Network(@sync.OpenRemote(first))]) else {
+    is (state, Some(Network(@sync.OpenRemote(first)))) else {
     fail("first open")
   }
   let protocol = state.protocol().open_failed(first) catch {
@@ -256,8 +256,8 @@ test "selection retains an earlier failed refresh" {
     .unwrap()
     .apply_replica(durable)
   let state = State(protocol=reading)
-  let (selected, effects) = state.select(saved, test_document().id())
-  assert_eq(effects, [])
+  let (selected, effect) = state.select(saved, test_document().id())
+  assert_eq(effect, None)
   let failed = selected.protocol().remote_failed(durable, read) catch {
       _ => abort("active background read")
     }
@@ -294,7 +294,7 @@ test "selection rejects a refresh response older than the current catalog" {
     .apply_replica(durable)
   let state = State(protocol~)
   guard state.select(saved, test_document().id())
-    is (opening, [Network(@sync.GetRemote(attempt))]) else {
+    is (opening, Some(Network(@sync.GetRemote(attempt)))) else {
     fail("selected refresh")
   }
   let stale = @source_repository.RemoteDocument::Present(
@@ -303,12 +303,25 @@ test "selection rejects a refresh response older than the current catalog" {
     },
     @source_repository.Content("durable", test_change_time(0.0)),
   )
-  let rejected = try opening.receive_remote(durable, attempt, stale) catch {
+  guard opening.receive_remote(durable, attempt, stale) is (failed, None) &&
+    failed.activity(durable) is Retryable(retry) &&
+    failed.retry_sync(saved, retry) is (reading, Network(GetRemote(next))) else {
+    fail("an insufficient response must allow retry without an immediate GET")
+  }
+  assert_true(next != attempt)
+  let current = @source_repository.RemoteDocument::Present(
+    revision,
+    @source_repository.Content("newer", test_change_time(1)),
+  )
+  let rejected = try reading.receive_remote(durable, attempt, current) catch {
     @sync.WorkError::StaleWork => true
   } noraise {
     _ => false
   }
   assert_true(rejected)
+  assert_true(
+    reading.receive_remote(durable, next, current).1 is Some(Persist(_)),
+  )
 }
 
 ///|
@@ -403,8 +416,8 @@ test "replacing a selection starts only the new remote-only fetch" {
   let saved = @source_repository.SavedDocuments::from_documents([])
     .unwrap()
     .apply_replica(durable)
-  let (selected, effects) = State(protocol~).select(saved, test_document().id())
-  assert_eq(effects, [])
+  let (selected, effect) = State(protocol~).select(saved, test_document().id())
+  assert_eq(effect, None)
   let (protocol, discovery) = selected.protocol().begin_discovery()
   let protocol = protocol.discovered(
       account,
@@ -425,7 +438,7 @@ test "replacing a selection starts only the new remote-only fetch" {
       ]),
     ).0
   guard selected.with_protocol(protocol).select(saved, second)
-    is (_, [Network(@sync.OpenRemote(opened))]) else {
+    is (_, Some(Network(@sync.OpenRemote(opened)))) else {
     fail("new selection")
   }
   assert_eq(opened.document_id(), second)
@@ -442,7 +455,7 @@ test "account switch cannot release a selected GET for the previous account" {
   let (state, effect) = state.submit(edited_write())
   guard effect is Some(Persist(attempt)) else { fail("persistence effect") }
   let (state, selected) = state.select(saved, test_document().id())
-  assert_eq(selected, [])
+  assert_eq(selected, None)
   let (protocol, lookup) = state.protocol().begin_lookup()
   let other = @source_repository.AccountId::parse("other") catch {
     _ => abort("valid other account")
@@ -469,12 +482,44 @@ test "account resume retries durability without also starting network work" {
     attempt,
     Err(@source_repository.ReplicaFailure::StorageUnavailable),
   )
-  let (state, effects) = state.resume_account(saved, account)
+  assert_eq(
+    state.settle_account(saved, account, retry_failed=false),
+    (state, []),
+  )
+  let (state, effects) = state.settle_account(saved, account, retry_failed=true)
   guard effects is [Persist(_)] else { fail("durability retry only") }
   assert_true(
     state.status(account, test_document().id())
     is @replica_persistence.Status::Persisting,
   )
+}
+
+///|
+test "account recovery and remote selection cannot retry a deletion behind the editor" {
+  for durable in [test_replica(), received_replica()] {
+    let account = durable.account()
+    let saved = @source_repository.SavedDocuments::from_documents([])
+      .unwrap()
+      .apply_replica(durable)
+    let state = State(protocol=test_open_protocol(account))
+    let (state, effect) = state.delete_local(
+      durable,
+      durable.document().unwrap(),
+    )
+    guard effect is Some(Persist(attempt)) else { fail("deletion") }
+    let (state, completion) = state.complete(
+      attempt,
+      Err(@source_repository.WriteFailed),
+    )
+    assert_true(completion is Failed(_, WriteFailed))
+    assert_true(state.persistence().pending_writes().next() is None)
+    for effect in state.settle_account(saved, account, retry_failed=true).1 {
+      assert_false(effect is Persist(_))
+    }
+    assert_false(
+      state.select(saved, durable.document_id()).1 is Some(Persist(_)),
+    )
+  }
 }
 
 ///|
@@ -526,8 +571,8 @@ test "selection does not block a network retry" {
     .unwrap()
     .apply_replica(replica)
   let state = State(protocol=failed)
-  let (selected, effects) = state.select(saved, replica.document_id())
-  guard effects is [Network(@sync.Deliver(_, operation))] else {
+  let (selected, effect) = state.select(saved, replica.document_id())
+  guard effect is Some(Network(@sync.Deliver(_, operation))) else {
     fail("automatic delivery retry")
   }
   assert_eq(operation.operation_id(), original.operation_id())
@@ -593,6 +638,135 @@ test "save_local replaces obsolete failed text even when replacement also fails"
 }
 
 ///|
+test "replacement edits preserve only operations that could have reached the server" {
+  let prepared = sending_replica()
+  let baseline = received_replica().document().unwrap()
+  for committed in [false, true] {
+    let durable = if committed {
+      prepared
+    } else {
+      edited_received_write().replica()
+    }
+    let state = State(protocol=test_protocol(durable.account()))
+    let write = if committed {
+      guard test_edit(prepared, "intermediate") is Persist(write) else {
+        fail("edit")
+      }
+      write
+    } else {
+      prepared.store()
+    }
+    guard state.submit(write) is (saving, Some(Persist(first))) else {
+      fail("first write")
+    }
+    let (failed, _) = saving.complete(first, Err(StorageUnavailable))
+    let snapshot = @source_repository.SavedDocuments::from_documents([])
+      .unwrap()
+      .apply_replica(durable)
+    for
+      replacement in [
+        baseline,
+        durable.document().unwrap(),
+        test_working(durable, "replacement"),
+      ] {
+      guard failed.save_local(durable, replacement)
+        is (retry, Some(Persist(next))) else {
+        fail("replacement")
+      }
+      let reopened = snapshot.apply_replica_write(next.write())
+      let (done, _) = retry.complete(next, Ok(()))
+      let saved = reopened
+        .replica(durable.account(), durable.document_id())
+        .unwrap()
+      assert_true(saved.generation() > durable.generation())
+      assert_eq(saved.document(), Some(replacement))
+      let action = done.settle_replica(saved).1
+      if committed {
+        guard action is Some(Network(Deliver(_, operation))) else {
+          fail("uncertain operation must survive")
+        }
+        assert_eq(
+          @source_repository.ReplicaDirective::Send(operation),
+          prepared.directive(),
+        )
+      } else if replacement == baseline {
+        assert_eq(action, None)
+      } else {
+        assert_true(action is Some(Network(CreateOperation(_))))
+      }
+    }
+  }
+}
+
+///|
+test "retiring a preparation survives its commit even without a text change" {
+  let durable = edited_received_write().replica()
+  let prepared = sending_replica()
+  guard State().submit(prepared.store()) is (saving, Some(Persist(first))) else {
+    fail("preparation")
+  }
+  let (queued, _) = saving.delete_local(durable, durable.document().unwrap())
+  guard queued.complete(first, Ok(())) is (deleting, Superseded(_, next)) else {
+    fail("queued delete")
+  }
+  let (failed, _) = deleting.complete(next, Err(StorageUnavailable))
+  guard failed.retry_document(durable.account(), durable.document_id())
+    is (_, Some(Persist(restore))) else {
+    fail("restore")
+  }
+  let live = restore.write().replica()
+  assert_true(live.generation() > prepared.generation())
+  assert_eq(live.document(), durable.document())
+  assert_true(live.directive() is CreateOperation(_))
+}
+
+///|
+test "undo queued before preparation completes cannot send the superseded text" {
+  let durable = edited_received_write().replica()
+  let original = received_replica().document().unwrap()
+  let state = State(protocol=test_protocol(durable.account()))
+  guard state.submit(sending_replica().store())
+    is (saving, Some(Persist(first))) else {
+    fail("preparation")
+  }
+  let (queued, effect) = saving.save_local(durable, original)
+  assert_eq(effect, None)
+  for
+    outcome in [
+      Ok(()),
+      Err(@source_repository.ReplicaFailure::StorageUnavailable),
+    ] {
+    let (state, result) = queued.complete(first, outcome)
+    let snapshot = @source_repository.SavedDocuments::from_documents([])
+      .unwrap()
+      .apply_replica(durable)
+    let (storing, next, snapshot) = match result {
+      Superseded(stored, next) =>
+        (state, next, snapshot.apply_replica_write(stored))
+      Retryable(_, retry, _) => {
+        guard state.retry_save(retry) is (storing, Persist(next)) else {
+          fail("retry")
+        }
+        (storing, next, snapshot)
+      }
+      _ => fail("undo must survive both preparation outcomes")
+    }
+    let reopened = snapshot.apply_replica_write(next.write())
+    guard storing.complete(next, Ok(())) is (done, Current(write)) else {
+      fail("undo commit")
+    }
+    assert_eq(
+      reopened
+      .replica(durable.account(), durable.document_id())
+      .unwrap()
+      .document(),
+      Some(original),
+    )
+    assert_eq(done.settle_replica(write.replica()).1, None)
+  }
+}
+
+///|
 test "save_local retries matching failed acknowledgment without losing its baseline" {
   let durable = sending_replica()
   guard durable.directive() is @source_repository.Send(operation) else {
@@ -603,6 +777,15 @@ test "save_local retries matching failed acknowledgment without losing its basel
   let (state, effect) = State().submit(acknowledged)
   guard effect is Some(Persist(attempt)) else { fail("receipt write") }
   let (state, _) = state.complete(attempt, Err(@source_repository.WriteFailed))
+  guard state.save_local(durable, test_working(durable, "after receipt"))
+    is (_, Some(Persist(changed))) else {
+    fail("replacement write")
+  }
+  assert_eq(changed.write().replica().baseline_revision(), 2.0)
+  assert_true(
+    changed.write().replica().directive()
+    is @source_repository.CreateOperation(_),
+  )
   let (state, effect) = state.save_local(
     durable,
     test_working(durable, "edited"),
@@ -649,6 +832,19 @@ test "save_local returning to durable text queues behind an in-flight edit" {
     .text(),
     "durable",
   )
+}
+
+///|
+test "returning to committed text cancels a failed unpublished removal" {
+  let durable = test_replica()
+  let removal = durable.request_deletion()
+  guard removal is Remove(_) else { fail("unpublished removal") }
+  let (state, effect) = State().delete_local(durable, test_document())
+  guard effect is Some(Persist(attempt)) else { fail("removal attempt") }
+  let (state, _) = state.complete(attempt, Err(@source_repository.WriteFailed))
+  let (_, effect) = state.save_local(durable, test_document())
+  assert_eq(effect, None)
+  assert_true(state.persistence().pending_writes().next() is None)
 }
 
 ///|
@@ -716,7 +912,23 @@ test "delivery receipt follows the newest queued edit without early network work
   let (state, effect) = State(protocol~).submit(newer)
   guard effect is Some(Persist(first)) else { fail("first write") }
   let revision = @source_repository.SavedRevision::parse(2.0)
-  let (state, effect) = state.acknowledge_delivery(durable, delivery, revision)
+  let saved = @source_repository.SavedDocuments::from_documents([])
+    .unwrap()
+    .apply_replica(durable)
+  let invalid = @source_repository.SavedRevision::parse(3.0)
+  let stale = try
+    state.finish_delivery(saved, delivery, Acknowledged(invalid))
+  catch {
+    @sync.WorkError::StaleWork => true
+  } noraise {
+    _ => false
+  }
+  assert_true(stale)
+  let (state, effect) = state.finish_delivery(
+    saved,
+    delivery,
+    Acknowledged(revision),
+  )
   assert_eq(effect, None)
   guard state.complete(first, Ok(()))
     is (state, @replica_persistence.Superseded(_, next)) else {
@@ -794,6 +1006,12 @@ test "delivery outcomes share the causal replica lane without equating their eff
     is @sync.Activity::Retryable(retry) else {
     fail("uncertain response remains retryable")
   }
+  let (unchanged, effect) = uncertain.save_local(
+    durable,
+    durable.document().unwrap(),
+  )
+  assert_eq(effect, None)
+  assert_eq(unchanged, uncertain)
   guard uncertain.retry_sync(saved, retry)
     is (_, Network(@sync.Deliver(_, resent))) &&
     resent.operation_id() == operation.operation_id() else {
@@ -802,7 +1020,127 @@ test "delivery outcomes share the causal replica lane without equating their eff
 }
 
 ///|
-test "stale delivery result cannot trigger a second transition" {
+test "failed deletion preserves live text and delivery facts in every receipt order" {
+  let durable = sending_replica()
+  let saved = @source_repository.SavedDocuments::from_documents([])
+    .unwrap()
+    .apply_replica(durable)
+  let account = durable.account()
+  let id = durable.document_id()
+  guard test_protocol(account).advance(durable)
+    is (protocol, Some(Deliver(delivery, operation))) else {
+    fail("delivery")
+  }
+  guard State(protocol~).save_local(durable, test_working(durable, "first"))
+    is (saving, Some(Persist(first))) else {
+    fail("initial save")
+  }
+  let latest = test_working(durable, "latest")
+  let revision = @source_repository.SavedRevision::parse(2)
+  for admitted in [false, true] {
+    let expected = if admitted {
+      latest
+    } else {
+      test_working(durable, "first")
+    }
+    for
+      outcome in [
+        DeliveryResult::Acknowledged(revision),
+        OperationRejected,
+        DocumentTooLarge,
+        Unavailable,
+      ] {
+      // The receipt can precede deletion, follow its admission, or arrive
+      // after the first write commits. Either pending transaction can fail.
+      for commit_first in [false, true] {
+        let last = if commit_first { 2 } else { 1 }
+        for position in 0..<=last {
+          let mut state = saving
+          let mut snapshot = saved
+          let mut active = first
+          for step in 0..<=last {
+            if position == step {
+              let (next, effect) = state.finish_delivery(
+                snapshot, delivery, outcome,
+              )
+              assert_eq(effect, None)
+              state = next
+            }
+            if step == 0 {
+              if admitted {
+                let (next, effect) = state.save_local(durable, latest)
+                assert_eq(effect, None)
+                state = next
+              }
+              let (next, effect) = state.delete_local(durable, latest)
+              assert_eq(effect, None)
+              state = next
+            } else if step == 1 && commit_first {
+              guard state.complete(first, Ok(()))
+                is (next, Superseded(write, deletion)) else {
+                fail("queued deletion")
+              }
+              snapshot = snapshot.apply_replica_write(write)
+              state = next
+              active = deletion
+            }
+          }
+          guard state.complete(active, Err(StorageUnavailable))
+            is (failed, Failed(_, StorageUnavailable)) else {
+            fail("deletion failure")
+          }
+          if !admitted && commit_first && outcome is Unavailable {
+            let stored = snapshot.replica(account, id).unwrap()
+            assert_eq(stored.document(), Some(expected))
+            assert_eq(stored.baseline_revision(), 1.0)
+            guard failed.settle_account(snapshot, account, retry_failed=true)
+              is (_, [Network(Deliver(_, retried))]) else {
+              fail("already stored")
+            }
+            assert_eq(retried, operation)
+            continue
+          }
+          guard failed.settle_account(snapshot, account, retry_failed=true)
+            is (restoring, [Persist(retry)]) else {
+            fail("retry live write")
+          }
+          assert_eq(
+            restoring.settle_replica(snapshot.replica(account, id).unwrap()).1,
+            None,
+          )
+          guard restoring.complete(retry, Ok(())) is (done, Current(write)) else {
+            fail("restore")
+          }
+          let reopened = snapshot
+            .apply_replica_write(write)
+            .replica(account, id)
+            .unwrap()
+          assert_eq(reopened.document(), Some(expected))
+          assert_eq(
+            reopened.baseline_revision(),
+            if outcome is Acknowledged(_) {
+              2.0
+            } else {
+              1.0
+            },
+          )
+          let effect = done.settle_replica(reopened).1
+          if outcome is Unavailable {
+            guard effect is Some(Network(Deliver(_, retried))) else {
+              fail("uncertain delivery")
+            }
+            assert_eq(retried, operation)
+          } else {
+            assert_true(effect is Some(Network(CreateOperation(_))))
+          }
+        }
+      }
+    }
+  }
+}
+
+///|
+test "a conflict retries a read behind the baseline without repeating delivery" {
   let durable = sending_replica()
   let saved = @source_repository.SavedDocuments::from_documents([])
     .unwrap()
@@ -811,17 +1149,90 @@ test "stale delivery result cannot trigger a second transition" {
     is (delivering, Some(@sync.Action::Deliver(delivery, _))) else {
     fail("delivery")
   }
-  let (state, _) = State(protocol=delivering).finish_delivery(
-    saved,
-    delivery,
-    RevisionConflict,
-  )
+  guard State(protocol=delivering).finish_delivery(
+      saved,
+      delivery,
+      RevisionConflict,
+    )
+    is (state, Some(Network(GetRemote(read)))) else {
+    fail("conflict read")
+  }
   let stale = try state.finish_delivery(saved, delivery, AccountChanged) catch {
     @sync.WorkError::StaleWork => true
   } noraise {
     _ => false
   }
   assert_true(stale)
+  let old = @source_repository.RemoteDocument::Present(
+    @source_repository.SavedRevision::parse(1),
+    test_document().content(),
+  )
+  guard state.receive_remote(durable, read, old) is (failed, None) &&
+    failed.activity(durable) is Retryable(retry) &&
+    failed.retry_sync(saved, retry) is (reading, Network(GetRemote(next))) else {
+    fail("retry conflict read")
+  }
+  let newer = @source_repository.RemoteDocument::Present(
+    @source_repository.SavedRevision::parse(2),
+    @source_repository.Content("remote", test_change_time(2)),
+  )
+  guard reading.receive_remote(durable, next, newer)
+    is (_, Some(Persist(write))) else {
+    fail("resolve conflict")
+  }
+  assert_true(write.write().replica().directive() is RecoveryRequired)
+}
+
+///|
+test "422 replaces the DELETE id without reviving clean or edited text" {
+  let first = @source_repository.OperationId::parse(
+    "20000000-0000-4000-8000-000000000001",
+  )
+  let second = @source_repository.OperationId::parse(
+    "20000000-0000-4000-8000-000000000002",
+  )
+  for live in [received_replica(), edited_received_write().replica()] {
+    guard live.request_deletion().replica().directive()
+      is CreateOperation(draft) else {
+      fail("delete draft")
+    }
+    let durable = draft.start(first).replica()
+    let saved = @source_repository.SavedDocuments::from_documents([])
+      .unwrap()
+      .apply_replica(durable)
+    guard test_protocol(durable.account()).advance(durable)
+      is (protocol, Some(Deliver(delivery, _))) else {
+      fail("delete")
+    }
+    let state = State(protocol~)
+    guard state.finish_delivery(saved, delivery, OperationRejected)
+      is (saving, Some(Persist(write))) else {
+      fail("retire id")
+    }
+    let (done, _) = saving.complete(write, Ok(()))
+    let deleting = write.write().replica()
+    assert_true(deleting.is_deleting())
+    guard done.settle_replica(deleting)
+      is (preparing, Some(Network(CreateOperation(attempt)))) else {
+      fail("new id")
+    }
+    let (_, replacement) = preparing
+      .protocol()
+      .prepared(attempt, deleting, second)
+    guard replacement.replica().directive() is Send(operation) else {
+      fail("pending delete")
+    }
+    assert_eq(operation.operation_id(), second)
+    assert_eq(operation.content(), @source_repository.PendingContent::Delete)
+    assert_eq(operation.base_revision(), live.baseline_revision())
+    guard state.finish_delivery(saved, delivery, DocumentTooLarge)
+      is (failed, None) &&
+      failed.activity(durable) is Retryable(retry) &&
+      failed.retry_sync(saved, retry) is (_, Network(Deliver(_, original))) else {
+      fail("unexpected 413 must not loop")
+    }
+    assert_eq(original.operation_id(), first)
+  }
 }
 
 ///|
@@ -857,6 +1268,221 @@ test "413 blocks unchanged payload but 422 retires it without blocking" {
     !(rejected.protocol().activity(write.write().replica())
     is @sync.Activity::Blocked),
   )
+}
+
+///|
+fn blocked_replica() -> (
+  State,
+  @source_repository.SavedDocuments,
+  @source_repository.DocumentReplica,
+) raise {
+  let durable = sending_replica()
+  let saved = @source_repository.SavedDocuments::from_documents([])
+    .unwrap()
+    .apply_replica(durable)
+  guard test_protocol(durable.account()).advance(durable)
+    is (protocol, Some(Deliver(delivery, _))) else {
+    fail("delivery")
+  }
+  guard State(protocol~).finish_delivery(saved, delivery, DocumentTooLarge)
+    is (saving, Some(Persist(attempt))) else {
+    fail("reject")
+  }
+  let (blocked, _) = saving.complete(attempt, Ok(()))
+  (
+    blocked,
+    saved.apply_replica_write(attempt.write()),
+    attempt.write().replica(),
+  )
+}
+
+///|
+test "413 allows a newer remote revision to open and a failed refresh to retry" {
+  let (blocked, saved, live) = blocked_replica()
+  let account = live.account()
+  let revision = @source_repository.SavedRevision::parse(2)
+  let (protocol, discovery) = blocked.protocol().begin_discovery()
+  let entry = @source_repository.RemoteEntry::Present(
+    live.document_id(),
+    revision,
+    "remote",
+    test_change_time(9),
+  )
+  let (protocol, _) = protocol.discovered(
+    account,
+    discovery.unwrap(),
+    Some([entry]),
+  )
+  guard blocked.with_protocol(protocol).select(saved, live.document_id())
+    is (reading, Some(Network(GetRemote(read)))) else {
+    fail("refresh despite 413")
+  }
+  assert_true(reading.activity(live) is Working)
+  let other_id = @source_repository.DocumentId::parse(
+    "10000000-0000-4000-8000-000000000002",
+  )
+  let other = @source_repository.DocumentReplica::receive(
+    account,
+    @source_repository.Document::create(other_id, "other", test_change_time(0)),
+    revision,
+  )
+  let (reading, _) = reading.settle_replica(other)
+  assert_true(reading.protocol().has_selection())
+  let failed = reading.with_protocol(
+    reading.protocol().remote_failed(live, read),
+  )
+  guard failed.activity(live) is Retryable(retry) &&
+    failed.retry_sync(saved, retry) is (reading, Network(GetRemote(next))) else {
+    fail("retry read")
+  }
+  let remote = @source_repository.RemoteDocument::Present(
+    revision,
+    @source_repository.Content("durable", test_change_time(9)),
+  )
+  guard reading.receive_remote(live, next, remote)
+    is (saving, Some(Persist(attempt))) else {
+    fail("persist baseline")
+  }
+  let (done, _) = saving.complete(attempt, Ok(()))
+  let updated = attempt.write().replica()
+  assert_eq(updated.baseline_revision(), 2.0)
+  assert_eq(updated.document(), live.document())
+  let (ready, effect) = done.settle_replica(updated)
+  assert_eq(effect, None)
+  assert_true(ready.activity(updated) is Blocked)
+  assert_true(
+    ready.take_selection(saved.apply_replica_write(attempt.write()))
+    is (_, Some(_), None),
+  )
+}
+
+///|
+test "413 survives Undo behind a smaller edit whether that edit commits or fails" {
+  let (blocked, _, live) = blocked_replica()
+  guard blocked.save_local(live, test_working(live, "smaller"))
+    is (saving, Some(Persist(edit))) else {
+    fail("edit")
+  }
+  let (undo, _) = saving.save_local(live, live.document().unwrap())
+  for
+    result in [
+      Ok(()),
+      Err(@source_repository.ReplicaFailure::StorageUnavailable),
+    ] {
+    let (state, completion) = undo.complete(edit, result)
+    let (saving, active) = match completion {
+      Superseded(_, next) => (state, next)
+      Retryable(_, retry, _) => {
+        guard state.retry_save(retry) is (saving, Persist(next)) else {
+          fail("retry")
+        }
+        (saving, next)
+      }
+      _ => fail("queued Undo")
+    }
+    let (done, _) = saving.complete(active, Ok(()))
+    assert_eq(active.write().replica().document(), live.document())
+    assert_eq(done.settle_replica(active.write().replica()).1, None)
+  }
+}
+
+///|
+test "413 before or during a failed deletion blocks only the rejected text" {
+  let durable = sending_replica()
+  let saved = @source_repository.SavedDocuments::from_documents([])
+    .unwrap()
+    .apply_replica(durable)
+  guard test_protocol(durable.account()).advance(durable)
+    is (protocol, Some(Deliver(delivery, _))) else {
+    fail("delivery")
+  }
+  let state = State(protocol~)
+  let draft = test_working(durable, "not admitted")
+  guard state.delete_local(durable, draft) is (deleting, Some(Persist(active))) else {
+    fail("delete")
+  }
+  let (resolved, _) = deleting.finish_delivery(
+    saved,
+    delivery,
+    DocumentTooLarge,
+  )
+  let (failed, _) = resolved.complete(active, Err(StorageUnavailable))
+  guard failed.settle_account(saved, durable.account(), retry_failed=true)
+    is (saving, [Persist(retry)]) else {
+    fail("restore")
+  }
+  let (restored, _) = saving.complete(retry, Ok(()))
+  let live = retry.write().replica()
+  assert_eq(live.document(), durable.document())
+  assert_true(restored.activity(live) is Blocked)
+  assert_eq(restored.settle_replica(live).1, None)
+
+  guard state.finish_delivery(saved, delivery, DocumentTooLarge)
+    is (saving, Some(Persist(reject))) else {
+    fail("reject")
+  }
+  let (blocked, _) = saving.complete(reject, Ok(()))
+  let live = reject.write().replica()
+  guard blocked.delete_local(live, live.document().unwrap())
+    is (deleting, Some(Persist(active))) else {
+    fail("delete")
+  }
+  let (failed, _) = deleting.complete(active, Err(StorageUnavailable))
+  assert_true(failed.activity(live) is Blocked)
+  assert_eq(failed.save_local(live, live.document().unwrap()).1, None)
+  let same_text = @source_repository.Document::create(
+    live.document_id(),
+    live.document().unwrap().text(),
+    test_change_time(10),
+  )
+  guard failed.save_local(live, same_text) is (saving, Some(Persist(timestamp))) else {
+    fail("store newer timestamp")
+  }
+  let (done, _) = saving.complete(timestamp, Ok(()))
+  assert_true(done.activity(timestamp.write().replica()) is Blocked)
+  guard failed.save_local(live, test_working(live, "smaller"))
+    is (saving, Some(Persist(edit))) else {
+    fail("edit")
+  }
+  let (done, _) = saving.complete(edit, Ok(()))
+  assert_true(
+    done.settle_replica(edit.write().replica()).1
+    is Some(Network(CreateOperation(_))),
+  )
+}
+
+///|
+test "committed removal releases the block on an unpublished replica" {
+  let original = test_replica()
+  guard original.directive() is CreateOperation(draft) else {
+    fail("unpublished")
+  }
+  let id = @source_repository.OperationId::parse(
+    "20000000-0000-4000-8000-000000000001",
+  )
+  let durable = draft.start(id).replica()
+  let saved = @source_repository.SavedDocuments::from_documents([])
+    .unwrap()
+    .apply_replica(durable)
+  guard test_protocol(durable.account()).advance(durable)
+    is (protocol, Some(Deliver(delivery, _))) else {
+    fail("delivery")
+  }
+  guard State(protocol~).finish_delivery(saved, delivery, DocumentTooLarge)
+    is (saving, Some(Persist(reject))) else {
+    fail("reject")
+  }
+  let (blocked, _) = saving.complete(reject, Ok(()))
+  let live = reject.write().replica()
+  assert_true(blocked.activity(live) is Blocked)
+  guard blocked.delete_local(live, live.document().unwrap())
+    is (deleting, Some(Persist(active))) else {
+    fail("delete")
+  }
+  guard deleting.complete(active, Ok(())) is (removed, Current(Remove(_))) else {
+    fail("remove")
+  }
+  assert_true(removed.activity(original) is Idle)
 }
 
 ///|
@@ -1040,7 +1666,6 @@ test "remote refresh queues behind an in-flight edit without losing local text" 
   let (protocol, fork) = state
     .protocol()
     .recover(committed, recovery, recovery_id)
-  guard fork is Some(fork) else { fail("recovery write") }
   let (state, effect) = state.with_protocol(protocol).submit(fork)
   guard effect is Some(Persist(attempt)) else { fail("atomic recovery write") }
   let (_, completion) = state.complete(attempt, Ok(()))

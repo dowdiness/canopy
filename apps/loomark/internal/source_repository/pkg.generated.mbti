@@ -4,6 +4,7 @@ package "dowdiness/loomark/internal/source_repository"
 import {
   "moonbit-community/rabbita/cmd",
   "moonbitlang/core/debug",
+  "moonbitlang/core/immut/sorted_map",
 }
 
 // Values
@@ -11,9 +12,7 @@ pub fn create(SavedDocuments, @cmd.Emit[CreateResult]) -> @cmd.Cmd
 
 pub fn delete(SavedDocuments, DocumentId, @cmd.Emit[DeleteResult]) -> @cmd.Cmd
 
-pub fn[T] first_in_index(ArrayView[T], (T) -> IndexKey) -> T?
-
-pub fn index_order(IndexKey, IndexKey) -> Int32
+pub fn[T] first_in_index(Iter[T], (T) -> IndexKey) -> T?
 
 pub fn open(@cmd.Emit[OpenResult]) -> @cmd.Cmd
 
@@ -100,28 +99,19 @@ pub fn ReplicaApplyError::to_repr(Self) -> @debug.Repr
 // Types and methods
 #derive(Eq, Hash, @debug.Debug)
 pub struct AccountId(String)
+pub fn AccountId::compare(Self, Self) -> Int32
 pub fn AccountId::equal(Self, Self) -> Bool
 pub fn AccountId::hash(Self) -> Int32
 pub fn AccountId::hash_combine(Self, Hasher) -> Unit
 pub fn AccountId::not_equal(Self, Self) -> Bool
+pub fn AccountId::op_ge(Self, Self) -> Bool
+pub fn AccountId::op_gt(Self, Self) -> Bool
+pub fn AccountId::op_le(Self, Self) -> Bool
+pub fn AccountId::op_lt(Self, Self) -> Bool
 pub fn AccountId::parse(String) -> Self raise InvalidAccountId
 pub fn AccountId::to_repr(Self) -> @debug.Repr
 pub fn AccountId::value(Self) -> String
-
-#derive(Eq, @debug.Debug)
-pub struct Catalog(Array[CatalogEntry])
-pub fn Catalog::entries(Self) -> ArrayView[CatalogEntry]
-pub fn Catalog::equal(Self, Self) -> Bool
-pub fn Catalog::not_equal(Self, Self) -> Bool
-pub fn Catalog::to_repr(Self) -> @debug.Repr
-
-#derive(Eq, @debug.Debug)
-type CatalogEntry
-pub fn CatalogEntry::document_id(Self) -> DocumentId
-pub fn CatalogEntry::equal(Self, Self) -> Bool
-pub fn CatalogEntry::name(Self) -> String
-pub fn CatalogEntry::not_equal(Self, Self) -> Bool
-pub fn CatalogEntry::to_repr(Self) -> @debug.Repr
+pub impl Compare for AccountId
 
 #derive(Compare, Eq, @debug.Debug)
 pub struct ChangeTime(Double)
@@ -203,6 +193,13 @@ pub fn DeletionPhase::not_equal(Self, Self) -> Bool
 pub fn DeletionPhase::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
+pub(all) enum DeliveryReceipt {
+  Accepted(OperationId, SavedRevision)
+  Rejected(OperationId)
+}
+pub fn DeliveryReceipt::apply(Self, DocumentReplica) -> ReplicaWrite raise ReceiptMismatch
+
+#derive(Eq, @debug.Debug)
 pub struct Document(DocumentId, Content)
 pub fn Document::changed_at(Self) -> ChangeTime
 pub fn Document::content(Self) -> Content
@@ -219,13 +216,19 @@ pub fn Document::working(Self, String, ChangeTime, known~ : Array[Content]) -> S
 
 #derive(Eq, Hash, @debug.Debug)
 pub struct DocumentId(String)
+pub fn DocumentId::compare(Self, Self) -> Int32
 pub fn DocumentId::equal(Self, Self) -> Bool
 pub fn DocumentId::hash(Self) -> Int32
 pub fn DocumentId::hash_combine(Self, Hasher) -> Unit
 pub fn DocumentId::not_equal(Self, Self) -> Bool
+pub fn DocumentId::op_ge(Self, Self) -> Bool
+pub fn DocumentId::op_gt(Self, Self) -> Bool
+pub fn DocumentId::op_le(Self, Self) -> Bool
+pub fn DocumentId::op_lt(Self, Self) -> Bool
 pub fn DocumentId::parse(String) -> Self raise DocumentError
 pub fn DocumentId::to_repr(Self) -> @debug.Repr
 pub fn DocumentId::value(Self) -> String
+pub impl Compare for DocumentId
 
 #derive(Eq, @debug.Debug)
 pub struct DocumentReplica {
@@ -243,12 +246,15 @@ pub fn DocumentReplica::directive(Self) -> ReplicaDirective
 pub fn DocumentReplica::document(Self) -> Document?
 pub fn DocumentReplica::document_id(Self) -> DocumentId
 pub fn DocumentReplica::edit(Self, Document) -> EditPlan
+pub fn DocumentReplica::editing_base(Self, Self) -> Self
 pub fn DocumentReplica::equal(Self, Self) -> Bool
 pub fn DocumentReplica::fork(Self, DocumentId) -> ReplicaWrite raise InvalidRecoveryId
 pub fn DocumentReplica::generation(Self) -> Double
+pub fn DocumentReplica::identity(Self) -> (AccountId, DocumentId)
 pub fn DocumentReplica::is_deleted(Self) -> Bool
 pub fn DocumentReplica::is_deleting(Self) -> Bool
 pub fn DocumentReplica::live(Self) -> LiveReplica?
+pub fn DocumentReplica::local_deletion(Self, Self, working~ : Document) -> LocalDeletion raise DeletionUnavailable
 pub fn DocumentReplica::not_equal(Self, Self) -> Bool
 pub fn DocumentReplica::observed_revision(Self) -> Double
 pub fn DocumentReplica::open(Self, SavedRevision) -> OpenStep
@@ -261,7 +267,6 @@ pub fn DocumentReplica::reject_operation(Self, OperationId) -> ReplicaWrite rais
 pub fn DocumentReplica::remote_knowledge(Self, RemoteHead?) -> RemoteKnowledge
 pub fn DocumentReplica::remote_update(Self) -> RemoteUpdate?
 pub fn DocumentReplica::request_deletion(Self) -> ReplicaWrite raise DeletionUnavailable
-pub fn DocumentReplica::rewrite(Self) -> ReplicaWrite
 pub fn DocumentReplica::store(Self) -> ReplicaWrite
 pub fn DocumentReplica::to_repr(Self) -> @debug.Repr
 
@@ -284,9 +289,15 @@ pub fn EditingDocumentHint::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct IndexKey(ChangeTime, DocumentId)
+pub fn IndexKey::compare(Self, Self) -> Int32
 pub fn IndexKey::equal(Self, Self) -> Bool
 pub fn IndexKey::not_equal(Self, Self) -> Bool
+pub fn IndexKey::op_ge(Self, Self) -> Bool
+pub fn IndexKey::op_gt(Self, Self) -> Bool
+pub fn IndexKey::op_le(Self, Self) -> Bool
+pub fn IndexKey::op_lt(Self, Self) -> Bool
 pub fn IndexKey::to_repr(Self) -> @debug.Repr
+pub impl Compare for IndexKey
 
 #derive(Eq, @debug.Debug)
 pub enum LiveBaseline {
@@ -319,6 +330,15 @@ pub fn LiveReplica::not_equal(Self, Self) -> Bool
 pub fn LiveReplica::relation(Self, Document, RemoteKnowledge) -> Relation
 pub fn LiveReplica::to_repr(Self) -> @debug.Repr
 pub fn LiveReplica::working(Self, String, ChangeTime) -> Document
+
+#derive(Eq, @debug.Debug)
+pub struct LocalDeletion {
+  write : ReplicaWrite
+  // private fields
+}
+pub fn LocalDeletion::after_commit(Self, DocumentReplica) -> Self
+pub fn LocalDeletion::restore(Self) -> DocumentReplica?
+pub fn LocalDeletion::with_receipt(Self, DeliveryReceipt) -> Self raise ReceiptMismatch
 
 #derive(Eq, @debug.Debug)
 pub(all) enum OpenFailure {
@@ -561,19 +581,12 @@ pub fn SaveResult::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct SavedDocuments {
-  documents : Array[Document]
-  catalog_value : Catalog
-  issues_value : Array[RepositoryIssue]
-  observed_source_keys : Array[String]
-  replicas : Array[DocumentReplica]
-  observed_replica_keys : Array[String]
+  // private fields
 }
-pub fn SavedDocuments::all(Self) -> ArrayView[Document]
+pub fn SavedDocuments::all(Self) -> Iter[Document]
 pub fn SavedDocuments::apply(Self, RepositoryChange) -> Self?
 pub fn SavedDocuments::apply_replica(Self, DocumentReplica) -> Self raise ReplicaApplyError
 pub fn SavedDocuments::apply_replica_write(Self, ReplicaWrite) -> Self raise ReplicaApplyError
-pub fn SavedDocuments::apply_sync_start(Self, DocumentReplica) -> Self?
-pub fn SavedDocuments::catalog(Self) -> Catalog
 pub fn SavedDocuments::editing_document_hint(Self, DocumentId) -> EditingDocumentHint?
 pub fn SavedDocuments::equal(Self, Self) -> Bool
 pub fn SavedDocuments::find(Self, DocumentId) -> Document?
@@ -581,8 +594,8 @@ pub fn SavedDocuments::from_documents(Array[Document]) -> Self?
 pub fn SavedDocuments::issues(Self) -> ArrayView[RepositoryIssue]
 pub fn SavedDocuments::not_equal(Self, Self) -> Bool
 pub fn SavedDocuments::replica(Self, AccountId, DocumentId) -> DocumentReplica?
-pub fn SavedDocuments::replicas(Self) -> ArrayView[DocumentReplica]
-pub fn SavedDocuments::replicas_for(Self, AccountId) -> Array[DocumentReplica]
+pub fn SavedDocuments::replicas(Self) -> Iter[DocumentReplica]
+pub fn SavedDocuments::replicas_for(Self, AccountId) -> @sorted_map.SortedMap[DocumentId, DocumentReplica]
 pub fn SavedDocuments::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)

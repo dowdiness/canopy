@@ -210,32 +210,108 @@ test "queued deletion supersedes an active save without losing its intent" {
     is @source_repository.EditPlan::Persist(save) else {
     fail("save write")
   }
-  let deletion = save.replica().request_deletion()
+  let deletion = save
+    .replica()
+    .local_deletion(current, working=save.replica().document().unwrap())
   let (state, attempt) = State().submit(save)
-  let (state, queued) = state.submit(deletion)
+  let (state, queued) = state.submit_deletion(deletion)
   assert_eq(queued, None)
-  let (_, completion) = state.complete(attempt.unwrap(), Ok(())) catch {
+  let (state, late) = state.submit(save)
+  assert_eq(late, None)
+  guard state.complete(attempt.unwrap(), Err(WriteFailed))
+    is (released, Failed(write, WriteFailed)) else {
+    fail("queued deletion owns failure")
+  }
+  assert_eq(write, deletion.write)
+  assert_eq(released.pending_writes().to_array(), [save])
+  let (deleting, completion) = state.complete(attempt.unwrap(), Ok(())) catch {
     _ => abort("active save")
   }
   guard completion is Superseded(_, next) else { fail("queued deletion") }
   assert_true(next.write().replica().is_deleting())
-  assert_eq(next.write(), deletion)
+  assert_eq(next.write(), deletion.write)
+  let (deleting, late) = deleting.submit(save)
+  assert_eq(late, None)
+  assert_eq(deleting.pending_write(current.identity()), Some(deletion.write))
+  let (failed, _) = deleting.complete(next, Err(WriteFailed))
+  assert_eq(failed.pending_write(current.identity()), None)
+}
+
+///|
+test "a committed local deletion releases subsequent receipts to persistence" {
+  guard replica("sent").directive() is @source_repository.CreateOperation(draft) else {
+    fail("draft")
+  }
+  let id = @source_repository.OperationId::parse(
+    "10000000-0000-4000-8000-000000000001",
+  )
+  let durable = draft.start(id).replica()
+  let deletion = durable.local_deletion(
+    durable,
+    working=durable.document().unwrap(),
+  )
+  let base = deletion.write.replica()
+  let revision = @source_repository.SavedRevision::parse(1.0)
+  guard State().submit_deletion(deletion) is (state, Some(active)) else {
+    fail("delete")
+  }
+  // Rejection of the very first upload makes the deletion a local removal.
+  // If the deletion fails, the unsynced text must remain publishable.
+  let (rejecting, _) = state.submit_receipt(base, Rejected(id))
+  assert_true(rejecting.pending_write(durable.identity()) is Some(Remove(_)))
+  let (restored, _) = rejecting.complete(active, Err(WriteFailed))
+  guard restored.pending_write(durable.identity()) is Some(Store(live)) else {
+    fail("live write")
+  }
+  assert_eq(live.document(), durable.document())
+  assert_true(live.directive() is CreateOperation(_))
+  let (state, _) = state.submit_receipt(base, Accepted(id, revision))
+  guard state.complete(active, Ok(())) is (state, Superseded(_, next)) else {
+    fail("receipt")
+  }
+  guard state.complete(next, Err(WriteFailed))
+    is (failed, Retryable(_, retry, _)) else {
+    fail("receipt retry")
+  }
+  assert_eq(failed.retry(retry).1.write(), base.acknowledge(id, revision))
+}
+
+///|
+test "the same document id in two accounts has independent attempts" {
+  let first = replica("first")
+  let second = @source_repository.DocumentReplica(
+    @source_repository.AccountId::parse("other"),
+    first.document().unwrap(),
+  )
+  guard State().submit(first.store()) is (state, Some(a)) &&
+    state.submit(second.store()) is (state, Some(b)) else {
+    fail("independent writes")
+  }
+  let (state, _) = state.complete(b, Err(WriteFailed))
+  let (state, _) = state.complete(a, Ok(()))
+  assert_eq(state.status(first.account(), first.document_id()), Current)
+  assert_true(
+    state.status(second.account(), second.document_id()) is Retryable(_, _),
+  )
 }
 
 ///|
 test "failed deletion branches new edits from the durable replica" {
   let durable = synchronized_replica("durable")
-  let deletion = durable.request_deletion()
-  let (state, attempt) = State().submit(deletion)
+  let deletion = durable.local_deletion(
+    durable,
+    working=durable.document().unwrap(),
+  )
+  let (state, attempt) = State().submit_deletion(deletion)
   let (state, completion) = state.complete(
     attempt.unwrap(),
     Err(@source_repository.ReplicaFailure::WriteFailed),
   ) catch {
     _ => abort("deletion attempt")
   }
-  assert_true(completion is Retryable(_, _, WriteFailed))
-  assert_eq(state.editing_base(durable), durable)
-  guard test_edit(state.editing_base(durable), "edited after failure")
+  assert_true(completion is Failed(_, WriteFailed))
+  assert_eq(state.pending_write(durable.identity()), None)
+  guard test_edit(durable, "edited after failure")
     is @source_repository.EditPlan::Persist(edit) else {
     fail("durable replica remains editable")
   }
@@ -275,7 +351,8 @@ test "a delayed acknowledgment rebases a failed newer edit" {
     _ => abort("revision")
   }
   let acknowledged = state
-    .protocol_base(durable)
+    .pending(durable.account(), durable.document_id())
+    .unwrap()
     .acknowledge(operation, revision) catch {
       _ => abort("delayed acknowledgment")
     }

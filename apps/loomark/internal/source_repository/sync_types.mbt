@@ -23,6 +23,16 @@ pub(all) suberror InvalidReplica
 pub struct AccountId(String)
 
 ///|
+/// Account IDs sort lexically, even when their lengths differ.
+pub impl Compare for AccountId with fn compare(self, other) {
+  if self == other {
+    0
+  } else {
+    self.0.lexical_compare(other.0)
+  }
+}
+
+///|
 pub fn AccountId::parse(value : String) -> AccountId raise InvalidAccountId {
   guard !value.is_empty() else { raise InvalidAccountId }
   AccountId(value)
@@ -388,6 +398,11 @@ pub fn DocumentReplica::account(self : Self) -> AccountId {
 }
 
 ///|
+pub fn DocumentReplica::identity(self : Self) -> (AccountId, DocumentId) {
+  (self.account, self.document_id)
+}
+
+///|
 pub fn DocumentReplica::document_id(self : Self) -> DocumentId {
   self.document_id
 }
@@ -604,13 +619,6 @@ pub fn DocumentReplica::store(self : Self) -> ReplicaWrite {
 }
 
 ///|
-/// Reassert committed contents after superseding a failed candidate. The new
-/// generation lets the write acknowledgment advance the canonical repository.
-pub fn DocumentReplica::rewrite(self : Self) -> ReplicaWrite {
-  Store(self.advance())
-}
-
-///|
 pub fn DocumentReplica::promote_source(self : Self) -> ReplicaWrite {
   PromoteSource(self)
 }
@@ -620,6 +628,9 @@ pub extend AccountId with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
 pub extend AccountId with Eq::{equal, not_equal}
+
+///|
+pub extend AccountId with Compare::{compare, op_lt, op_le, op_gt, op_ge}
 
 ///|
 pub extend AccountId with Hash::{hash, hash_combine}

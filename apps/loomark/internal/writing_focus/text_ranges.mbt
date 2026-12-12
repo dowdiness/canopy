@@ -143,10 +143,10 @@ fn group_at(groups : ArrayView[LineRange], line : Int32) -> LineRange? {
 /// The writing group, or groups, that a selection touches.
 pub fn WritingGroups::focus_lines(
   self : WritingGroups,
-  selection_start : Int32,
-  selection_end : Int32,
+  start~ : Int32,
+  end~ : Int32,
 ) -> LineRange raise @text_lines.InvalidSelection {
-  let selection = self.source.selected_lines(selection_start, selection_end)
+  let selection = self.source.selected_lines(start~, end~)
   let (first_line, last_line) = match selection {
     Caret(line) => (line, line)
     Span(first~, last~) => (first, last)

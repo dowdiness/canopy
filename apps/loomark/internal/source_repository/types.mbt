@@ -4,6 +4,24 @@
 pub struct DocumentId(String)
 
 ///|
+pub impl Compare for DocumentId with fn compare(self, other) {
+  // Three hex digits separate most random UUIDs before a full equality check.
+  for i in 0..<3 {
+    let a = self.0[i]
+    let b = other.0[i]
+    if a != b {
+      return a.compare(b)
+    }
+  }
+  // UUIDs have equal length, so String's shortlex order is lexical here.
+  if self == other {
+    0
+  } else {
+    self.0.compare(other.0)
+  }
+}
+
+///|
 fn valid_uuid(value : String) -> Bool {
   guard value.length() == 36 else { return false }
   for i in 0..<36 {
@@ -72,23 +90,19 @@ pub(all) struct IndexKey(ChangeTime, DocumentId)
 ///|
 /// Document index order: the most recently changed document first, and
 /// Document ID order among documents changed at the same time.
-pub fn index_order(left : IndexKey, right : IndexKey) -> Int32 {
-  match right.0.compare(left.0) {
-    0 => left.1.value().lexical_compare(right.1.value())
+pub impl Compare for IndexKey with fn compare(self, other) {
+  match other.0.compare(self.0) {
+    0 => self.1.compare(other.1)
     order => order
   }
 }
 
 ///|
 /// The item that leads the Document index among `items`.
-pub fn[T] first_in_index(
-  items : ArrayView[T],
-  index_key : (T) -> IndexKey,
-) -> T? {
+pub fn[T] first_in_index(items : Iter[T], index_key : (T) -> IndexKey) -> T? {
   items.fold(init=None, (first, item) => {
     match first {
-      Some(first) if index_order(index_key(first), index_key(item)) <= 0 =>
-        Some(first)
+      Some(first) if index_key(first) <= index_key(item) => Some(first)
       _ => Some(item)
     }
   })
@@ -185,45 +199,9 @@ pub fn Document::changed_at(self : Self) -> ChangeTime {
 }
 
 ///|
-/// The position of this document in `index_order`.
+/// The position of this document in the Document index.
 pub fn Document::index_key(self : Self) -> IndexKey {
   IndexKey(self.changed_at(), self.0)
-}
-
-///|
-#derive(Eq, Debug)
-struct CatalogEntry {
-  document_id : DocumentId
-  derived_name : @document_lead.DerivedName
-}
-
-///|
-pub fn CatalogEntry::document_id(self : Self) -> DocumentId {
-  self.document_id
-}
-
-///|
-pub fn CatalogEntry::name(self : Self) -> String {
-  self.derived_name.text()
-}
-
-///|
-#derive(Eq, Debug)
-pub struct Catalog(Array[CatalogEntry])
-
-///|
-pub fn Catalog::entries(self : Self) -> ArrayView[CatalogEntry] {
-  self.0.exact_view()
-}
-
-///|
-fn catalog_for(documents : Array[Document]) -> Catalog {
-  Catalog(
-    documents.map(document => {
-      document_id: document.id(),
-      derived_name: @document_lead.derive_name(document.text()),
-    }),
-  )
 }
 
 ///|
@@ -255,94 +233,51 @@ pub(all) enum RepositoryChange {
 ///|
 #derive(Eq, Debug)
 pub struct SavedDocuments {
-  documents : Array[Document]
-  // Catalog entries share the documents' lexical identity order.
-  catalog_value : Catalog
-  issues_value : Array[RepositoryIssue]
-  observed_source_keys : Array[String]
-  replicas : Array[DocumentReplica]
-  observed_replica_keys : Array[String]
+  priv documents : @sorted_map.SortedMap[DocumentId, Document]
+  priv issues_value : Array[RepositoryIssue]
+  priv accounts : @sorted_map.SortedMap[
+    AccountId,
+    @sorted_map.SortedMap[DocumentId, DocumentReplica],
+  ]
 }
 
 ///|
-fn sort_documents(documents : Array[Document]) -> Array[Document] {
-  let result = documents.copy()
-  result.sort_by((left, right) => {
-    left.id().value().lexical_compare(right.id().value())
+/// Only unreadable records can occupy a key absent from the decoded snapshot.
+fn SavedDocuments::blocked(self : Self, key : String) -> Bool {
+  self.issues_value
+  .iter()
+  .any(issue => {
+    match issue {
+      InvalidSource(k) | InvalidDocumentReplica(k) => k == key
+      _ => false
+    }
   })
-  result
-}
-
-///|
-fn sort_keys(keys : Array[String]) -> Array[String] {
-  let result = keys.copy()
-  result.sort_by((left, right) => left.lexical_compare(right))
-  result
-}
-
-///|
-fn compare_replicas(left : DocumentReplica, right : DocumentReplica) -> Int32 {
-  let account_order = left
-    .account()
-    .value()
-    .lexical_compare(right.account().value())
-  if account_order != 0 {
-    account_order
-  } else {
-    left.document_id().value().lexical_compare(right.document_id().value())
-  }
 }
 
 ///|
 pub fn SavedDocuments::from_documents(
   documents : Array[Document],
 ) -> SavedDocuments? {
-  let ordered = sort_documents(documents)
-  let ids = Set::from_iter(ordered.iter().map(document => document.id()))
-  guard ids.length() == ordered.length() else { return None }
-  let observed = ordered.map(document => source_key(document.id()))
+  let by_id = @sorted_map.SortedMap::from_iter(
+    documents.iter().map(d => (d.id(), d)),
+  )
+  guard by_id.length() == documents.length() else { return None }
   Some({
-    documents: ordered,
-    catalog_value: catalog_for(ordered),
+    documents: by_id,
     issues_value: [],
-    observed_source_keys: observed,
-    replicas: [],
-    observed_replica_keys: [],
+    accounts: @sorted_map.SortedMap::empty(),
   })
 }
 
 ///|
-fn rebuild_saved_documents(
-  documents : Array[Document],
-  issues : Array[RepositoryIssue],
-  observed_source_keys : Array[String],
-  replicas : Array[DocumentReplica],
-  observed_replica_keys : Array[String],
-) -> SavedDocuments {
-  let ordered = sort_documents(documents)
-  let ordered_replicas = replicas.copy()
-  ordered_replicas.sort_by(compare_replicas)
-  {
-    documents: ordered,
-    catalog_value: catalog_for(ordered),
-    issues_value: issues.copy(),
-    observed_source_keys: sort_keys(observed_source_keys),
-    replicas: ordered_replicas,
-    observed_replica_keys: sort_keys(observed_replica_keys),
-  }
-}
-
-///|
-pub fn SavedDocuments::all(self : Self) -> ArrayView[Document] {
-  self.documents.exact_view()
+/// Traverse this snapshot in lexical Document ID order.
+pub fn SavedDocuments::all(self : Self) -> Iter[Document] {
+  self.documents.values()
 }
 
 ///|
 pub fn SavedDocuments::find(self : Self, id : DocumentId) -> Document? {
-  self.documents
-  .exact_view()
-  .search_by(document => document.id() == id)
-  .map(i => self.documents[i])
+  self.documents.get(id)
 }
 
 ///|
@@ -354,11 +289,6 @@ pub fn SavedDocuments::editing_document_hint(
 }
 
 ///|
-pub fn SavedDocuments::catalog(self : Self) -> Catalog {
-  self.catalog_value
-}
-
-///|
 pub fn SavedDocuments::issues(self : Self) -> ArrayView[RepositoryIssue] {
   self.issues_value.exact_view()
 }
@@ -367,26 +297,13 @@ pub fn SavedDocuments::issues(self : Self) -> ArrayView[RepositoryIssue] {
 pub fn SavedDocuments::replicas_for(
   self : Self,
   account : AccountId,
-) -> Array[DocumentReplica] {
-  self.replicas.filter(replica => replica.account() == account)
+) -> @sorted_map.SortedMap[DocumentId, DocumentReplica] {
+  self.accounts.get(account).unwrap_or(@sorted_map.SortedMap::empty())
 }
 
 ///|
-pub fn SavedDocuments::replicas(self : Self) -> ArrayView[DocumentReplica] {
-  self.replicas.exact_view()
-}
-
-///|
-fn SavedDocuments::find_replica_index(
-  self : Self,
-  account : AccountId,
-  document_id : DocumentId,
-) -> Int32? {
-  self.replicas
-  .exact_view()
-  .search_by(replica => {
-    replica.account == account && replica.document_id == document_id
-  })
+pub fn SavedDocuments::replicas(self : Self) -> Iter[DocumentReplica] {
+  self.accounts.values().flat_map(group => group.values())
 }
 
 ///|
@@ -395,9 +312,7 @@ pub fn SavedDocuments::replica(
   account : AccountId,
   document_id : DocumentId,
 ) -> DocumentReplica? {
-  self
-  .find_replica_index(account, document_id)
-  .map(index => self.replicas[index])
+  self.accounts.get(account).bind(group => group.get(document_id))
 }
 
 ///|
@@ -405,47 +320,18 @@ pub fn SavedDocuments::apply_replica(
   self : Self,
   replica : DocumentReplica,
 ) -> SavedDocuments raise ReplicaApplyError {
-  let key = replica_key(replica.account, replica.document_id)
-  let replicas = self.replicas.copy()
-  let observed_replicas = match
-    self.find_replica_index(replica.account, replica.document_id) {
-    Some(index) => {
-      let previous = replicas[index]
+  let (account, id) = replica.identity()
+  let group = self.replicas_for(account)
+  match group.get(id) {
+    Some(previous) => {
       guard replica.generation > previous.generation else { raise StaleReplica }
-      replicas[index] = replica
-      self.observed_replica_keys
     }
-    None => {
-      guard !self.observed_replicas(key) else { raise StorageKeyConflict }
-      let insertion = replicas
-        .exact_view()
-        .search_by(candidate => compare_replicas(replica, candidate) < 0)
-        .unwrap_or(replicas.length())
-      replicas.insert(insertion, replica)
-      let keys = self.observed_replica_keys.copy()
-      let key_insertion = keys
-        .exact_view()
-        .search_by(existing => key.lexical_compare(existing) < 0)
-        .unwrap_or(keys.length())
-      keys.insert(key_insertion, key)
-      keys
-    }
+    None if self.blocked(replica_key(account, id)) => raise StorageKeyConflict
+    None => ()
   }
-  { ..self, replicas, observed_replica_keys: observed_replicas, }
-}
-
-///|
-pub fn SavedDocuments::apply_sync_start(
-  self : Self,
-  replica : DocumentReplica,
-) -> SavedDocuments? {
-  guard replica.document() is Some(document) &&
-    self.find(replica.document_id()) == Some(document) &&
-    self.apply(Deleted(replica.document_id())) is Some(without_source) else {
-    return None
-  }
-  Some(without_source.apply_replica(replica)) catch {
-    _ => None
+  {
+    ..self,
+    accounts: self.accounts.insert(account, group.insert(id, replica)),
   }
 }
 
@@ -459,38 +345,42 @@ pub fn SavedDocuments::apply_replica_write(
   match write {
     Store(replica) => self.apply_replica(replica)
     Remove(replica) => {
-      guard self.find_replica_index(replica.account(), replica.document_id())
-        is Some(index) else {
+      let (account, id) = replica.identity()
+      guard self.accounts.get(account) is Some(group) && group.contains(id) else {
         raise InvalidReplicaWrite
       }
-      let replicas = self.replicas.copy()
-      ignore(replicas.remove(index))
-      { ..self, replicas, }
+      let accounts = if group.length() == 1 {
+        self.accounts.remove(account)
+      } else {
+        self.accounts.insert(account, group.remove(id))
+      }
+      { ..self, accounts, }
     }
     Fork(replica, recovery) => {
       guard self.find(recovery.id()) is None &&
-        !self.observed(source_key(recovery.id())) &&
         self.apply(Stored(recovery)) is Some(with_recovery) else {
         raise InvalidReplicaWrite
       }
       with_recovery.apply_replica(replica)
     }
-    PromoteSource(replica) =>
-      match self.apply_sync_start(replica) {
-        Some(saved) => saved
-        None => raise InvalidReplicaWrite
+    PromoteSource(replica) => {
+      let (account, id) = replica.identity()
+      guard replica.document() is Some(document) &&
+        self.find(id) == Some(document) &&
+        self.replica(account, id) is None &&
+        self.apply(Deleted(id)) is Some(without_source) else {
+        raise InvalidReplicaWrite
       }
+      without_source.apply_replica(replica)
+    }
   }
 }
 
 ///|
-fn SavedDocuments::observed(self : Self, key : String) -> Bool {
-  self.observed_source_keys.contains(key)
-}
-
-///|
-fn SavedDocuments::observed_replicas(self : Self, key : String) -> Bool {
-  self.observed_replica_keys.contains(key)
+fn SavedDocuments::can_store(self : Self, id : DocumentId) -> Bool {
+  self.issues_value.is_empty() ||
+  self.documents.contains(id) ||
+  !self.blocked(source_key(id))
 }
 
 ///|
@@ -500,87 +390,19 @@ pub fn SavedDocuments::apply(
 ) -> SavedDocuments? {
   match change {
     Stored(document) => {
-      let index = self.documents
-        .exact_view()
-        .search_by(existing => {
-          document.id().value().lexical_compare(existing.id().value()) <= 0
-        })
-        .unwrap_or(self.documents.length())
-      let documents = self.documents.copy()
-      let catalog_entries = self.catalog_value.0.copy()
-      match self.documents.get(index) {
-        Some(previous) if previous.id() == document.id() => {
-          documents[index] = document
-          if previous.text() != document.text() {
-            let entry = catalog_entries[index]
-            catalog_entries[index] = {
-              ..entry,
-              derived_name: entry.derived_name.update(document.text()),
-            }
-          }
-        }
-        _ => {
-          documents.insert(index, document)
-          catalog_entries.insert(index, {
-            document_id: document.id(),
-            derived_name: @document_lead.derive_name(document.text()),
-          })
-        }
-      }
-      let key = source_key(document.id())
-      let observed_source_keys = if self.observed(key) {
-        self.observed_source_keys
-      } else {
-        let keys = self.observed_source_keys.copy()
-        let insertion = keys
-          .exact_view()
-          .search_by(existing => key.lexical_compare(existing) < 0)
-          .unwrap_or(keys.length())
-        keys.insert(insertion, key)
-        keys
-      }
+      guard self.can_store(document.id()) else { return None }
       Some({
         ..self,
-        documents,
-        catalog_value: Catalog(catalog_entries),
-        observed_source_keys,
+        documents: self.documents.insert(document.id(), document),
       })
     }
     Deleted(id) => {
-      guard self.documents
-        .exact_view()
-        .search_by(document => document.id() == id)
-        is Some(index) else {
-        return None
-      }
-      let documents = self.documents.copy()
-      let catalog_entries = self.catalog_value.0.copy()
-      ignore(documents.remove(index))
-      ignore(catalog_entries.remove(index))
-      let key = source_key(id)
-      Some({
-        ..self,
-        documents,
-        catalog_value: Catalog(catalog_entries),
-        observed_source_keys: self.observed_source_keys.filter(observed => {
-          observed != key
-        }),
-      })
+      let documents = self.documents.remove(id)
+      guard documents.length() != self.documents.length() else { return None }
+      Some({ ..self, documents, })
     }
   }
 }
-
-///|
-pub extend Catalog with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend Catalog with Eq::{equal, not_equal}
-
-///|
-pub extend CatalogEntry with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend CatalogEntry with Eq::{equal, not_equal}
 
 ///|
 pub extend Document with @moonbitlang/core/debug.Debug::{to_repr}
@@ -599,6 +421,9 @@ pub extend DocumentId with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
 pub extend DocumentId with Eq::{equal, not_equal}
+
+///|
+pub extend DocumentId with Compare::{compare, op_lt, op_le, op_gt, op_ge}
 
 ///|
 pub extend DocumentId with Hash::{hash, hash_combine}
@@ -656,6 +481,9 @@ pub extend InvalidChangeTime with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
 pub extend IndexKey with Eq::{equal, not_equal}
+
+///|
+pub extend IndexKey with Compare::{compare, op_lt, op_le, op_gt, op_ge}
 
 ///|
 pub extend IndexKey with @moonbitlang/core/debug.Debug::{to_repr}

@@ -6,7 +6,7 @@
 
 **Issue:** [#1306](https://github.com/dowdiness/canopy/issues/1306)
 
-**Partially supersedes:** [Loomark persists authoritative Sources and derives its Catalog in memory](2026-08-29-loomark-source-repository.md)
+**Partially supersedes:** [Loomark persists authoritative Sources and derives names on demand](2026-08-29-loomark-source-repository.md)
 
 **Consent UI amendment:** [#1428](https://github.com/dowdiness/canopy/pull/1428)
 clarifies the interaction requirements in the
@@ -29,8 +29,7 @@ ephemeral New document after deleting the final Source.
 ## Decision
 
 Source records remain the independently authoritative Saved-document records,
-and the Catalog remains a rebuildable in-memory view rather than a persisted
-aggregate. A `source/v1` value contains only Document ID and exact Saved text.
+and deletion requires no local name catalog. A `source/v1` value contains only Document ID and exact Saved text.
 Earlier three-field values are preserved as unsupported records rather than
 guessed or migrated. Reload reconstructs `SavedDocuments` in lexical Document
 ID order; no persisted recency metadata exists. (Amended 2026-11-18: every Document
@@ -76,7 +75,22 @@ A non-open Pending deletion is shown on its Recent documents entry while the
 open document remains editable. If the target is open, it remains visible but
 cannot be edited or switched away from until the deletion settles. Failure
 preserves the Source, `SavedDocuments`, text, Preview, selection, and
-confirmation data needed for retry.
+confirmation data needed for retry. A subsequent text change supersedes the
+failed deletion, even if the author later undoes that edit. Saving changes
+before sign-in must not delete the newly edited document. For synchronized
+documents, account recovery and remote selection cannot replay a failed local
+deletion while the working copy is editable. Documents owns the retry so it can
+mark the target pending before persistence starts. A previously scheduled
+Autosave cannot clear that failure. The lane records this ownership when the
+deletion enters the queue, even behind another save. Once the deletion commits,
+persistence owns retries for subsequent receipts.
+
+Until that commit, deletion is reversible. If deletion or the preceding write
+fails, persistence retains only the live changes still missing from storage,
+including Undo and any save receipt received during deletion. Account recovery
+can retry that live write, never the deletion. An eligible edit that clears
+a failed deletion can also resume conflict recovery without a write when Undo
+has already restored the durable text.
 
 Rabbita `Store::delete` reports exactly one typed outcome after transaction
 commit or failure. A successful completion applies the deletion to the latest

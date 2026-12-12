@@ -137,7 +137,7 @@ fn WritingSnapshot::locate_focus(
     Some(groups) => groups
     None => @writing_focus.WritingGroups(self.source)
   }
-  let lines = groups.focus_lines(selection_start, selection_end)
+  let lines = groups.focus_lines(start=selection_start, end=selection_end)
   match self.focus {
     Some(focus) if focus.lines.first == lines.first &&
       focus.lines.last == lines.last => (self, focus.range)

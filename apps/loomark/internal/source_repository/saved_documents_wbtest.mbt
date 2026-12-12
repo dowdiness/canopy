@@ -45,11 +45,11 @@ test "Document accessors preserve ownership" {
 ///|
 test "from_documents sorts lexical and accepts empty" {
   let saved = SavedDocuments::from_documents([doc("z", "z"), doc("a", "a")]).unwrap()
-  assert_eq(saved.all().map(x => x.id()), [
+  assert_eq(saved.all().map(Document::id).to_array(), [
     test_document_id("a"),
     test_document_id("z"),
   ])
-  assert_eq(SavedDocuments::from_documents([]).unwrap().all(), [])
+  assert_eq(SavedDocuments::from_documents([]).unwrap().all().count(), 0)
 }
 
 ///|
@@ -61,22 +61,11 @@ test "from_documents rejects duplicate identities" {
 }
 
 ///|
-test "catalog derives names in document order" {
-  let saved = SavedDocuments::from_documents([
-    doc("b", "# Bee\n"),
-    doc("a", "plain"),
-  ]).unwrap()
-  assert_eq(saved.catalog().entries().map(x => (x.document_id(), x.name())), [
-    (test_document_id("a"), "plain"),
-    (test_document_id("b"), "Bee"),
-  ])
-}
-
-///|
-test "apply stores replacement and preserves unrelated issue" {
+test "apply replaces only the requested document" {
   let saved = SavedDocuments::from_documents([doc("a", "old"), doc("b", "b")]).unwrap()
   let next = saved.apply(RepositoryChange::Stored(doc("a", "new"))).unwrap()
   assert_eq(next.find(test_document_id("a")).unwrap().text(), "new")
+  assert_eq(next.find(test_document_id("b")), Some(doc("b", "b")))
   assert_eq(saved.find(test_document_id("a")).unwrap().text(), "old")
 }
 
@@ -84,7 +73,7 @@ test "apply stores replacement and preserves unrelated issue" {
 test "apply inserts and deletes while retaining lexical order" {
   let saved = SavedDocuments::from_documents([doc("b", "b")]).unwrap()
   let inserted = saved.apply(RepositoryChange::Stored(doc("a", "a"))).unwrap()
-  assert_eq(inserted.all().map(x => x.id()), [
+  assert_eq(inserted.all().map(Document::id).to_array(), [
     test_document_id("a"),
     test_document_id("b"),
   ])
@@ -93,7 +82,8 @@ test "apply inserts and deletes while retaining lexical order" {
     .apply(RepositoryChange::Deleted(test_document_id("a")))
     .unwrap()
     .all()
-    .map(x => x.id()),
+    .map(Document::id)
+    .to_array(),
     [test_document_id("b")],
   )
   assert_eq(
@@ -103,67 +93,33 @@ test "apply inserts and deletes while retaining lexical order" {
 }
 
 ///|
-test "catalog follows insertion replacement and deletion by document identity" {
-  let initial = SavedDocuments::from_documents([doc("b", "# Bee\n")]).unwrap()
-  let inserted = [doc("c", "# Sea\n"), doc("a", "# Aye\n")].fold(init=initial, (
-    saved,
-    document,
-  ) => saved.apply(Stored(document)).unwrap())
-  let renamed = inserted.apply(Stored(doc("b", "# Renamed\n"))).unwrap()
-  let deleted = renamed.apply(Deleted(test_document_id("a"))).unwrap()
-  assert_eq(
-    inserted
-    .catalog()
-    .entries()
-    .map(entry => (entry.document_id(), entry.name())),
-    [
-      (test_document_id("a"), "Aye"),
-      (test_document_id("b"), "Bee"),
-      (test_document_id("c"), "Sea"),
-    ],
-  )
-  assert_eq(
-    deleted
-    .catalog()
-    .entries()
-    .map(entry => (entry.document_id(), entry.name())),
-    [(test_document_id("b"), "Renamed"), (test_document_id("c"), "Sea")],
-  )
-  assert_eq(initial.catalog().entries().map(entry => entry.name()), ["Bee"])
+test "find and insert distinguish UUID case and shared prefixes" {
+  let ordered = ["A000", "a000", "a00A", "a00a", "a010", "a100"].map(prefix => {
+    let id = DocumentId::parse(prefix + "0000-0000-4000-8000-000000000001")
+    Document::create(id, prefix, ChangeTime(0.0))
+  })
+  let mut saved = SavedDocuments::from_documents([]).unwrap()
+  for i in [2, 0, 5, 3, 1, 4] {
+    assert_eq(saved.find(ordered[i].id()), None)
+    saved = saved.apply(Stored(ordered[i])).unwrap()
+  }
+  assert_eq(saved.all().to_array(), ordered)
+  for document in ordered {
+    assert_eq(saved.find(document.id()), Some(document))
+  }
 }
 
 ///|
-test "catalog updates names affected by reference definitions after the first line" {
-  let initial = SavedDocuments::from_documents([doc("a", "# [Name]\n")]).unwrap()
-  let resolved = initial
-    .apply(Stored(doc("a", "# [Name]\n\n[Name]: /destination\n")))
-    .unwrap()
-  let removed = resolved.apply(Stored(doc("a", "# [Name]\n\nBody\n"))).unwrap()
-  assert_eq(initial.catalog().entries()[0].name(), "[Name]")
-  assert_eq(resolved.catalog().entries()[0].name(), "Name")
-  assert_eq(removed.catalog().entries()[0].name(), "[Name]")
-}
-
-///|
-test "catalog reinterprets an unfinished inline when its paragraph continues" {
-  let initial = SavedDocuments::from_documents([doc("a", "*Name\n")]).unwrap()
-  let continued = initial
-    .apply(Stored(doc("a", "*Name\ncontinued*\n")))
-    .unwrap()
-  assert_eq(initial.catalog().entries()[0].name(), "*Name")
-  assert_eq(continued.catalog().entries()[0].name(), "Name")
-}
-
-///|
-test "saving a changed body retains its name and exact new text" {
+test "saving a changed body preserves exact text in both snapshots" {
   let original = doc("a", "# Stable\n\nOld body\n")
   let edited = original.update(
     "# Stable\n\nNew body 日本語\n",
     ChangeTime(1.0),
   )
   let initial = SavedDocuments::from_documents([original]).unwrap()
+  let previous = initial.all()
   let saved = initial.apply(Stored(edited)).unwrap()
-  assert_eq(saved.catalog().entries()[0].name(), "Stable")
+  assert_eq(previous.to_array(), [original])
   assert_eq(saved.find(original.id()), Some(edited))
   assert_eq(initial.find(original.id()), Some(original))
 }
@@ -181,18 +137,20 @@ test "replica insertion and replacement retain lexical order" {
     .apply_replica(account_b)
     .apply_replica(account_a_z)
     .apply_replica(account_a_a)
-  assert_eq(
-    saved.replicas_for(test_account()).map(value => value.document_id()),
-    [test_document_id("a"), test_document_id("z")],
-  )
+  assert_eq(saved.replicas_for(test_account()).keys().to_array(), [
+    test_document_id("a"),
+    test_document_id("z"),
+  ])
   let replacement = edit_write(account_a_a, "new").replica()
   let replaced = saved.apply_replica(replacement)
+  assert_eq(replaced.replicas_for(test_account()).keys().to_array(), [
+    test_document_id("a"),
+    test_document_id("z"),
+  ])
   assert_eq(
-    replaced.replicas_for(test_account()).map(value => value.document_id()),
-    [test_document_id("a"), test_document_id("z")],
-  )
-  assert_eq(
-    replica_document(replaced.replicas_for(test_account())[0]).text(),
+    replica_document(
+      replaced.replicas_for(test_account()).get(test_document_id("a")).unwrap(),
+    ).text(),
     "new",
   )
   let stale : Result[SavedDocuments, ReplicaApplyError] = Ok(
@@ -225,6 +183,15 @@ test "committed replica removal removes only its account membership" {
     .apply_replica(replica_b)
   let removed = saved.apply_replica_write(ReplicaWrite::Remove(replica_a))
   assert_eq(removed.replica(account_a, test_document_id("shared")), None)
+  let fresh = DocumentReplica::receive(
+    account_a,
+    doc("shared", "remote"),
+    test_revision(1.0),
+  )
+  let reopened = SavedDocuments::from_documents([doc("local", "local")])
+    .unwrap()
+    .apply_replica(replica_b)
+  assert_eq(removed.apply_replica(fresh), reopened.apply_replica(fresh))
   assert_eq(
     removed.replica(account_b, test_document_id("shared")),
     Some(replica_b),

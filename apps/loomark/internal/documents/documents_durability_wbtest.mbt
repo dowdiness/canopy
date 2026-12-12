@@ -29,6 +29,56 @@ fn durability_deleted(
 }
 
 ///|
+test "save changes preserves edit order and a newer edit supersedes a failed deletion" {
+  let original = Model(
+    @source_repository.SavedDocuments::from_documents([
+      documents_test_document("one", "one"),
+      documents_test_document("two", "two"),
+      documents_test_document("three", "three"),
+    ]).unwrap(),
+  )
+  let one = source_key("one")
+  let two = source_key("two")
+  let three = source_key("three")
+  let (deleting, effects) = durability_deleted(original, original.delete(one))
+  guard effects is [DeleteSource(first)] else { fail("expected deletion") }
+  let (failed, _) = durability_applied(
+    deleting.update(DeleteFailed(first, WriteFailed)),
+  )
+  let mut edited = failed
+  for i, key in [one, two, three, two] {
+    edited = durability_changed(
+        edited,
+        edited.edit(key, "edit \{i}", test_change_time(1.0)),
+      ).0
+  }
+  let batch = edited.save_changes()
+  guard batch.effects is [PersistSource(a), PersistSource(b), PersistSource(c)] else {
+    fail("expected one save per edited document")
+  }
+  assert_eq([a.key, b.key, c.key], [two, three, one])
+  assert_eq(a.document.text(), "edit 3")
+  assert_eq(original.text(two), Some("two"))
+  assert_eq(edited.pending_edits().map(pair => pair.0), [two, three, one])
+  assert_true(batch.model.pending_edits().is_empty())
+  assert_true(batch.model.save_changes().effects.is_empty())
+  let (saved, effects) = durability_applied(
+    batch.model.update(Saved(c, c.document)),
+  )
+  assert_true(effects.is_empty())
+  assert_true(saved.update(Deleted(first, document_id("one"))) is Superseded)
+  assert_eq(saved.text(one), Some("edit 0"))
+  assert_eq(saved.text(two), Some("edit 3"))
+  assert_eq(saved.text(three), Some("edit 2"))
+  assert_true(saved.delete_status(one) is Some(Deletable))
+  guard failed.save_changes().effects is [DeleteSource(retry)] else {
+    fail("retry when there was no subsequent edit")
+  }
+  assert_eq(retry.key, one)
+  assert_true(retry.request_id > first.request_id)
+}
+
+///|
 test "untouched new document is locally durable" {
   let documents = Model::Model(documents_test_snapshot())
   let documents = documents.create(document_id("new"), test_change_time(0.0)).model

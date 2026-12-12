@@ -57,8 +57,9 @@ pub fn LiveReplica::working(
 ///|
 fn LiveReplica::with_working(self : Self, working : Document) -> LiveReplica {
   let text = working.text()
-  guard text != self.document.text() else { return self }
   let edited = { ..self, document: working, }
+  // A newer local change time needs storage, but does not resolve a conflict.
+  guard text != self.document.text() else { return edited }
   match self.phase {
     Available(remote) | Diverged(remote) if remote.same_present_text(text) =>
       match remote {
@@ -146,9 +147,24 @@ pub enum EditPlan {
 }
 
 ///|
+/// A queued edit supersedes a preparation that has not committed yet. Only
+/// a durable operation may already have reached the server. Keep the newest
+/// text, generation, observations and receipts in either case.
+pub fn DocumentReplica::editing_base(self : Self, durable : Self) -> Self {
+  guard self.state is Live(live) && live.phase is Sending(operation) else {
+    return self
+  }
+  if durable.directive() == Send(operation) {
+    self
+  } else {
+    { ..self, state: Live({ ..live, phase: Ready, }), }
+  }
+}
+
+///|
 pub fn DocumentReplica::edit(self : Self, working : Document) -> EditPlan {
   guard self.state is ReplicaState::Live(live) else { return Unavailable }
-  guard working.text() != live.document.text() else { return Unchanged }
+  guard working != live.document else { return Unchanged }
   let replica = {
     ..self,
     state: ReplicaState::Live(live.with_working(working)),
@@ -322,24 +338,13 @@ pub fn DocumentReplica::reject_operation(
         }.advance(),
       )
     (Deleting({ baseline: Unpublished, .. }), Save(_)) => Remove(self)
-    (Deleting(deleting), Save(_)) =>
+    (Deleting(deleting), Save(_) | Delete) =>
       Store(
         {
           ..self,
           state: ReplicaState::Deleting({
             ..deleting,
             phase: DeletionPhase::Ready,
-          }),
-        }.advance(),
-      )
-    (Deleting(deleting), Delete) =>
-      Store(
-        {
-          ..self,
-          state: ReplicaState::Live({
-            document: deleting.document,
-            baseline: deleting.baseline,
-            phase: LivePhase::Ready,
           }),
         }.advance(),
       )

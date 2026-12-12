@@ -14,12 +14,6 @@ test "bench: encode large document" (b : @bench.T) {
 }
 
 ///|
-test "bench: derive catalog name for large document" (b : @bench.T) {
-  let document = preparation_document(256 * 1024)
-  b.bench(fn() { b.keep(@document_lead.derive_name(document.text())) })
-}
-
-///|
 test "bench: encode shared 1 MiB sync replica text" (b : @bench.T) {
   let text = String::make(1024 * 1024, 'x')
   let replica = DocumentReplica(

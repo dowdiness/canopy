@@ -220,15 +220,12 @@ pub fn Msg::from_replica_completion(
           ReplicaAdvanced(write)
         },
       )
-    Retryable(write, _, failure) | Failed(write, failure) =>
+    Retryable(_, _, _) => None
+    Failed(write, failure) =>
       if active is @source_repository.ReplicaWrite::PromoteSource(_) {
         Some(PromotionFailed(write, failure))
-      } else if write is @source_repository.ReplicaWrite::Remove(_) ||
-        write.replica().is_deleting() ||
-        write.replica().is_deleted() {
-        Some(ReplicaDeletionFailed(write, failure))
       } else {
-        None
+        Some(ReplicaDeletionFailed(write, failure))
       }
   }
 }

@@ -62,10 +62,7 @@ fn listed_documents(
 ) -> Array[
   (@source_repository.IndexKey, @recent_documents.Seed[@documents.Key]),
 ] {
-  let remote = remote_document_seeds(
-    remote_documents(model.sync()),
-    document_membership(model.page),
-  )
+  let remote = remote_document_seeds(remote_documents(model))
   listed_rows(editing, remote)
 }
 
@@ -100,7 +97,16 @@ fn is_listed(
   editing : EditingDocument,
   key : @documents.Key,
 ) -> Bool {
-  listed_documents(model, editing).iter().any(row => row.1.docid() == key)
+  if editing.documents.settled_text(key) is Some(_) {
+    return true
+  }
+  guard key is @documents.Key::Replica(account, id) &&
+    model.sync().session() is @sync.Session::Current(current, _) &&
+    current == account &&
+    editing.documents.snapshot().replica(account, id) is None else {
+    return false
+  }
+  model.sync().remote_entry(id) is Some(Present(_, _, _, _))
 }
 
 ///|
@@ -306,12 +312,10 @@ fn settle_screen(model : Model) -> Browse {
   match (model.screen, model.page) {
     (Requested(key), Editing(editing)) => {
       // Listed first, so returning finds the cards already in place.
-      let model = {
-        ..model,
-        index: model.index.listing(index_seeds(model, editing, None)[:]),
-      }
+      let seeds = index_seeds(model, editing, None)
+      let model = { ..model, index: model.index.listing(seeds[:]), }
       let browsing = { opening: None, card_deletion: None, }
-      if is_listed(model, editing, key) {
+      if seeds.iter().any(seed => seed.key == key) {
         select_while_browsing(
           with_browsing(model, browsing),
           browsing,
