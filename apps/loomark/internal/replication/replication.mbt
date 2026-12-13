@@ -196,14 +196,26 @@ pub fn State::retry_selection(
   saved : @source_repository.SavedDocuments,
   retry : @sync.SelectionRetry,
 ) -> (Self, Effect) raise ExpiredRetry {
-  guard saved.replica(retry.account(), retry.document_id()) is None &&
-    self.persistence.pending(retry.account(), retry.document_id()) is None else {
-    raise ExpiredRetry
+  match retry {
+    Refresh(_, action) => {
+      // The network task can outlive the selection that offered this button.
+      guard self.protocol.selection_activity() is Retryable(current) &&
+        current == retry else {
+        raise ExpiredRetry
+      }
+      self.retry_sync(saved, action)
+    }
+    Initial(failed) => {
+      guard saved.replica(failed.account(), failed.document_id()) is None &&
+        self.persistence.pending(failed.account(), failed.document_id()) is None else {
+        raise ExpiredRetry
+      }
+      let (protocol, action) = self.protocol.retry_open(failed) catch {
+        _ => raise ExpiredRetry
+      }
+      ({ ..self, protocol, }, Effect::Network(action))
+    }
   }
-  let (protocol, action) = self.protocol.retry_selection(retry) catch {
-    _ => raise ExpiredRetry
-  }
-  ({ ..self, protocol, }, Effect::Network(action))
 }
 
 ///|

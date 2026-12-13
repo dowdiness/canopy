@@ -193,20 +193,9 @@ pub fn OpenAttempt::document_id(self : Self) -> @source_repository.DocumentId {
 
 ///|
 #derive(Eq, Debug)
-pub struct SelectionRetry {
-  priv failed : OpenAttempt
-}
-
-///|
-pub fn SelectionRetry::account(self : Self) -> @source_repository.AccountId {
-  self.failed.account()
-}
-
-///|
-pub fn SelectionRetry::document_id(
-  self : Self,
-) -> @source_repository.DocumentId {
-  self.failed.document_id()
+pub enum SelectionRetry {
+  Initial(OpenAttempt)
+  Refresh(SelectionIntent, Retry)
 }
 
 ///|
@@ -374,7 +363,13 @@ pub fn State::begin_lookup(self : Self) -> (Self, Int32) raise LookupBlocked {
     {
       ..self,
       session: Resolving(request_id),
-      opening: Opening::Idle,
+      // Retire the GET, not durability or explicit retry. A different account
+      // drops the selection together with its catalog on resolution.
+      opening: if self.opening is Fetching(_) {
+        Idle
+      } else {
+        self.opening
+      },
       last_lookup_id: request_id,
     },
     request_id,
@@ -435,7 +430,12 @@ pub fn State::resolved(
     SignedOut => Catalog::Unbound
     AccountUnavailable => self.catalog
   }
-  ({ ..self, session, catalog, }, account)
+  let opening = if catalog.account() == self.catalog.account() {
+    self.opening
+  } else {
+    Idle
+  }
+  ({ ..self, session, catalog, opening, }, account)
 }
 
 ///|
@@ -658,8 +658,16 @@ pub fn State::cancel_selection(self : Self) -> Self {
 pub fn State::selection_activity(self : Self) -> SelectionActivity {
   match self.opening {
     Idle | Ready(_) => SelectionActivity::Idle
-    Selected(_) | Fetching(_) | Persisting(_) => Working
-    Failed(attempt) => Retryable({ failed: attempt, })
+    Fetching(_) | Persisting(_) => Working
+    Failed(attempt) => Retryable(Initial(attempt))
+    Selected({ intent, account, document_id, }) =>
+      match self.network.get((account, document_id)) {
+        Some(RetryPending(Read({ id, read: Refresh(_), .. }))) =>
+          Retryable(
+            Refresh(intent, { account, document_id, failed_attempt: id, }),
+          )
+        _ => Working
+      }
   }
 }
 
@@ -784,15 +792,12 @@ pub fn State::open_failed(
 }
 
 ///|
-pub fn State::retry_selection(
+pub fn State::retry_open(
   self : Self,
-  retry : SelectionRetry,
+  failed : OpenAttempt,
 ) -> (Self, Action) raise WorkError {
-  let failed = retry.failed
   let selection = failed.selection
   guard self.opening == Failed(failed) &&
-    self.session is Current(account, _) &&
-    account == selection.account &&
     self.selected_revision(selection) is Some(_) else {
     raise StaleWork
   }

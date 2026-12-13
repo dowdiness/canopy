@@ -724,10 +724,11 @@ test "failed remote open exposes one expiring retry capability" {
     fail("first open")
   }
   let failed = fetching.open_failed(first) catch { _ => abort("active open") }
-  guard failed.selection_activity() is SelectionActivity::Retryable(retry) else {
+  guard failed.selection_activity()
+    is SelectionActivity::Retryable(Initial(retry)) else {
     fail("retryable open")
   }
-  guard failed.retry_selection(retry) is (retrying, OpenRemote(second)) else {
+  guard failed.retry_open(retry) is (retrying, OpenRemote(second)) else {
     fail("retried open")
   }
   assert_true(second != first)
@@ -747,7 +748,7 @@ test "failed remote open exposes one expiring retry capability" {
     _ => abort("retried open")
   }
   let expired : Result[(State, Action), WorkError] = Ok(
-    failed_again.retry_selection(retry),
+    failed_again.retry_open(retry),
   ) catch {
     error => Err(error)
   }
@@ -845,19 +846,20 @@ test "new intent and account lookup invalidate a failed open retry" {
     fail("first open")
   }
   let failed = fetching.open_failed(attempt) catch { _ => abort("active open") }
-  guard failed.selection_activity() is SelectionActivity::Retryable(retry) else {
+  guard failed.selection_activity()
+    is SelectionActivity::Retryable(Initial(retry)) else {
     fail("retryable open")
   }
   let selected = failed.select(second_id)
   let expired : Result[(State, Action), WorkError] = Ok(
-    selected.retry_selection(retry),
+    selected.retry_open(retry),
   ) catch {
     error => Err(error)
   }
   assert_eq(expired, Err(WorkError::StaleWork))
   let resolving = test_begin_lookup(failed).0
   let expired : Result[(State, Action), WorkError] = Ok(
-    resolving.retry_selection(retry),
+    resolving.retry_open(retry),
   ) catch {
     error => Err(error)
   }

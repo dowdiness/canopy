@@ -181,11 +181,10 @@ pub fn SelectionIntent::not_equal(Self, Self) -> Bool
 pub fn SelectionIntent::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
-pub struct SelectionRetry {
-  // private fields
+pub enum SelectionRetry {
+  Initial(OpenAttempt)
+  Refresh(SelectionIntent, Retry)
 }
-pub fn SelectionRetry::account(Self) -> @source_repository.AccountId
-pub fn SelectionRetry::document_id(Self) -> @source_repository.DocumentId
 pub fn SelectionRetry::equal(Self, Self) -> Bool
 pub fn SelectionRetry::not_equal(Self, Self) -> Bool
 pub fn SelectionRetry::to_repr(Self) -> @debug.Repr
@@ -252,7 +251,7 @@ pub fn State::remote_failed(Self, @source_repository.DocumentReplica, ReadAttemp
 pub fn State::remote_head(Self, @source_repository.DocumentId) -> @source_repository.RemoteHead?
 pub fn State::resolved(Self, Int32, AccountResult) -> (Self, AccountSelection?)
 pub fn State::retry(Self, @source_repository.DocumentReplica, Retry) -> (Self, Action) raise WorkError
-pub fn State::retry_selection(Self, SelectionRetry) -> (Self, Action) raise WorkError
+pub fn State::retry_open(Self, OpenAttempt) -> (Self, Action) raise WorkError
 pub fn State::revision_conflict(Self, @source_repository.DocumentReplica, DeliveryAttempt) -> Self raise WorkError
 pub fn State::save(Self, @source_repository.DocumentReplica, @source_repository.Document) -> (Self, @source_repository.ReplicaWrite?)
 pub fn State::select(Self, @source_repository.DocumentId) -> Self
