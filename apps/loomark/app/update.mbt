@@ -1624,8 +1624,20 @@ fn update(
   editor : @editor.MarkdownEditor,
   fresh~ : (@source_repository.SavedDocuments) -> @source_repository.CreateResult = @source_repository.create,
 ) -> (Model, @rabbita.Cmd) {
+  // Index events cannot change the document listing. New re-enters as CreateRequested.
+  if msg is IndexMsg(event) {
+    let (index, command) = model.index.update(
+      event,
+      on_new=if model.screen is Browsing(_) {
+        emit(CreateRequested)
+      } else {
+        @cmd.none
+      },
+    )
+    return ({ ..model, index, }, command)
+  }
   let previous = model
-  let (model, command) = match browse(model, msg, emit) {
+  let (model, command) = match browse(model, msg) {
     Handled(model, command) => (model, command)
     Forward(model, msg) => reduce(model, msg, emit, editor, fresh)
   }

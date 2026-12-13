@@ -238,18 +238,7 @@ fn return_to_index(model : Model, editing : EditingDocument) -> Model {
 }
 
 ///|
-fn browse(model : Model, msg : Msg, emit : @rabbita.Emit[Msg]) -> Browse {
-  if msg is IndexMsg(event) {
-    let (index, command) = model.index.update(
-      event,
-      on_new=if model.screen is Browsing(_) {
-        emit(CreateRequested)
-      } else {
-        @cmd.none
-      },
-    )
-    return Handled({ ..model, index, }, command)
-  }
+fn browse(model : Model, msg : Msg) -> Browse {
   if msg is UrlChanged(url) && !(model.screen is Embedded) {
     return accept_url(model, url)
   }
