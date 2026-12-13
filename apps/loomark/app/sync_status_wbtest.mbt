@@ -320,6 +320,8 @@ test "unsaved visible text projects durability and relation independently" {
     replication: @replication.State(protocol=status_sync(account), persistence~),
     sign_in: @sign_in.SignIn(),
     focus_mode: false,
+    imports_pending: 0,
+    navigation_epoch: 0,
     screen: Embedded,
     index: empty_index(),
   }
@@ -500,6 +502,8 @@ test "fork persistence belongs to its recovery Source until commit" {
     replication: @replication.State(protocol=@sync.State(), persistence~),
     sign_in: @sign_in.SignIn(),
     focus_mode: false,
+    imports_pending: 0,
+    navigation_epoch: 0,
     screen: Embedded,
     index: empty_index(),
   }

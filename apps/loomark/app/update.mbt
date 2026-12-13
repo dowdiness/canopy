@@ -78,66 +78,16 @@ fn export_payload(editing : EditingDocument) -> (String, String) {
 }
 
 ///|
-fn creation_in_progress(creation : Creation?) -> Bool {
-  match creation {
-    Some({ status: InProgress, .. }) => true
-    _ => false
-  }
-}
-
-///|
-fn creation_request_is_current(
-  creation : Creation?,
-  request_id : Int32,
-) -> Bool {
-  match creation {
-    Some(current) =>
-      current.request_id == request_id && current.status is InProgress
-    None => false
-  }
-}
-
-///|
 fn EditingDocument::deletion_blocks_document_changes(self : Self) -> Bool {
   let key = self.activation.key
-  let persistence_blocks = match self.documents.delete_status(key) {
-    Some(NotDeletable)
-    | Some(Deletable)
-    | Some(DeleteFailed(_))
-    | Some(DeletePersistenceFailed(_))
-    | None => false
-    Some(DeletePending) => true
-  }
-  let confirmation_blocks = match self.deletion {
-    DeleteConfirmation(target) => target == key
-    NoDeletion => false
-  }
-  persistence_blocks || confirmation_blocks
+  self.documents.delete_status(key) is Some(DeletePending) ||
+  (self.deletion is DeleteConfirmation(target) && target == key)
 }
 
 ///|
 fn EditingDocument::can_activate(self : Self) -> Bool {
-  !creation_in_progress(self.creation) &&
   !self.documents.is_composing(self.activation.key) &&
   !self.deletion_blocks_document_changes()
-}
-
-///|
-fn selectable(status : @documents.DeleteStatus) -> Bool {
-  match status {
-    DeletePending => false
-    NotDeletable | Deletable | DeleteFailed(_) | DeletePersistenceFailed(_) =>
-      true
-  }
-}
-
-///|
-fn EditingDocument::selectable_activation(
-  self : Self,
-  key : @documents.Key,
-) -> @documents.ActivationTarget? {
-  guard self.can_activate() && key != self.activation.key else { return None }
-  self.documents.selectable_document(key)
 }
 
 ///|
@@ -272,26 +222,6 @@ fn document_update(
 }
 
 ///|
-fn reduce_documents(
-  editing : EditingDocument,
-  event : @documents.Msg,
-  actions : Array[@documents.Action],
-  emit : @rabbita.Emit[Msg],
-) -> (EditingDocument, @rabbita.Cmd) {
-  let (editing, outcome) = document_update(editing, event)
-  match outcome {
-    DocumentUpdate::Updated(transition) => {
-      for action in transition.effects {
-        actions.push(action)
-      }
-      (editing, @cmd.none)
-    }
-    DocumentUpdate::Unchanged | DocumentUpdate::Obsolete => (editing, @cmd.none)
-    DocumentUpdate::Fault(message) => (editing, notify(emit, message))
-  }
-}
-
-///|
 /// Why a document created with text could not be added.
 priv suberror CreationFault {
   IdentityInUse
@@ -299,19 +229,19 @@ priv suberror CreationFault {
 }
 
 ///|
-/// Adds a Source with the given text, as a New document ("") or an Example,
-/// collecting the storage actions both steps produce.
+/// An untouched New is ephemeral. Only the first edit can emit storage actions.
 fn create_with_text(
   documents : @documents.Model,
   document_id : @source_repository.DocumentId,
   text : String,
   changed_at : @source_repository.ChangeTime,
-  actions : Array[@documents.Action],
-) -> @documents.Model raise CreationFault {
+) -> @documents.Transition raise CreationFault {
   let created = documents.create(document_id, changed_at) catch {
     DocumentAlreadyExists(_) => raise IdentityInUse
   }
-  actions.append(created.effects)
+  if text == "" {
+    return created
+  }
   let edit = created.model.edit(
     @documents.Key::source(document_id),
     text,
@@ -320,11 +250,8 @@ fn create_with_text(
     error => raise EditRejected(error)
   }
   match edit {
-    Changed(edited) => {
-      actions.append(edited.effects)
-      edited.model
-    }
-    SameText => created.model
+    Changed(edited) => edited
+    SameText => created
   }
 }
 
@@ -356,24 +283,8 @@ fn update_page(
   msg : Msg,
   emit : @rabbita.Emit[Msg],
   editor : @editor.MarkdownEditor,
-  actions : Array[@documents.Action],
 ) -> (Page, @rabbita.Cmd) {
-  let (next, command) = match (model, msg) {
-    (OpeningNew(opening, creation), RetryOpeningNewCreation) =>
-      match creation.status {
-        Failed(_) | Fault(_) => {
-          let request_id = creation.request_id + 1
-          let retry = { ..creation, request_id, status: InProgress, }
-          (
-            OpeningNew(opening, retry),
-            @source_repository.create(
-              opening.documents.snapshot(),
-              emit.map(result => EmptyCreateCompleted(request_id, result)),
-            ),
-          )
-        }
-        InProgress => (model, @cmd.none)
-      }
+  match (model, msg) {
     (Loading(compact, first_document), Opened(Ready(saved, initial))) =>
       match initial {
         Some(document) => {
@@ -393,14 +304,11 @@ fn update_page(
             Editing({
               activation,
               documents,
-              creation: None,
               deletion: NoDeletion,
               mode: Text,
               menu_open: false,
               compact,
               preview,
-              imports_pending: 0,
-              next_creation_request_id: 1,
               reading_anchor: None,
             }),
             command,
@@ -416,186 +324,16 @@ fn update_page(
           }
           // Synced documents keep no Source, so Replicas alone still mean
           // the person has written here; only an empty repository is a first visit.
-          let creation : Creation = {
-            request_id: 1,
-            intent: if saved.replicas().next() is None {
-              first_document
-            } else {
-              NewDocument
-            },
-            status: InProgress,
+          let intent = if saved.replicas().next() is None {
+            first_document
+          } else {
+            NewDocument
           }
-          (
-            OpeningNew(opening, creation),
-            @source_repository.create(
-              saved,
-              emit.map(result => EmptyCreateCompleted(1, result)),
-            ),
-          )
+          (OpeningNew(opening, intent), @cmd.none)
         }
       }
     (Loading(compact, _), Opened(OpenFailed(failure))) =>
       (Recovery(failure, compact), @cmd.none)
-    (OpeningNew(opening, creation), EmptyCreateCompleted(request_id, result)) =>
-      if !creation_request_is_current(Some(creation), request_id) {
-        (model, @cmd.none)
-      } else {
-        match result {
-          CreateFailed(failure) =>
-            (
-              OpeningNew(opening, { ..creation, status: Failed(failure), }),
-              notify(emit, "A new document could not be created."),
-            )
-          Created(document_id, changed_at) => {
-            let text = match creation.intent {
-              NewDocument => ""
-              Example(text) => text
-            }
-            let documents = create_with_text(
-              opening.documents,
-              document_id,
-              text,
-              changed_at,
-              actions,
-            ) catch {
-              fault => {
-                let notice = match fault {
-                  IdentityInUse =>
-                    "The new document identity is already in use. Retry to create a fresh identity."
-                  EditRejected(error) => document_edit_notice(error)
-                }
-                return (
-                  OpeningNew(opening, { ..creation, status: Fault(notice), }),
-                  notify(emit, notice),
-                )
-              }
-            }
-            let activation = {
-              key: @documents.Key::source(document_id),
-              generation: opening.next_activation_generation,
-            }
-            let (preview, command) = activate_surface(
-              activation,
-              text,
-              opening.mode,
-              emit,
-              editor,
-            )
-            let command = match creation.intent {
-              NewDocument => command
-              Example(_) => @cmd.batch([command, caret_at_start_after_render()])
-            }
-            (
-              Editing({
-                activation,
-                documents,
-                creation: None,
-                deletion: NoDeletion,
-                mode: opening.mode,
-                menu_open: false,
-                compact: opening.compact,
-                preview,
-                imports_pending: 0,
-                next_creation_request_id: creation.request_id + 1,
-                reading_anchor: None,
-              }),
-              command,
-            )
-          }
-        }
-      }
-    (Editing(editing), ExampleSelected(owner, text)) =>
-      if owner != editing.activation {
-        (Editing(editing), @cmd.none)
-      } else if !editing.can_activate() {
-        (Editing(editing), @cmd.none)
-      } else {
-        (
-          Editing({
-            ..editing,
-            creation: Some({
-              request_id: editing.next_creation_request_id,
-              intent: Example(text),
-              status: InProgress,
-            }),
-            next_creation_request_id: editing.next_creation_request_id + 1,
-          }),
-          @source_repository.create(
-            editing.documents.snapshot(),
-            emit.map(result => {
-              ExampleCreateCompleted(
-                editing.next_creation_request_id,
-                text,
-                result,
-              )
-            }),
-          ),
-        )
-      }
-    (
-      Editing(editing),
-      ExampleCreateCompleted(request_id, text, Created(document_id, changed_at)),
-    ) =>
-      if !creation_request_is_current(editing.creation, request_id) {
-        (Editing(editing), @cmd.none)
-      } else {
-        let key = @documents.Key::source(document_id)
-        let documents = create_with_text(
-          editing.documents,
-          document_id,
-          text,
-          changed_at,
-          actions,
-        ) catch {
-          fault =>
-            return (
-              Editing({ ..editing, creation: None, }),
-              notify(
-                emit,
-                match fault {
-                  IdentityInUse =>
-                    "This document already exists. Reopen the current document to recover."
-                  EditRejected(error) => document_edit_notice(error)
-                },
-              ),
-            )
-        }
-        let editing = { ..editing, documents, }
-        match editing.documents.selectable_document(key) {
-          None => (Editing({ ..editing, creation: None, }), @cmd.none)
-          Some(target) => {
-            let ready = { ..editing, creation: None, }
-            let (next, surface) = ready.activate(target, emit, editor)
-            (
-              Editing(next),
-              @cmd.batch([surface, caret_at_start_after_render()]),
-            )
-          }
-        }
-      }
-    (Editing(editing), ExampleCreateCompleted(request_id, _, CreateFailed(_))) =>
-      if creation_request_is_current(editing.creation, request_id) {
-        (
-          Editing({ ..editing, creation: None, }),
-          notify(emit, "The example document could not be created."),
-        )
-      } else {
-        (Editing(editing), @cmd.none)
-      }
-    (Editing(editing), CompositionStarted(generation)) =>
-      if generation != editing.activation.generation ||
-        creation_in_progress(editing.creation) ||
-        editing.deletion_blocks_document_changes() {
-        (Editing(editing), @cmd.none)
-      } else {
-        let (editing, command) = reduce_documents(
-          editing,
-          @documents.Msg::CompositionStarted(editing.activation.key),
-          actions,
-          emit,
-        )
-        (Editing(editing), command)
-      }
     (Editing(editing), PaneEngaged(pane)) =>
       (
         Editing({
@@ -622,97 +360,6 @@ fn update_page(
           @cmd.none
         },
       )
-    (Editing(editing), ImportFilesSelected(files)) =>
-      match files.get(0) {
-        None => (Editing(editing), @cmd.none)
-        Some(file) =>
-          (
-            Editing({ ..editing, imports_pending: editing.imports_pending + 1, }),
-            @browser.read(file, emit.map(result => ImportReadCompleted(result))),
-          )
-      }
-    (Editing(editing), ImportReadCompleted(Err(_))) =>
-      (
-        Editing({
-          ..editing,
-          imports_pending: (editing.imports_pending - 1).max(0),
-        }),
-        notify(emit, "The Markdown file could not be imported."),
-      )
-    (Editing(editing), ImportReadCompleted(Ok(bytes))) =>
-      match decode_import(bytes) {
-        None =>
-          (
-            Editing({
-              ..editing,
-              imports_pending: (editing.imports_pending - 1).max(0),
-            }),
-            notify(emit, "The Markdown file could not be imported."),
-          )
-        Some(text) =>
-          (
-            Editing(editing),
-            @source_repository.create(
-              editing.documents.snapshot(),
-              emit.map(result => ImportCreateCompleted(text, result)),
-            ),
-          )
-      }
-    (Editing(editing), ImportCreateCompleted(_, CreateFailed(_))) =>
-      (
-        Editing({
-          ..editing,
-          imports_pending: (editing.imports_pending - 1).max(0),
-        }),
-        notify(emit, "The Markdown file could not be imported."),
-      )
-    (
-      Editing(editing),
-      ImportCreateCompleted(text, Created(document_id, changed_at)),
-    ) => {
-      let editing = {
-        ..editing,
-        imports_pending: (editing.imports_pending - 1).max(0),
-      }
-      let (next, outcome) = document_update(
-        editing,
-        @documents.Msg::Imported(document_id, text, changed_at),
-      )
-      guard outcome is DocumentUpdate::Updated(transition) else {
-        return (
-          Editing(next),
-          match outcome {
-            DocumentUpdate::Fault(_) =>
-              notify(emit, "The Markdown file could not be imported.")
-            _ => @cmd.none
-          },
-        )
-      }
-      for action in transition.effects {
-        actions.push(action)
-      }
-      // Keep successful imports without replacing the composing textarea.
-      // No delayed activation is queued: the user can open it from Documents.
-      if next.documents.is_composing(next.activation.key) {
-        (Editing(next), @cmd.none)
-      } else {
-        match
-          next.documents.selectable_document(
-            @documents.Key::source(document_id),
-          ) {
-          None =>
-            (
-              Editing(editing),
-              notify(emit, "The Markdown file could not be imported."),
-            )
-          Some(target) => {
-            let ready = { ..next, creation: None, deletion: NoDeletion, }
-            let (next, surface) = ready.activate(target, emit, editor)
-            (Editing(next), surface)
-          }
-        }
-      }
-    }
     (Editing(editing), ExportRequested) => {
       let (filename, text) = export_payload(editing)
       (Editing(editing), @browser.download(filename, text))
@@ -747,79 +394,8 @@ fn update_page(
         },
       )
     }
-    (Editing(editing), CreateRequested) =>
-      if !editing.can_activate() {
-        (Editing(editing), @cmd.none)
-      } else {
-        let request_id = editing.next_creation_request_id
-        (
-          Editing({
-            ..editing,
-            creation: Some({
-              request_id,
-              intent: NewDocument,
-              status: InProgress,
-            }),
-            next_creation_request_id: request_id + 1,
-          }),
-          @source_repository.create(
-            editing.documents.snapshot(),
-            emit.map(result => CreateCompleted(request_id, result)),
-          ),
-        )
-      }
-    (
-      Editing(editing),
-      CreateCompleted(request_id, Created(document_id, changed_at)),
-    ) =>
-      if !creation_request_is_current(editing.creation, request_id) {
-        (Editing(editing), @cmd.none)
-      } else {
-        let transition = editing.documents.create(document_id, changed_at) catch {
-          DocumentAlreadyExists(_) =>
-            return (
-              Editing({ ..editing, creation: None, }),
-              notify(
-                emit, "This document already exists. Reopen the current document to recover.",
-              ),
-            )
-        }
-        let editing = install_document_transition(editing, transition)
-        for action in transition.effects {
-          actions.push(action)
-        }
-        match
-          editing.documents.selectable_document(
-            @documents.Key::source(document_id),
-          ) {
-          None => (Editing(editing), @cmd.none)
-          Some(target) => {
-            let ready = { ..editing, creation: None, }
-            let (next, command) = ready.activate(target, emit, editor)
-            (Editing(next), command)
-          }
-        }
-      }
-    (Editing(editing), CreateCompleted(request_id, CreateFailed(_))) =>
-      if creation_request_is_current(editing.creation, request_id) {
-        (
-          Editing({ ..editing, creation: None, }),
-          notify(emit, "A new document could not be created."),
-        )
-      } else {
-        (Editing(editing), @cmd.none)
-      }
-    (Editing(editing), DocumentSelected(document_id)) =>
-      match editing.selectable_activation(document_id) {
-        None => (Editing(editing), @cmd.none)
-        Some(target) => {
-          let (editing, command) = editing.activate(target, emit, editor)
-          (Editing(editing), command)
-        }
-      }
     (Editing(editing), DeleteRequested(document_id)) =>
-      if creation_in_progress(editing.creation) ||
-        editing.deletion != NoDeletion ||
+      if editing.deletion != NoDeletion ||
         editing.documents.text(document_id) is None {
         (Editing(editing), @cmd.none)
       } else {
@@ -849,7 +425,6 @@ fn update_page(
       }
     _ => (model, @cmd.none)
   }
-  (next, command)
 }
 
 ///|
@@ -1071,10 +646,7 @@ fn run_sync_action(
         emit.map(result => Sync(OpenCompleted(attempt, result))),
       )
     CreateRecovery(attempt) =>
-      @source_repository.create(
-        saved,
-        emit.map(result => Sync(RecoveryCreated(attempt, result))),
-      )
+      emit(Sync(RecoveryCreated(attempt, @source_repository.create(saved))))
   }
 }
 
@@ -1199,6 +771,8 @@ fn initial_state(
       replication: @replication.State(),
       sign_in: @sign_in.SignIn(),
       focus_mode: false,
+      imports_pending: 0,
+      navigation_epoch: 0,
     },
     @cmd.batch([
       page_command,
@@ -1222,11 +796,11 @@ fn update_delete(
         match editing.documents.delete(key) {
           Accepted(transition) => {
             let editing = install_document_transition(editing, transition)
-            let (page, activation) = reconcile_active(
+            let (model, activation) = model.reconcile_active(
               editing, emit, editor, @cmd.none,
             )
             let (model, persistence) = apply_document_actions(
-              { ..model, page, },
+              model,
               transition.effects,
               emit,
             )
@@ -1259,27 +833,6 @@ fn update_delete(
       }
     _ => (model, @cmd.none)
   }
-}
-
-///|
-fn update_documents(
-  model : Model,
-  event : @documents.Msg,
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-) -> (Model, @rabbita.Cmd) {
-  let (page, actions, page_command) = reduce_page_documents(
-    model.page,
-    event,
-    emit,
-    editor,
-  )
-  let (model, action_command) = apply_document_actions(
-    model.with_page(page),
-    actions,
-    emit,
-  )
-  (model, @cmd.batch([page_command, action_command]))
 }
 
 ///|
@@ -1332,15 +885,13 @@ fn is_user_mutating(msg : Msg) -> Bool {
     Notify(_)
     | NotificationFocusReturn
     | Opened(_)
-    | EmptyCreateCompleted(_, _)
     | CompositionEnded(_)
     | ModeSelected(_)
     | FocusModeToggled
     | ReadingAnchored(_, _)
     | MenuToggled
     | EscapePressed
-    | ImportReadCompleted(_)
-    | ImportCreateCompleted(_, _)
+    | ImportReadCompleted(_, _)
     | ExportRequested
     | PreviewEvent(_)
     | PaneEngaged(_)
@@ -1356,8 +907,6 @@ fn is_user_mutating(msg : Msg) -> Bool {
     | RetryAccount
     | RetrySync(_)
     | RetrySelection(_)
-    | CreateCompleted(_, _)
-    | ExampleCreateCompleted(_, _, _)
     | SignIn(_)
     | LogoutCompleted(_, _)
     | AuthenticationReturned(_)
@@ -1370,13 +919,89 @@ fn is_user_mutating(msg : Msg) -> Bool {
 }
 
 ///|
-fn Msg::supersedes_remote_selection(self : Self) -> Bool {
-  match self {
-    DocumentSelected(_)
-    | CreateRequested
-    | ImportFilesSelected(_)
-    | ExampleSelected(_, _) => true
-    _ => false
+fn Model::navigated(self : Self) -> Self {
+  { ..self, navigation_epoch: self.navigation_epoch + 1, }
+}
+
+///|
+fn create_document(
+  model : Model,
+  intent : CreationIntent,
+  fresh : (@source_repository.SavedDocuments) -> @source_repository.CreateResult,
+  emit : @rabbita.Emit[Msg],
+  editor : @editor.MarkdownEditor,
+) -> (Model, @rabbita.Cmd) {
+  let opening = match model.page {
+    OpeningNew(context, _) => context
+    Editing(editing) if editing.can_activate() =>
+      OpeningNewContext::{
+        documents: editing.documents,
+        compact: editing.compact,
+        mode: editing.mode,
+        next_activation_generation: editing.activation.generation + 1,
+      }
+    _ => return (model, @cmd.none)
+  }
+  guard fresh(opening.documents.snapshot()) is Created(id, time) else {
+    return (model, notify(emit, "A new document could not be created."))
+  }
+  let text = match intent {
+    NewDocument => ""
+    Example(text) => text
+  }
+  let created = create_with_text(opening.documents, id, text, time) catch {
+    IdentityInUse =>
+      return (
+        model,
+        notify(
+          emit, "The new document identity is already in use. Retry to create a fresh identity.",
+        ),
+      )
+    EditRejected(error) =>
+      return (model, notify(emit, document_edit_notice(error)))
+  }
+  let activation = {
+    key: @documents.Key::source(id),
+    generation: opening.next_activation_generation,
+  }
+  let (preview, surface) = activate_surface(
+    activation,
+    text,
+    opening.mode,
+    emit,
+    editor,
+  )
+  let page = Editing({
+    activation,
+    documents: match model.page {
+      Editing(before) => created.model.discard_untouched(before.activation.key)
+      _ => created.model
+    },
+    preview,
+    mode: opening.mode,
+    compact: opening.compact,
+    deletion: NoDeletion,
+    menu_open: false,
+    reading_anchor: None,
+  })
+  let (next, save) = apply_document_actions(
+    model.with_page(page),
+    created.effects,
+    emit,
+  )
+  let command = @cmd.batch([
+    surface,
+    save,
+    if intent is Example(_) {
+      caret_at_start_after_render()
+    } else {
+      @cmd.none
+    },
+  ])
+  if model.page is Editing(_) {
+    (next.navigated().cancel_selection(), command)
+  } else {
+    (next, command)
   }
 }
 
@@ -1398,8 +1023,7 @@ fn EditingDocument::accept_input(
   guard generation == self.activation.generation else { return Ignore }
   let key = self.activation.key
   let before = self.documents.text(key).unwrap_or("")
-  guard !creation_in_progress(self.creation) &&
-    !self.deletion_blocks_document_changes() &&
+  guard !self.deletion_blocks_document_changes() &&
     change.apply(before) is Some(text) else {
     return Restore(before, None)
   }
@@ -1418,6 +1042,7 @@ fn reduce(
   msg : Msg,
   emit : @rabbita.Emit[Msg],
   editor : @editor.MarkdownEditor,
+  fresh : (@source_repository.SavedDocuments) -> @source_repository.CreateResult,
 ) -> (Model, @rabbita.Cmd) {
   let model = interrupt_sign_in(model, msg)
   let msg = match msg {
@@ -1461,6 +1086,60 @@ fn reduce(
           (model, @cmd.batch([render, save]))
         }
       }
+    CompositionStarted(generation) if model.page is Editing(editing) &&
+      generation == editing.activation.generation &&
+      !editing.deletion_blocks_document_changes() =>
+      update_documents(
+        model.navigated(),
+        CompositionStarted(editing.activation.key),
+        emit,
+        editor,
+      )
+    CreateRequested if model.page is Editing(_) =>
+      create_document(model, NewDocument, fresh, emit, editor)
+    ExampleSelected(owner, text) if model.page is Editing(editing) &&
+      editing.activation == owner =>
+      create_document(model, Example(text), fresh, emit, editor)
+    ImportFilesSelected(files) if model.page is Editing(_) &&
+      files.get(0) is Some(file) => {
+      let epoch = model.navigation_epoch
+      (
+        {
+          ..model.cancel_selection(),
+          imports_pending: model.imports_pending + 1,
+        },
+        @browser.read(
+          file,
+          emit.map(result => ImportReadCompleted(epoch, result)),
+        ),
+      )
+    }
+    ImportReadCompleted(epoch, result) => {
+      let model = { ..model, imports_pending: model.imports_pending - 1, }
+      guard result is Ok(bytes) &&
+        decode_import(bytes) is Some(text) &&
+        model.page.documents_state() is Some(documents) &&
+        fresh(documents.snapshot()) is Created(id, time) &&
+        documents.document(@documents.Key::source(id)) is None else {
+        return (model, notify(emit, "The Markdown file could not be imported."))
+      }
+      let (model, save) = update_documents(
+        model,
+        Imported(id, text, time),
+        emit,
+        editor,
+      )
+      guard epoch == model.navigation_epoch &&
+        model.page is Editing(editing) &&
+        editing.deletion is NoDeletion &&
+        editing.can_activate() &&
+        editing.documents.selectable_document(@documents.Key::source(id))
+        is Some(target) else {
+        return (model, save)
+      }
+      let (editing, surface) = editing.activate(target, emit, editor)
+      (model.with_page(Editing(editing)), @cmd.batch([save, surface]))
+    }
     ModeSelected(kind) => model.change_editor_mode(kind, emit, editor)
     FocusModeToggled | EscapePressed if msg is FocusModeToggled ||
       model.focus_mode => {
@@ -1624,13 +1303,13 @@ fn reduce(
           (model, @cmd.batch([activate, persist]))
         }
         Removed(documents, write) => {
-          let (page, activate) = reconcile_active(
+          let (model, activate) = model.reconcile_active(
             { ..editing, documents, },
             emit,
             editor,
             @cmd.none,
           )
-          let (model, persist) = submit_replica({ ..model, page, }, write, emit)
+          let (model, persist) = submit_replica(model, write, emit)
           (model, @cmd.batch([activate, persist]))
         }
       }
@@ -1722,15 +1401,11 @@ fn reduce(
         completion,
         mounted,
       )
-      let (page, page_actions, page_command) = match document_message {
-        Some(event) => reduce_page_documents(model.page, event, emit, editor)
-        None => (model.page, [], @cmd.none)
+      let model = { ..model, replication, }
+      let (model, page_command) = match document_message {
+        Some(event) => update_documents(model, event, emit, editor)
+        None => (model, @cmd.none)
       }
-      let (model, page_actions_command) = apply_document_actions(
-        { ..model, page, replication, },
-        page_actions,
-        emit,
-      )
       let (model, continuation) = match completion {
         @replica_persistence.Completion::Current(write) => {
           let replica = write.replica()
@@ -1750,7 +1425,7 @@ fn reduce(
           }
         Retryable(_, _, _) | Failed(_, _) => (model, @cmd.none)
       }
-      (model, @cmd.batch([page_command, page_actions_command, continuation]))
+      (model, @cmd.batch([page_command, continuation]))
     }
     Sync(OperationPrepared(attempt, result)) =>
       match result {
@@ -1876,54 +1551,50 @@ fn reduce(
       }
       submit_replica({ ..model, page, }, fork, emit)
     }
-    DocumentSelected(@documents.Key::Replica(account, document_id)) if model.page
-      is Editing(editing) &&
-      editing.documents.text(@documents.Key::replica(account, document_id))
-      is None &&
-      model.sync().session() is @sync.Session::Current(current, _) &&
-      current == account => {
-      guard model.sync().remote_entry(document_id) is Some(entry) &&
-        entry is @source_repository.RemoteEntry::Present(_, _, _, _) &&
-        editing.can_activate() &&
-        model.page.saved_documents() is Some(saved) else {
-        return (model, @cmd.none)
-      }
-      apply_replication(
-        model,
-        saved,
-        model.replication.select(saved, document_id),
-        emit,
-      )
-    }
+    DocumentSelected(key) =>
+      select_document(model.navigated().cancel_selection(), key, emit, editor)
     message => {
-      let model = if message.supersedes_remote_selection() {
-        { ..model, replication: model.replication.cancel_selection(), }
+      let (page, command) = update_page(model.page, message, emit, editor)
+      let model = model.with_page(page)
+      if message is (Opened(_) | VisibilityChanged(false)) {
+        let (model, account_command) = begin_account_lookup(model, emit)
+        (model, @cmd.batch([command, account_command]))
       } else {
-        model
-      }
-      let actions : Array[@documents.Action] = []
-      let (page, page_command) = update_page(
-        model.page,
-        message,
-        emit,
-        editor,
-        actions,
-      )
-      let (model, action_command) = apply_document_actions(
-        model.with_page(page),
-        actions,
-        emit,
-      )
-      let command = @cmd.batch([page_command, action_command])
-      match message {
-        Opened(_) | VisibilityChanged(false) => {
-          let (model, account_command) = begin_account_lookup(model, emit)
-          (model, @cmd.batch([command, account_command]))
-        }
-        _ => (model, command)
+        (model, command)
       }
     }
   }
+}
+
+///|
+fn select_document(
+  model : Model,
+  key : @documents.Key,
+  emit : @rabbita.Emit[Msg],
+  editor : @editor.MarkdownEditor,
+) -> (Model, @rabbita.Cmd) {
+  guard model.page is Editing(editing) && editing.can_activate() else {
+    return (model.cancel_selection(), @cmd.none)
+  }
+  if key is Replica(account, id) &&
+    editing.documents.text(key) is None &&
+    model.sync().session() is Current(current, _) &&
+    current == account &&
+    model.sync().remote_entry(id) is Some(Present(_, _, _, _)) {
+    let saved = editing.documents.snapshot()
+    return apply_replication(
+      model,
+      saved,
+      model.replication.select(saved, id),
+      emit,
+    )
+  }
+  guard key != editing.activation.key &&
+    editing.documents.selectable_document(key) is Some(target) else {
+    return (model.cancel_selection(), @cmd.none)
+  }
+  let (editing, command) = editing.activate(target, emit, editor)
+  (model.with_page(Editing(editing)), command)
 }
 
 ///|
@@ -1950,8 +1621,9 @@ fn update(
   msg : Msg,
   emit : @rabbita.Emit[Msg],
   editor : @editor.MarkdownEditor,
+  fresh~ : (@source_repository.SavedDocuments) -> @source_repository.CreateResult = @source_repository.create,
 ) -> (Model, @rabbita.Cmd) {
-  update_after_browse(model, msg, browse(model, msg), emit, editor)
+  update_after_browse(model, msg, browse(model, msg), emit, editor, fresh)
 }
 
 ///|
@@ -1965,10 +1637,19 @@ fn update_after_browse(
   browsed : Browse,
   emit : @rabbita.Emit[Msg],
   editor : @editor.MarkdownEditor,
+  fresh : (@source_repository.SavedDocuments) -> @source_repository.CreateResult,
 ) -> (Model, @rabbita.Cmd) {
   let (model, command) = match browsed {
     Handled(model, command) => (model, command)
-    Forward(model, msg) => reduce(model, msg, emit, editor)
+    Forward(model, msg) => reduce(model, msg, emit, editor, fresh)
+  }
+  let (model, command) = match model.page {
+    OpeningNew(_, intent) if !(previous.page is OpeningNew(_, _)) ||
+      msg is RetryOpeningNewCreation => {
+      let (next, open) = create_document(model, intent, fresh, emit, editor)
+      (next, @cmd.batch([command, open]))
+    }
+    _ => (model, command)
   }
   let model = release_anchor_on_text_change(previous, model)
   let (model, command) = activate_open(model, command, emit, editor)
@@ -1985,7 +1666,7 @@ fn update_after_browse(
   let (model, screen_command) = match settle_screen(model) {
     Handled(model, command) => (model, command)
     Forward(model, msg) =>
-      update_after_browse(model, msg, Forward(model, msg), emit, editor)
+      update_after_browse(model, msg, Forward(model, msg), emit, editor, fresh)
   }
   (
     model,
@@ -1994,13 +1675,13 @@ fn update_after_browse(
 }
 
 ///|
-fn reduce_page_documents(
-  model : Page,
+fn update_documents(
+  model : Model,
   event : @documents.Msg,
   emit : @rabbita.Emit[Msg],
   editor : @editor.MarkdownEditor,
-) -> (Page, ReadOnlyArray[@documents.Action], @rabbita.Cmd) {
-  match model {
+) -> (Model, @rabbita.Cmd) {
+  match model.page {
     Editing(editing) => {
       let active = editing.activation
       let (updated, outcome) = document_update(editing, event)
@@ -2032,73 +1713,62 @@ fn reduce_page_documents(
         DocumentUpdate::Fault(message) => notify(emit, message)
         _ => @cmd.none
       }
-      let (page, command) = reconcile_active(
+      let (model, command) = model.reconcile_active(
         updated, emit, editor, notification,
       )
-      (page, actions, command)
+      let (model, save) = apply_document_actions(model, actions, emit)
+      (model, @cmd.batch([command, save]))
     }
     OpeningNew(opening, creation) =>
       try {
         match opening.documents.update(event) {
           Applied(transition) =>
-            (
-              OpeningNew({ ..opening, documents: transition.model, }, creation),
+            apply_document_actions(
+              model.with_page(
+                OpeningNew(
+                  { ..opening, documents: transition.model, },
+                  creation,
+                ),
+              ),
               transition.effects,
-              @cmd.none,
+              emit,
             )
-          Unchanged | Superseded => (model, [], @cmd.none)
+          Unchanged | Superseded => (model, @cmd.none)
         }
       } catch {
-        error =>
-          (
-            OpeningNew(opening, creation),
-            [],
-            notify(emit, document_update_notice(error)),
-          )
+        error => (model, notify(emit, document_update_notice(error)))
       }
-    Loading(_, _) | Recovery(_, _) => (model, [], @cmd.none)
+    Loading(_, _) | Recovery(_, _) => (model, @cmd.none)
   }
 }
 
 ///|
-fn reconcile_active(
+fn Model::reconcile_active(
+  self : Self,
   editing : EditingDocument,
   emit : @rabbita.Emit[Msg],
   editor : @editor.MarkdownEditor,
   prior : @rabbita.Cmd,
-) -> (Page, @rabbita.Cmd) {
+) -> (Self, @rabbita.Cmd) {
   let active_id = editing.activation.key
   if editing.documents.text(active_id) is Some(_) {
-    (Editing(editing), prior)
+    (self.with_page(Editing(editing)), prior)
   } else {
+    // Deletion interrupts imports even if creating the replacement fails.
+    let model = self.navigated()
     match editing.documents.next_document(active_id) {
       Some(target) => {
         let (editing, command) = editing.activate(target, emit, editor)
-        (Editing(editing), @cmd.batch([prior, command]))
+        (model.with_page(Editing(editing)), @cmd.batch([prior, command]))
       }
       None => {
-        let request_id = editing.next_creation_request_id
         let opening : OpeningNewContext = {
           documents: editing.documents,
           mode: editing.mode,
           compact: editing.compact,
           next_activation_generation: editing.activation.generation + 1,
         }
-        let creation : Creation = {
-          request_id,
-          intent: NewDocument,
-          status: InProgress,
-        }
-        (
-          OpeningNew(opening, creation),
-          @cmd.batch([
-            prior,
-            @source_repository.create(
-              editing.documents.snapshot(),
-              emit.map(result => EmptyCreateCompleted(request_id, result)),
-            ),
-          ]),
-        )
+        (model.with_page(OpeningNew(opening, NewDocument)), prior)
       }
     }
   }

@@ -95,14 +95,12 @@ fn listed_rows(
       } = item
       let selection = if id == editing.activation.key {
         @recent_documents.Selection::Editing
-      } else if can_activate && selectable(deletion_status) {
+      } else if can_activate && deletion_status != DeletePending {
         @recent_documents.Selection::Selectable
       } else {
         @recent_documents.Selection::Blocked
       }
-      let deletion = if creation_in_progress(editing.creation) {
-        @recent_documents.DeletionAvailability::Blocked
-      } else {
+      let deletion = {
         let scope = match id {
           @documents.Key::Source(_) =>
             @recent_documents.DeletionScope::ThisBrowser

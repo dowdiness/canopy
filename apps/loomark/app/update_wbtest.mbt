@@ -97,36 +97,38 @@ fn test_editing() -> EditingDocument {
   {
     activation: { key: source_key("one"), generation: 0, },
     documents,
-    creation: None,
     deletion: NoDeletion,
     mode: Text,
     menu_open: false,
     compact: false,
     preview,
-    imports_pending: 0,
-    next_creation_request_id: 1,
     reading_anchor: None,
   }
 }
 
 ///|
 fn test_update(model : Page, msg : Msg) -> (Page, @cmd.Cmd) {
-  let (model, command) = update(
-    test_model(model, @sync.State()),
-    msg,
-    @cmd.Emit(_ => @cmd.none),
-    @editor.MarkdownEditor::MarkdownEditor("loomark-test-text"),
-  )
+  let (model, command) = test_root_update(test_model(model, @sync.State()), msg)
   (model.page, command)
 }
 
 ///|
-fn test_root_update(model : Model, msg : Msg) -> (Model, @cmd.Cmd) {
+fn test_root_update(
+  model : Model,
+  msg : Msg,
+  id~ : String? = Some("new"),
+) -> (Model, @cmd.Cmd) {
   update(
     model,
     msg,
     @cmd.Emit(_ => @cmd.none),
     @editor.MarkdownEditor::MarkdownEditor("loomark-test-text"),
+    fresh=_ => {
+      match id {
+        None => CreateFailed(DocumentIdentityUnavailable)
+        Some(name) => Created(document_id(name), test_change_time(1))
+      }
+    },
   )
 }
 
@@ -137,6 +139,8 @@ fn test_model(page : Page, sync : @sync.State) -> Model {
     replication: @replication.State(protocol=sync),
     sign_in: @sign_in.SignIn(),
     focus_mode: false,
+    imports_pending: 0,
+    navigation_epoch: 0,
     screen: Embedded,
     index: empty_index(),
   }
@@ -683,6 +687,8 @@ test "intermediate Replica commit cannot discard a pending Undo" {
     ),
     sign_in: @sign_in.SignIn(),
     focus_mode: false,
+    imports_pending: 0,
+    navigation_epoch: 0,
     screen: Embedded,
     index: empty_index(),
   }
@@ -802,6 +808,8 @@ test "network retry waits while a newer replica write is in flight" {
     replication: @replication.State(protocol=retryable, persistence~),
     sign_in: @sign_in.SignIn(),
     focus_mode: false,
+    imports_pending: 0,
+    navigation_epoch: 0,
     screen: Embedded,
     index: empty_index(),
   }
@@ -837,6 +845,8 @@ test "operation identity failure stays retryable while replica storage is busy" 
     replication: @replication.State(protocol=planning, persistence~),
     sign_in: @sign_in.SignIn(),
     focus_mode: false,
+    imports_pending: 0,
+    navigation_epoch: 0,
     screen: Embedded,
     index: empty_index(),
   }
@@ -1056,13 +1066,8 @@ test "revision conflict waits for recovery identity before atomic persistence" {
     is (_, Some(@replication.Persist(fork_attempt))) else {
     fail("fork persistence")
   }
-  let (creating, _) = test_root_update(recovering, CreateRequested)
-  guard creating.page is Editing(creating_editor) &&
-    creation_in_progress(creating_editor.creation) else {
-    fail("creation in flight")
-  }
   let (persisting, _) = test_root_update(
-    creating,
+    recovering,
     Sync(
       RecoveryCreated(
         recovery,
@@ -1079,15 +1084,10 @@ test "revision conflict waits for recovery identity before atomic persistence" {
   assert_true(forking.activation.key == recovery_key)
   assert_eq(forking.activation.generation, 0)
   assert_eq(forking.documents.text(recovery_key), Some("local"))
-  guard forking.creation is Some(creation) else {
-    fail("ownership transfer must retain the creation request")
-  }
   let (created_after_rekey, _) = test_root_update(
     persisting,
-    CreateCompleted(
-      creation.request_id,
-      Created(document_id("created-during-fork"), test_change_time(0.0)),
-    ),
+    CreateRequested,
+    id=Some("created-during-fork"),
   )
   guard created_after_rekey.page is Editing(created_editor) else {
     fail("created document")
@@ -1644,23 +1644,12 @@ test "Example selection supersedes a pending remote open" {
   )
   guard fetching.page is Editing(editing) else { fail("editing") }
   let example_text = "# Example\n"
-  let (creating, _) = test_root_update(
+  let (example, _) = test_root_update(
     fetching,
     ExampleSelected(editing.activation, example_text),
+    id=Some("example"),
   )
-  assert_false(creating.sync().has_selection())
-  guard creating.page is Editing(creating_editor) &&
-    creating_editor.creation is Some(creation) else {
-    fail("example creation must own its request")
-  }
-  let (example, _) = test_root_update(
-    creating,
-    ExampleCreateCompleted(
-      creation.request_id,
-      example_text,
-      Created(document_id("example"), test_change_time(0.0)),
-    ),
-  )
+  assert_false(example.sync().has_selection())
   let (completed, _) = test_root_update(
     example,
     Sync(
@@ -1759,6 +1748,7 @@ test "remote selection persists its received replica before activation" {
     Editing(test_editing()),
     discovered_sync(account, entry),
   )
+  let (initial, _) = test_root_update(initial, CreateRequested)
   let saved = initial.page.saved_documents().unwrap()
   guard initial.replication.select(saved, entry.document_id())
     is (expected, Some(@replication.Network(@sync.OpenRemote(open)))) else {
@@ -1767,7 +1757,8 @@ test "remote selection persists its received replica before activation" {
   let (fetching, _) = test_root_update(initial, DocumentSelected(key))
   assert_true(fetching.replication == expected)
   guard fetching.page is Editing(before) else { fail("editing") }
-  assert_true(before.activation.key == source_key("one"))
+  assert_true(before.activation.key == source_key("new"))
+  assert_eq(before.documents.text(source_key("new")), Some(""))
   assert_eq(before.documents.text(key), None)
 
   let remote = @source_repository.RemoteDocument::Present(
@@ -1793,6 +1784,7 @@ test "remote selection persists its received replica before activation" {
   guard opened.page is Editing(editing) else { fail("editing") }
   assert_true(editing.activation.key == key)
   assert_eq(editing.documents.text(key), Some("# Remote\nBody"))
+  assert_eq(editing.documents.text(source_key("new")), None)
 }
 
 ///|
@@ -2148,7 +2140,10 @@ test "remote persistence never interrupts an active composition" {
   )
   let key = @documents.Key::replica(account, remote_id)
   let initial = test_model(
-    Editing(test_editing()),
+    Editing({
+      ..test_editing(),
+      documents: @documents.Model(test_snapshot()).project_account(account),
+    }),
     discovered_sync(account, entry),
   )
   let saved = initial.page.saved_documents().unwrap()
@@ -2177,6 +2172,7 @@ test "remote persistence never interrupts an active composition" {
   guard completed.page is Editing(editing) else { fail("editing") }
   assert_true(editing.activation.key == source_key("one"))
   assert_eq(editing.documents.text(key), None)
+  assert_true(is_listed(completed, editing, key))
 
   let completed = discover_entry(
     completed,
@@ -2734,6 +2730,135 @@ test "accepted input preserves the chosen range even when the text is ambiguous"
 }
 
 ///|
+test "initial creation retries the same example without overwriting a collision" {
+  let initial = test_model(Loading(false, Example("# Welcome")), @sync.State())
+  let empty = @source_repository.SavedDocuments::from_documents([]).unwrap()
+  let (failed, _) = test_root_update(
+    initial,
+    Opened(Ready(empty, None)),
+    id=None,
+  )
+  guard failed.page is OpeningNew(_, Example("# Welcome")) else {
+    fail("retry")
+  }
+  let (retry, _) = test_root_update(failed, RetryOpeningNewCreation)
+  guard retry.page is Editing(editing) else { fail("editor") }
+  assert_eq(editing.documents.text(source_key("new")), Some("# Welcome"))
+  let (collision, _) = test_root_update(
+    retry,
+    ExampleSelected(editing.activation, "overwrite"),
+  )
+  assert_true(collision.page == retry.page)
+}
+
+///|
+test "only a successful switch discards an untouched draft" {
+  let initial = signed_out_model(test_editing())
+  let (first, _) = test_root_update(initial, CreateRequested)
+  let (failed, _) = test_root_update(first, CreateRequested, id=None)
+  assert_true(failed.page == first.page)
+  let (second, _) = test_root_update(failed, CreateRequested, id=Some("second"))
+  guard second.page is Editing(editing) else { fail("draft") }
+  assert_eq(editing.documents.text(source_key("new")), None)
+  let (chosen, _) = test_root_update(
+    second,
+    DocumentSelected(source_key("one")),
+  )
+  guard chosen.page is Editing(after) else { fail("editor") }
+  assert_eq(after.documents.text(source_key("second")), None)
+}
+
+///|
+test "failed New and Example do not interrupt concurrent imports" {
+  let editing = test_editing()
+  let initial = { ..signed_out_model(editing), imports_pending: 2, }
+  for
+    request in [Msg::CreateRequested, ExampleSelected(editing.activation, "x")] {
+    let (failed, _) = test_root_update(initial, request, id=None)
+    let mut model = failed
+    for name in ["first", "second"] {
+      let (next, _) = test_root_update(
+        model,
+        ImportReadCompleted(0, Ok(b"")),
+        id=Some(name),
+      )
+      guard next.page is Editing(current) else { fail("editor") }
+      assert_eq(current.activation.key, source_key(name))
+      model = next
+    }
+  }
+}
+
+///|
+test "deletion chooses the newest remainder at completion and late reads cannot replace it" {
+  let editing = test_editing()
+  for name in ["one", "two"] {
+    let transition = expect_document_delete(editing.documents, source_key(name))
+    guard transition.effects is [DeleteSource(op)] else { fail("delete") }
+    let pending = {
+      ..signed_out_model({ ..editing, documents: transition.model, }),
+      imports_pending: 1,
+    }
+    let deleted = Msg::DocumentDeleted(op, document_id(name))
+    let read = Msg::ImportReadCompleted(0, Ok(b"read"))
+    let early = test_root_update(pending, read).0
+    let done = test_root_update(early, deleted).0
+    guard done.page is Editing(after) else { fail("early") }
+    assert_eq(after.activation.key, source_key("new"))
+    let removed = test_root_update(pending, deleted).0
+    let late = test_root_update(removed, read).0
+    guard late.page is Editing(current) else { fail("late") }
+    assert_eq(
+      current.activation.key,
+      source_key(if name == "one" { "two" } else { "new" }),
+    )
+    assert_eq(current.documents.text(source_key("new")), Some("read"))
+    let failed = test_root_update(
+        pending,
+        DocumentDeleteFailed(op, StorageUnavailable),
+      ).0
+    guard test_root_update(failed, read).0.page is Editing(recovered) else {
+      fail("failed")
+    }
+    assert_eq(recovered.activation.key, source_key("new"))
+  }
+}
+
+///|
+test "pending reads settle independently, including failures and interrupted activation" {
+  let initial = {
+    ..test_model(Editing(test_editing()), @sync.State()),
+    imports_pending: 2,
+  }
+  let (failed, _) = test_root_update(
+    initial,
+    ImportReadCompleted(0, Ok(b"\x80")),
+  )
+  assert_eq(failed.imports_pending, 1)
+  assert_true(failed.page == initial.page)
+  let (composing, _) = test_root_update(failed, CompositionStarted(0))
+  let (ended, _) = test_root_update(composing, CompositionEnded(0))
+  let (created, _) = test_root_update(failed, CreateRequested)
+  let (chosen, _) = test_root_update(
+    failed,
+    DocumentSelected(source_key("two")),
+  )
+  for model in [ended, created, chosen] {
+    guard model.page is Editing(before) else { fail("before") }
+    let (done, _) = test_root_update(
+      model,
+      ImportReadCompleted(0, Ok(b"late")),
+      id=Some("import"),
+    )
+    assert_eq(done.imports_pending, 0)
+    assert_true(done.screen == model.screen)
+    guard done.page is Editing(after) else { fail("after") }
+    assert_true(after.activation == before.activation)
+    assert_eq(after.documents.text(source_key("import")), Some("late"))
+  }
+}
+
+///|
 test "Import strictly decodes UTF-8, consumes BOM, and normalizes line endings" {
   assert_eq(
     decode_import(b"\xef\xbb\xbfalpha\r\nbeta\rgamma\n  tail\t"),
@@ -2741,102 +2866,6 @@ test "Import strictly decodes UTF-8, consumes BOM, and normalizes line endings" 
   )
   assert_eq(decode_import(b""), Some(""))
   assert_eq(decode_import(b"\x80"), None)
-}
-
-///|
-test "accepted Import immediately becomes the Editing Document" {
-  let initial = test_editing()
-  let text = "Imported\n"
-  let (model, _) = test_update(
-    Editing(initial),
-    ImportCreateCompleted(
-      text,
-      Created(document_id("imported"), test_change_time(0.0)),
-    ),
-  )
-  guard model is Editing(editing) else { fail("editing") }
-  assert_true(editing.activation.key == source_key("imported"))
-  assert_eq(editing.documents.text(source_key("imported")), Some(text))
-}
-
-///|
-test "completed Example creates and activates a new Document without changing the existing Document" {
-  let initial = test_editing()
-  let creating = {
-    ..initial,
-    creation: Some({ request_id: 0, intent: NewDocument, status: InProgress, }),
-  }
-  let text = "# Example\n"
-  let (model, _) = test_update(
-    Editing(creating),
-    ExampleCreateCompleted(
-      0,
-      text,
-      Created(document_id("example"), test_change_time(0.0)),
-    ),
-  )
-  guard model is Editing(editing) else { fail("editing") }
-  assert_eq(editing.documents.text(source_key("one")), Some("one"))
-  assert_eq(editing.documents.text(source_key("example")), Some(text))
-  assert_true(editing.activation.key == source_key("example"))
-  assert_true(editing.creation is None)
-}
-
-///|
-test "each completed Import is retained and the latest completion activates" {
-  let initial = test_editing()
-  let (model, _) = test_update(
-    Editing(initial),
-    ImportCreateCompleted(
-      "Newer completion",
-      Created(document_id("newer"), test_change_time(0.0)),
-    ),
-  )
-  guard model is Editing(after_newer) else { fail("editing") }
-  let (model, _) = test_update(
-    Editing(after_newer),
-    ImportCreateCompleted(
-      "Older completion",
-      Created(document_id("older"), test_change_time(0.0)),
-    ),
-  )
-  guard model is Editing(after_older) else { fail("editing") }
-  assert_eq(
-    after_older.documents.text(source_key("newer")),
-    Some("Newer completion"),
-  )
-  assert_eq(
-    after_older.documents.text(source_key("older")),
-    Some("Older completion"),
-  )
-  assert_true(after_older.activation.key == source_key("older"))
-}
-
-///|
-test "accepted Import supersedes an unfinished New action" {
-  let initial = {
-    ..test_editing(),
-    creation: Some({ request_id: 0, intent: NewDocument, status: InProgress, }),
-  }
-  let (model, _) = test_update(
-    Editing(initial),
-    ImportCreateCompleted(
-      "Imported",
-      Created(document_id("imported"), test_change_time(0.0)),
-    ),
-  )
-  guard model is Editing(imported) && imported.creation is None else {
-    fail("Import should supersede New")
-  }
-
-  let (after_stale_new, _) = test_update(
-    Editing(imported),
-    CreateCompleted(
-      0,
-      Created(document_id("unused-new"), test_change_time(0.0)),
-    ),
-  )
-  assert_true(after_stale_new == Editing(imported))
 }
 
 ///|
@@ -2895,8 +2924,11 @@ test "repository open offers Welcome only when nothing is stored, synced documen
     Loading(false, welcome),
     Opened(Ready(empty, None)),
   )
-  guard first_visit is OpeningNew(_, creation) else { fail("first visit") }
-  assert_true(creation.intent == welcome)
+  guard first_visit is Editing(first) else { fail("first visit") }
+  assert_eq(
+    first.documents.text(first.activation.key),
+    Some("# Welcome to Loomark\n"),
+  )
   let account = @source_repository.AccountId::parse("account") catch {
     _ => abort("valid test account")
   }
@@ -2916,31 +2948,8 @@ test "repository open offers Welcome only when nothing is stored, synced documen
     Loading(false, welcome),
     Opened(Ready(synced, None)),
   )
-  guard returning is OpeningNew(_, creation) else { fail("returning visit") }
-  assert_true(creation.intent == NewDocument)
-}
-
-///|
-test "delete is rejected while creation is in flight and completion still activates" {
-  let initial = {
-    ..test_editing(),
-    creation: Some({ request_id: 0, intent: NewDocument, status: InProgress, }),
-  }
-  let (after_delete, _) = test_update(
-    Editing(initial),
-    DeleteRequested(source_key("one")),
-  )
-  assert_true(after_delete == Editing(initial))
-  let (after_create, _) = test_update(
-    after_delete,
-    CreateCompleted(0, Created(document_id("new"), test_change_time(0.0))),
-  )
-  guard after_create is Editing(editing) else { fail("editing") }
-  assert_true(editing.activation.key == source_key("new"))
-  assert_true(editing.creation is None)
-  assert_true(
-    editing.documents.delete_status(source_key("one")) is Some(Deletable),
-  )
+  guard returning is Editing(next) else { fail("returning visit") }
+  assert_eq(next.documents.text(next.activation.key), Some(""))
 }
 
 ///|
@@ -2980,21 +2989,6 @@ test "same document selection is a no-op" {
   )
   guard model is Editing(editing) else { fail("editing") }
   assert_true(editing.activation == initial.activation)
-}
-
-///|
-test "stale create completion is ignored" {
-  let initial = {
-    ..test_editing(),
-    creation: Some({ request_id: 0, intent: NewDocument, status: InProgress, }),
-  }
-  let (model, _) = test_update(
-    Editing(initial),
-    CreateCompleted(1, Created(document_id("new"), test_change_time(0.0))),
-  )
-  guard model is Editing(editing) else { fail("editing") }
-  assert_true(editing.activation == initial.activation)
-  assert_true(creation_in_progress(editing.creation))
 }
 
 ///|
@@ -3133,9 +3127,9 @@ test "preparing new preserves documents and mode" {
         compact: false,
         next_activation_generation: 0,
       },
-      { request_id: 1, intent: NewDocument, status: InProgress, },
+      NewDocument,
     ),
-    EmptyCreateCompleted(1, Created(document_id("new"), test_change_time(0.0))),
+    RetryOpeningNewCreation,
   )
   guard model is Editing(editing) else { fail("editing") }
   assert_true(editing.mode is Split(..))
@@ -3170,14 +3164,6 @@ fn preparing_after_active_delete() -> (Page, @cmd.Cmd) raise {
 ///|
 test "delete-to-New advances Preview ownership" {
   let (model, _) = preparing_after_active_delete()
-  guard model is OpeningNew(preparing, creation) else { fail("preparing") }
-  let (model, _) = test_update(
-    OpeningNew({ ..preparing, mode: Split(reading=TextPane), }, creation),
-    EmptyCreateCompleted(
-      creation.request_id,
-      Created(document_id("new"), test_change_time(0.0)),
-    ),
-  )
   guard model is Editing(editing) else { fail("editing") }
   assert_eq(editing.activation.generation, 1)
 }
@@ -3201,14 +3187,11 @@ test "final active delete falls back to a new document" {
   let initial = {
     activation: { key: source_key("one"), generation: 0, },
     documents,
-    creation: None,
     deletion: NoDeletion,
     mode: Text,
     menu_open: false,
     compact: false,
     preview,
-    imports_pending: 0,
-    next_creation_request_id: 1,
     reading_anchor: None,
   }
   let transition = expect_document_delete(initial.documents, source_key("one"))
@@ -3222,7 +3205,9 @@ test "final active delete falls back to a new document" {
     Editing(state),
     DocumentDeleted(operation, document_id("one")),
   )
-  guard model is OpeningNew(_, _) else { fail("should prepare new") }
+  assert_true(
+    model is Editing(next) && next.activation.key == source_key("new"),
+  )
 }
 
 ///|
@@ -3251,27 +3236,15 @@ test "failed New preparation keeps hidden replica writes addressable" {
   guard decisions is [@documents.Action::DeleteSource(deletion)] else {
     fail("delete source")
   }
-  let (preparing, _) = test_root_update(
+  let (failed, _) = test_root_update(
     {
       ..test_model(Editing({ ..initial, documents, }), @sync.State()),
       replication,
     },
     DocumentDeleted(deletion, document_id("one")),
+    id=None,
   )
-  guard preparing.page is OpeningNew(_, preparation) else {
-    fail("new document in progress")
-  }
-  let (failed, _) = test_root_update(
-    preparing,
-    EmptyCreateCompleted(
-      preparation.request_id,
-      CreateFailed(
-        @source_repository.CreateFailure::DocumentIdentityUnavailable,
-      ),
-    ),
-  )
-  guard failed.page is OpeningNew(retained, failed_creation) &&
-    failed_creation.status is Failed(_) else {
+  guard failed.page is OpeningNew(retained, NewDocument) else {
     fail("loaded failure must retain documents")
   }
   assert_true(
@@ -3325,24 +3298,12 @@ test "old-account receipt commits while New preparation has failed" {
   guard decisions is [@documents.Action::DeleteSource(deletion)] else {
     fail("source deletion")
   }
-  let (preparing, _) = test_root_update(
+  let (failed, _) = test_root_update(
     test_model(Editing({ ..initial, documents, }), sync),
     DocumentDeleted(deletion, document_id("source")),
+    id=None,
   )
-  guard preparing.page is OpeningNew(_, preparation) else {
-    fail("new document preparation")
-  }
-  let (failed, _) = test_root_update(
-    preparing,
-    EmptyCreateCompleted(
-      preparation.request_id,
-      @source_repository.CreateFailed(
-        @source_repository.CreateFailure::DocumentIdentityUnavailable,
-      ),
-    ),
-  )
-  guard failed.page is OpeningNew(_, failed_creation) &&
-    failed_creation.status is Failed(_) else {
+  guard failed.page is OpeningNew(_, NewDocument) else {
     fail("loaded failure")
   }
   let (checking, lookup) = failed.sync().begin_lookup()
@@ -3381,8 +3342,7 @@ test "old-account receipt commits while New preparation has failed" {
     storing,
     Sync(ReplicaWriteCompleted(attempt, Ok(()))),
   )
-  guard committed.page is OpeningNew(_, failed_creation) &&
-    failed_creation.status is Failed(_) else {
+  guard committed.page is OpeningNew(_, NewDocument) else {
     fail("keep loaded failure")
   }
   let durable = committed.page
@@ -3508,7 +3468,7 @@ test "preparing new reduces unrelated inactive save completion" {
   let (model, _) = test_update(
     OpeningNew(
       { documents, mode: Text, compact: false, next_activation_generation: 1, },
-      { request_id: 1, intent: NewDocument, status: InProgress, },
+      NewDocument,
     ),
     DocumentSaved(operation, operation.document),
   )
@@ -3528,177 +3488,10 @@ test "writing focus destination follows editor mode without reading the DOM" {
 }
 
 ///|
-test "failed initial creation preserves context and retry fences stale completion" {
-  let documents = @documents.Model(test_snapshot())
-  let opening : OpeningNewContext = {
-    documents,
-    mode: Split(reading=TextPane),
-    compact: false,
-    next_activation_generation: 4,
-  }
-  let creation : Creation = {
-    request_id: 5,
-    intent: NewDocument,
-    status: InProgress,
-  }
-  let (failed, _) = test_update(
-    OpeningNew(opening, creation),
-    EmptyCreateCompleted(
-      5,
-      CreateFailed(
-        @source_repository.CreateFailure::DocumentIdentityUnavailable,
-      ),
-    ),
-  )
-  guard failed is OpeningNew(retained, failed_creation) &&
-    failed_creation.status is Failed(_) else {
-    fail("initial creation failure retained")
-  }
-  assert_eq(retained.documents.text(source_key("one")), Some("one"))
-  assert_true(retained.mode is Split(..))
-
-  let (retried, _) = test_update(failed, RetryOpeningNewCreation)
-  guard retried is OpeningNew(reopened, retry) && retry.status is InProgress else {
-    fail("initial creation retry")
-  }
-  assert_eq(retry.request_id, 6)
-  assert_true(reopened.documents == retained.documents)
-  assert_true(reopened.mode is Split(..))
-  let (stale, _) = test_update(
-    retried,
-    EmptyCreateCompleted(
-      5,
-      Created(document_id("stale"), test_change_time(0.0)),
-    ),
-  )
-  assert_true(stale == retried)
-}
-
-///|
-test "failed editing creation releases its request and retry fences stale completion" {
-  let initial = test_editing()
-  let (started, _) = test_update(Editing(initial), CreateRequested)
-  guard started is Editing(creating) &&
-    creation_request_is_current(creating.creation, 1) else {
-    fail("new creation started")
-  }
-  let failure = @source_repository.CreateFailure::DocumentIdentityUnavailable
-  let (failed, _) = test_update(
-    Editing(creating),
-    CreateCompleted(1, CreateFailed(failure)),
-  )
-  guard failed is Editing(failed_editing) && failed_editing.creation is None else {
-    fail("failed creation released")
-  }
-  assert_eq(failed_editing.documents.text(source_key("one")), Some("one"))
-  let (retrying, _) = test_update(Editing(failed_editing), CreateRequested)
-  guard retrying is Editing(retry) &&
-    creation_request_is_current(retry.creation, 2) else {
-    fail("creation retry started")
-  }
-  let (stale, _) = test_update(
-    Editing(retry),
-    CreateCompleted(1, Created(document_id("stale"), test_change_time(0.0))),
-  )
-  assert_true(stale == Editing(retry))
-  let (completed, _) = test_update(
-    Editing(retry),
-    CreateCompleted(2, Created(document_id("new"), test_change_time(0.0))),
-  )
-  guard completed is Editing(after) else { fail("editing after retry") }
-  assert_eq(after.documents.text(source_key("one")), Some("one"))
-  assert_eq(after.documents.text(source_key("new")), Some(""))
-  assert_true(after.creation is None)
-}
-
-///|
-test "duplicate Example identity does not overwrite an existing document" {
-  let initial = test_editing()
-  let (page, _) = test_update(
-    Editing(initial),
-    ExampleSelected(initial.activation, "must not replace existing text"),
-  )
-  guard page is Editing(creating) && creating.creation is Some(creation) else {
-    fail("example creation must own its request")
-  }
-  let (page, _) = test_update(
-    page,
-    ExampleCreateCompleted(
-      creation.request_id,
-      "must not replace existing text",
-      Created(document_id("two"), test_change_time(0.0)),
-    ),
-  )
-  guard page is Editing(retained) else { fail("current editor must survive") }
-  assert_true(retained.activation == initial.activation)
-  assert_eq(retained.documents.text(source_key("two")), Some("two"))
-  assert_true(retained.creation is None)
-}
-
-///|
-test "opening creation retries a rejected identity without losing documents" {
-  let initial = test_editing()
-  let opening : OpeningNewContext = {
-    documents: initial.documents,
-    mode: Split(reading=TextPane),
-    compact: false,
-    next_activation_generation: 4,
-  }
-  let creation : Creation = {
-    request_id: 12,
-    intent: NewDocument,
-    status: InProgress,
-  }
-  let (rejected, _) = test_update(
-    OpeningNew(opening, creation),
-    EmptyCreateCompleted(
-      creation.request_id,
-      Created(document_id("one"), test_change_time(0.0)),
-    ),
-  )
-  guard rejected is OpeningNew(retained, { status: Fault(_), .. }) else {
-    fail("a duplicate identity must retain the opening context")
-  }
-  assert_true(retained.documents == opening.documents)
-  let (retrying, _) = test_update(rejected, RetryOpeningNewCreation)
-  guard retrying is OpeningNew(_, retry) && retry.status is InProgress else {
-    fail("a rejected identity must allow a fresh creation request")
-  }
-  assert_true(retry.request_id != creation.request_id)
-  let (stale, _) = test_update(
-    retrying,
-    EmptyCreateCompleted(
-      creation.request_id,
-      Created(document_id("stale"), test_change_time(0.0)),
-    ),
-  )
-  assert_true(stale == retrying)
-  let (completed, _) = test_update(
-    retrying,
-    EmptyCreateCompleted(
-      retry.request_id,
-      Created(document_id("new"), test_change_time(0.0)),
-    ),
-  )
-  guard completed is Editing(editing) else { fail("retry must open an editor") }
-  assert_true(editing.activation.key == source_key("new"))
-  assert_eq(editing.activation.generation, opening.next_activation_generation)
-  assert_eq(editing.documents.text(source_key("one")), Some("one"))
-  assert_eq(editing.documents.text(source_key("new")), Some(""))
-}
-
-///|
 test "Focus Mode cannot change during composition or blocking actions" {
   let editing = test_editing()
   let initial = test_model(Editing(editing), @sync.State())
   let (composing, _) = test_root_update(initial, CompositionStarted(0))
-  let creating = {
-    ..initial,
-    page: Editing({
-      ..editing,
-      creation: Some({ request_id: 0, intent: NewDocument, status: InProgress, }),
-    }),
-  }
   let deleting = {
     ..initial,
     page: Editing({
@@ -3706,7 +3499,7 @@ test "Focus Mode cannot change during composition or blocking actions" {
       deletion: DeleteConfirmation(source_key("one")),
     }),
   }
-  for blocked in [composing, creating, deleting, redirecting_model()] {
+  for blocked in [composing, deleting, redirecting_model()] {
     for focused in [false, true] {
       let blocked = { ..blocked, focus_mode: focused, }
       let (toggled, _) = test_root_update(blocked, FocusModeToggled)

@@ -27,8 +27,7 @@ fn view(
             editing.activation.key,
           )
           is Some(NotStarted),
-          disabled: creation_in_progress(editing.creation) ||
-          model.sign_in.blocks_editing(),
+          disabled: model.sign_in.blocks_editing(),
           read_only: editing.deletion_blocks_document_changes(),
           mode: editing.mode.kind(),
           preview: editing.preview,
@@ -233,11 +232,7 @@ fn view(
   let phase = page.map(page => {
     match page {
       Loading(_, _) => LoadingScreen
-      OpeningNew(_, creation) =>
-        match creation.status {
-          InProgress => LoadingScreen
-          Failed(_) | Fault(_) => CreationScreen
-        }
+      OpeningNew(_, _) => CreationScreen
       Recovery(failure, _) => RecoveryScreen(failure)
       Editing(_) => EditingScreen
     }
@@ -326,8 +321,7 @@ fn document_tools_input(model : Model) -> DocumentToolsInput? {
   guard model.page is Editing(editing) else { return None }
   Some({
     activation: editing.activation,
-    examples_disabled: creation_in_progress(editing.creation) ||
-    model.sign_in.blocks_editing(),
+    examples_disabled: model.sign_in.blocks_editing(),
     import_disabled: model.sign_in.blocks_editing(),
   })
 }

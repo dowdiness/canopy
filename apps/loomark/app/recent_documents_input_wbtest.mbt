@@ -82,20 +82,6 @@ test "untouched New is excluded while loaded saved empty is admitted" {
 }
 
 ///|
-test "creation gating produces blocked typed deletion presentation" {
-  let editing = {
-    ..test_editing(),
-    creation: Some({ request_id: 0, intent: NewDocument, status: InProgress, }),
-  }
-  let seeds = recent_document_seeds(editing, []).to_array()
-  assert_true(
-    seeds.all(seed => {
-      seed.deletion() is @recent_documents.DeletionAvailability::Blocked
-    }),
-  )
-}
-
-///|
 test "loaded saved rows retain lexical order" {
   let saved = @source_repository.SavedDocuments::from_documents([
     documents_test_document("z", "z"),
@@ -281,9 +267,15 @@ test "recent rows agree with activation and settled text during edits and deleti
     let current = { ..editing, documents, }
     for row in recent_document_seeds(current, []).to_array() {
       let key = row.docid()
+      let (selected, _) = test_root_update(
+        test_model(Editing(current), @sync.State()),
+        DocumentSelected(key),
+      )
       assert_eq(
         row.selection() is Selectable,
-        current.selectable_activation(key) is Some(_),
+        selected.page is Editing(after) &&
+        after.activation.key == key &&
+        after.activation.generation != current.activation.generation,
       )
       assert_eq(documents.settled_text(key), Some(row.source()))
     }

@@ -8,7 +8,7 @@ import {
 }
 
 // Values
-pub fn create(SavedDocuments, @cmd.Emit[CreateResult]) -> @cmd.Cmd
+pub fn create(SavedDocuments) -> CreateResult
 
 pub fn delete(SavedDocuments, DocumentId, @cmd.Emit[DeleteResult]) -> @cmd.Cmd
 

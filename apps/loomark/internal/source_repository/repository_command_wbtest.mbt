@@ -70,15 +70,12 @@ test "delete rejects unknown document" {
 }
 
 ///|
-test "delete and create commands use positional callbacks" {
+test "delete of a saved source requests an IndexedDB transaction" {
   let saved = SavedDocuments::from_documents([command_doc("a")]).unwrap()
   assert_true(
     @debug.to_string(delete(saved, test_document_id("a"), _ => @cmd.none)).contains(
       "IndexedDBApply",
     ),
-  )
-  assert_false(
-    @debug.to_string(create(saved, _ => @cmd.none)).contains("IndexedDB"),
   )
 }
 

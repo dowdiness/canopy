@@ -362,3 +362,8 @@ fn settle_screen(model : Model) -> Browse {
     _ => Handled(model, @cmd.none)
   }
 }
+
+///|
+fn Model::cancel_selection(self : Self) -> Self {
+  { ..self, replication: self.replication.cancel_selection(), }
+}

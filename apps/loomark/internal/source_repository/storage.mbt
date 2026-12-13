@@ -229,20 +229,17 @@ pub fn delete(
 }
 
 ///|
-pub fn create(
-  saved : SavedDocuments,
-  msg : @cmd.Emit[CreateResult],
-) -> @cmd.Cmd {
+pub fn create(saved : SavedDocuments) -> CreateResult {
   guard random_uuid_available() else {
-    return msg(CreateFailed(CreateFailure::DocumentIdentityUnavailable))
+    return CreateFailed(CreateFailure::DocumentIdentityUnavailable)
   }
   let id = DocumentId::parse(random_uuid()) catch {
-    _ => return msg(CreateFailed(CreateFailure::DocumentIdentityUnavailable))
+    _ => return CreateFailed(CreateFailure::DocumentIdentityUnavailable)
   }
   guard saved.find(id) is None && !saved.blocked(source_key(id)) else {
-    return msg(CreateFailed(CreateFailure::DocumentIdentityUnavailable))
+    return CreateFailed(CreateFailure::DocumentIdentityUnavailable)
   }
-  msg(Created(id, ChangeTime::now()))
+  Created(id, ChangeTime::now())
 }
 
 ///|

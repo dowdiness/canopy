@@ -3,7 +3,7 @@
 priv enum Page {
   /// Compact viewport, and what to open when nothing is stored yet.
   Loading(Bool, CreationIntent)
-  OpeningNew(OpeningNewContext, Creation)
+  OpeningNew(OpeningNewContext, CreationIntent)
   Editing(EditingDocument)
   Recovery(@source_repository.OpenFailure, Bool)
 }
@@ -21,6 +21,9 @@ priv struct Model {
   replication : @replication.State
   sign_in : @sign_in.SignIn
   focus_mode : Bool
+  imports_pending : Int32
+  /// Explicit navigation invalidates activation, never the file read itself.
+  navigation_epoch : Int32
 }
 
 ///|
@@ -136,14 +139,11 @@ priv struct Activation {
 priv struct EditingDocument {
   activation : Activation
   documents : @documents.Model
-  creation : Creation?
   deletion : DocumentDeletion
   mode : EditorMode
   menu_open : Bool
   compact : Bool
   preview : @editor.EditorState
-  imports_pending : Int32
-  next_creation_request_id : Int32
   /// The reading position held in the pane being read since the latest
   /// Editor-mode change, until the user engages a pane or the text changes.
   reading_anchor : @viewport.ReadingAnchor?
@@ -167,25 +167,9 @@ priv enum EditorMode {
 
 ///|
 #derive(Eq)
-priv struct Creation {
-  request_id : Int32
-  intent : CreationIntent
-  status : CreationStatus
-}
-
-///|
-#derive(Eq)
 priv enum CreationIntent {
   NewDocument
   Example(String)
-}
-
-///|
-#derive(Eq)
-priv enum CreationStatus {
-  InProgress
-  Failed(@source_repository.CreateFailure)
-  Fault(String)
 }
 
 ///|
@@ -216,9 +200,7 @@ priv enum Msg {
   NotificationFocusReturn
   AuthenticationReturned(Bool)
   Opened(@source_repository.OpenResult)
-  EmptyCreateCompleted(Int32, @source_repository.CreateResult)
   ExampleSelected(Activation, String)
-  ExampleCreateCompleted(Int32, String, @source_repository.CreateResult)
   /// Editor input, stamped with the device clock when it happened.
   InputChanged(Int32, @editor.InputEdit, @source_repository.ChangeTime)
   TextChanged(Int32, @text_change.TextChange, @source_repository.ChangeTime)
@@ -230,8 +212,7 @@ priv enum Msg {
   MenuToggled
   EscapePressed
   ImportFilesSelected(FixedArray[@browser.File])
-  ImportReadCompleted(Result[Bytes, Error])
-  ImportCreateCompleted(String, @source_repository.CreateResult)
+  ImportReadCompleted(Int32, Result[Bytes, Error])
   ExportRequested
   PreviewEvent(@editor.EditorEvent)
   PaneEngaged(ScrollPane)
@@ -255,7 +236,6 @@ priv enum Msg {
   DocumentSelected(@documents.Key)
   CreateRequested
   RetryOpeningNewCreation
-  CreateCompleted(Int32, @source_repository.CreateResult)
   DeleteRequested(@documents.Key)
   DeleteCancelled
   DeleteConfirmed(@documents.Key)

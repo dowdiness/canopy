@@ -1,7 +1,6 @@
 ///|
 pub(all) enum Editor {
   Ready
-  Creating
   Importing
   ConfirmingDelete
 }
@@ -271,7 +270,7 @@ fn SignIn::advance(self : Self, readiness : Readiness) -> Transition {
       match readiness {
         SignedOut(editor~, durability~) =>
           match editor {
-            Creating | Importing => self.transition()
+            Importing => self.transition()
             Ready | ConfirmingDelete =>
               match durability {
                 @documents.LocalDurability::AwaitingInput
@@ -298,7 +297,7 @@ fn SignIn::advance(self : Self, readiness : Readiness) -> Transition {
       match readiness {
         SignedOut(editor~, durability~) =>
           match editor {
-            Creating | Importing => self.transition()
+            Importing => self.transition()
             Ready | ConfirmingDelete =>
               match durability {
                 @documents.LocalDurability::AwaitingInput
