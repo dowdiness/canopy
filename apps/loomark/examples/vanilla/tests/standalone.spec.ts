@@ -172,11 +172,75 @@ test("a document URL opens that document at startup, and an unknown one the Docu
   await page.getByRole("button", { name: "Notes" }).click()
   await expect(index).toBeVisible()
   await expect(index.locator(`a.card[id$="${b}"]`)).toBeFocused()
+  await page.goBack()
+  await expect(text).toHaveValue("# B\n")
+  await page.getByRole("button", { name: "Notes" }).click()
+  await expect(index).toBeVisible()
 
   await page.evaluate(() => { location.hash = "#/d/source/36/00000000-0000-4000-8000-000000000000" })
   await page.reload()
   await expect(index).toBeVisible()
   await expect(index.locator("a.card")).toHaveCount(2)
+})
+
+test("New changes history only once and only after allocation succeeds", async ({ page }) => {
+  await openIndexWithAB(page)
+  const link = page.locator('#loomark-index a[href="#/new"]').first()
+  const start = page.url()
+  await page.evaluate(() => {
+    Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined })
+    const writes: string[] = []
+    Reflect.set(window, "historyWrites", writes)
+    for (const method of ["pushState", "replaceState"] as const) {
+      const write = history[method].bind(history)
+      history[method] = (...args) => { writes.push(method); write(...args) }
+    }
+  })
+  await link.click()
+  await expect(page.getByText("A new document could not be created.")).toBeVisible()
+  await expect(page).toHaveURL(start)
+  expect(await page.evaluate(() => Reflect.get(window, "historyWrites"))).toEqual([])
+  await page.evaluate(() => Reflect.deleteProperty(crypto, "randomUUID"))
+  await link.click()
+  await expect(page).toHaveURL(/#\/d\/source\//)
+  expect(await page.evaluate(() => Reflect.get(window, "historyWrites"))).toEqual(["pushState"])
+  await page.goBack()
+  await expect(link).toBeVisible()
+})
+
+test("Back before Retry creating after final deletion keeps the index entry visible", async ({ page }) => {
+  await page.goto("/")
+  const notes = page.url()
+  await openFirstCard(page)
+  await waitForWelcome(page)
+  const length = await page.evaluate(() => history.length)
+  await openDeleteConfirmation(page, "Welcome to Loomark")
+  await page.evaluate(() => Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined }))
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete document" }).click()
+  const retry = page.getByRole("button", { name: "Retry creating" })
+  await expect(retry).toBeVisible()
+  await page.evaluate(() => Reflect.deleteProperty(crypto, "randomUUID"))
+  await page.goBack()
+  await expect(page).toHaveURL(notes)
+  await retry.click()
+  await expect(retry).toBeHidden()
+  await expect(page).toHaveURL(notes)
+  expect(await page.evaluate(() => history.length)).toBe(length)
+  await expect(page.locator("#loomark-index").getByText("No documents yet")).toBeVisible()
+})
+
+test("Notes after reload keeps the index entry and Forward", async ({ page }) => {
+  const { b } = await openIndexWithAB(page)
+  await page.locator(`#loomark-index a.card[id$="${b}"]`).click()
+  const text = page.getByRole("textbox", { name: "Text", exact: true })
+  await expect(text).toHaveValue("# B\n")
+  const length = await page.evaluate(() => history.length)
+  await page.reload()
+  await page.getByRole("button", { name: "Back to Notes" }).click()
+  await expect(page.locator("#loomark-index")).toBeVisible()
+  expect(await page.evaluate(() => history.length)).toBe(length)
+  await page.goForward()
+  await expect(text).toHaveValue("# B\n")
 })
 
 test("Documents opens over the Document index and a choice there opens the Editor", async ({ page }) => {
@@ -1364,11 +1428,7 @@ test("importing the same file twice creates two Documents", async ({ page }) => 
   await expect.poll(() => readStoredDocuments(page)).toHaveLength(2)
 })
 
-test("delayed imports preserve composition and remain available after later navigation", async ({ page }) => {
-  await openApp(page)
-  const text = page.getByRole("textbox", { name: "Text" })
-  await text.fill("# Document A\n")
-  await expect.poll(() => readStoredDocuments(page)).toHaveLength(1)
+async function delayImports(page: Page) {
   await page.evaluate(() => {
     const original = Blob.prototype.arrayBuffer
     const scope = window as typeof window & { releaseImports?: (() => void)[] }
@@ -1379,6 +1439,84 @@ test("delayed imports preserve composition and remain available after later navi
       return bytes
     }
   })
+}
+
+async function holdImport(page: Page) {
+  await delayImports(page)
+  await page.getByLabel("Import Markdown").setInputFiles("tests/fixtures/import-bom-crlf.bin")
+  await page.waitForFunction(() => Reflect.get(window, "releaseImports").length === 1)
+  return () => page.evaluate(() => Reflect.get(window, "releaseImports")[0]())
+}
+
+for (const forward of [false, true]) {
+  test(`an import finishing after Back${forward ? " and Forward" : ""} preserves navigation`, async ({ page }) => {
+    const { b } = await openIndexWithAB(page)
+    await page.locator(`#loomark-index a.card[id$="${b}"]`).click()
+    const text = page.getByRole("textbox", { name: "Text", exact: true })
+    await expect(text).toHaveValue("# B\n")
+    const release = await holdImport(page)
+    await page.goBack()
+    await expect(page.locator("#loomark-index")).toBeVisible()
+    if (forward) {
+      await page.goForward()
+      await expect(text).toHaveValue("# B\n")
+    }
+    await release()
+    await expect.poll(() => readStoredDocuments(page).then(ds => ds.map(d => d.text))).toContain("Imported\ntext\n")
+    if (!forward) {
+      await expect(page.getByRole("link", { name: /Imported/ })).toBeVisible()
+      await page.goForward()
+    }
+    await expect(text).toHaveValue("# B\n")
+    await expect(page).toHaveURL(new RegExp(`${b}$`))
+  })
+}
+
+for (const failNew of [false, true]) {
+  test(`deleting the last document keeps pending Import during ${failNew ? "creation retry" : "sign-in"}`, async ({ page }) => {
+    await page.route("**/api/account", route => route.fulfill({ status: 401 }))
+    await openApp(page)
+    await waitForWelcome(page)
+    const release = await holdImport(page)
+    if (failNew) await page.evaluate(() => Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined }))
+    await openDeleteConfirmation(page, "Welcome to Loomark")
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete document" }).click()
+    if (failNew) {
+      await expect(page.getByRole("button", { name: "Retry creating" })).toBeVisible()
+      await page.evaluate(() => Reflect.deleteProperty(crypto, "randomUUID"))
+    } else {
+      await expect(page.getByRole("textbox", { name: "Text", exact: true })).toHaveValue("")
+      const toggle = page.getByRole("button", { name: "Toggle documents" })
+      if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click()
+      await page.getByRole("button", { name: "More actions" }).click()
+      await expect(page.getByRole("button", { name: "Login with Google" })).toBeDisabled()
+    }
+    await release()
+    await expect.poll(() => readStoredDocuments(page).then(ds => ds.map(d => d.text))).toEqual(["Imported\ntext\n"])
+    await page.reload()
+    await expect.poll(() => readStoredDocuments(page).then(ds => ds.map(d => d.text))).toEqual(["Imported\ntext\n"])
+  })
+}
+
+test("parallel imports keep completion order across their own URL updates", async ({ page }) => {
+  await openApp(page)
+  await delayImports(page)
+  for (const name of ["first", "second"]) {
+    await page.getByLabel("Import Markdown").setInputFiles({ name, mimeType: "text/markdown", buffer: Buffer.from(name) })
+    await page.waitForFunction(n => Reflect.get(window, "releaseImports").length === n, name === "first" ? 1 : 2)
+  }
+  for (const i of [1, 0]) {
+    await page.evaluate(i => Reflect.get(window, "releaseImports")[i](), i)
+    await expect(page.getByRole("textbox", { name: "Text", exact: true })).toHaveValue(i ? "second" : "first")
+  }
+})
+
+test("delayed imports preserve composition and remain available after later navigation", async ({ page }) => {
+  await openApp(page)
+  const text = page.getByRole("textbox", { name: "Text" })
+  await text.fill("# Document A\n")
+  await expect.poll(() => readStoredDocuments(page)).toHaveLength(1)
+  await delayImports(page)
   for (const name of ["Imported B", "Imported C"]) {
     await page.getByLabel("Import Markdown").setInputFiles({
       name: `${name}.md`, mimeType: "text/markdown", buffer: Buffer.from(`# ${name}\n`),
@@ -2245,6 +2383,289 @@ test("failed document discovery can be retried without reloading or signing out"
   await openDocuments(page)
   await expect(page.getByRole("complementary", { name: "Documents" })
     .getByRole("button", { name: "Recovered remote", exact: true })).toBeVisible()
+})
+
+async function remoteCard(page: Page) {
+  const id = fixtureDocumentId("pending")
+  await page.route("**/api/account", route => route.fulfill({ json: { id: "account-a", name: "Account A" } }))
+  await page.route("**/api/documents", route => route.fulfill({ json: {
+    documents: [{ id, revision: 1, deleted: false, preview: "Remote A", changedAt: 1 }], next: null,
+  } }))
+  await page.route(`**/api/documents/${id}`, route => route.fulfill({ json: {
+    id, revision: 1, deleted: false, text: "Remote A", changedAt: 1,
+  } }))
+  return { id, card: page.getByRole("link", { name: "Remote A" }) }
+}
+
+async function holdRequest(page: Page, pattern: string) {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route(pattern, async route => {
+    await gate
+    await route.fallback()
+  })
+  return { requested: page.waitForRequest(pattern), release }
+}
+
+test("reload opens the saved Replica before discovery and preserves Back to Notes", async ({ page }) => {
+  const { id, card } = await remoteCard(page)
+  await page.goto("/")
+  const notes = page.url()
+  await card.click()
+  const text = page.getByRole("textbox", { name: "Text", exact: true })
+  await expect(text).toHaveValue("Remote A")
+  await expect.poll(async () => replicaCurrentText(await readStoredDocumentRaw(page, replicaKey("account-a", id)))).toBe("Remote A")
+  const remote = page.url()
+  const length = await page.evaluate(() => history.length)
+  const discovery = await holdRequest(page, "**/api/documents")
+  try {
+    await page.reload()
+    await discovery.requested
+    await expect(text).toHaveValue("Remote A")
+    await expect(page.locator("#loomark-index")).toBeHidden()
+    await expect(page).toHaveURL(remote)
+  } finally {
+    discovery.release()
+  }
+  await page.getByRole("button", { name: "Back to Notes" }).click()
+  await expect(page).toHaveURL(notes)
+  await expect(card).toBeVisible()
+  expect(await page.evaluate(() => history.length)).toBe(length)
+  await page.goForward()
+  await expect(page).toHaveURL(remote)
+  await expect(text).toHaveValue("Remote A")
+})
+
+test("a cold remote link survives delayed account lookup and opens after discovery", async ({ page }) => {
+  const { id } = await remoteCard(page)
+  const account = await holdRequest(page, "**/api/account")
+  const remote = `/#/d/replica/9/account-a/36/${id}`
+  try {
+    await page.goto(remote)
+    await account.requested
+    await expect.poll(() => readStoredDocument(page)).toMatchObject({ text: expect.stringMatching(WELCOME_PATTERN) })
+    await expect(page).toHaveURL(remote)
+  } finally {
+    account.release()
+  }
+  await expect(page.getByRole("textbox", { name: "Text", exact: true })).toHaveValue("Remote A")
+  await expect(page.locator("#loomark-index")).toBeHidden()
+  await expect(page).toHaveURL(remote)
+})
+
+for (const sameAccount of [true, false]) {
+  test(`remote link during account recheck: ${sameAccount ? "resume" : "different account"}`, async ({ page }) => {
+    const { id } = await remoteCard(page)
+    const remote = `/#/d/replica/9/account-a/36/${id}`
+    let reads = 0
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    await page.route(`**/api/documents/${id}`, async route => {
+      if (++reads !== 1) return route.fallback()
+      await gate
+      await route.fulfill({ json: { id, revision: 1, deleted: false, text: "Stale", changedAt: 1 } })
+    })
+    const stale = page.waitForRequest(`**/api/documents/${id}`)
+    try {
+      await page.goto(remote)
+      await stale
+      if (!sameAccount) {
+        await page.route("**/api/account", route => route.fulfill({ json: { id: "account-b", name: "Account B" } }))
+      }
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      if (sameAccount) {
+        await expect(page.getByRole("textbox", { name: "Text", exact: true })).toHaveValue("Remote A")
+        await expect(page.locator("#loomark-index")).toBeHidden()
+        await expect(page).toHaveURL(remote)
+      } else {
+        await expect(page).toHaveURL("/#/")
+        await expect(page.locator("#loomark-index")).toBeVisible()
+      }
+    } finally {
+      release()
+    }
+    const response = await (await stale).response()
+    expect(await response?.finished()).toBeNull()
+    if (sameAccount) {
+      const text = page.getByRole("textbox", { name: "Text", exact: true })
+      await expect(text).toBeFocused()
+      await expect(text).toHaveValue("Remote A")
+    } else {
+      await expect(page).toHaveURL("/#/")
+    }
+    expect(reads).toBe(sameAccount ? 2 : 1)
+  })
+}
+
+test("a tombstone returned by a remote link replaces the URL with Notes", async ({ page }) => {
+  const { id, card } = await remoteCard(page)
+  await page.route(`**/api/documents/${id}`, route => route.fulfill({ json: {
+    id, revision: 2, deleted: true, text: null,
+  } }))
+  await page.goto(`/#/d/replica/9/account-a/36/${id}`)
+  await expect(page).toHaveURL("/#/")
+  await expect(page.locator("#loomark-index")).toBeVisible()
+  await expect(card).toHaveCount(0)
+})
+
+async function unavailableCard(page: Page) {
+  const { id, card } = await remoteCard(page)
+  const requests: string[] = []
+  await page.route("**/api/documents/*", route => {
+    requests.push(new URL(route.request().url()).pathname)
+    return route.fulfill({ status: 503 })
+  })
+  return { id, requests, card }
+}
+
+for (const choice of ["card", "sidebar", "new", "import"] as const) {
+  test(`one history entry after a failed open followed by ${choice}`, async ({ page }) => {
+    const { id, requests, card } = await unavailableCard(page)
+    const { b } = await openIndexWithAB(page)
+    const index = page.locator("#loomark-index")
+    const length = await page.evaluate(() => history.length)
+    await card.click()
+    await expect(card).toHaveAccessibleDescription("Retry opening")
+    if (choice === "sidebar" || choice === "import") {
+      await page.getByRole("button", { name: "Toggle documents" }).click()
+      if (choice === "import") {
+        await page.getByLabel("Import Markdown").setInputFiles("tests/fixtures/import-bom-crlf.bin")
+      } else {
+        await page.getByRole("button", { name: "B", exact: true }).click()
+      }
+    } else if (choice === "new") {
+      await page.keyboard.press("n")
+    } else {
+      await index.locator(`a.card[id$="${b}"]`).click()
+    }
+    const text = page.getByRole("textbox", { name: "Text", exact: true })
+    const expected = choice === "import" ? "Imported\ntext\n" : "# B\n"
+    await expect(text).toHaveValue(choice === "new" ? "" : expected)
+    if (choice === "new") await text.fill("New note")
+    expect(await page.evaluate(() => history.length)).toBe(length + 1)
+    await page.getByRole("button", { name: "Back to Notes" }).click()
+    await expect(index).toBeVisible()
+    await page.goForward()
+    await expect(text).toHaveValue(choice === "new" ? "New note" : expected)
+    expect(requests).toEqual([`/api/documents/${id}`])
+  })
+}
+
+test("Back from a failed open keeps Forward even if a sidebar import finishes", async ({ page }) => {
+  const { card, requests } = await unavailableCard(page)
+  await openIndexWithAB(page)
+  const home = page.url()
+  await card.click()
+  await expect(card).toHaveAccessibleDescription("Retry opening")
+  const remote = page.url()
+  await page.getByRole("button", { name: "Toggle documents" }).click()
+  const release = await holdImport(page)
+  await page.goBack()
+  await expect(page).toHaveURL(home)
+  await release()
+  await expect.poll(() => readStoredDocuments(page).then(ds => ds.map(d => d.text))).toContain("Imported\ntext\n")
+  await expect(page.locator("#loomark-index")).toBeVisible()
+  await expect(page).toHaveURL(home)
+  await page.goForward()
+  await expect(page).toHaveURL(remote)
+  await expect.poll(() => requests.length).toBe(2)
+})
+
+test("deleting the mounted document after a failed open keeps the index visible", async ({ page }) => {
+  const { card } = await unavailableCard(page)
+  await page.goto("/")
+  await card.click()
+  await expect(card).toHaveAccessibleDescription("Retry opening")
+  const welcome = page.getByRole("link", { name: /Welcome to Loomark/ })
+  await welcome.hover()
+  await welcome.locator("..").locator(".card-delete").click()
+  await page.getByRole("alertdialog").getByRole("button", { name: /Delete/ }).click()
+  await expect(page.locator("#loomark-index .card").filter({ hasText: "Welcome to Loomark" })).toHaveCount(0)
+  await expect(card).toBeVisible()
+})
+
+test("a missing document URL cancels an in-flight sidebar selection", async ({ page }) => {
+  const { id, card } = await unavailableCard(page)
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route(`**/api/documents/${id}`, async route => {
+    await gate
+    await route.fulfill({ json: { id, revision: 1, deleted: false, text: "Remote A", changedAt: 1 } })
+  })
+  await page.goto("/")
+  await page.getByRole("button", { name: "Toggle documents" }).click()
+  try {
+    await page.getByRole("button", { name: "Remote A", exact: true }).click()
+    await expect(page.getByText("Loading document", { exact: true })).toBeVisible()
+    await expect(page).toHaveURL(new RegExp(`${id}$`))
+    await page.evaluate(() => { location.hash = "#/d/source/36/00000000-0000-4000-8000-000000000000" })
+    await expect(page).toHaveURL(/#\/$/)
+    await expect(page.getByText("Loading document", { exact: true })).toHaveCount(0)
+    await expect(card).toBeVisible()
+  } finally {
+    release()
+  }
+  await expect(page.locator("#loomark-index")).toBeVisible()
+})
+
+test("a failed refresh retries from the same card and opens only the newer text", async ({ page }) => {
+  const account = "account-a"
+  const id = fixtureDocumentId("refresh")
+  let discoveries = 0
+  let reads = 0
+  let publish!: () => void
+  const update = new Promise<void>(resolve => { publish = resolve })
+  let release!: () => void
+  const retry = new Promise<void>(resolve => { release = resolve })
+  await page.route("**/api/account", route => route.fulfill({ json: { id: account, name: "Account A" } }))
+  await page.route("**/api/documents", async route => {
+    const revision = ++discoveries
+    if (revision === 2) await update
+    await route.fulfill({ json: {
+      documents: [{ id, revision, deleted: false, preview: `Journal ${revision}`, changedAt: revision }],
+      next: null,
+    } })
+  })
+  await page.route(`**/api/documents/${id}`, async route => {
+    if (++reads === 2) return route.fulfill({ status: 503 })
+    if (reads === 3) await retry
+    const revision = reads === 1 ? 1 : 2
+    return route.fulfill({ json: { id, revision, deleted: false, text: `Journal ${revision}`, changedAt: revision } })
+  })
+  await page.goto("/")
+  const card = page.getByRole("link", { name: /^Journal/ })
+  await expect(card).toBeVisible()
+  // Restore the same account: the old catalog remains usable during discovery.
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+  await expect.poll(() => discoveries).toBe(2)
+  await page.evaluate(installDelayedDocumentCommit, replicaKey(account, id))
+  await page.evaluate(() => { Object.assign(globalThis, { __loomarkDelayedCommitHeld: true }) })
+  try {
+    await card.click()
+    await page.waitForFunction(() => Reflect.get(globalThis, "__loomarkDelayedCommitActive"))
+    publish()
+    await expect(card).toHaveText("Journal 2")
+  } finally {
+    publish()
+    await page.evaluate(() => { Object.assign(globalThis, { __loomarkDelayedCommitHeld: false }) })
+  }
+  await expect(card).toHaveAccessibleDescription("Retry opening")
+  await expect(page.getByText("Retry opening", { exact: true })).toBeVisible()
+  const length = await page.evaluate(() => history.length)
+  try {
+    await card.press("Enter")
+    await expect.poll(() => reads).toBe(3)
+    await card.click()
+    await expect(page.getByText("Loading document", { exact: true })).toBeVisible()
+    expect(await page.evaluate(() => history.length)).toBe(length)
+  } finally {
+    release()
+  }
+  await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue("Journal 2")
+  expect(reads).toBe(3)
+  await page.goBack()
+  await expect(card).toBeVisible()
+  await expect(card).toHaveAccessibleDescription("")
 })
 
 test("Google sign-in waits for committed local text before preparing the redirect", async ({ page }) => {
@@ -3373,9 +3794,6 @@ test("final Delete leaves an empty New with a live Split Preview", async ({ page
   await expect.poll(() => readStoredDocuments(page)).toHaveLength(1)
 })
 
-// The browser's crypto.randomUUID property is non-configurable in the supported
-// Playwright runtime, so the obsolete identity-retry browser case is covered by
-// the pure repository tests instead of attempting to patch the platform API.
 test("Document delete icon is directly accessible and keyboard operable", async ({ page }) => {
   await openApp(page)
   await waitForRepositoryOpen(page)
