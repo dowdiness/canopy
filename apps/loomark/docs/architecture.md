@@ -236,12 +236,14 @@ document remains absent from storage and Recent documents until its first edit.
 The app handles creation directly, like `edit` and `delete`, rather than
 sending a creation request through `Msg`.
 
-Editor input branches directly on `Edit`: `Changed` installs the transition and
-forwards accepted text to the editor; `SameText` leaves the model and Preview
-unchanged. An `EditError` restores authoritative text and displays the refusal,
-without forwarding the rejected edit. Example creation likewise handles the
-edit outcome before activation. Neither path infers acceptance by comparing
-the resulting Document text.
+`EditingDocument::accept_input` checks the activation generation and applies
+the original `TextChange` once. For `Changed`, the app installs the transition
+and forwards the accepted text and that same change to Preview. `SameText` and
+stale generations do nothing. A rejected range restores authoritative text.
+The range matters for a future Event Graph Walker: inserting `o` before or
+after the first `o` in `one` produces `oone` either way. A diff of the strings
+cannot tell which position the user chose. Native Undo still owns editing
+history; Loomark does not store a second log or depend on EGW.
 
 `Unchanged` means that the current input is already satisfied, such as a
 duplicate composition notification, a flush without pending work, or a retry
@@ -296,13 +298,31 @@ The app rejects stale Replica attempts there before translating accepted
 acknowledgments into document `Msg` values; an idle autosave window is not
 evidence of Replica durability.
 
-At the app level, `Creation` holds only request identity, intent, and
-progress or failure. `OpeningNew` keeps document and display context
-separate from its required creation request; an editing page has an
-optional `Creation`. Creation request IDs are distinct from editor
-activation generations. Both identity-generation failure and a rejected
-identity can be retried with a fresh request, while older completions are
-ignored. A failed opening creation has its own screen with the failure
-notice and retry action, not a storage-read failure screen. Typed document
-refusals produce a visible notice and do not continue into dependent edits
-or activation.
+New and Example allocate an ID and timestamp synchronously. The app passes
+both to `create_with_text` and activates only an accepted document. If startup
+or deletion leaves no document and allocation fails, `OpeningNew` retains the
+documents, display settings, next activation generation and intent for retry.
+An existing editor stays in place on failure. A successful switch releases an
+untouched New. Listing eligibility determines which working copies remain
+available after deletion, independently of whether their first save succeeded.
+
+The root counts pending file reads across editor replacements. A successful
+Import requests persistence even on the retry screen. Navigation or starting
+IME composition invalidates the read's permission to switch editors. Other
+imports and their URL notifications do not: uninterrupted reads activate in
+completion order. Login waits for reads and local durability independently.
+
+Startup and browser traversal record the latest destination before checking
+editor readiness. The app resolves a Replica link from the current account,
+local working copies and catalog observation. The destination stays pending
+until the editor opens or another navigation supersedes it. Rechecking the
+account retires an in-flight read, not the link. The same account can resume
+the open; a failed read still needs explicit retry. A different account or a
+confirmed missing remote-only document replaces the entry with Notes. Failed
+lookup alone cannot establish absence.
+
+Opening from Notes pushes one document entry marked in `history.state`.
+Switching documents replaces the URL and preserves the marker. The Notes
+button reads the current entry on click, so reload and traversal preserve
+the distinction between an index predecessor and a direct link. New writes
+only its final URL on success. See the [Quint models and replay bounds](../../../tools/verification/loomark/README.md).

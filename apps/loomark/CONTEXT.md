@@ -348,16 +348,20 @@ _Avoid_: Document list, catalog, dashboard, home screen, file browser
 Moving between the Document index and the Editor through browser history. The
 Document index and each opened document have their own URL fragment, and a
 document URL names its Document ID. Opening a document from the Document index
-or New adds one history entry; a Document switch from Recent documents replaces
-the current entry, so Back from the Editor always returns to the Document index.
+adds one history entry. A Document switch or another choice after a failed open
+replaces the document entry. New changes history only when creation succeeds.
 Back restores the Document index's search, scroll position, and focused card;
 Forward performs a Document switch to the document again. The Editor also offers
-an explicit `Notes` control at the start of its toolbar that does the same as
-Back. Escape keeps its existing meanings in the Editor and never leaves it. An
+an explicit `Notes` control. It goes Back when the entry came from the index,
+even after reload. For a direct link it opens the index in a new history entry.
+Escape keeps its existing meanings in the Editor and never leaves it. An
 untouched New document left this way is discarded, as on any other Document
 switch. A URL naming a document that does not exist, or no longer exists, opens
-the Document index without a notice. Leaving the Editor waits for IME
-composition to end, like a Document switch.
+the Document index without a notice. A synced link waits for the matching
+account. A saved copy opens without waiting for the remote list. If the account
+or list cannot be checked, the index remains usable and the link survives for
+retry. A later navigation supersedes the link, even during startup or a failed
+New. Leaving the Editor waits for IME composition to end, like a Document switch.
 _Avoid_: routing, back button, close document
 
 **Document switch**:
@@ -472,11 +476,14 @@ _Avoid_: synchronized tabs, collaborative sessions
 Creating a new Loomark document from strictly decoded UTF-8 bytes. Loomark
 consumes an initial UTF-8 BOM, normalizes CRLF and CR to LF, and preserves every
 other decoded character. Empty files are valid. Filename, extension, and media
-type do not affect admission or identity. Every import creates a new identity,
-including repeated content, immediately becomes the Editing Document, and uses
-the existing New-document autosave path, including retry on subsequent eligible
-edits after a save failure. An accepted Import supersedes an
-unfinished New action rather than adding a queue or pending-document owner.
+type do not affect admission or identity. Every accepted Import creates a new
+identity, even for repeated content, and requests a save immediately. Concurrent
+imports become the Editing Document in completion order unless the user has
+navigated or started IME composition since the read began. In that case the
+import stays available without interrupting the user. Deleting the Editing
+Document counts as navigation when it actually disappears. A failed New or
+Example and deleting another document do not. Reads survive deletion of the
+last document and block Login until they finish.
 _Avoid_: open file, replace, file sync
 
 **Export**:
@@ -493,8 +500,10 @@ it appears while its entry or card is hovered or holds focus; touch screens alwa
 it with a 44px target, and keyboard focus always reveals it. Pointer or
 keyboard activation opens Delete confirmation; there is no Actions, context, or overflow menu.
 Deleting the Editing Document from the Editor opens the most recently changed
-remainder, or a New document when none remains; deleting from the Document
-index keeps the Document index. Loomark keeps no Trash.
+available working copy at deletion completion, or a New document when none
+remains. This includes edited documents whose first save failed and imports
+that finished during deletion. Deleting from the Document index keeps the
+Document index. Loomark keeps no Trash.
 _Avoid_: archive, trash, soft delete
 
 **Delete confirmation**:
