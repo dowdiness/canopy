@@ -523,20 +523,58 @@ pub fn State::begin_discovery(self : Self) -> (Self, DiscoveryId?) {
 }
 
 ///|
+/// HTTP pages already arrive in order. Preserve first-seen precedence for
+/// equal heads when a batch contains repeated IDs in arbitrary order.
+fn ordered_entries(
+  entries : Array[@source_repository.RemoteEntry],
+) -> Array[@source_repository.RemoteEntry] {
+  for i in 1..<entries.length() {
+    if entries[i - 1].document_id() > entries[i].document_id() {
+      let sorted = entries.copy()
+      sorted
+      .mut_view()
+      .stable_sort_by((a, b) => a.document_id().compare(b.document_id()))
+      return sorted
+    }
+  }
+  entries
+}
+
+///|
 fn merge_catalog(
   old : Array[@source_repository.RemoteEntry],
   fresh : Array[@source_repository.RemoteEntry],
 ) -> Array[@source_repository.RemoteEntry] {
-  let merged = old.copy()
-  for candidate in fresh {
+  if fresh.is_empty() {
+    return old
+  }
+  let batch = ordered_entries(fresh)
+  // A single observed document needs just one search and two bulk copies.
+  let first = batch[0].document_id()
+  let mut i = match
+    old.binary_search_by(entry => entry.document_id().compare(first)) {
+    Ok(index) | Err(index) => index
+  }
+  let merged : Array[@source_repository.RemoteEntry] = Array(
+    capacity=old.length() + batch.length(),
+  )
+  merged.append(old[:i])
+  for candidate in batch {
     let id = candidate.document_id()
-    match merged.binary_search_by(entry => entry.document_id().compare(id)) {
-      Ok(index) if candidate.head().supersedes(merged[index].head()) =>
-        merged[index] = candidate
-      Ok(_) => ()
-      Err(index) => merged.insert(index, candidate)
+    while i < old.length() && old[i].document_id() <= id {
+      merged.push(old[i])
+      i += 1
+    }
+    // The last head can come from either the old catalog or this batch.
+    if merged.last() is Some(prior) && prior.document_id() == id {
+      if candidate.head().supersedes(prior.head()) {
+        merged[merged.length() - 1] = candidate
+      }
+    } else {
+      merged.push(candidate)
     }
   }
+  merged.append(old[i:])
   merged
 }
 

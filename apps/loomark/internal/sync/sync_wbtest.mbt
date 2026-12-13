@@ -647,6 +647,32 @@ test "only the final selected head matters across duplicate discovery entries" {
 }
 
 ///|
+test "discovery interleaves entries without reordering equal heads or changing the inputs" {
+  let account = test_account("account")
+  fn entry(name : String, preview : String) -> @source_repository.RemoteEntry {
+    Present(
+      test_document_id(value=name),
+      revision(1),
+      preview,
+      test_change_time(0),
+    )
+  }
+  let a = entry("a", "a")
+  let b = entry("b", "first")
+  let c = entry("c", "original")
+  let d = entry("d", "d")
+  let e = entry("e", "e")
+  let initial = with_catalog(signed_in(account), account, [a, c, e])
+  let batch = [d, b, entry("c", "ignored"), entry("b", "later")]
+  let original = batch.copy()
+  let merged = with_catalog(initial, account, batch)
+  assert_eq(merged.catalog(), [a, b, c, d, e])
+  assert_eq(initial.catalog(), [a, c, e])
+  assert_eq(batch, original)
+  assert_eq(with_catalog(merged, account, []).catalog(), merged.catalog())
+}
+
+///|
 test "catalog tombstone retires an open awaiting durability" {
   let account = test_account("account")
   let entry = @source_repository.RemoteEntry::Present(
