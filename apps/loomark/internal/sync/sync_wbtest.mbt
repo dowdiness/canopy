@@ -607,6 +607,46 @@ test "catalog tombstone retires an older open fetch" {
 }
 
 ///|
+test "only the final selected head matters across duplicate discovery entries" {
+  let account = test_account("account")
+  let id = test_document_id(value="b")
+  let left = @source_repository.RemoteEntry::Deleted(
+    test_document_id(value="a"),
+    revision(3),
+  )
+  let right = @source_repository.RemoteEntry::Deleted(
+    test_document_id(value="c"),
+    revision(4),
+  )
+  let first = @source_repository.RemoteEntry::Present(
+    id,
+    revision(1),
+    "old",
+    test_change_time(0),
+  )
+  let newer = @source_repository.RemoteEntry::Present(
+    id,
+    revision(2),
+    "new",
+    test_change_time(1),
+  )
+  let deleted = @source_repository.RemoteEntry::Deleted(id, revision(1))
+  let selected = with_catalog(signed_in(account), account, [first]).select(id)
+  for batch in [[right, deleted, left, newer], [newer, left, deleted, right]] {
+    let merged = with_catalog(selected, account, batch)
+    assert_eq(merged.catalog(), [left, newer, right])
+    assert_eq(selected.catalog(), [first])
+    assert_eq(merged.remote_entry(id), Some(newer))
+    assert_eq(merged.selection(), selected.selection())
+  }
+  for batch in [[deleted, first], [first, deleted]] {
+    let merged = with_catalog(selected, account, batch)
+    assert_eq(merged.remote_entry(id), Some(deleted))
+    assert_false(merged.has_selection())
+  }
+}
+
+///|
 test "catalog tombstone retires an open awaiting durability" {
   let account = test_account("account")
   let entry = @source_repository.RemoteEntry::Present(

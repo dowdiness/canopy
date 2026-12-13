@@ -469,11 +469,18 @@ fn State::retained_remote_entry(
   document_id : @source_repository.DocumentId,
 ) -> @source_repository.RemoteEntry? {
   guard self.catalog is Bound(catalog) else { return None }
-  let entries = catalog.entries
-  entries
-  .exact_view()
-  .search_by(entry => entry.document_id() == document_id)
-  .map(index => entries[index])
+  catalog_entry(catalog.entries, document_id)
+}
+
+///|
+fn catalog_entry(
+  entries : Array[@source_repository.RemoteEntry],
+  id : @source_repository.DocumentId,
+) -> @source_repository.RemoteEntry? {
+  match entries.binary_search_by(entry => entry.document_id().compare(id)) {
+    Ok(index) => Some(entries[index])
+    Err(_) => None
+  }
 }
 
 ///|
@@ -522,77 +529,51 @@ fn merge_catalog(
 ) -> Array[@source_repository.RemoteEntry] {
   let merged = old.copy()
   for candidate in fresh {
-    match
-      merged
-      .exact_view()
-      .search_by(entry => entry.document_id() == candidate.document_id()) {
-      Some(index) if candidate.revision().value() >
-        merged[index].revision().value() => merged[index] = candidate
-      Some(index) if candidate.revision() == merged[index].revision() &&
-        candidate is @source_repository.RemoteEntry::Deleted(_, _) &&
-        merged[index] is @source_repository.RemoteEntry::Present(_, _, _, _) =>
+    let id = candidate.document_id()
+    match merged.binary_search_by(entry => entry.document_id().compare(id)) {
+      Ok(index) if candidate.head().supersedes(merged[index].head()) =>
         merged[index] = candidate
-      Some(_) => ()
-      None => merged.push(candidate)
+      Ok(_) => ()
+      Err(index) => merged.insert(index, candidate)
     }
   }
-  merged.sort_by_key(@source_repository.RemoteEntry::document_id)
   merged
 }
 
 ///|
-fn Opening::observe(
-  self : Self,
-  account : @source_repository.AccountId,
-  entry : @source_repository.RemoteEntry,
-) -> Opening {
-  let selection = match self {
-    Idle => return self
-    Selected(selection) | Persisting(selection) | Ready(selection) => selection
-    Fetching(attempt) | Failed(attempt) => attempt.selection
-  }
-  guard selection.account == account &&
-    selection.document_id == entry.document_id() else {
-    return self
-  }
-  match entry {
-    @source_repository.RemoteEntry::Deleted(_, _) => Idle
-    Present(_, _, _, _) =>
-      match self {
-        Ready(_) => Selected(selection)
-        Idle | Selected(_) | Fetching(_) | Failed(_) | Persisting(_) => self
-      }
+fn Opening::selection(self : Self) -> Selection? {
+  match self {
+    Idle => None
+    Selected(selection) | Persisting(selection) | Ready(selection) =>
+      Some(selection)
+    Fetching(attempt) | Failed(attempt) => Some(attempt.selection)
   }
 }
 
 ///|
-fn opening_observe_catalog(
-  opening : Opening,
+pub fn State::selection(self : Self) -> Selection? {
+  self.opening.selection()
+}
+
+///|
+/// Only the selected document can affect opening. Compare final heads, never
+/// intermediate duplicates from the same discovery response.
+fn State::opening_after_merge(
+  self : Self,
   account : @source_repository.AccountId,
-  old : Array[@source_repository.RemoteEntry],
-  fresh : Array[@source_repository.RemoteEntry],
   merged : Array[@source_repository.RemoteEntry],
 ) -> Opening {
-  fresh.fold(init=opening, (opening, candidate) => {
-    match
-      merged
-      .exact_view()
-      .search_by(entry => entry.document_id() == candidate.document_id()) {
-      Some(index) => {
-        let retained = merged[index]
-        let previous = old
-          .exact_view()
-          .search_by(entry => entry.document_id() == candidate.document_id())
-          .map(previous => old[previous])
-        if previous == Some(retained) {
-          opening
-        } else {
-          opening.observe(account, retained)
-        }
-      }
-      None => opening
-    }
-  })
+  guard self.selection() is Some(selection) &&
+    selection.account == account &&
+    catalog_entry(merged, selection.document_id) is Some(entry) &&
+    self.retained_remote_entry(selection.document_id) != Some(entry) else {
+    return self.opening
+  }
+  match (entry, self.opening) {
+    (Deleted(_, _), _) => Idle
+    (Present(_, _, _, _), Ready(_)) => Selected(selection)
+    _ => self.opening
+  }
 }
 
 ///|
@@ -600,17 +581,10 @@ fn remote_advances(
   current : @source_repository.RemoteEntry?,
   remote : @source_repository.RemoteDocument,
 ) -> Bool {
-  match (current, remote) {
-    (_, @source_repository.RemoteDocument::Missing) => false
-    (None, Present(_, _) | Deleted(_)) => true
-    (Some(entry), Present(revision, _)) =>
-      revision.value() > entry.revision().value()
-    (Some(entry), Deleted(revision)) =>
-      revision.value() > entry.revision().value() ||
-      (
-        revision == entry.revision() &&
-        entry is @source_repository.RemoteEntry::Present(_, _, _, _)
-      )
+  match (current, remote.head()) {
+    (_, None) => false
+    (None, Some(_)) => true
+    (Some(entry), Some(head)) => head.supersedes(entry.head())
   }
 }
 
@@ -631,13 +605,7 @@ fn State::observe_remote(
   {
     ..self,
     catalog: Bound({ ..catalog, entries, }),
-    opening: opening_observe_catalog(
-      self.opening,
-      account,
-      catalog.entries,
-      [entry],
-      entries,
-    ),
+    opening: self.opening_after_merge(account, entries),
   }
 }
 
@@ -656,17 +624,7 @@ pub fn State::discovered(
   let (observation, catalog_entries, opening) = match entries {
     Some(fresh) => {
       let merged = merge_catalog(catalog.entries, fresh)
-      (
-        Observation::Observed,
-        merged,
-        opening_observe_catalog(
-          self.opening,
-          account,
-          catalog.entries,
-          fresh,
-          merged,
-        ),
-      )
+      (Observation::Observed, merged, self.opening_after_merge(account, merged))
     }
     None => (Observation::Unavailable, catalog.entries, self.opening)
   }

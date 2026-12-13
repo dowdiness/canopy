@@ -149,15 +149,12 @@ fn RemoteHead::revision(self : Self) -> SavedRevision {
 }
 
 ///|
-fn RemoteHead::newest(self : Self, other : Self) -> Self {
-  let left = self.revision().value()
-  let right = other.revision().value()
-  if right > left ||
-    (right == left && other is RemoteHead::Deleted(_) && self is Present(_)) {
-    other
-  } else {
-    self
-  }
+/// For one document, deletion wins a tie and equal facts never advance.
+pub fn RemoteHead::supersedes(self : Self, previous : Self) -> Bool {
+  let next = self.revision().value()
+  let prior = previous.revision().value()
+  next > prior ||
+  (next == prior && self is Deleted(_) && previous is Present(_))
 }
 
 ///|
@@ -205,7 +202,7 @@ fn RemoteDocument::same_present_text(self : Self, text : String) -> Bool {
 }
 
 ///|
-fn RemoteDocument::head(self : Self) -> RemoteHead? {
+pub fn RemoteDocument::head(self : Self) -> RemoteHead? {
   match self {
     Missing => None
     Present(revision, _) => Some(RemoteHead::Present(revision))
@@ -479,7 +476,8 @@ pub fn DocumentReplica::remote_knowledge(
   catalog : RemoteHead?,
 ) -> RemoteKnowledge {
   let head = match (self.observed_head(), catalog) {
-    (Some(durable), Some(discovered)) => Some(durable.newest(discovered))
+    (Some(durable), Some(discovered)) =>
+      Some(if discovered.supersedes(durable) { discovered } else { durable })
     (Some(durable), None) => Some(durable)
     (None, Some(discovered)) => Some(discovered)
     (None, None) => None

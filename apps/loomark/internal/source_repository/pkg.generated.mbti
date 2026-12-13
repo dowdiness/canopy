@@ -447,6 +447,7 @@ pub(all) enum RemoteDocument {
 }
 pub fn RemoteDocument::entry(Self, DocumentId) -> RemoteEntry?
 pub fn RemoteDocument::equal(Self, Self) -> Bool
+pub fn RemoteDocument::head(Self) -> RemoteHead?
 pub fn RemoteDocument::not_equal(Self, Self) -> Bool
 pub fn RemoteDocument::revision(Self) -> Double
 pub fn RemoteDocument::to_repr(Self) -> @debug.Repr
@@ -470,6 +471,7 @@ pub(all) enum RemoteHead {
 }
 pub fn RemoteHead::equal(Self, Self) -> Bool
 pub fn RemoteHead::not_equal(Self, Self) -> Bool
+pub fn RemoteHead::supersedes(Self, Self) -> Bool
 pub fn RemoteHead::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
