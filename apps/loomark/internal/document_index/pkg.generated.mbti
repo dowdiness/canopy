@@ -30,9 +30,18 @@ pub fn[K : Eq] DocumentIndex::return_focus(Self[K]) -> Self[K]
 pub fn[K : Eq + Hash] DocumentIndex::returned_from(Self[K], ArrayView[Seed[K]], key~ : K) -> Self[K]
 pub fn[K : Eq] DocumentIndex::shown(Self[K]) -> Self[K]
 pub fn[K : Eq + Show] DocumentIndex::subscriptions(Self[K], @dom.EventTarget, @cmd.Emit[Msg[K]]) -> @sub.Sub
-pub fn[K : Eq + Show] DocumentIndex::update(Self[K], Msg[K]) -> (Self[K], @cmd.Cmd)
+pub fn[K : Eq + Show] DocumentIndex::update(Self[K], Msg[K], on_new~ : @cmd.Cmd) -> (Self[K], @cmd.Cmd)
 
 type Msg[K]
+
+#derive(Eq)
+pub(all) enum OpeningStatus {
+  Idle
+  Loading
+  Retryable
+}
+pub fn OpeningStatus::equal(Self, Self) -> Bool
+pub fn OpeningStatus::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct Seed[K] {
@@ -42,7 +51,7 @@ pub(all) struct Seed[K] {
   changed_at : Double
   status : @recent_documents.RowStatus
   deletion : @recent_documents.DeletionAvailability
-  loading : Bool
+  opening : OpeningStatus
 }
 pub fn[K : Eq] Seed::equal(Self[K], Self[K]) -> Bool
 pub fn[K : Eq] Seed::not_equal(Self[K], Self[K]) -> Bool

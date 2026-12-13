@@ -33,67 +33,28 @@ priv struct Model {
 priv enum Screen {
   Browsing(Browsing)
   /// The Editor is in front.
-  Writing(Writing)
-  /// Back was asked during IME composition; the index returns once it ends.
-  Leaving
-  /// The startup URL named this document; it opens once the repository has
-  /// loaded, or the index shows when it does not exist.
-  Requested(@documents.Key)
+  Writing(Position)
   /// Loomark is embedded in another page: the Editor alone, with no index.
   Embedded
 }
 
 ///|
 #derive(Eq)
-priv struct Writing {
-  /// What `Notes` does to browser history to bring the index back.
-  notes : NotesReturn
-  /// The document the URL names. Whenever the Editor holds another one, as
-  /// after a Document switch, the URL is replaced to name it.
-  named : @documents.Key
-}
-
-///|
-#derive(Eq)
-priv enum NotesReturn {
-  /// The Editor was opened from the index, whose history entry is behind it.
-  HistoryBack
-  /// The Editor opened at startup, with no index entry behind it.
-  IndexEntry
-}
-
-///|
-#derive(Eq)
 priv struct Browsing {
-  /// A document chosen while browsing that has not opened yet.
-  opening : Opening?
+  position : Position
   /// The document whose deletion was asked for from its card, so focus
   /// returns to the card rather than to Recent documents.
   card_deletion : @documents.Key?
 }
 
 ///|
-/// A choice made while browsing: the Editor comes to the front once it
-/// activates a document newer than `generation`.
+/// The same history entry can be in front of either screen. A pending link
+/// survives a retired GET; abandoning it still occupies the document slot.
 #derive(Eq)
-priv struct Opening {
-  generation : Int32
-  /// The card chosen, shown Loading until it opens. A New document, an
-  /// Example, or an import has none.
-  card : @documents.Key?
-  /// How the opened document's history entry comes to exist.
-  entry : Entry
-}
-
-///|
-#derive(Eq)
-priv enum Entry {
-  /// A link, Back, or Forward already reached a URL over the index's entry.
-  Pushed
-  /// Chosen without a link: opening adds the entry over the index's.
-  ToPush
-  /// The startup URL named it, with no index entry behind.
-  Startup
+priv enum Position {
+  AtIndex
+  OpeningLink(@documents.Key)
+  AtDocument(@documents.Key)
 }
 
 ///|
@@ -248,7 +209,7 @@ priv enum Msg {
   UrlRequested(@url.UrlRequest)
   UrlChanged(@url.Url)
   /// `Notes` was chosen in the Editor toolbar.
-  NotesRequested
+  NotesRequested(Bool)
   /// Delete document was chosen on this document's card.
   IndexDeleteRequested(@documents.Key)
 }

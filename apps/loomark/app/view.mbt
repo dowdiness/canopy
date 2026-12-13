@@ -84,7 +84,7 @@ fn view(
       ExportRequested => Msg::ExportRequested
       ExampleSelected(activation, text) =>
         Msg::ExampleSelected(activation, text)
-      NotesRequested => Msg::NotesRequested
+      NotesRequested(back) => Msg::NotesRequested(back)
     }
   })
   let on_mode = emit.map(mode => ModeSelected(mode))

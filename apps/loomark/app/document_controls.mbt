@@ -5,7 +5,7 @@ priv enum DocumentIntent {
   ImportFilesSelected(FixedArray[@browser.File])
   ExportRequested
   ExampleSelected(Activation, String)
-  NotesRequested
+  NotesRequested(Bool)
 }
 
 ///|
@@ -135,8 +135,11 @@ fn document_toolbar(
           type_="button",
           class="loomark-icon loomark-notes mr-auto",
           title="Back to Notes",
-          attrs=@html.Attrs::build().aria_label("Back to Notes"),
-          on_click=emit(NotesRequested),
+          attrs=@html.Attrs::build()
+            .aria_label("Back to Notes")
+            .on_click(_ => {
+              emit(NotesRequested(@browser.has_notes_predecessor()))
+            }),
           @view.arrow_left_icon("block size-4"),
         )
       } else {

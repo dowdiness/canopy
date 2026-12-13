@@ -1587,7 +1587,16 @@ fn select_remote(
     is (expected, Some(@replication.Network(@sync.OpenRemote(attempt)))) else {
     abort("expected remote open")
   }
-  let (selected, _) = test_root_update(model, DocumentSelected(key))
+  let message = if model.screen is Browsing(_) {
+    Msg::UrlChanged(
+      @url.parse("https://loomark.test/" + document_href(key)) catch {
+        _ => abort("invalid document URL")
+      },
+    )
+  } else {
+    Msg::DocumentSelected(key)
+  }
+  let (selected, _) = test_root_update(model, message)
   guard selected.replication == expected else {
     abort("remote selection mismatch")
   }
@@ -1726,6 +1735,47 @@ test "failed remote selection retries through a fresh typed open attempt" {
   )
   let (unchanged, _) = test_root_update(retrying, RetrySelection(retry))
   assert_true(unchanged == retrying)
+}
+
+///|
+test "Back during delete confirmation cannot transfer another card's retry" {
+  let account = sync_test_account("account")
+  let a = @documents.Key::replica(account, document_id("A"))
+  let b = @documents.Key::replica(account, document_id("B"))
+  let body = @source_repository.RemoteDocument::Present(
+    @source_repository.SavedRevision::parse(1),
+    @source_repository.Content("remote", test_change_time(0)),
+  )
+  let first = body.entry(document_id("A")).unwrap()
+  let second = body.entry(document_id("B")).unwrap()
+  let (sync, discovery) = current_sync(account).begin_discovery()
+  let editing = test_editing()
+  let model = return_to_index(
+    test_model(
+      Editing(editing),
+      sync.discovered(account, discovery.unwrap(), Some([first, second])).0,
+    ),
+    editing,
+  )
+  let (opening, _) = select_remote(model, a, first)
+  let (fetching, attempt) = select_remote(opening, b, second)
+  let (failed, _) = test_root_update(
+    fetching,
+    Sync(OpenCompleted(attempt, @document_http.RemoteResult::Unavailable)),
+  )
+  assert_true(failed.sync().selection_activity() is Retryable(_))
+  let (confirming, _) = test_root_update(
+    failed,
+    IndexDeleteRequested(editing.activation.key),
+  )
+  let (back, _) = test_root_update(
+    confirming,
+    UrlChanged(@url.parse("https://example.com/" + document_href(a))),
+  )
+  let (cancelled, _) = test_root_update(back, DeleteCancelled)
+  assert_true(cancelled.sync().selection_activity() is Idle)
+  let (_, retried) = select_remote(cancelled, a, first)
+  assert_eq(retried.document_id(), document_id("A"))
 }
 
 ///|
@@ -2076,10 +2126,10 @@ test "remote selection retries failed Replica durability before GET" {
     test_change_time(0.0),
   )
   let key = @documents.Key::replica(account, id)
-  let initial = test_model(
-    Editing(test_editing()),
-    discovered_sync(account, first_entry),
-  )
+  let initial = {
+    ..test_model(Editing(test_editing()), discovered_sync(account, first_entry)),
+    screen: startup_screen(None),
+  }
   let (opening_first, first_open) = select_remote(initial, key, first_entry)
   let first_remote = @source_repository.RemoteDocument::Present(
     first_revision,
@@ -2098,14 +2148,27 @@ test "remote selection retries failed Replica durability before GET" {
       ),
     ),
   )
-  let newer = discover_entry(failed, account, second_entry)
+  let (checking, _) = test_root_update(failed, VisibilityChanged(false))
+  guard checking.sync().session() is Resolving(lookup) else { fail("lookup") }
+  let (confirmed, command) = test_root_update(
+    checking,
+    Sync(AccountResolved(lookup, Resolved(account, "Writer"))),
+  )
+  assert_false(@debug.to_string(command).contains("IndexedDBApply"))
+  let newer = discover_entry(confirmed, account, second_entry)
   let saved = newer.page.saved_documents().unwrap()
   guard newer.replication.select(saved, second_entry.document_id())
     is (expected_retrying, Some(@replication.Persist(retry_attempt))) else {
     fail("durability retry")
   }
-  let (retrying, _) = test_root_update(newer, DocumentSelected(key))
+  assert_true(selected_card(newer) is Some((_, Some(DocumentSelected(_)))))
+  let click = Msg::UrlRequested(
+    Internal(@url.parse("https://loomark.test/" + document_href(key))),
+  )
+  let (retrying, _) = test_root_update(newer, click)
   assert_true(retrying.replication == expected_retrying)
+  assert_true(retrying.screen is Browsing({ position: OpeningLink(_), .. }))
+  assert_eq(test_root_update(retrying, click).0.replication, expected_retrying)
   assert_true(
     retrying.replication.status(account, id)
     is @replica_persistence.Status::Persisting,
@@ -2118,6 +2181,183 @@ test "remote selection retries failed Replica durability before GET" {
     fail("GET after retry durability")
   }
   assert_eq(open.document_id(), id)
+}
+
+///|
+test "Back and Forward while storage opens use only the latest URL" {
+  let url = @url.parse(
+    "https://example.com/" + document_href(source_key("two")),
+  )
+  let initial = {
+    ..test_model(Loading(false, NewDocument), @sync.State()),
+    screen: startup_screen(Some(url)),
+  }
+  let (back, _) = test_root_update(
+    initial,
+    UrlChanged(@url.parse("https://example.com/#/")),
+  )
+  let saved = test_snapshot()
+  let ready = Msg::Opened(Ready(saved, saved.find(document_id("one"))))
+  let (index, _) = test_root_update(back, ready)
+  assert_true(index.screen is Browsing({ position: AtIndex, .. }))
+  let (forward, _) = test_root_update(back, UrlChanged(url))
+  let (opened, command) = test_root_update(forward, ready)
+  assert_true(opened.screen == Writing(AtDocument(source_key("two"))))
+  assert_false(@debug.to_string(command).contains("Nav"))
+}
+
+///|
+test "retry does not retain an intermediate blank editor when a document URL arrived" {
+  let initial = test_model(
+    OpeningNew(
+      {
+        documents: @documents.Model(test_snapshot()),
+        mode: Text,
+        compact: false,
+        next_activation_generation: 1,
+      },
+      NewDocument,
+    ),
+    @sync.State(),
+  )
+  let key = source_key("two")
+  let (requested, _) = test_root_update(
+    { ..initial, screen: Writing(AtDocument(source_key("deleted"))), },
+    UrlChanged(@url.parse("https://example.com/" + document_href(key))),
+  )
+  let (retry, command) = test_root_update(requested, RetryOpeningNewCreation)
+  assert_true(retry.screen == Writing(AtDocument(key)))
+  assert_false(@debug.to_string(command).contains("Nav"))
+  guard retry.page is Editing(editing) else { fail("editor") }
+  assert_eq(editing.documents.text(source_key("new")), None)
+}
+
+///|
+test "saved remote link requires the right account and survives lookup failure" {
+  let account = sync_test_account("account")
+  let key = @documents.Key::replica(account, document_id("one"))
+  let url = @url.parse("https://example.com/" + document_href(key))
+  let saved = test_synced_snapshot(account)
+  let initial = {
+    ..test_model(Loading(false, NewDocument), @sync.State()),
+    screen: startup_screen(Some(url)),
+  }
+  let (waiting, command) = test_root_update(
+    initial,
+    Opened(Ready(saved, saved.find(document_id("two")))),
+  )
+  assert_false(@debug.to_string(command).contains("Nav"))
+  guard waiting.sync().session() is Resolving(request) else { fail("lookup") }
+  for result in [@sync.SignedOut, Resolved(sync_test_account("other"), "Other")] {
+    let (home, replace) = test_root_update(
+      waiting,
+      Sync(AccountResolved(request, result)),
+    )
+    assert_true(home.screen is Browsing({ position: AtIndex, .. }))
+    assert_true(
+      @debug.to_string(replace).contains(
+        @debug.to_string(@nav.replace_url("#/")),
+      ),
+    )
+    assert_false(home.sync().has_selection())
+  }
+  let (offline, cmd) = test_root_update(
+    waiting,
+    Sync(AccountResolved(request, AccountUnavailable)),
+  )
+  assert_false(@debug.to_string(cmd).contains("Nav"))
+  let (retry, _) = test_root_update(offline, RetryAccount)
+  guard retry.sync().session() is Resolving(next) else { fail("retry") }
+  let response = Msg::Sync(AccountResolved(next, Resolved(account, "Writer")))
+  let (opened, _) = test_root_update(retry, response)
+  assert_true(opened.screen == Writing(AtDocument(key)))
+  assert_true(opened.sync().discovering())
+  let (back, _) = test_root_update(
+    retry,
+    UrlChanged(@url.parse("https://example.com/#/")),
+  )
+  assert_true(
+    test_root_update(back, response).0.screen
+    is Browsing({ position: AtIndex, .. }),
+  )
+}
+
+///|
+test "catalog failure retains the link, a confirmed miss replaces it, and Back cancels it" {
+  let account = sync_test_account("account")
+  let id = document_id("remote")
+  let key = @documents.Key::replica(account, id)
+  let url = @url.parse("https://example.com/" + document_href(key))
+  let (sync, discovery) = current_sync(account).begin_discovery()
+  let initial = {
+    ..test_model(Editing(test_editing()), sync),
+    screen: startup_screen(None),
+  }
+  let (pending, _) = test_root_update(initial, UrlChanged(url))
+  let (offline, command) = test_root_update(
+    pending,
+    Sync(DiscoveryCompleted(account, discovery.unwrap(), Unavailable)),
+  )
+  assert_false(@debug.to_string(command).contains("Nav"))
+  let entry = @source_repository.RemoteEntry::Present(
+    id,
+    @source_repository.SavedRevision::parse(1),
+    "Remote",
+    test_change_time(1),
+  )
+  let selected = discover_entry(offline, account, entry)
+  assert_true(selected.sync().has_selection())
+  let (unchanged, _) = test_root_update(selected, ViewportChanged(700))
+  assert_eq(unchanged.replication, selected.replication)
+  let (back, _) = test_root_update(
+    pending,
+    UrlChanged(@url.parse("https://example.com/#/")),
+  )
+  assert_false(discover_entry(back, account, entry).sync().has_selection())
+  let (missing, replace) = test_root_update(
+    pending,
+    Sync(DiscoveryCompleted(account, discovery.unwrap(), Discovered([]))),
+  )
+  assert_true(missing.screen is Browsing({ position: AtIndex, .. }))
+  assert_true(
+    @debug.to_string(replace).contains(@debug.to_string(@nav.replace_url("#/"))),
+  )
+}
+
+///|
+test "Forward to the editor cancels a remote Back without aborting its write" {
+  let account = sync_test_account("account")
+  let id = document_id("remote")
+  let key = @documents.Key::replica(account, id)
+  let body = @source_repository.RemoteDocument::Present(
+    @source_repository.SavedRevision::parse(1),
+    @source_repository.Content("remote", test_change_time(0)),
+  )
+  let editing = test_editing()
+  let model = {
+    ..test_model(
+      Editing(editing),
+      discovered_sync(account, body.entry(id).unwrap()),
+    ),
+    screen: Writing(AtDocument(editing.activation.key)),
+  }
+  let (_, attempt) = select_remote(model, key, body.entry(id).unwrap())
+  let (back, command) = test_root_update(
+    model,
+    UrlChanged(@url.parse("https://example.com/" + document_href(key))),
+  )
+  assert_false(@debug.to_string(command).contains("Nav"))
+  let (saving, write) = receive_open(back, attempt, body)
+  let (forward, _) = test_root_update(
+    saving,
+    UrlChanged(
+      @url.parse("https://example.com/" + document_href(editing.activation.key)),
+    ),
+  )
+  let (done, _) = store_sync_attempt(forward, write.unwrap())
+  guard done.page is Editing(page) else { fail("lost editor") }
+  assert_eq(page.activation.key, editing.activation.key)
+  assert_true(page.documents.snapshot().replica(account, id) is Some(_))
 }
 
 ///|
@@ -2843,7 +3083,12 @@ test "pending reads settle independently, including failures and interrupted act
     failed,
     DocumentSelected(source_key("two")),
   )
-  for model in [ended, created, chosen] {
+  // A read can settle before the browser delivers the requested traversal.
+  let (leaving, _) = test_root_update(
+    { ..failed, screen: Writing(AtDocument(source_key("one"))), },
+    NotesRequested(true),
+  )
+  for model in [ended, created, chosen, leaving] {
     guard model.page is Editing(before) else { fail("before") }
     let (done, _) = test_root_update(
       model,

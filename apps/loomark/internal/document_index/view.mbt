@@ -107,6 +107,9 @@ fn[K : Show] card_view(
   if card.lead.form() is Empty {
     ignore(attrs.aria_label("Empty document"))
   }
+  if card.notice is Problem(label) {
+    ignore(attrs.aria_description(label))
+  }
   let class = if just_arrived { "card just-moved" } else { "card" }
   match card.actions {
     ChooseOrDelete | ChooseOnly =>

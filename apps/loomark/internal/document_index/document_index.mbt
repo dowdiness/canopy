@@ -402,8 +402,9 @@ fn[K : Show] move_focus(
 pub fn[K : Eq + Show] DocumentIndex::update(
   self : DocumentIndex[K],
   msg : Msg[K],
+  on_new~ : Cmd,
 ) -> (DocumentIndex[K], Cmd) {
-  let (next, cmd) = transition(self, msg)
+  let (next, cmd) = transition(self, msg, on_new)
   (settled(next), cmd)
 }
 
@@ -411,6 +412,7 @@ pub fn[K : Eq + Show] DocumentIndex::update(
 fn[K : Eq + Show] transition(
   index : DocumentIndex[K],
   msg : Msg[K],
+  on_new : Cmd,
 ) -> (DocumentIndex[K], Cmd) {
   match msg {
     GridMeasured(measured) =>
@@ -440,7 +442,7 @@ fn[K : Eq + Show] transition(
     // starts from the card the index already chose.
     CardKey(MoveFocus(direction)) => move_focus(index, direction)
     CardKey(FocusSearch) => (index, @browser.focus_after_render(SEARCH_ID))
-    CardKey(OpenNewDocument) => (index, @nav.push_url(index.new_href))
+    CardKey(OpenNewDocument) => (index, on_new)
     CardKey(LetBrowserHandle) => (index, @cmd.none)
     CardFocused(key) =>
       ({ ..index, focused: Some(key), focus_pending: None, }, @cmd.none)

@@ -40,6 +40,8 @@ pub fn focus_when_drawn(String, @cmd.Cmd) -> @sub.Sub
 
 pub fn fonts_loaded(@dom.EventTarget, @cmd.Cmd) -> @sub.Sub
 
+pub fn has_notes_predecessor() -> Bool
+
 pub fn highlight_occurrences(String, String, @text_search.Query) -> @sub.Sub
 
 pub fn idle_opacity_animation(@dom.HTMLElement, ArrayView[OpacityKeyframe], duration_ms~ : Double, iterations~ : Double) -> @dom.Animation
@@ -58,11 +60,15 @@ pub fn parse_css_number(String) -> Double
 
 pub fn play_animation(@dom.Animation) -> Unit
 
+pub fn push_document(String) -> @cmd.Cmd
+
 pub fn read(@dom.File, @cmd.Emit[Result[Bytes, Error]]) -> @cmd.Cmd
 
 pub fn[T] rendered_heights(String, String, Array[T], @cmd.Emit[Array[(T, Int32)]]) -> @sub.Sub
 
 pub fn rendered_width(String, @cmd.Emit[Double]) -> @sub.Sub
+
+pub fn replace_document(String) -> @cmd.Cmd
 
 pub fn replace_text_data(@dom.Node, Int32, Int32, String) -> Unit
 

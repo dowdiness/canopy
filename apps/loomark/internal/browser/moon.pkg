@@ -6,6 +6,7 @@ import {
   "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/js" @dom_js,
   "moonbit-community/rabbita/sub",
+  "moonbitlang/core/debug",
   "moonbitlang/core/double",
   "moonbitlang/core/string",
 }

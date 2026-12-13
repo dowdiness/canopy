@@ -7,7 +7,7 @@ fn seed(key : String, text : String) -> Seed[String] {
     changed_at: 0.0,
     status: Saved,
     deletion: Available(ThisBrowser),
-    loading: false,
+    opening: Idle,
   }
 }
 
@@ -32,7 +32,7 @@ fn step(
   index : DocumentIndex[String],
   msg : Msg[String],
 ) -> DocumentIndex[String] {
-  index.update(msg).0
+  index.update(msg, on_new=@cmd.none).0
 }
 
 ///|
@@ -185,10 +185,13 @@ test "a card says what its document is doing, deletion first" {
   assert_true(notice(seed("a", "# Alpha")) is Quiet)
   assert_true(notice(unsaved) is NotSaved)
   assert_true(
-    notice({ ..unsaved, loading: true, }) is Progress("Loading document"),
+    notice({ ..unsaved, opening: Loading, }) is Progress("Loading document"),
   )
   assert_true(
-    notice({ ..unsaved, loading: true, deletion: Pending, })
+    notice({ ..unsaved, opening: Retryable, }) is Problem("Retry opening"),
+  )
+  assert_true(
+    notice({ ..unsaved, opening: Loading, deletion: Pending, })
     is Progress("Deleting"),
   )
   assert_true(

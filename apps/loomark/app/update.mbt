@@ -98,13 +98,12 @@ fn activate_surface(
   emit : @rabbita.Emit[Msg],
   editor : @editor.MarkdownEditor,
 ) -> (@editor.EditorState, @rabbita.Cmd) {
-  let (preview, command) = editor.activate(
+  editor.activate(
     activation.generation,
     text,
     mode.kind(),
     emit.map(event => PreviewEvent(event)),
   )
-  (preview, @cmd.batch([command, focus_editor_after_render(mode)]))
 }
 
 ///|
@@ -170,7 +169,7 @@ fn activate_open(
   let (editing, activation_command) = { ..editing, documents, }.activate(
     target, emit, editor,
   )
-  (
+  enter_editor(
     { ..model, page: Editing(editing), replication, },
     @cmd.batch([command, activation_command]),
   )
@@ -913,7 +912,7 @@ fn is_user_mutating(msg : Msg) -> Bool {
     | IndexMsg(_)
     | UrlRequested(_)
     | UrlChanged(_)
-    | NotesRequested
+    | NotesRequested(_)
     | Sync(_) => false
   }
 }
@@ -999,7 +998,7 @@ fn create_document(
     },
   ])
   if model.page is Editing(_) {
-    (next.navigated().cancel_selection(), command)
+    enter_editor(next.navigated().cancel_selection(), command)
   } else {
     (next, command)
   }
@@ -1138,7 +1137,10 @@ fn reduce(
         return (model, save)
       }
       let (editing, surface) = editing.activate(target, emit, editor)
-      (model.with_page(Editing(editing)), @cmd.batch([save, surface]))
+      enter_editor(
+        model.with_page(Editing(editing)),
+        @cmd.batch([save, surface]),
+      )
     }
     ModeSelected(kind) => model.change_editor_mode(kind, emit, editor)
     FocusModeToggled | EscapePressed if msg is FocusModeToggled ||
@@ -1551,8 +1553,7 @@ fn reduce(
       }
       submit_replica({ ..model, page, }, fork, emit)
     }
-    DocumentSelected(key) =>
-      select_document(model.navigated().cancel_selection(), key, emit, editor)
+    DocumentSelected(key) => select_document(model, key, emit, editor)
     message => {
       let (page, command) = update_page(model.page, message, emit, editor)
       let model = model.with_page(page)
@@ -1594,7 +1595,7 @@ fn select_document(
     return (model.cancel_selection(), @cmd.none)
   }
   let (editing, command) = editing.activate(target, emit, editor)
-  (model.with_page(Editing(editing)), command)
+  enter_editor(model.with_page(Editing(editing)), command)
 }
 
 ///|
@@ -1623,23 +1624,8 @@ fn update(
   editor : @editor.MarkdownEditor,
   fresh~ : (@source_repository.SavedDocuments) -> @source_repository.CreateResult = @source_repository.create,
 ) -> (Model, @rabbita.Cmd) {
-  update_after_browse(model, msg, browse(model, msg), emit, editor, fresh)
-}
-
-///|
-/// The rest of an update once `browse` has said what the screen does with
-/// `msg`. A forwarded message goes on to `reduce` without passing `browse`
-/// again, as does the choice `settle_screen` forwards for a startup URL;
-/// passing `browse` would take it for a new choice made on the index.
-fn update_after_browse(
-  previous : Model,
-  msg : Msg,
-  browsed : Browse,
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-  fresh : (@source_repository.SavedDocuments) -> @source_repository.CreateResult,
-) -> (Model, @rabbita.Cmd) {
-  let (model, command) = match browsed {
+  let previous = model
+  let (model, command) = match browse(model, msg, emit) {
     Handled(model, command) => (model, command)
     Forward(model, msg) => reduce(model, msg, emit, editor, fresh)
   }
@@ -1651,6 +1637,7 @@ fn update_after_browse(
     }
     _ => (model, command)
   }
+  let (model, route) = settle_route(model, emit, editor)
   let model = release_anchor_on_text_change(previous, model)
   let (model, command) = activate_open(model, command, emit, editor)
   let (model, sign_in_command) = update_sign_in(
@@ -1663,14 +1650,20 @@ fn update_after_browse(
     Some(message) => notify(emit, message)
     None => @cmd.none
   }
-  let (model, screen_command) = match settle_screen(model) {
-    Handled(model, command) => (model, command)
-    Forward(model, msg) =>
-      update_after_browse(model, msg, Forward(model, msg), emit, editor, fresh)
+  let (model, screen_command) = settle_screen(model)
+  let focus = match (model.screen, model.page) {
+    (Browsing(_), _) => @cmd.none
+    (_, Editing(editing)) if previous.screen is Browsing(_) ||
+      !(previous.page is Editing(before) &&
+      before.activation.generation == editing.activation.generation) =>
+      focus_editor_after_render(editing.mode)
+    _ => @cmd.none
   }
   (
     model,
-    @cmd.batch([command, sign_in_command, deletion_notification, screen_command]),
+    @cmd.batch([
+      command, route, sign_in_command, deletion_notification, screen_command, focus,
+    ]),
   )
 }
 

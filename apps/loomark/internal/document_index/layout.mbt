@@ -27,9 +27,19 @@ pub(all) struct Seed[K] {
   changed_at : Double
   status : @recent_documents.RowStatus
   deletion : @recent_documents.DeletionAvailability
-  /// The document was chosen and is still loading.
-  loading : Bool
+  opening : OpeningStatus
 }
+
+///|
+#derive(Eq)
+pub(all) enum OpeningStatus {
+  Idle
+  Loading
+  Retryable
+}
+
+///|
+pub extend OpeningStatus with Eq::{equal, not_equal}
 
 ///|
 pub extend Seed with Eq::{equal, not_equal}
@@ -58,12 +68,13 @@ priv enum Actions {
 
 ///|
 fn[K] notice_of(seed : Seed[K]) -> Notice {
-  match (seed.deletion, seed.loading, seed.status) {
+  match (seed.deletion, seed.opening, seed.status) {
     (Pending, _, _) => Progress("Deleting")
     (Failed(_), _, _) => Problem("Delete failed")
-    (Available(_) | Blocked, true, _) => Progress("Loading document")
-    (Available(_) | Blocked, false, Unsaved) => NotSaved
-    (Available(_) | Blocked, false, Saved) => Quiet
+    (Available(_) | Blocked, Loading, _) => Progress("Loading document")
+    (Available(_) | Blocked, Retryable, _) => Problem("Retry opening")
+    (Available(_) | Blocked, Idle, Unsaved) => NotSaved
+    (Available(_) | Blocked, Idle, Saved) => Quiet
   }
 }
 
