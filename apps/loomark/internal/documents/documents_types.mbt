@@ -342,20 +342,20 @@ pub(all) enum RemoteState {
 
 ///|
 pub(all) enum RemoteAcceptance {
-  Opened(Model, @source_repository.Document, @source_repository.ReplicaWrite)
+  Opened(Model, ActivationTarget, @source_repository.ReplicaWrite)
   Removed(Model, @source_repository.ReplicaWrite)
 }
 
 ///|
-pub struct OpenedDocument {
-  priv documents : Model
-  priv key : Key
-  priv document : @source_repository.Document
+pub struct ActivationTarget {
+  key : Key
+  document : @source_repository.Document
+  resume_hint : @source_repository.EditingDocumentHint?
 }
 
 ///|
 pub(all) enum RemoteOpen {
-  Opened(OpenedDocument)
+  Opened(Model, ActivationTarget)
   Superseded
 }
 

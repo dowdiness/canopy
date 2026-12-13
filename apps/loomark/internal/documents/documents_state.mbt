@@ -361,7 +361,7 @@ pub fn Model::open_replica(
       }
     }
   }
-  Opened({ documents, key, document, })
+  Opened(documents, { key, document, resume_hint: None, })
 }
 
 ///|

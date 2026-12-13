@@ -76,6 +76,12 @@ pub(all) enum Action {
   DeleteSource(DeleteOperation)
 }
 
+pub struct ActivationTarget {
+  key : Key
+  document : @source_repository.Document
+  resume_hint : @source_repository.EditingDocumentHint?
+}
+
 pub enum Delete {
   Accepted(Transition)
   AlreadyPending
@@ -161,15 +167,16 @@ pub fn Model::catalog_exclusions(Self, @source_repository.AccountId) -> Array[@s
 pub fn Model::create(Self, @source_repository.DocumentId, @source_repository.ChangeTime) -> Transition raise CreateError
 pub fn Model::delete(Self, Key) -> Delete raise DeleteError
 pub fn Model::delete_status(Self, Key) -> DeleteStatus?
+pub fn Model::discard_untouched(Self, Key) -> Self
 pub fn Model::document(Self, Key) -> @source_repository.Document?
 pub fn Model::edit(Self, Key, String, @source_repository.ChangeTime) -> Edit raise EditError
 pub fn Model::equal(Self, Self) -> Bool
-pub fn Model::fallback_document(Self, Key) -> Key?
 pub fn Model::hide_accounts(Self) -> Self
 pub fn Model::is_composing(Self, Key) -> Bool
 pub fn Model::is_ephemeral_new(Self, Key) -> Bool
 pub fn Model::is_listed(Self, Key, in_catalog~ : Bool) -> Bool
 pub fn Model::local_durability(Self, @replica_persistence.State) -> LocalDurability
+pub fn Model::next_document(Self, Key) -> ActivationTarget?
 pub fn Model::not_equal(Self, Self) -> Bool
 pub fn Model::open_replica(Self, @source_repository.DocumentReplica) -> RemoteOpen
 pub fn Model::pending_edits(Self) -> Array[(Key, Int32)]
@@ -177,9 +184,9 @@ pub fn Model::project_account(Self, @source_repository.AccountId) -> Self
 pub fn Model::recent(Self) -> Array[ListedDocument]
 pub fn Model::remote_state(Self, @source_repository.DocumentReplica, @source_repository.RemoteHead?) -> RemoteState
 pub fn Model::replica_owner(Self, Key) -> (@source_repository.AccountId, @source_repository.DocumentId)?
-pub fn Model::resume_hint(Self, Key) -> @source_repository.EditingDocumentHint?
 pub fn Model::save_changes(Self) -> Transition raise DeleteError
 pub fn Model::save_status(Self, Key) -> SaveStatus?
+pub fn Model::selectable_document(Self, Key) -> ActivationTarget?
 pub fn Model::settled_text(Self, Key) -> String?
 pub fn Model::snapshot(Self) -> @source_repository.SavedDocuments
 pub fn Model::start_sync(Self, StartSync) -> (Self, Array[Action]) raise ActionError
@@ -209,20 +216,13 @@ pub(all) enum Msg {
 }
 pub fn Msg::from_replica_completion(@source_repository.ReplicaWrite, @replica_persistence.Completion, Key?) -> Self?
 
-pub struct OpenedDocument {
-  // private fields
-}
-pub fn OpenedDocument::document(Self) -> @source_repository.Document
-pub fn OpenedDocument::documents(Self) -> Model
-pub fn OpenedDocument::key(Self) -> Key
-
 pub(all) enum RemoteAcceptance {
-  Opened(Model, @source_repository.Document, @source_repository.ReplicaWrite)
+  Opened(Model, ActivationTarget, @source_repository.ReplicaWrite)
   Removed(Model, @source_repository.ReplicaWrite)
 }
 
 pub(all) enum RemoteOpen {
-  Opened(OpenedDocument)
+  Opened(Model, ActivationTarget)
   Superseded
 }
 

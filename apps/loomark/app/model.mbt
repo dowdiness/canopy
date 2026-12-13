@@ -132,13 +132,6 @@ priv struct Activation {
 }
 
 ///|
-priv struct ActivationTarget {
-  key : @documents.Key
-  document : @source_repository.Document
-  resume_hint : @source_repository.EditingDocumentHint?
-}
-
-///|
 #derive(Eq)
 priv struct EditingDocument {
   activation : Activation

@@ -197,13 +197,14 @@ test "accepting a remote update replaces only the parsed replica revision" {
   )
   guard remote is UpdateAvailable(action) else { fail("available update") }
   guard documents.accept_remote(replica, Some(head), action)
-    is RemoteAcceptance::Opened(documents, document, write) else {
+    is RemoteAcceptance::Opened(documents, target, write) else {
     fail("accepted update")
   }
   let key = Key::replica(replica.account(), replica.document_id())
-  assert_eq(document.text(), "remote")
+  assert_eq(target.key, key)
+  assert_eq(target.document.text(), "remote")
   assert_eq(documents.text(key), Some("remote"))
-  assert_eq(write.replica().document(), Some(document))
+  assert_eq(write.replica().document(), Some(target.document))
 }
 
 ///|

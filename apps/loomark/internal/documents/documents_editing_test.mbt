@@ -135,6 +135,49 @@ test "first edit to New establishes a public Recent entry" {
 }
 
 ///|
+test "an edited New remains a fallback before saving and after a failed save" {
+  let excluded = editing_fixture_key("a0000000-0000-4000-8000-000000000011")
+  let id = editing_fixture_id("a0000000-0000-4000-8000-000000000013")
+  let key = @documents.Key::source(id)
+  let created = editing_fixture_model().create(id, test_change_time(1.0)).model
+  assert_eq(
+    created.next_document(excluded).map(target => target.key),
+    Some(editing_fixture_key("a0000000-0000-4000-8000-000000000012")),
+  )
+  guard created.edit(key, "draft", test_change_time(2.0)) is Changed(edited) else {
+    fail("expected first edit")
+  }
+  let retained = edited.model.discard_untouched(key)
+  assert_eq(retained.next_document(excluded).unwrap().key, key)
+  let saving = editing_applied(retained.update(VisibilityFlushAll))
+  guard saving.effects is [PersistSource(operation)] else { fail("save") }
+  let failed = editing_applied(
+    saving.model.update(SaveFailed(operation, WriteFailed)),
+  )
+  let retained = failed.model.discard_untouched(key)
+  let target = retained.next_document(excluded).unwrap()
+  assert_eq(target.key, key)
+  assert_eq(target.document.text(), "draft")
+  assert_eq(retained.text(key), Some("draft"))
+  assert_true(retained.save_status(key) is Some(SaveFailed(WriteFailed)))
+}
+
+///|
+test "repeated New releases only the previous untouched document" {
+  let first = editing_fixture_id("a0000000-0000-4000-8000-000000000013")
+  let second = editing_fixture_id("a0000000-0000-4000-8000-000000000014")
+  let initial = editing_fixture_model()
+  let created = initial.create(first, test_change_time(1.0)).model
+  let next = created.create(second, test_change_time(2.0)).model
+  let switched = next.discard_untouched(@documents.Key::source(first))
+  assert_eq(switched.text(@documents.Key::source(first)), None)
+  assert_eq(switched.text(@documents.Key::source(second)), Some(""))
+  assert_true(
+    switched.discard_untouched(@documents.Key::source(second)) == initial,
+  )
+}
+
+///|
 test "empty Import is immediately visible and requests persistence" {
   let id = editing_fixture_id("a0000000-0000-4000-8000-000000000014")
   let key = @documents.Key::source(id)
@@ -153,6 +196,7 @@ test "empty Import is immediately visible and requests persistence" {
   assert_true(created.model.save_status(key) is Some(Unsaved))
   assert_eq(editing_recent_text(created.model, key), Some(""))
   assert_eq(created.model.snapshot().find(id), None)
+  assert_true(created.model.discard_untouched(key) == created.model)
 }
 
 ///|
@@ -168,7 +212,9 @@ test "saved activation remains resumable while an ephemeral New does not" {
     documents.document(original_key).map(document => document.text()),
     Some("one!"),
   )
-  assert_true(documents.resume_hint(original_key) is Some(_))
+  assert_true(
+    documents.selectable_document(original_key).unwrap().resume_hint is Some(_),
+  )
   assert_eq(
     documents.snapshot().find(original_id).map(document => document.text()),
     Some("one"),
@@ -181,7 +227,9 @@ test "saved activation remains resumable while an ephemeral New does not" {
     documents.document(new_key).map(document => document.text()),
     Some(""),
   )
-  assert_true(documents.resume_hint(new_key) is None)
+  assert_true(
+    documents.selectable_document(new_key).unwrap().resume_hint is None,
+  )
 }
 
 ///|
@@ -272,7 +320,16 @@ test "the fallback document is the first one in the Document index" {
     ]).unwrap(),
   )
   assert_eq(
-    model.fallback_document(editing_fixture_key(a)),
+    model.next_document(editing_fixture_key(a)).map(target => target.key),
     Some(editing_fixture_key(c)),
+  )
+  guard model.delete(editing_fixture_key(c)) is Accepted(deleting) else {
+    fail("expected pending deletion")
+  }
+  assert_eq(
+    deleting.model
+    .next_document(editing_fixture_key(a))
+    .map(target => target.key),
+    Some(editing_fixture_key(b)),
   )
 }

@@ -4,34 +4,22 @@ pub fn Model::document(self : Self, key : Key) -> @source_repository.Document? {
 }
 
 ///|
-pub fn OpenedDocument::documents(self : Self) -> Model {
-  self.documents
-}
-
-///|
-pub fn OpenedDocument::key(self : Self) -> Key {
-  self.key
-}
-
-///|
-pub fn OpenedDocument::document(self : Self) -> @source_repository.Document {
-  self.document
-}
-
-///|
-pub fn Model::resume_hint(
-  self : Self,
-  key : Key,
-) -> @source_repository.EditingDocumentHint? {
-  match find_record(self.records, key) {
-    Some(record) =>
-      match record.persistence {
-        Source(_, _) | StartingSync(_, _, _) =>
-          self.saved.editing_document_hint(record.document.id())
-        Replica(_, _, _) | Forking(_, _) => None
-      }
-    None => None
+fn Model::activation_target(self : Self, record : Record) -> ActivationTarget {
+  let resume_hint = match record.persistence {
+    Source(_, _) | StartingSync(_, _, _) =>
+      self.saved.editing_document_hint(record.document.id())
+    Replica(_, _, _) | Forking(_, _) => None
   }
+  { key: record.key(), document: record.document, resume_hint, }
+}
+
+///|
+pub fn Model::selectable_document(self : Self, key : Key) -> ActivationTarget? {
+  guard find_record(self.records, key) is Some(record) &&
+    record.delete_status() != DeletePending else {
+    return None
+  }
+  Some(self.activation_target(record))
 }
 
 ///|
@@ -149,7 +137,7 @@ pub fn Model::accept_remote(
         edit: Idle,
         lead_source: Available(document.text()),
       })
-      Opened({ ..self, records, }, document, write)
+      Opened({ ..self, records, }, { key, document, resume_hint: None, }, write)
     }
     Deleted(_) =>
       Removed(
@@ -172,18 +160,17 @@ pub fn StartSync::document_id(self : Self) -> @source_repository.DocumentId {
 
 ///|
 /// The first listed document in the Document index other than `excluding`.
-pub fn Model::fallback_document(self : Self, excluding : Key) -> Key? {
+pub fn Model::next_document(self : Self, excluding : Key) -> ActivationTarget? {
   let candidates = self.records
     .iter()
     .filter(record => {
       record.key() != excluding &&
-      self.record_is_visible(record) &&
       record.delete_status() != DeletePending &&
-      !(record.persistence is Source(EphemeralNew, _))
+      self.listed_source(record) is Some(_)
     })
   @source_repository.first_in_index(candidates, record => {
     record.document.index_key()
-  }).map(record => record.key())
+  }).map(record => self.activation_target(record))
 }
 
 ///|
@@ -201,6 +188,17 @@ pub fn Model::is_ephemeral_new(self : Self, key : Key) -> Bool {
   find_record(self.records, key)
   .map(record => record.persistence is Source(EphemeralNew, _))
   .unwrap_or(false)
+}
+
+///|
+/// Release the previous editor's untouched New after a successful switch.
+pub fn Model::discard_untouched(self : Self, key : Key) -> Self {
+  guard find_record(self.records, key) is Some(record) &&
+    record.lead_source is Unlisted &&
+    record.persistence is Source(EphemeralNew, _) else {
+    return self
+  }
+  { ..self, records: remove_record(self.records, key), }
 }
 
 ///|

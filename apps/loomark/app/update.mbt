@@ -135,22 +135,9 @@ fn selectable(status : @documents.DeleteStatus) -> Bool {
 fn EditingDocument::selectable_activation(
   self : Self,
   key : @documents.Key,
-) -> ActivationTarget? {
+) -> @documents.ActivationTarget? {
   guard self.can_activate() && key != self.activation.key else { return None }
-  guard self.documents.delete_status(key) is Some(status) && selectable(status) else {
-    return None
-  }
-  activation_target(self.documents, key)
-}
-
-///|
-fn activation_target(
-  documents : @documents.Model,
-  key : @documents.Key,
-) -> ActivationTarget? {
-  documents
-  .document(key)
-  .map(document => { key, document, resume_hint: documents.resume_hint(key), })
+  self.documents.selectable_document(key)
 }
 
 ///|
@@ -173,7 +160,7 @@ fn activate_surface(
 ///|
 fn EditingDocument::activate(
   self : Self,
-  target : ActivationTarget,
+  target : @documents.ActivationTarget,
   emit : @rabbita.Emit[Msg],
   editor : @editor.MarkdownEditor,
 ) -> (EditingDocument, @rabbita.Cmd) {
@@ -193,8 +180,16 @@ fn EditingDocument::activate(
     Some(hint) => hint.remember()
     None => @cmd.none
   }
+  let documents = self.documents.discard_untouched(self.activation.key)
   (
-    { ..self, activation, preview, menu_open: false, reading_anchor: None, },
+    {
+      ..self,
+      documents,
+      activation,
+      preview,
+      menu_open: false,
+      reading_anchor: None,
+    },
     @cmd.batch([surface, remember]),
   )
 }
@@ -217,23 +212,16 @@ fn activate_open(
     command,
     effect.map_or(@cmd.none, value => run_replication_effect(saved, value, emit)),
   ])
-  guard opened is Some(opened) else {
+  guard opened is Some(opened) &&
+    editing.documents.open_replica(opened.replica())
+    is Opened(documents, target) else {
     return ({ ..model, replication, }, command)
   }
-  let replica = opened.replica()
-  let opened = match editing.documents.open_replica(replica) {
-    @documents.RemoteOpen::Opened(opened) => opened
-    Superseded => return ({ ..model, replication, }, command)
-  }
-  let documents = opened.documents()
-  let target : ActivationTarget = {
-    key: opened.key(),
-    document: opened.document(),
-    resume_hint: None,
-  }
-  let (editing, activation_command) = editing.activate(target, emit, editor)
+  let (editing, activation_command) = { ..editing, documents, }.activate(
+    target, emit, editor,
+  )
   (
-    { ..model, page: Editing({ ..editing, documents, }), replication, },
+    { ..model, page: Editing(editing), replication, },
     @cmd.batch([command, activation_command]),
   )
 }
@@ -573,7 +561,7 @@ fn update_page(
             )
         }
         let editing = { ..editing, documents, }
-        match activation_target(editing.documents, key) {
+        match editing.documents.selectable_document(key) {
           None => (Editing({ ..editing, creation: None, }), @cmd.none)
           Some(target) => {
             let ready = { ..editing, creation: None, }
@@ -771,7 +759,9 @@ fn update_page(
         (Editing(next), @cmd.none)
       } else {
         match
-          activation_target(next.documents, @documents.Key::source(document_id)) {
+          next.documents.selectable_document(
+            @documents.Key::source(document_id),
+          ) {
           None =>
             (
               Editing(editing),
@@ -861,8 +851,7 @@ fn update_page(
           actions.push(action)
         }
         match
-          activation_target(
-            editing.documents,
+          editing.documents.selectable_document(
             @documents.Key::source(document_id),
           ) {
           None => (Editing(editing), @cmd.none)
@@ -1613,12 +1602,7 @@ fn reduce(
       }
       guard accepted is Some(accepted) else { return (model, @cmd.none) }
       match accepted {
-        @documents.RemoteAcceptance::Opened(documents, document, write) => {
-          let target : ActivationTarget = {
-            key: editing.activation.key,
-            document,
-            resume_hint: None,
-          }
+        @documents.RemoteAcceptance::Opened(documents, target, write) => {
           let (editing, activate) = { ..editing, documents, }.activate(
             target, emit, editor,
           )
@@ -2077,15 +2061,11 @@ fn reconcile_active(
   if editing.documents.text(active_id) is Some(_) {
     (Editing(editing), prior)
   } else {
-    match editing.documents.fallback_document(active_id) {
-      Some(document_id) =>
-        match activation_target(editing.documents, document_id) {
-          None => (Editing(editing), prior)
-          Some(target) => {
-            let (editing, command) = editing.activate(target, emit, editor)
-            (Editing(editing), @cmd.batch([prior, command]))
-          }
-        }
+    match editing.documents.next_document(active_id) {
+      Some(target) => {
+        let (editing, command) = editing.activate(target, emit, editor)
+        (Editing(editing), @cmd.batch([prior, command]))
+      }
       None => {
         let request_id = editing.next_creation_request_id
         let opening : OpeningNewContext = {
