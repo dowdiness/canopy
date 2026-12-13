@@ -35,6 +35,8 @@ import {
 
 import {
   "moonbitlang/core/debug",
+  "moonbit-community/rabbita/testing",
+  "moonbitlang/async",
 } for "wbtest"
 
 supported_targets = "js"

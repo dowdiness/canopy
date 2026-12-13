@@ -37,6 +37,126 @@ fn lose_session(model : Model) -> Model raise {
 }
 
 ///|
+extern "js" fn capture_retry_requests(record : (String) -> Unit) -> () -> Unit =
+  #| record => {
+  #|   const original = globalThis.fetch;
+  #|   globalThis.fetch = async (url, options = {}) => {
+  #|     const account = new Headers(options.headers).get("X-Loomark-Account");
+  #|     record(`${options.method ?? "GET"} ${url} ${account}`);
+  #|     return new Response(null, { status: 503 });
+  #|   };
+  #|   return () => { globalThis.fetch = original; };
+  #| }
+
+///|
+async test "a late first save and its duplicate preserve another remote document's selection" {
+  let account = sync_test_account("account")
+  let a = document_id("remote-a")
+  let b = document_id("remote-b")
+  let key_a = @documents.Key::replica(account, a)
+  let key_b = @documents.Key::replica(account, b)
+  fn body(
+    text : String,
+    at : Double,
+  ) -> @source_repository.RemoteDocument raise {
+    Present(
+      @source_repository.SavedRevision::parse(1),
+      @source_repository.Content(text, test_change_time(at)),
+    )
+  }
+  let body_a = body("first", 0)
+  let body_b = body("second", 1)
+  let entry_a = body_a.entry(a).unwrap()
+  let entry_b = body_b.entry(b).unwrap()
+  let editing = {
+    ..test_editing(),
+    documents: @documents.Model(test_snapshot()).project_account(account),
+  }
+  let initial = test_model(Editing(editing), discovered_sync(account, entry_a))
+  let index = return_to_index(initial, editing)
+  let (opening, read_a) = select_remote(index, key_a, entry_a)
+  let (held, write_a) = receive_open(opening, read_a, body_a)
+  let receipt = Msg::Sync(ReplicaWriteCompleted(write_a.unwrap(), Ok(())))
+  let (pending, read_b) = select_remote(
+    discover_entry(held, account, entry_b),
+    key_b,
+    entry_b,
+  )
+  let (saving, write_b) = receive_open(pending, read_b, body_b)
+  let done = store_sync_attempt(saving, write_b.unwrap()).0
+  let failed = test_root_update(
+      pending,
+      Sync(OpenCompleted(read_b, Unavailable)),
+    ).0
+  guard selection_activity(failed) is Retryable(retry) else {
+    fail("missing B retry")
+  }
+  let (retried, cmd) = test_root_update(failed, RetrySelection(retry))
+  let requests = []
+  {
+    let restore = capture_retry_requests(request => requests.push(request))
+    defer restore()
+    @testing.run_cmd(cmd)
+  }
+  assert_eq(requests, ["GET /api/documents/\{b.value()} \{account.value()}"])
+  assert_true(done.screen == Writing(AtDocument(key_b)))
+  assert_true(selection_activity(done) is Idle)
+  for start in [pending, saving, retried] {
+    assert_true(selection_activity(start) is Working)
+  }
+  fn check(phase : String, start : Model) -> Unit raise {
+    let activity = selection_activity(start)
+    if !(activity is Idle) {
+      assert_true(
+        start.sync().selection() is Some(s) && s.document_id == b,
+        msg=phase,
+      )
+      assert_true(
+        start.screen is Browsing({ position: OpeningLink(k), .. }) && k == key_b,
+        msg=phase,
+      )
+    }
+    guard start.page is Editing(before) else { fail(phase) }
+    let snapshot = before.documents.snapshot()
+    let (after, first) = test_root_update(start, receipt)
+    let (again, duplicate) = test_root_update(after, receipt)
+    assert_eq(snapshot.replica(account, a), None, msg=phase)
+    assert_eq(again.replication, after.replication, msg=phase)
+    assert_eq(
+      again.page.saved_documents(),
+      after.page.saved_documents(),
+      msg=phase,
+    )
+    for (model, command) in [(after, first), (again, duplicate)] {
+      assert_true(model.screen == start.screen, msg=phase)
+      assert_false(@debug.to_string(command).contains("Nav"), msg=phase)
+      guard model.page is Editing(page) else { fail(phase) }
+      let saved = page.documents.snapshot()
+      assert_true(saved.replica(account, a) is Some(_), msg=phase)
+      assert_eq(
+        saved.replica(account, b),
+        snapshot.replica(account, b),
+        msg=phase,
+      )
+      assert_eq(page.activation.key, before.activation.key, msg=phase)
+      assert_eq(model.sync().selection(), start.sync().selection(), msg=phase)
+      assert_eq(selection_activity(model), activity, msg=phase)
+      let rows = listed_documents(model, page)
+      for key in [key_a, key_b] {
+        assert_true(is_listed(model, page, key), msg=phase)
+        let hits = rows.filter(row => row.1.docid() == key)
+        assert_eq(hits.length(), 1, msg=phase)
+      }
+    }
+  }
+  check("fetch", pending)
+  check("store", saving)
+  check("failure", failed)
+  check("retry", retried)
+  check("active", done)
+}
+
+///|
 test "return to in-flight text persists the latest change time and releases sign-in" {
   let account = @source_repository.AccountId::parse("account")
   let key = @documents.Key::replica(account, document_id("one"))
