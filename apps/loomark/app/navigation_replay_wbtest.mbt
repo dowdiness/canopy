@@ -1,4 +1,5 @@
 ///|
+#derive(Debug)
 priv enum NavigationEvent {
   Start
   OnlyB
@@ -58,6 +59,7 @@ fn replay_navigation(
   trace : Array[
     (NavigationEvent, NavigationCommand, NavigationView, NavigationUrl),
   ],
+  report~ : Bool = false,
 ) -> Unit raise {
   let account = sync_test_account("account")
   let id = document_id("remote")
@@ -95,7 +97,8 @@ fn replay_navigation(
   fn url(href : String) -> @url.Url raise {
     @url.parse("https://loomark.test/" + href)
   }
-  for (event, expected, view, dest) in trace {
+  let checked = trace.map(row => {
+    let (event, expected, view, dest) = row
     if event is New || event is RetryCreation {
       drafts += 1
     }
@@ -112,7 +115,9 @@ fn replay_navigation(
     }
     let saved = model.page.saved_documents().unwrap()
     let mut commands = ""
+    let mut sent = false
     fn send(msg : Msg) -> Unit {
+      sent = true
       let fresh = if event is DeleteNoId { None } else { Some(draft) }
       let (next, cmd) = test_root_update(model, msg, id=fresh)
       commands += @debug.to_string(cmd)
@@ -149,7 +154,7 @@ fn replay_navigation(
             DiscoveryCompleted(account, discovery.unwrap(), Discovered([entry])),
           ),
         )
-        assert_true(commands.contains("DocumentGet"))
+        assert_eq(commands.split("DocumentGet").count() - 1, 1, msg=commands)
       }
       Recheck | OtherAccount => {
         let old = attempt.unwrap()
@@ -312,6 +317,7 @@ fn replay_navigation(
       }
       send(UrlChanged(url(href)))
     }
+    assert_eq(!sent, event is (Start | OnlyB))
     let nav_count = if nav is Some(_) { 1 } else { 0 }
     assert_eq(commands.split("Nav").count() - 1, nav_count, msg=commands)
     match view {
@@ -342,5 +348,11 @@ fn replay_navigation(
         assert_true(model.page is Editing(page) && page.activation.key == key)
       }
     }
+    event
+  })
+  if report {
+    println(
+      "edge navigation " + checked.map(e => @debug.to_string(e)).join(" "),
+    )
   }
 }

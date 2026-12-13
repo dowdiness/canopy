@@ -39,6 +39,7 @@ fn replay_opening(
   trace : Array[
     (OpeningEvent, OpeningEditor, Double, Double, Int32, Bool, OpeningEffect),
   ],
+  report~ : Bool = false,
 ) -> Unit raise {
   let account = sync_test_account("account")
   let id = document_id("remote")
@@ -69,7 +70,8 @@ fn replay_opening(
   let mut read = None
   let mut previous = None
   let mut offered = None
-  for i, (event, editor, baseline, retained, rows, retryable, expected) in trace {
+  let checked = trace.mapi((i, row) => {
+    let (event, editor, baseline, retained, rows, retryable, expected) = row
     let saved = model.page.saved_documents().unwrap()
     let mut effect : @replication.Effect? = None
     let msg : Msg? = match event {
@@ -144,20 +146,20 @@ fn replay_opening(
       None => ()
       _ => fail("unexpected network action")
     }
+    assert_eq(msg is None, event is Start)
     if msg is Some(message) {
       let (next, cmd) = test_root_update(model, message)
       let commands = @debug.to_string(cmd)
       assert_eq(
-        (i, event, commands.contains("DocumentGet")),
-        (i, event, expected is Get),
+        (i, event, commands.split("DocumentGet").count() - 1),
+        (i, event, if expected is Get { 1 } else { 0 }),
       )
-      // Switching to B may write a local resume hint in the same store.
-      if event != ChooseB {
-        assert_eq(
-          (i, event, commands.contains("IndexedDBApply")),
-          (i, event, expected is Store),
-        )
-      }
+      // Only switching editors writes the local resume hint.
+      let remember = event == ChooseB && !(trace[i - 1].1 is B)
+      assert_eq(
+        (i, event, commands.split("IndexedDBApply").count() - 1),
+        (i, event, if expected is Store || remember { 1 } else { 0 }),
+      )
       if event is (StaleRetry | LateFailure) {
         assert_eq(next.replication, model.replication)
       }
@@ -204,5 +206,9 @@ fn replay_opening(
         Some(if baseline == 1 { "first" } else { "second" }),
       )
     }
+    event
+  })
+  if report {
+    println("edge opening " + checked.map(e => @debug.to_string(e)).join(" "))
   }
 }
