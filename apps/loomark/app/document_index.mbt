@@ -90,23 +90,16 @@ fn index_seeds(
 }
 
 ///|
-/// Whether the Document index lists the document of `key`, as one a URL names
-/// may have been deleted since.
 fn is_listed(
   model : Model,
   editing : EditingDocument,
   key : @documents.Key,
 ) -> Bool {
-  if editing.documents.settled_text(key) is Some(_) {
-    return true
-  }
-  guard key is @documents.Key::Replica(account, id) &&
-    model.sync().session() is @sync.Session::Current(current, _) &&
+  let in_catalog = key is Replica(account, id) &&
+    model.sync().session() is Current(current, _) &&
     current == account &&
-    editing.documents.snapshot().replica(account, id) is None else {
-    return false
-  }
-  model.sync().remote_entry(id) is Some(Present(_, _, _, _))
+    model.sync().remote_entry(id) is Some(Present(_, _, _, _))
+  editing.documents.is_listed(key, in_catalog~)
 }
 
 ///|

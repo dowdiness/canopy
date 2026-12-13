@@ -192,6 +192,24 @@ test "account resume retries accepted remote deletion without an editor record" 
     .unwrap()
     .is_deleted(),
   )
+  // A stale catalog must not turn a durable tombstone into a preview.
+  guard done.page is Editing(editing) else { fail("editing") }
+  let stale = test_model(
+    done.page,
+    discovered_sync(
+      account,
+      Present(
+        id,
+        @source_repository.SavedRevision::parse(1),
+        "old",
+        test_change_time(0),
+      ),
+    ),
+  )
+  assert_false(is_listed(stale, editing, key))
+  assert_false(
+    listed_documents(stale, editing).iter().any(row => row.1.docid() == key),
+  )
 }
 
 ///|

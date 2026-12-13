@@ -198,7 +198,7 @@ test "local and remote documents share one Change time order" {
         remote("newest remote", 40.0),
         remote("known", 50.0),
       ],
-      replicas: snapshot.replicas_for(account),
+      excluded: @documents.Model(snapshot).catalog_exclusions(account),
       can_activate: true,
     }),
   )

@@ -157,6 +157,7 @@ pub struct Model {
 pub fn Model::Model(@source_repository.SavedDocuments) -> Self
 pub fn Model::accept_remote(Self, @source_repository.DocumentReplica, @source_repository.RemoteHead?, AcceptRemote) -> RemoteAcceptance raise ActionError
 pub fn Model::begin_fork(Self, @source_repository.ReplicaWrite) -> Self raise ActionError
+pub fn Model::catalog_exclusions(Self, @source_repository.AccountId) -> Array[@source_repository.DocumentId]
 pub fn Model::create(Self, @source_repository.DocumentId, @source_repository.ChangeTime) -> Transition raise CreateError
 pub fn Model::delete(Self, Key) -> Delete raise DeleteError
 pub fn Model::delete_status(Self, Key) -> DeleteStatus?
@@ -167,6 +168,7 @@ pub fn Model::fallback_document(Self, Key) -> Key?
 pub fn Model::hide_accounts(Self) -> Self
 pub fn Model::is_composing(Self, Key) -> Bool
 pub fn Model::is_ephemeral_new(Self, Key) -> Bool
+pub fn Model::is_listed(Self, Key, in_catalog~ : Bool) -> Bool
 pub fn Model::local_durability(Self, @replica_persistence.State) -> LocalDurability
 pub fn Model::not_equal(Self, Self) -> Bool
 pub fn Model::open_replica(Self, @source_repository.DocumentReplica) -> RemoteOpen

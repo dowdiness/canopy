@@ -274,6 +274,53 @@ pub fn Model::settled_text(self : Self, key : Key) -> String? {
 }
 
 ///|
+fn Model::excludes_preview(
+  self : Self,
+  replica : @source_repository.DocumentReplica,
+) -> Bool {
+  self.visible_account != Some(replica.account()) || replica.document() is None
+}
+
+///|
+/// Resolve a single URL without building the entire catalog projection.
+pub fn Model::is_listed(self : Self, key : Key, in_catalog~ : Bool) -> Bool {
+  if find_record(self.records, key) is Some(record) {
+    return self.listed_source(record) is Some(_)
+  }
+  guard in_catalog && key is Replica(account, id) else { return false }
+  match self.saved.replica(account, id) {
+    Some(replica) => !self.excludes_preview(replica)
+    None => true
+  }
+}
+
+///|
+/// Catalog previews bridge the gap between a first durable write and opening
+/// its working copy. Never replace an existing record (even a hidden one)
+/// with a preview, or resurrect a deleted replica from an older catalog.
+pub fn Model::catalog_exclusions(
+  self : Self,
+  account : @source_repository.AccountId,
+) -> Array[@source_repository.DocumentId] {
+  let excluded = []
+  let replicas = self.saved.replicas_for(account)
+  if replicas.is_empty() {
+    return excluded
+  }
+  replicas.each((id, replica) => {
+    if self.excludes_preview(replica) {
+      excluded.push(id)
+    }
+  })
+  for record in self.records {
+    if record.persistence is Replica(owner, _, _) && owner == account {
+      excluded.push(record.document.id())
+    }
+  }
+  excluded
+}
+
+///|
 /// The documents listed in the Document index, in no particular order.
 pub fn Model::recent(self : Self) -> Array[ListedDocument] {
   self.records.filter_map(record => {

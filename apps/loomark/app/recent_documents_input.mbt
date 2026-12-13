@@ -3,10 +3,7 @@
 priv struct RemoteDocuments {
   account : @source_repository.AccountId
   entries : Array[@source_repository.RemoteEntry]
-  replicas : @sorted_map.SortedMap[
-    @source_repository.DocumentId,
-    @source_repository.DocumentReplica,
-  ]
+  excluded : Array[@source_repository.DocumentId]
   can_activate : Bool
 }
 
@@ -16,10 +13,14 @@ fn remote_documents(model : Model) -> RemoteDocuments? {
     model.sync().session() is Current(account, _) else {
     return None
   }
+  let entries = model.sync().catalog()
+  if entries.is_empty() {
+    return None
+  }
   Some({
     account,
-    entries: model.sync().catalog(),
-    replicas: editing.documents.snapshot().replicas_for(account),
+    entries,
+    excluded: editing.documents.catalog_exclusions(account),
     can_activate: editing.can_activate(),
   })
 }
@@ -31,12 +32,14 @@ fn remote_document_seeds(
   (@source_repository.IndexKey, @recent_documents.Seed[@documents.Key]),
 ] {
   guard remote is Some(remote) else { return [] }
+  // Build the hash index only after the reactive input has changed.
+  let excluded = Set(remote.excluded[:])
   remote.entries.filter_map(entry => {
     guard entry
       is @source_repository.RemoteEntry::Present(id, _, preview, changed_at) else {
       return None
     }
-    guard !remote.replicas.contains(id) else { return None }
+    guard !excluded.contains(id) else { return None }
     Some(
       (
         @source_repository.IndexKey(changed_at, id),
