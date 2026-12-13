@@ -244,10 +244,10 @@ priv struct CardSlot[K] {
 fn[K : Eq + Hash] card_slots(
   index : DocumentIndex[K],
 ) -> @vector.Vector[CardSlot[K]] {
-  let (placed, tab_stop) = match (index.grid, visible_cursor(index)) {
-    (Packed(layout), Some(_)) =>
-      (layout.cards.to_array(), Some(layout.cards.current.card.key))
-    (NotMeasured, _) | (_, None) => ([], None)
+  guard index.grid is Packed(layout) else { return @vector.Vector([]) }
+  let (placed, tab_stop) = match visible_cursor(index) {
+    Some(_) => (layout.cards.to_array(), Some(layout.cards.current.card.key))
+    None => ([], None)
   }
   let placed = @hashmap.HashMap(placed.map(card => (card.card.key, card)))
   let slots = index.cards

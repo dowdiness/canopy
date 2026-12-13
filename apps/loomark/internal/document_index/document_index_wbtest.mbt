@@ -163,6 +163,15 @@ test "focus moves to the card in a removed card's place, or the one before" {
 }
 
 ///|
+test "slots start with the first pack and survive a search with no matches" {
+  let initial = three_cards()
+  assert_eq(card_slots(initial).length(), 0)
+  let packed = measured(initial, 50)
+  assert_eq(card_slots(packed).length(), 3)
+  assert_eq(card_slots(step(packed, Searched("missing"))).length(), 3)
+}
+
+///|
 test "unchanged documents keep their parsed leads" {
   let index = three_cards()
   let relisted = index.listing([
