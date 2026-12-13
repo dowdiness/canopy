@@ -582,68 +582,6 @@ fn update_page(
       } else {
         (Editing(editing), @cmd.none)
       }
-    (Editing(editing), InputChanged(generation, input, changed_at)) =>
-      match editor.admit(input) {
-        None => (Editing(editing), @cmd.none)
-        Some(change) =>
-          update_page(
-            Editing(editing),
-            TextChanged(generation, change, changed_at),
-            emit,
-            editor,
-            actions,
-          )
-      }
-    (Editing(editing), TextChanged(generation, change, changed_at)) =>
-      if generation != editing.activation.generation {
-        (Editing(editing), @cmd.none)
-      } else if creation_in_progress(editing.creation) ||
-        editing.deletion_blocks_document_changes() {
-        (
-          Editing(editing),
-          editor.restore(
-            editing.documents.text(editing.activation.key).unwrap_or(""),
-          ),
-        )
-      } else {
-        let key = editing.activation.key
-        match change.apply(editing.documents.text(key).unwrap_or("")) {
-          None =>
-            (
-              Editing(editing),
-              editor.restore(editing.documents.text(key).unwrap_or("")),
-            )
-          Some(text) => {
-            let edit = editing.documents.edit(key, text, changed_at) catch {
-              error =>
-                return (
-                  Editing(editing),
-                  @cmd.batch([
-                    editor.restore(editing.documents.text(key).unwrap_or("")),
-                    notify(emit, document_edit_notice(error)),
-                  ]),
-                )
-            }
-            match edit {
-              Changed(transition) => {
-                for action in transition.effects {
-                  actions.push(action)
-                }
-                let editing = install_document_transition(editing, transition)
-                let (preview, preview_command) = editor.accepted(
-                  editing.preview,
-                  editing.activation.generation,
-                  text,
-                  change,
-                  emit.map(event => PreviewEvent(event)),
-                )
-                (Editing({ ..editing, preview, }), preview_command)
-              }
-              SameText => (Editing(editing), @cmd.none)
-            }
-          }
-        }
-      }
     (Editing(editing), CompositionStarted(generation)) =>
       if generation != editing.activation.generation ||
         creation_in_progress(editing.creation) ||
@@ -1443,6 +1381,38 @@ fn Msg::supersedes_remote_selection(self : Self) -> Bool {
 }
 
 ///|
+/// Keep the original range: equal resulting strings do not imply equal edits.
+priv enum InputDecision {
+  Ignore
+  Restore(String, String?)
+  Accepted(@documents.Transition, String, @text_change.TextChange)
+}
+
+///|
+fn EditingDocument::accept_input(
+  self : Self,
+  generation : Int32,
+  change : @text_change.TextChange,
+  changed_at : @source_repository.ChangeTime,
+) -> InputDecision {
+  guard generation == self.activation.generation else { return Ignore }
+  let key = self.activation.key
+  let before = self.documents.text(key).unwrap_or("")
+  guard !creation_in_progress(self.creation) &&
+    !self.deletion_blocks_document_changes() &&
+    change.apply(before) is Some(text) else {
+    return Restore(before, None)
+  }
+  let edit = self.documents.edit(key, text, changed_at) catch {
+    error => return Restore(before, Some(document_edit_notice(error)))
+  }
+  match edit {
+    SameText => Ignore
+    Changed(transition) => Accepted(transition, text, change)
+  }
+}
+
+///|
 fn reduce(
   model : Model,
   msg : Msg,
@@ -1450,7 +1420,47 @@ fn reduce(
   editor : @editor.MarkdownEditor,
 ) -> (Model, @rabbita.Cmd) {
   let model = interrupt_sign_in(model, msg)
+  let msg = match msg {
+    InputChanged(generation, input, time) =>
+      match editor.admit(input) {
+        None => return (model, @cmd.none)
+        Some(change) => TextChanged(generation, change, time)
+      }
+    _ => msg
+  }
   match msg {
+    TextChanged(generation, change, time) if model.page is Editing(editing) =>
+      match editing.accept_input(generation, change, time) {
+        Ignore => (model, @cmd.none)
+        Restore(text, reason) =>
+          (
+            model,
+            @cmd.batch([
+              editor.restore(text),
+              reason.map_or(@cmd.none, message => notify(emit, message)),
+            ]),
+          )
+        Accepted(transition, text, accepted) => {
+          let (preview, render) = editor.accepted(
+            editing.preview,
+            generation,
+            text,
+            accepted,
+            emit.map(event => PreviewEvent(event)),
+          )
+          let page = Editing({
+            ..editing,
+            documents: transition.model,
+            preview,
+          })
+          let (model, save) = apply_document_actions(
+            model.with_page(page),
+            transition.effects,
+            emit,
+          )
+          (model, @cmd.batch([render, save]))
+        }
+      }
     ModeSelected(kind) => model.change_editor_mode(kind, emit, editor)
     FocusModeToggled | EscapePressed if msg is FocusModeToggled ||
       model.focus_mode => {

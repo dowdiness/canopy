@@ -2704,6 +2704,36 @@ test "editing after failed deletion supersedes it and becomes durable" {
 }
 
 ///|
+test "accepted input preserves the chosen range even when the text is ambiguous" {
+  let editing = test_editing()
+  let time = test_change_time(1)
+  for start in [0, 1] {
+    let change = @text_change.TextChange::ReplaceRange(
+      start~,
+      delete_len=0,
+      inserted="o",
+    )
+    guard editing.accept_input(0, change, time)
+      is Accepted(transition, text, original) else {
+      fail("accepted edit")
+    }
+    assert_eq(original, change)
+    assert_eq(text, "oone")
+    assert_eq(transition.model.text(source_key("one")), Some(text))
+    assert_true(editing.accept_input(1, change, time) is Ignore)
+  }
+  assert_true(
+    editing.accept_input(
+      0,
+      ReplaceRange(start=2, delete_len=2, inserted=""),
+      time,
+    )
+    is Restore("one", None),
+  )
+  assert_true(editing.accept_input(0, ReplaceAll("one"), time) is Ignore)
+}
+
+///|
 test "Import strictly decodes UTF-8, consumes BOM, and normalizes line endings" {
   assert_eq(
     decode_import(b"\xef\xbb\xbfalpha\r\nbeta\rgamma\n  tail\t"),
