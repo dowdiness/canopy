@@ -349,6 +349,15 @@ test("a card's trash button follows it in Tab order and deletes after confirmati
   expect(await boxes(page)).toEqual(before)
   await second.click({ force: true })
   await expect(page.locator("#loomark-index")).toBeVisible()
+  // Filtering the pending card out and back must preserve the deletion and
+  // the position that receives focus when the transaction commits.
+  const search = page.locator("#document-index-search")
+  await search.fill("Workshop")
+  await expect(cards).toHaveCount(1)
+  await expect(second).toBeHidden()
+  await search.clear()
+  await expect(cards).toHaveCount(count)
+  await expect(second).toHaveAttribute("aria-disabled", "true")
   await page.evaluate(() => (window as typeof window & { releaseIndexDelete: () => void }).releaseIndexDelete())
   await expect(page.locator(`[id="${ids[1]}"]`)).toHaveCount(0)
   await expect(cards).toHaveCount(count - 1)

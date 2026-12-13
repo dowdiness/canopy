@@ -272,7 +272,42 @@ test("an empty repository opens the Welcome document and stores it once", async 
   await expect.poll(() => readStoredDocuments(page)).toHaveLength(1)
 })
 
+// CSS can still fetch fonts on demand. Observe only explicit loads and let the
+// browser resolve each request against the bundled faces and unicode ranges.
+async function observeWritingFonts(page: Page, saveData: boolean) {
+  await page.addInitScript(saveData => {
+    Object.defineProperty(navigator, "connection", { value: { saveData } })
+    const loads: Promise<string[]>[] = []
+    const load = document.fonts.load.bind(document.fonts)
+    document.fonts.load = (font, text) => {
+      const result = load(font, text)
+      loads.push(result.then(faces => faces.map(face => face.family).sort()))
+      return result
+    }
+    Object.assign(window, { writingFontLoads: loads })
+  }, saveData)
+}
+
+async function writingFontLoads(element: Locator) {
+  return element.evaluate(async () => {
+    const state = window as typeof window & { writingFontLoads: Promise<string[]>[] }
+    const loads = await Promise.all(state.writingFontLoads)
+    return loads.filter(batch => batch.some(name => name === "iA Writer Quattro" || name === "IBM Plex Sans JP"))
+  })
+}
+
+for (const saveData of [false, true]) {
+  test(`startup ${saveData ? "leaves writing fonts on demand under Save-Data" : "loads both writing fonts together"}`, async ({ page }) => {
+    await observeWritingFonts(page, saveData)
+    await page.goto("/")
+    const search = page.locator("#document-index-search")
+    await expect(search).toBeVisible()
+    expect(await writingFontLoads(search)).toEqual(saveData ? [] : [["IBM Plex Sans JP", "iA Writer Quattro"]])
+  })
+}
+
 test("an embedded empty repository opens a New document instead of Welcome", async ({ page }) => {
+  await observeWritingFonts(page, false)
   await page.route("**/embedding-host", route => route.fulfill({
     contentType: "text/html", body: '<iframe src="/" style="width:800px;height:600px"></iframe>',
   }))
@@ -280,6 +315,7 @@ test("an embedded empty repository opens a New document instead of Welcome", asy
   const text = page.frameLocator("iframe").getByRole("textbox", { name: "Text" })
   await expect(text).toBeEditable()
   await expect(text).toHaveValue("")
+  expect(await writingFontLoads(text)).toEqual([])
   await page.waitForTimeout(300)
   expect(await readStoredDocuments(page)).toEqual([])
 })
@@ -2657,6 +2693,11 @@ test("a failed refresh retries from the same card and opens only the newer text"
     await expect.poll(() => reads).toBe(3)
     await card.click()
     await expect(page.getByText("Loading document", { exact: true })).toBeVisible()
+    const search = page.locator("#document-index-search")
+    await search.fill("no matching journal")
+    await expect(card).toBeHidden()
+    await search.clear()
+    await expect(card.locator("..").getByRole("status")).toHaveText("Loading document")
     expect(await page.evaluate(() => history.length)).toBe(length)
   } finally {
     release()
