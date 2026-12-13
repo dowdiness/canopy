@@ -17,6 +17,13 @@ module OpeningScenarios {
     (if (working) 1 else 0) + (if (preview) 1 else 0)
   }
 
+  pure def effectOf(before: State, e: Event, after: State): Effect =
+    if (e == Retry) Get
+    else if (before.phase == after.phase) Quiet
+    else if (after.phase == Fetch or refreshing(after)) Get
+    else if (Set(Save, Retain, Adopt).contains(after.phase)) Store
+    else Quiet
+
   action init = all {
     s' = initial, event' = Start, retry' = false, rows' = rowCount(initial),
     switchedWithoutIntent' = false, effect' = Quiet,
@@ -27,16 +34,23 @@ module OpeningScenarios {
       allowed(s, e), s' = after, event' = e,
       retry' = canRetry(after),
       rows' = rowCount(after),
-      effect' = if (e == Retry) Get
-                else if (s.phase == after.phase) Quiet
-                else if (after.phase == Fetch or refreshing(after)) Get
-                else if (Set(Save, Retain, Adopt).contains(after.phase)) Store
-                else Quiet,
+      effect' = effectOf(s, e, after),
       switchedWithoutIntent' = (after.active != s.active and not(s.wanted) and e != ChooseA),
     }
   }
 
-  action step = any {
+  pure def available(state: State): Set[Event] =
+    Set(ChooseA, ChooseB, Body1, Discover2, Commit1, Unavailable, TooOld, Retry,
+        LateFailure, Body2, Retain2, Commit2, SignOut, StaleRetry).filter(e => allowed(state, e))
+
+  action step = {
+    nondet e = available(s).oneOf()
+    send(e)
+  }
+
+  // The seeded corpus samples guarded branches, not a draw from the enabled
+  // set. Keep its distribution and histories independent of BFS tie-breaking.
+  action sampleStep = any {
     send(ChooseA), send(ChooseB), send(Body1), send(Discover2), send(Commit1),
     send(Unavailable), send(TooOld), send(Retry), send(LateFailure),
     send(Body2), send(Retain2), send(Commit2), send(SignOut), send(StaleRetry),

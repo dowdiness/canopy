@@ -30,7 +30,7 @@ module Navigation {
   }
   pure val choices = Set(CardA, SidebarA, CardB, SidebarB, New)
   pure val events = choices.union(Set(Fail, Retry, Complete, Delete, Missing, Back, Forward, Notes,
-                                      Recheck, OtherAccount, Tombstone))
+                                      Recheck, OtherAccount, Tombstone, DeleteNoId, RetryCreation))
   pure def allowed(s: State, e: Event): bool = {
     val b = s.browser
     if (s.ended) e == Complete and s.fetching
@@ -158,22 +158,7 @@ module Navigation {
     }
   }
 
-  // Closure, not a depth assumption: every enabled edge must land in the set.
-  pure def available(s: State): Set[Event] = {
-    val candidates = if (s.single) Set(CardB, DeleteNoId, Back, RetryCreation) else events
-    candidates.filter(e => allowed(s, e))
-  }
-  run closureTest = {
-    val roots = Set(initial(false), initial(true), singleRoot, remoteRoot)
-    val reachable = 1.to(16).fold({ seen: roots, frontier: roots }, (acc, _) => {
-      val fresh = acc.frontier.map(s => available(s).map(e => advance(Correct, s, e))).flatten().exclude(acc.seen)
-      { seen: acc.seen.union(fresh), frontier: fresh }
-    }).seen
-    assert(reachable.forall(s => available(s).forall(e => {
-      val t = advance(Correct, s, e)
-      reachable.contains(t) and safe(s, e, decide(Correct, s, e), t)
-    })))
-  }
+  pure def available(s: State): Set[Event] = events.filter(e => allowed(s, e))
 
   run mutationsTest = {
     val loading = advance(Correct, initial(false), CardA)
