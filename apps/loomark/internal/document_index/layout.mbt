@@ -96,6 +96,7 @@ priv struct Card[K] {
   text : String
   changed_at : Double
   lead : @document_lead.DocumentLead
+  japanese : Bool
   /// `text` as search matches against it.
   search_text : @text_search.Searchable
   notice : Notice
@@ -106,12 +107,14 @@ priv struct Card[K] {
 /// Make a card for `seed`, reusing the lead and search text of `previous`
 /// when its text is the same, so only a changed text is parsed again.
 fn[K] Card::of(seed : Seed[K], previous : Card[K]?) -> Card[K] {
-  let (lead, search_text) = match previous {
-    Some(card) if card.text == seed.text => (card.lead, card.search_text)
+  let (lead, search_text, japanese) = match previous {
+    Some(card) if card.text == seed.text =>
+      (card.lead, card.search_text, card.japanese)
     _ =>
       (
         @document_lead.extract(seed.text),
         @text_search.Searchable::of(seed.text),
+        is_japanese(seed.text),
       )
   }
   {
@@ -120,6 +123,7 @@ fn[K] Card::of(seed : Seed[K], previous : Card[K]?) -> Card[K] {
     text: seed.text,
     changed_at: seed.changed_at,
     lead,
+    japanese,
     search_text,
     notice: notice_of(seed),
     actions: actions_of(seed.deletion),
@@ -185,11 +189,12 @@ fn Columns::span_width(self : Columns, span : Int32) -> Int32 {
 }
 
 ///|
-/// A card's height depends only on the text it shows and its width.
+/// Both the offscreen drawing and its cache key.
 #derive(Eq, Hash)
 priv struct CardMeasure {
   width : Int32
-  text : String
+  lead : @document_lead.DocumentLead
+  japanese : Bool
 }
 
 ///|
@@ -199,50 +204,8 @@ fn[K] may_be_wide(card : Card[K], columns : Columns) -> Bool {
 }
 
 ///|
-/// A card to draw off screen so the shell can measure it.
-#derive(Eq)
-priv struct MeasureRequest[K] {
-  measure : CardMeasure
-  card : Card[K]
-}
-
-///|
-/// Every width each card's card may be drawn at.
-fn[K] measures_for(
-  cards : Vector[Card[K]],
-  columns : Columns,
-) -> Array[MeasureRequest[K]] {
-  cards
-  .iter()
-  .flat_map(card => {
-    let at = (span : Int32) => {
-      measure: { width: columns.span_width(span), text: card.text, },
-      card,
-    }
-    if may_be_wide(card, columns) {
-      [at(1), at(2)].iter()
-    } else {
-      [at(1)].iter()
-    }
-  })
-  .collect()
-}
-
-///|
-/// The requests among `wanted` whose measures `heights` lacks, each once.
-fn[K] unmeasured_among(
-  heights : @hashmap.HashMap[CardMeasure, Int32],
-  wanted : Array[MeasureRequest[K]],
-) -> Array[MeasureRequest[K]] {
-  let seen : Set[CardMeasure] = Set([])
-  let missing = []
-  for request in wanted {
-    if !heights.contains(request.measure) &&
-      seen.insert_and_check(request.measure) {
-      missing.push(request)
-    }
-  }
-  missing
+fn[K] Card::measure(self : Card[K], width : Int32) -> CardMeasure {
+  { width, lead: self.lead, japanese: self.japanese, }
 }
 
 ///|
@@ -264,7 +227,7 @@ fn[K] measured_cards(
 ) -> Cursor[MeasuredCard[K]]? {
   cards.map_all(card => {
     let height = (span : Int32) => {
-      heights.get({ width: columns.span_width(span), text: card.text, })
+      heights.get(card.measure(columns.span_width(span)))
     }
     match (height(1), may_be_wide(card, columns)) {
       (Some(narrow), false) => Some({ card, narrow, wide: None, })

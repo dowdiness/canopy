@@ -229,10 +229,10 @@ fn Model::cancel_selection(self : Self) -> Self {
 ///|
 /// The index in front again after the Editor held `editing`'s document.
 fn return_to_index(model : Model, editing : EditingDocument) -> Model {
-  let model = with_browsing(model, { position: AtIndex, card_deletion: None, })
   let seeds = index_seeds(model, editing)
   {
     ..model,
+    screen: Browsing({ position: AtIndex, card_deletion: None, }),
     index: model.index.returned_from(seeds[:], key=editing.activation.key),
   }
 }

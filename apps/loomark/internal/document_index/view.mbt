@@ -84,9 +84,9 @@ fn lead_view(lead : @document_lead.DocumentLead) -> Array[Html] {
 
 ///|
 /// Attributes every card shares, whether shown or only measured.
-fn[K] card_attrs(card : Card[K]) -> @html.Attrs {
+fn card_attrs(japanese : Bool) -> @html.Attrs {
   let attrs = @html.Attrs::build()
-  if is_japanese(card.text) {
+  if japanese {
     ignore(attrs.lang("ja"))
   }
   attrs
@@ -100,7 +100,7 @@ fn[K : Show] card_view(
   tab_stop : Bool,
 ) -> Html {
   let key = card.key
-  let attrs = card_attrs(card)
+  let attrs = card_attrs(card.japanese)
     .tabindex(if tab_stop { 0 } else { -1 })
     .on_focus(_ => emit(CardFocused(key)))
   // An empty document draws no text, so its card names what it is.
@@ -197,17 +197,17 @@ fn[K : Show] delete_view(
 ///|
 /// Cards drawn off screen at the widths the shell measures, in the order of
 /// `measures`. Each holds a card exactly as the grid draws it.
-fn[K] card_measure_view(requests : Array[MeasureRequest[K]]) -> Html {
+fn card_measure_view(requests : Array[CardMeasure]) -> Html {
   @html.div(
     id="card-measure",
     class="card-measure",
     attrs=@html.Attrs::build().aria_hidden("true"),
     requests.map(request => {
-      @html.div(style=["width:\{request.measure.width}px"], [
+      @html.div(style=["width:\{request.width}px"], [
         @html.div(
           class="card",
-          attrs=card_attrs(request.card),
-          lead_view(request.card.lead),
+          attrs=card_attrs(request.japanese),
+          lead_view(request.lead),
         ),
       ])
     }),

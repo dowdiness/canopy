@@ -43,8 +43,7 @@ const MATCH_HIGHLIGHT : String = "document-index-match"
 const GRID_WIDTH_ID : String = "document-index-grid-width"
 
 ///|
-/// The packed grid on screen: the last layout `packed_now` produced, kept
-/// until the next one, so for a while it may show the cards as they were.
+/// Keep the last layout on screen until the next one is measured.
 #derive(Eq)
 priv enum ShownGrid[K] {
   NotMeasured
@@ -91,6 +90,7 @@ struct DocumentIndex[K] {
   highlight : K?
   /// Card heights the shell measured at the current column widths.
   heights : @hashmap.HashMap[CardMeasure, Int32]
+  pending : Array[CardMeasure]
   /// The card that last held focus. A cursor built from it falls back to the
   /// first visible card, so this is a preference, not a guarantee.
   focused : K?
@@ -139,6 +139,7 @@ pub fn[K : Eq + Hash] DocumentIndex::DocumentIndex(
     resize: Steady,
     highlight: None,
     heights: @hashmap.HashMap([]),
+    pending: [],
     focused: None,
     grid: NotMeasured,
     focus_pending: None,
@@ -175,71 +176,58 @@ fn[K] columns(index : DocumentIndex[K]) -> Columns? {
 }
 
 ///|
-/// The cards the shell still has to measure before the grid can show every
-/// listed card. All of them are measured, not only the visible ones, so a
-/// search never waits for a measurement.
-fn[K] unmeasured(index : DocumentIndex[K]) -> Array[MeasureRequest[K]] {
-  match columns(index) {
-    Some(columns) =>
-      unmeasured_among(index.heights, measures_for(index.cards, columns))
-    None => []
+/// Plan for the whole listing so a search never needs new measurements.
+fn[K] plan(index : DocumentIndex[K]) -> DocumentIndex[K] {
+  guard columns(index) is Some(columns) else { return index }
+  let wanted : Set[CardMeasure] = Set([])
+  for card in index.cards {
+    wanted.insert(card.measure(columns.span_width(1)))
+    if may_be_wide(card, columns) {
+      wanted.insert(card.measure(columns.span_width(2)))
+    }
   }
+  // Each retained height consumes one drawing, leaving misses in card order.
+  let heights = index.heights.filter((key, _) => wanted.remove_and_check(key))
+  { ..index, heights, pending: wanted.to_array(), }
 }
 
 ///|
 /// The cards the shell has to measure now. While the grid width changes,
 /// none are, so a window drag measures them once rather than per frame.
-fn[K] to_measure(index : DocumentIndex[K]) -> Array[MeasureRequest[K]] {
+fn[K] to_measure(index : DocumentIndex[K]) -> Array[CardMeasure] {
   match (index.presence, index.resize) {
-    (InFront, Steady) => unmeasured(index)
+    (InFront, Steady) => index.pending
     (InFront, Resizing) | (Covered, _) => []
   }
-}
-
-///|
-/// The visible cards packed, once all of them are measured; `None` means the
-/// grid on screen stays as it is.
-fn[K : Eq] packed_now(index : DocumentIndex[K]) -> CardLayout[K]? {
-  guard visible_cursor(index) is Some(visible) &&
-    columns(index) is Some(columns) else {
-    return None
-  }
-  measured_cards(index.heights, visible, columns).map(cards => {
-    pack_cards(cards, columns)
-  })
 }
 
 ///|
 /// `index` with the grid on screen brought up to date: the visible cards
 /// packed once all are measured, otherwise the grid as it was.
 fn[K : Eq] settled(index : DocumentIndex[K]) -> DocumentIndex[K] {
-  match (index.presence, packed_now(index)) {
-    (InFront, Some(layout)) => { ..index, grid: Packed(layout), }
-    (InFront, None) | (Covered, _) => index
+  guard index.presence is InFront &&
+    columns(index) is Some(columns) &&
+    visible_cursor(index) is Some(visible) &&
+    measured_cards(index.heights, visible, columns) is Some(cards) else {
+    return index
   }
+  { ..index, grid: Packed(pack_cards(cards, columns)), }
 }
 
 ///|
-/// Keep the heights measured at the current column widths, with `measured`.
-fn[K] with_heights(
+fn[K] relisted(
   index : DocumentIndex[K],
-  measured : Array[(CardMeasure, Int32)],
+  cards : Vector[Card[K]],
 ) -> DocumentIndex[K] {
-  let columns = columns(index)
-  let current = (measure : CardMeasure) => {
-    columns is Some(columns) &&
-    (
-      measure.width == columns.span_width(1) ||
-      measure.width == columns.span_width(2)
-    )
-  }
-  let kept = index.heights.filter((measure, _) => current(measure))
-  {
+  plan({
     ..index,
-    heights: measured.fold(init=kept, (heights, entry) => {
-      heights.insert(entry.0, entry.1)
-    }),
-  }
+    cards,
+    grid: if cards.is_empty() {
+      NotMeasured
+    } else {
+      index.grid
+    },
+  })
 }
 
 ///|
@@ -288,7 +276,12 @@ pub fn[K : Eq + Hash] DocumentIndex::listing(
   self : DocumentIndex[K],
   seeds : ArrayView[Seed[K]],
 ) -> DocumentIndex[K] {
-  settled({ ..self, cards: cards_of(seeds, self.cards), })
+  let cards = cards_of(seeds, self.cards)
+  if cards == self.cards {
+    self
+  } else {
+    settled(relisted(self, cards))
+  }
 }
 
 ///|
@@ -306,7 +299,7 @@ pub fn[K : Eq] DocumentIndex::shown(
 ) -> DocumentIndex[K] {
   match self.presence {
     InFront => self
-    Covered => settled({ ..self, presence: InFront, resize: Steady, })
+    Covered => settled(plan({ ..self, presence: InFront, resize: Steady, }))
   }
 }
 
@@ -332,7 +325,10 @@ pub fn[K : Eq + Hash] DocumentIndex::returned_from(
   key~ : K,
 ) -> DocumentIndex[K] {
   let before = self.cards.iter().find_first(card => card.key == key)
-  let index = { ..self, cards: cards_of(seeds, self.cards), }
+  let index = relisted(
+    { ..self, presence: InFront, resize: Steady, },
+    cards_of(seeds, self.cards),
+  )
   match index.cards.iter().find_first(card => card.key == key) {
     None => settled(index.return_focus())
     Some(card) if before is Some(old) && old.changed_at == card.changed_at =>
@@ -367,7 +363,7 @@ pub fn[K : Eq + Hash] DocumentIndex::removed(
       at = i
     }
   }
-  let index = { ..self, cards: cards_of(seeds, self.cards), announcement, }
+  let index = { ..relisted(self, cards_of(seeds, self.cards)), announcement, }
   match index.cards.get(at.min(index.cards.length() - 1)) {
     Some(card) => (settled(focus_card(index, card.key)), @cmd.none)
     None => (settled(index), @browser.focus_after_render(SEARCH_ID))
@@ -398,54 +394,60 @@ fn[K : Show] move_focus(
 }
 
 ///|
-/// Every transition, then the grid on screen brought up to date.
+/// Repack only when the layout or its focus cursor can change.
 pub fn[K : Eq + Show] DocumentIndex::update(
   self : DocumentIndex[K],
   msg : Msg[K],
   on_new~ : Cmd,
 ) -> (DocumentIndex[K], Cmd) {
-  let (next, cmd) = transition(self, msg, on_new)
-  (settled(next), cmd)
-}
-
-///|
-fn[K : Eq + Show] transition(
-  index : DocumentIndex[K],
-  msg : Msg[K],
-  on_new : Cmd,
-) -> (DocumentIndex[K], Cmd) {
+  let index = self
   match msg {
     GridMeasured(measured) =>
       match grid_width_of(measured) {
         width if Some(width) == index.grid_width => (index, @cmd.none)
         // With nothing measured, such as at first, nothing waits for a drag.
         width if index.heights.length() == 0 =>
-          ({ ..index, grid_width: Some(width), }, @cmd.none)
+          (plan({ ..index, grid_width: Some(width), }), @cmd.none)
         width =>
           ({ ..index, grid_width: Some(width), resize: Resizing, }, @cmd.none)
       }
-    ResizeSettled => ({ ..index, resize: Steady, }, @cmd.none)
-    CardsMeasured(measured) => (with_heights(index, measured), @cmd.none)
+    ResizeSettled => (settled(plan({ ..index, resize: Steady, })), @cmd.none)
+    CardsMeasured(measured) => {
+      // The browser returns the entire layer in order, never a partial batch.
+      guard measured.map(pair => pair.0) == to_measure(index) else {
+        return (index, @cmd.none)
+      }
+      let heights = measured.fold(init=index.heights, (h, pair) => {
+        h.insert(pair.0, pair.1)
+      })
+      (settled({ ..index, heights, pending: [], }), @cmd.none)
+    }
     // Every card is measured again; the grid on screen stays until then.
-    FontsLoaded => ({ ..index, heights: @hashmap.HashMap([]), }, @cmd.none)
-    Searched(query) => ({ ..index, query, }, @cmd.none)
+    FontsLoaded =>
+      (plan({ ..index, heights: @hashmap.HashMap([]), }), @cmd.none)
+    Searched(query) => (settled({ ..index, query, }), @cmd.none)
     SearchLeft =>
       match (index.query, visible_cursor(index)) {
         ("", Some(cursor)) =>
           ({ ..index, focus_pending: Some(cursor.current.key), }, @cmd.none)
         ("", None) => (index, @cmd.none)
-        (_, _) => ({ ..index, query: "", }, @cmd.none)
+        (_, _) => (settled({ ..index, query: "", }), @cmd.none)
       }
     SearchCleared =>
-      ({ ..index, query: "", }, @browser.focus_after_render(SEARCH_ID))
+      (settled({ ..index, query: "", }), @browser.focus_after_render(SEARCH_ID))
     // Focus moves after the next render; a key pressed before then still
     // starts from the card the index already chose.
-    CardKey(MoveFocus(direction)) => move_focus(index, direction)
+    CardKey(MoveFocus(direction)) => {
+      let (next, cmd) = move_focus(index, direction)
+      (settled(next), cmd)
+    }
     CardKey(FocusSearch) => (index, @browser.focus_after_render(SEARCH_ID))
     CardKey(OpenNewDocument) => (index, on_new)
     CardKey(LetBrowserHandle) => (index, @cmd.none)
-    CardFocused(key) =>
-      ({ ..index, focused: Some(key), focus_pending: None, }, @cmd.none)
+    CardFocused(key) => {
+      let next = { ..index, focused: Some(key), focus_pending: None, }
+      (if index.focused == Some(key) { next } else { settled(next) }, @cmd.none)
+    }
     HighlightEnded => ({ ..index, highlight: None, }, @cmd.none)
   }
 }
@@ -497,15 +499,13 @@ pub fn[K : Eq + Show] DocumentIndex::subscriptions(
     },
     match to_measure(self) {
       [] => @sub.none
-      requests => {
-        let measures = requests.map(request => request.measure)
+      measures =>
         @browser.rendered_heights(
           "document-index.cards(\{measures.hash()})",
           "card-measure",
           measures,
           measured => emit(CardsMeasured(measured)),
         )
-      }
     },
   ])
 }

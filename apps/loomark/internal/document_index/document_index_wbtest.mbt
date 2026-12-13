@@ -41,10 +41,7 @@ fn measured(
   index : DocumentIndex[String],
   height : Int32,
 ) -> DocumentIndex[String] {
-  step(
-    index,
-    CardsMeasured(unmeasured(index).map(request => (request.measure, height))),
-  )
+  step(index, CardsMeasured(index.pending.map(request => (request, height))))
 }
 
 ///|
@@ -112,8 +109,8 @@ test "a changed document is shown as it was until its new text is measured" {
     key="c",
   )
   assert_eq(shown(back.grid)[2], ("c", "# Gamma"))
-  assert_eq(unmeasured(back).map(request => request.measure.text), [
-    "# Gamma, revised",
+  assert_eq(back.pending.map(request => request.lead.primary()), [
+    "Gamma, revised",
   ])
   assert_eq(shown(measured(back, 70).grid)[0], ("c", "# Gamma, revised"))
 }
@@ -160,6 +157,67 @@ test "focus moves to the card in a removed card's place, or the one before" {
   ).removed([][:], key="a", announcement="")
   assert_eq(none.focus_pending, None)
   assert_true(visible_cursor(none) is None)
+  assert_true(none.grid is NotMeasured)
+}
+
+///|
+test "measurements follow listed text, including shared and filtered wide cards" {
+  let wide = "```\nabcdefghijklmnopqrstuvwxyz0123456789abcdefghij\n```"
+  let seeds = [seed("a", wide), seed("b", wide), seed("c", "# Gamma")]
+  let initial = step(
+    DocumentIndex(seeds[:], new_href="#/new"),
+    GridMeasured(1232.0),
+  )
+  let requests = initial.pending
+  assert_eq(requests.length(), 3)
+  let filtered = step(measured(initial, 50), Searched("Gamma"))
+  let (remaining, _) = filtered.removed(seeds[1:], key="a", announcement="")
+  assert_eq(remaining.heights.length(), 3)
+  assert_true(remaining.pending.is_empty())
+  let edited = remaining.returned_from([seed("b", "new"), seeds[2]], key="b")
+  assert_eq(edited.heights.length(), 1)
+  assert_eq(edited.pending.length(), 1)
+  let fresh = measured(edited, 60).listing(seeds[2:])
+  assert_eq(fresh.heights.length(), 1)
+  assert_true(fresh.pending.is_empty())
+  let late = step(fresh, CardsMeasured([(requests[0], 50)]))
+  assert_eq(late.heights.length(), 1)
+  assert_eq(late.listing([]).heights.length(), 0)
+}
+
+///|
+test "height follows the drawing, search follows the whole text" {
+  let prefix = "# Excerpt\n\n" + "ab".repeat(100)
+  let first = step(
+    DocumentIndex([seed("a", prefix + "blue")], new_href="#/new"),
+    GridMeasured(1232.0),
+  )
+  let second = measured(first, 50).listing([seed("a", prefix + "green")])
+  assert_true(to_measure(second).is_empty())
+  assert_true(visible_cursor(step(second, Searched("blue"))) is None)
+  assert_true(visible_cursor(step(second, Searched("green"))) is Some(_))
+  let ja = second.listing([seed("a", prefix + "かな")])
+  assert_eq(ja.cards[0].lead, second.cards[0].lead)
+  assert_eq(to_measure(ja).length(), 1)
+  let stale = step(ja, CardsMeasured([(first.pending[0], 19)]))
+  assert_true(stale == ja)
+}
+
+///|
+test "only the complete active layer can populate the height cache" {
+  let initial = three_cards()
+  let batch = CardsMeasured(initial.pending.map(key => (key, 19)))
+  let hidden = initial.covered()
+  assert_true(step(hidden, batch) == hidden)
+  let reordered = initial.listing(alpha_beta_gamma.rev())
+  assert_true(step(reordered, batch) == reordered)
+  let resized = step(initial, GridMeasured(500.0))
+  assert_true(step(resized, batch) == resized)
+  let partial = CardsMeasured([(resized.pending[0], 19)])
+  assert_true(step(resized, partial) == resized)
+  let drawn = measured(resized, 70)
+  assert_eq(drawn.heights.length(), 3)
+  assert_true(drawn.pending.is_empty())
 }
 
 ///|
@@ -274,7 +332,9 @@ test "the focus follows the search when the focused card is filtered out" {
 test "the grid appears once every card is measured, and search does not wait" {
   let index = three_cards()
   assert_true(index.grid is NotMeasured)
-  assert_eq(to_measure(index).map(request => request.card.key), ["a", "b", "c"])
+  assert_eq(to_measure(index).map(request => request.lead.primary()), [
+    "Alpha", "Beta", "Gamma",
+  ])
   let packed = measured(index, 50)
   assert_true(to_measure(packed).is_empty())
   assert_eq(shown(packed.grid).map(card => card.0), ["a", "b", "c"])
@@ -311,7 +371,7 @@ test "a width changed while covered is measured as soon as the index returns" {
   let covered = step(packed.covered(), GridMeasured(500.0))
   assert_true(to_measure(covered).is_empty())
   assert_true(covered.grid == packed.grid)
-  let back = covered.shown().returned_from(alpha_beta_gamma[:], key="b")
+  let back = covered.returned_from(alpha_beta_gamma[:], key="b")
   assert_true(to_measure(back).length() > 0)
   guard measured(back, 50).grid is Packed(layout) else {
     fail("expected the grid at the new width")
@@ -335,7 +395,7 @@ test "loaded fonts make every card measured again, keeping the grid until then" 
   let packed = measured(three_cards(), 50)
   let reloaded = step(packed, FontsLoaded)
   assert_true(reloaded.grid == packed.grid)
-  assert_eq(unmeasured(reloaded).length(), unmeasured(three_cards()).length())
+  assert_eq(reloaded.pending.length(), three_cards().pending.length())
   guard measured(reloaded, 80).grid is Packed(layout) else {
     fail("expected the grid packed again")
   }
