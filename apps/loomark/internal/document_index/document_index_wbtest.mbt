@@ -345,6 +345,33 @@ test "the grid appears once every card is measured, and search does not wait" {
 }
 
 ///|
+test "a resize that reuses card widths updates keyboard neighbours immediately" {
+  let seeds = alpha_beta_gamma + [seed("d", "# Delta")]
+  let initial = DocumentIndex(seeds[:], new_href="#/new")
+  let packed = measured(step(initial, GridMeasured(1232.0)), 50)
+  // Four 297px columns become three, even if a drag passed another width.
+  for before in [packed, step(packed, GridMeasured(1000.0))] {
+    let resized = step(before, GridMeasured(919.0))
+    assert_eq(step(resized, CardKey(MoveFocus(Down))).focused, Some("d"))
+    assert_true(resized.resize is Steady)
+    assert_true(to_measure(resized).is_empty())
+  }
+}
+
+///|
+test "a newly eligible wide span still waits for the resize to settle" {
+  let wide = seed(
+    "wide", "```\nabcdefghijklmnopqrstuvwxyz0123456789abcdefghij\n```",
+  )
+  let initial = DocumentIndex([wide], new_href="#/new")
+  let packed = measured(step(initial, GridMeasured(608.0)), 50)
+  let dragging = step(packed, GridMeasured(919.0))
+  assert_true(dragging.grid == packed.grid)
+  assert_true(to_measure(dragging).is_empty())
+  assert_eq(to_measure(step(dragging, ResizeSettled)).map(m => m.width), [608])
+}
+
+///|
 test "cards are measured once the width holds still, and the grid stays until then" {
   let packed = measured(three_cards(), 50)
   // A drag: while the width changes, nothing is measured.

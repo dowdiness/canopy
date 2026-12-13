@@ -408,8 +408,30 @@ pub fn[K : Eq + Show] DocumentIndex::update(
         // With nothing measured, such as at first, nothing waits for a drag.
         width if index.heights.length() == 0 =>
           (plan({ ..index, grid_width: Some(width), }), @cmd.none)
-        width =>
-          ({ ..index, grid_width: Some(width), resize: Resizing, }, @cmd.none)
+        width => {
+          let next = { ..index, grid_width: Some(width), resize: Resizing, }
+          // Compare with the grid on screen, not the previous drag event.
+          // A new column count can reuse the same measured card widths.
+          guard index.presence is InFront && index.grid is Packed(layout) else {
+            return (next, @cmd.none)
+          }
+          let shown = columns_for(
+            grid_width=layout.width,
+            min_column=MIN_COLUMN,
+          )
+          let target = columns_for(grid_width=width, min_column=MIN_COLUMN)
+          guard target.width == shown.width && target.count != shown.count else {
+            return (next, @cmd.none)
+          }
+          // Crossing into three columns can introduce a new wide span.
+          let planned = plan(next)
+          let resize = if planned.pending.is_empty() {
+            Steady
+          } else {
+            Resizing
+          }
+          (settled({ ..planned, resize, }), @cmd.none)
+        }
       }
     ResizeSettled => (settled(plan({ ..index, resize: Steady, })), @cmd.none)
     CardsMeasured(measured) => {
