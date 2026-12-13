@@ -1,11 +1,10 @@
 ///|
-/// Font shorthand of Text's Japanese face.
-pub const WRITING_FACE : String = "1em \"IBM Plex Sans JP\""
+/// Text's faces, requested together before the index measures its cards.
+pub const WRITING_FACE : String = "1em \"iA Writer Quattro\", \"IBM Plex Sans JP\""
 
 ///|
-/// A character in the Japanese faces' unicode ranges, which makes loading a
-/// face pick its file.
-pub const JAPANESE_SAMPLE : String = "あ"
+/// Cover both the Latin and Japanese unicode ranges when loading Text.
+pub const WRITING_SAMPLE : String = "Aあ"
 
 ///|
 /// Font shorthands whose files Preview's text needs: paragraphs use the

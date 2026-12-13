@@ -2,9 +2,9 @@
 package "dowdiness/loomark/internal/fonts"
 
 // Values
-pub const JAPANESE_SAMPLE : String = "あ"
+pub const WRITING_FACE : String = "1em \"iA Writer Quattro\", \"IBM Plex Sans JP\""
 
-pub const WRITING_FACE : String = "1em \"IBM Plex Sans JP\""
+pub const WRITING_SAMPLE : String = "Aあ"
 
 pub fn distinct_characters(String) -> String
 
