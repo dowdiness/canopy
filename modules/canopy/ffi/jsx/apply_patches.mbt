@@ -46,6 +46,7 @@ fn clear_element_registry(registry : @js.Any) -> Unit {
 
 ///|
 /// Clear the legacy compatibility registry.
+#export_name("clear_registry")
 pub fn clear_registry() -> Unit {
   clear_element_registry(legacy_element_registry)
 }

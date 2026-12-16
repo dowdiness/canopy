@@ -128,6 +128,7 @@ impl @json.FromJson for RawNodeJson with fn from_json(json, path) {
 }
 
 ///|
+#export_name("jsx_session_replay_candidate_json")
 pub fn jsx_session_replay_candidate_json(
   handle : Int32,
   base_revision : Int32,

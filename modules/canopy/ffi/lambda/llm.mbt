@@ -11,6 +11,7 @@ fn result_to_json(
 }
 
 ///|
+#export_name("canopy_llm_fix_typos")
 pub fn canopy_llm_fix_typos(
   text : String,
   api_key : String,
@@ -27,6 +28,7 @@ pub fn canopy_llm_fix_typos(
 }
 
 ///|
+#export_name("canopy_llm_edit")
 pub fn canopy_llm_edit(
   text : String,
   instruction : String,

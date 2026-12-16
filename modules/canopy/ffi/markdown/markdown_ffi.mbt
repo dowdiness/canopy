@@ -58,6 +58,7 @@ fn assemble_markdown_handle(agent_id : String) -> @workspace.EditorId raise {
 ///|
 /// Create a new Markdown SyncEditor instance.
 /// Returns a unique handle, or `-1` when `agent_id` is invalid.
+#export_name("create_markdown_editor")
 pub fn create_markdown_editor(agent_id : String) -> Int32 raise {
   assemble_markdown_handle(agent_id).0
 }
@@ -68,6 +69,7 @@ pub fn create_markdown_editor(agent_id : String) -> Int32 raise {
 /// FFI-side bookkeeping (registry handle entry, view-state entry) is
 /// intentionally left intact so reads of cached state remain valid. Phase 1
 /// behavior matches Lambda's `destroy_editor` (spec §5.3).
+#export_name("try_destroy_markdown_editor")
 pub fn try_destroy_markdown_editor(handle : Int32) -> Bool {
   let h = match markdown_registry.get(handle) {
     Some(v) => v
@@ -77,11 +79,13 @@ pub fn try_destroy_markdown_editor(handle : Int32) -> Bool {
 }
 
 ///|
+#export_name("destroy_markdown_editor")
 pub fn destroy_markdown_editor(handle : Int32) -> Unit {
   ignore(try_destroy_markdown_editor(handle))
 }
 
 ///|
+#export_name("markdown_get_text")
 pub fn markdown_get_text(handle : Int32) -> String raise Failure {
   match markdown_registry.get(handle) {
     Some(h) => h.editor.get_text()
@@ -95,6 +99,7 @@ pub fn markdown_get_text(handle : Int32) -> String raise Failure {
 /// sentinel paragraphs (AST `Paragraph([Text("​")])`), and removes only the
 /// ZWSP character itself — leaving ZWSP inside other content (code blocks,
 /// paragraphs with mixed text) untouched.
+#export_name("markdown_export_text")
 pub fn markdown_export_text(handle : Int32) -> String raise Failure {
   match markdown_registry.get(handle) {
     Some(h) => {
@@ -121,6 +126,7 @@ pub fn markdown_export_text(handle : Int32) -> String raise Failure {
 }
 
 ///|
+#export_name("markdown_set_text")
 pub fn markdown_set_text(handle : Int32, text : String) -> Unit raise {
   match markdown_registry.get(handle) {
     Some(h) => h.editor.set_text(text)
@@ -134,6 +140,7 @@ pub fn markdown_set_text(handle : Int32, text : String) -> Unit raise {
 /// aliases `@moji.ZERO_WIDTH_SPACE`). Exposed as a function so TS consumers
 /// import a single source of truth from the build artifact rather than
 /// hardcoding the literal.
+#export_name("markdown_empty_paragraph_sentinel")
 pub fn markdown_empty_paragraph_sentinel() -> String {
   @md_sentinel.EMPTY_PARAGRAPH_SENTINEL
 }
@@ -141,6 +148,7 @@ pub fn markdown_empty_paragraph_sentinel() -> String {
 // ── Structural edits ─────────────────────────────────────────────────────
 
 ///|
+#export_name("markdown_apply_edit")
 pub fn markdown_apply_edit(
   handle : Int32,
   op_type : String,
@@ -226,6 +234,7 @@ pub fn markdown_apply_edit(
 /// per spec §3.4 / Codex round-2 #3 it backs the parser inputs, is not a
 /// Derived cell, and reading it raw doesn't violate any cell-protection
 /// invariant.
+#export_name("markdown_compute_view_patches_json")
 pub fn markdown_compute_view_patches_json(
   handle : Int32,
 ) -> String raise Failure {

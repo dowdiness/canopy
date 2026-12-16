@@ -91,8 +91,8 @@ pub(all) struct IndexKey(ChangeTime, DocumentId)
 /// Document index order: the most recently changed document first, and
 /// Document ID order among documents changed at the same time.
 pub impl Compare for IndexKey with fn compare(self, other) {
-  match other.0.compare(self.0) {
-    0 => self.1.compare(other.1)
+  match Compare::compare(other.0, self.0) {
+    0 => Compare::compare(self.1, other.1)
     order => order
   }
 }
@@ -423,9 +423,6 @@ pub extend DocumentId with @moonbitlang/core/debug.Debug::{to_repr}
 pub extend DocumentId with Eq::{equal, not_equal}
 
 ///|
-pub extend DocumentId with Compare::{compare, op_lt, op_le, op_gt, op_ge}
-
-///|
 pub extend DocumentId with Hash::{hash, hash_combine}
 
 ///|
@@ -462,9 +459,6 @@ pub extend SavedDocuments with Eq::{equal, not_equal}
 pub extend ChangeTime with Eq::{equal, not_equal}
 
 ///|
-pub extend ChangeTime with Compare::{compare, op_lt, op_le, op_gt, op_ge}
-
-///|
 pub extend ChangeTime with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
@@ -481,9 +475,6 @@ pub extend InvalidChangeTime with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
 pub extend IndexKey with Eq::{equal, not_equal}
-
-///|
-pub extend IndexKey with Compare::{compare, op_lt, op_le, op_gt, op_ge}
 
 ///|
 pub extend IndexKey with @moonbitlang/core/debug.Debug::{to_repr}

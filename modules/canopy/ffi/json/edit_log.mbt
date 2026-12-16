@@ -19,6 +19,7 @@ const MAX_EDIT_LOG_SIZE = 100
 /// Get the edit log for a JSON editor as a JSON array string.
 /// Each entry: {"op": {...}, "ts": <int>, "ok": <bool>}
 /// The `error` key is omitted when None.
+#export_name("json_get_edit_log")
 pub fn json_get_edit_log(handle : Int32) -> String {
   match json_registry.get(handle) {
     Some(h) => {

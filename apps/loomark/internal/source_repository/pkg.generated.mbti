@@ -99,15 +99,10 @@ pub fn ReplicaApplyError::to_repr(Self) -> @debug.Repr
 // Types and methods
 #derive(Eq, Hash, @debug.Debug)
 pub struct AccountId(String)
-pub fn AccountId::compare(Self, Self) -> Int32
 pub fn AccountId::equal(Self, Self) -> Bool
 pub fn AccountId::hash(Self) -> Int32
 pub fn AccountId::hash_combine(Self, Hasher) -> Unit
 pub fn AccountId::not_equal(Self, Self) -> Bool
-pub fn AccountId::op_ge(Self, Self) -> Bool
-pub fn AccountId::op_gt(Self, Self) -> Bool
-pub fn AccountId::op_le(Self, Self) -> Bool
-pub fn AccountId::op_lt(Self, Self) -> Bool
 pub fn AccountId::parse(String) -> Self raise InvalidAccountId
 pub fn AccountId::to_repr(Self) -> @debug.Repr
 pub fn AccountId::value(Self) -> String
@@ -115,14 +110,9 @@ pub impl Compare for AccountId
 
 #derive(Compare, Eq, @debug.Debug)
 pub struct ChangeTime(Double)
-pub fn ChangeTime::compare(Self, Self) -> Int32
 pub fn ChangeTime::equal(Self, Self) -> Bool
 pub fn ChangeTime::not_equal(Self, Self) -> Bool
 pub fn ChangeTime::now() -> Self
-pub fn ChangeTime::op_ge(Self, Self) -> Bool
-pub fn ChangeTime::op_gt(Self, Self) -> Bool
-pub fn ChangeTime::op_le(Self, Self) -> Bool
-pub fn ChangeTime::op_lt(Self, Self) -> Bool
 pub fn ChangeTime::parse(Double) -> Self raise InvalidChangeTime
 pub fn ChangeTime::to_repr(Self) -> @debug.Repr
 pub fn ChangeTime::value(Self) -> Double
@@ -216,15 +206,10 @@ pub fn Document::working(Self, String, ChangeTime, known~ : Array[Content]) -> S
 
 #derive(Eq, Hash, @debug.Debug)
 pub struct DocumentId(String)
-pub fn DocumentId::compare(Self, Self) -> Int32
 pub fn DocumentId::equal(Self, Self) -> Bool
 pub fn DocumentId::hash(Self) -> Int32
 pub fn DocumentId::hash_combine(Self, Hasher) -> Unit
 pub fn DocumentId::not_equal(Self, Self) -> Bool
-pub fn DocumentId::op_ge(Self, Self) -> Bool
-pub fn DocumentId::op_gt(Self, Self) -> Bool
-pub fn DocumentId::op_le(Self, Self) -> Bool
-pub fn DocumentId::op_lt(Self, Self) -> Bool
 pub fn DocumentId::parse(String) -> Self raise DocumentError
 pub fn DocumentId::to_repr(Self) -> @debug.Repr
 pub fn DocumentId::value(Self) -> String
@@ -289,13 +274,8 @@ pub fn EditingDocumentHint::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct IndexKey(ChangeTime, DocumentId)
-pub fn IndexKey::compare(Self, Self) -> Int32
 pub fn IndexKey::equal(Self, Self) -> Bool
 pub fn IndexKey::not_equal(Self, Self) -> Bool
-pub fn IndexKey::op_ge(Self, Self) -> Bool
-pub fn IndexKey::op_gt(Self, Self) -> Bool
-pub fn IndexKey::op_le(Self, Self) -> Bool
-pub fn IndexKey::op_lt(Self, Self) -> Bool
 pub fn IndexKey::to_repr(Self) -> @debug.Repr
 pub impl Compare for IndexKey
 

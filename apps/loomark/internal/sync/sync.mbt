@@ -477,7 +477,8 @@ fn catalog_entry(
   entries : Array[@source_repository.RemoteEntry],
   id : @source_repository.DocumentId,
 ) -> @source_repository.RemoteEntry? {
-  match entries.binary_search_by(entry => entry.document_id().compare(id)) {
+  match
+    entries.binary_search_by(entry => Compare::compare(entry.document_id(), id)) {
     Ok(index) => Some(entries[index])
     Err(_) => None
   }
@@ -533,7 +534,9 @@ fn ordered_entries(
       let sorted = entries.copy()
       sorted
       .mut_view()
-      .stable_sort_by((a, b) => a.document_id().compare(b.document_id()))
+      .stable_sort_by((a, b) => {
+        Compare::compare(a.document_id(), b.document_id())
+      })
       return sorted
     }
   }
@@ -552,7 +555,7 @@ fn merge_catalog(
   // A single observed document needs just one search and two bulk copies.
   let first = batch[0].document_id()
   let mut i = match
-    old.binary_search_by(entry => entry.document_id().compare(first)) {
+    old.binary_search_by(entry => Compare::compare(entry.document_id(), first)) {
     Ok(index) | Err(index) => index
   }
   let merged : Array[@source_repository.RemoteEntry] = Array(

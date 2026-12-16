@@ -1,6 +1,7 @@
 ///|
 /// Better Auth owns authentication. This adapter owns HTTP admission and wire
 /// encoding; the document store owns storage and revision/receipt semantics.
+#export_name("document_request")
 pub fn document_request(
   request : @http.Request,
   db : @d1.Database,

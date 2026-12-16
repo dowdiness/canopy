@@ -2,6 +2,7 @@
 
 ///|
 /// Get AST as DOT format with name resolution coloring
+#export_name("get_ast_dot_resolved")
 pub fn get_ast_dot_resolved(handle : Int32) -> String raise Failure {
   match lambda_registry.get(handle) {
     Some(h) => @lang_lambda.get_lambda_dot_resolved(h.editor)
@@ -11,6 +12,7 @@ pub fn get_ast_dot_resolved(handle : Int32) -> String raise Failure {
 
 ///|
 /// Get AST as pretty-printed string (expression + debug tree)
+#export_name("get_ast_pretty")
 pub fn get_ast_pretty(handle : Int32) -> String raise Failure {
   match lambda_registry.get(handle) {
     Some(h) => @lang_lambda.get_lambda_ast_pretty(h.editor)
@@ -20,6 +22,7 @@ pub fn get_ast_pretty(handle : Int32) -> String raise Failure {
 
 ///|
 /// Get parse errors as JSON array
+#export_name("get_errors_json")
 pub fn get_errors_json(handle : Int32) -> String raise Failure {
   match lambda_registry.get(handle) {
     Some(h) => Json(h.editor.get_errors()).stringify()
@@ -33,6 +36,7 @@ pub fn get_errors_json(handle : Int32) -> String raise Failure {
 /// `def_name` is present only on type-check diagnostics that originate inside a
 /// named binding (e.g. `let f = y` → `def_name: "f"`); consumers should group,
 /// filter, or badge by this field rather than parsing the message string.
+#export_name("get_diagnostics_json")
 pub fn get_diagnostics_json(handle : Int32) -> String raise Failure {
   match lambda_registry.get(handle) {
     Some(h) => {
@@ -119,6 +123,7 @@ pub fn get_diagnostics_json(handle : Int32) -> String raise Failure {
 
 ///|
 /// Export all operations as a SyncMessage JSON string.
+#export_name("export_all_json")
 pub fn export_all_json(handle : Int32) -> String raise {
   match lambda_registry.get(handle) {
     Some(h) => h.editor.export_all().to_json_string()
@@ -128,6 +133,7 @@ pub fn export_all_json(handle : Int32) -> String raise {
 
 ///|
 /// Export operations since a peer's version as a SyncMessage JSON string.
+#export_name("export_since_json")
 pub fn export_since_json(
   handle : Int32,
   peer_version_json : String,
@@ -144,6 +150,7 @@ pub fn export_since_json(
 ///|
 /// Apply a SyncMessage received from a peer. An error can follow accepted
 /// history; hosts must publish that history when the projection is available.
+#export_name("apply_sync_json")
 pub fn apply_sync_json(handle : Int32, sync_json : String) -> String {
   match lambda_registry.get(handle) {
     Some(h) => {
@@ -174,6 +181,7 @@ pub fn apply_sync_json(handle : Int32, sync_json : String) -> String {
 
 ///|
 /// Get the current version as a JSON string.
+#export_name("get_version_json")
 pub fn get_version_json(handle : Int32) -> String raise {
   match lambda_registry.get(handle) {
     Some(h) => h.editor.get_version().to_json_string()
@@ -184,6 +192,7 @@ pub fn get_version_json(handle : Int32) -> String raise {
 ///|
 /// Get the ProjNode tree as JSON string.
 /// Returns "null" if no projection is available or the protected read fails.
+#export_name("get_proj_node_json")
 pub fn get_proj_node_json(handle : Int32) -> String {
   match lambda_registry.get(handle) {
     Some(h) =>
@@ -203,6 +212,7 @@ pub fn get_proj_node_json(handle : Int32) -> String {
 /// Get the SourceMap as JSON string.
 /// Returns an array of {node_id, start, end} entries, or "[]" if the
 /// protected read fails.
+#export_name("get_source_map_json")
 pub fn get_source_map_json(handle : Int32) -> String {
   match lambda_registry.get(handle) {
     Some(h) =>

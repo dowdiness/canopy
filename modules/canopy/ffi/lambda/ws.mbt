@@ -1,6 +1,7 @@
 // WebSocket FFI — lambda editor ws client transport
 
 ///|
+#export_name("ws_on_open")
 pub fn ws_on_open(handle : Int32, ws : @editor.JsWebSocket) -> Unit {
   match lambda_registry.get(handle) {
     Some(h) => h.editor.ws_on_open(ws)
@@ -9,6 +10,7 @@ pub fn ws_on_open(handle : Int32, ws : @editor.JsWebSocket) -> Unit {
 }
 
 ///|
+#export_name("ws_on_message")
 pub fn ws_on_message(handle : Int32, data : Bytes) -> Unit {
   match lambda_registry.get(handle) {
     Some(h) => h.editor.ws_on_message(data)
@@ -17,6 +19,7 @@ pub fn ws_on_message(handle : Int32, data : Bytes) -> Unit {
 }
 
 ///|
+#export_name("ws_on_close")
 pub fn ws_on_close(handle : Int32) -> Unit {
   match lambda_registry.get(handle) {
     Some(h) => h.editor.ws_on_close()
@@ -25,6 +28,7 @@ pub fn ws_on_close(handle : Int32) -> Unit {
 }
 
 ///|
+#export_name("ws_broadcast_edit")
 pub fn ws_broadcast_edit(handle : Int32) -> Unit {
   match lambda_registry.get(handle) {
     Some(h) => h.editor.ws_broadcast_edit()
@@ -33,6 +37,7 @@ pub fn ws_broadcast_edit(handle : Int32) -> Unit {
 }
 
 ///|
+#export_name("ws_broadcast_cursor")
 pub fn ws_broadcast_cursor(handle : Int32) -> Unit {
   match lambda_registry.get(handle) {
     Some(h) => h.editor.ws_broadcast_cursor()
@@ -46,6 +51,7 @@ pub fn ws_broadcast_cursor(handle : Int32) -> Unit {
 /// Called by the JS watchdog timer when it fires.
 /// `request_id` is compared against the current recovery epoch —
 /// stale firings (response already arrived) are silently ignored.
+#export_name("ws_on_watchdog_fire")
 pub fn ws_on_watchdog_fire(handle : Int32, request_id : Int32) -> Unit {
   match lambda_registry.get(handle) {
     Some(h) => h.editor.on_watchdog_fire(request_id)
@@ -58,6 +64,7 @@ pub fn ws_on_watchdog_fire(handle : Int32, request_id : Int32) -> Unit {
 /// After each SyncRequest the editor will call `js_schedule_watchdog`,
 /// which schedules a setTimeout(() => ws_on_watchdog_fire(handle, request_id)).
 /// Call once at editor construction time.
+#export_name("ws_enable_watchdog")
 pub fn ws_enable_watchdog(handle : Int32, timeout_ms : Int32) -> Unit {
   match lambda_registry.get(handle) {
     Some(h) => {
@@ -87,6 +94,7 @@ pub fn ws_enable_watchdog(handle : Int32, timeout_ms : Int32) -> Unit {
 /// Fires one notification with the current status immediately on
 /// registration so late-registering hosts can bootstrap — otherwise
 /// a status that changed before registration would never be observed.
+#export_name("ws_set_status_callback")
 pub fn ws_set_status_callback(handle : Int32) -> Unit {
   match lambda_registry.get(handle) {
     Some(h) => {

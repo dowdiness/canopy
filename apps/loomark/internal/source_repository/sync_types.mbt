@@ -628,9 +628,6 @@ pub extend AccountId with @moonbitlang/core/debug.Debug::{to_repr}
 pub extend AccountId with Eq::{equal, not_equal}
 
 ///|
-pub extend AccountId with Compare::{compare, op_lt, op_le, op_gt, op_ge}
-
-///|
 pub extend AccountId with Hash::{hash, hash_combine}
 
 ///|

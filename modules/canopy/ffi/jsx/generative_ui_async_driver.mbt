@@ -394,6 +394,7 @@ fn async_start_driver(
 }
 
 ///|
+#export_name("__jsx_async_driver_new")
 pub fn __jsx_async_driver_new(
   session_handle : Int32,
   base_revision : Int32,
@@ -415,6 +416,7 @@ pub fn __jsx_async_driver_new(
 }
 
 ///|
+#export_name("__jsx_async_driver_start")
 pub fn __jsx_async_driver_start(handle : Int32) -> String {
   match async_driver_registry.get(handle) {
     Some(driver) =>
@@ -427,6 +429,7 @@ pub fn __jsx_async_driver_start(handle : Int32) -> String {
 }
 
 ///|
+#export_name("__jsx_async_driver_queue_chunk")
 pub fn __jsx_async_driver_queue_chunk(
   handle : Int32,
   generation_id : Int32,
@@ -454,6 +457,7 @@ pub fn __jsx_async_driver_queue_chunk(
 }
 
 ///|
+#export_name("__jsx_async_driver_queue_final")
 pub fn __jsx_async_driver_queue_final(
   handle : Int32,
   generation_id : Int32,
@@ -476,6 +480,7 @@ pub fn __jsx_async_driver_queue_final(
 }
 
 ///|
+#export_name("__jsx_async_driver_queue_failure")
 pub fn __jsx_async_driver_queue_failure(
   handle : Int32,
   generation_id : Int32,
@@ -576,6 +581,7 @@ fn async_clear_current_if_same(
 }
 
 ///|
+#export_name("__jsx_async_driver_wait_next")
 pub fn __jsx_async_driver_wait_next(
   handle : Int32,
 ) -> @js_async.Promise[String] {
@@ -623,6 +629,7 @@ fn async_resolve_current(driver : GenerativeUiAsyncDriver) -> Unit {
 }
 
 ///|
+#export_name("__jsx_async_driver_resolve_current")
 pub fn __jsx_async_driver_resolve_current(handle : Int32) -> Unit {
   match async_driver_registry.get(handle) {
     Some(driver) => async_resolve_current(driver)
@@ -631,6 +638,7 @@ pub fn __jsx_async_driver_resolve_current(handle : Int32) -> Unit {
 }
 
 ///|
+#export_name("__jsx_async_driver_resolve_next")
 pub fn __jsx_async_driver_resolve_next(
   handle : Int32,
 ) -> @js_async.Promise[String] {
@@ -689,6 +697,7 @@ fn async_abort_current(driver : GenerativeUiAsyncDriver) -> Bool {
 }
 
 ///|
+#export_name("__jsx_async_driver_cancel")
 pub fn __jsx_async_driver_cancel(handle : Int32) -> String {
   match async_driver_registry.get(handle) {
     None => async_invalid_driver_json("async driver handle is unavailable")
@@ -710,6 +719,7 @@ pub fn __jsx_async_driver_cancel(handle : Int32) -> String {
 }
 
 ///|
+#export_name("__jsx_async_driver_restart")
 pub fn __jsx_async_driver_restart(
   handle : Int32,
   base_revision : Int32,
@@ -743,6 +753,7 @@ pub fn __jsx_async_driver_restart(
 }
 
 ///|
+#export_name("__jsx_async_driver_commit")
 pub fn __jsx_async_driver_commit(
   handle : Int32,
   capabilities_json : String,
@@ -781,6 +792,7 @@ pub fn __jsx_async_driver_commit(
 }
 
 ///|
+#export_name("__jsx_async_driver_stats")
 pub fn __jsx_async_driver_stats(handle : Int32) -> String {
   match async_driver_registry.get(handle) {
     None => async_invalid_driver_json("async driver handle is unavailable")
@@ -793,6 +805,7 @@ pub fn __jsx_async_driver_stats(handle : Int32) -> String {
 }
 
 ///|
+#export_name("__jsx_async_driver_dispose")
 pub fn __jsx_async_driver_dispose(handle : Int32) -> Unit {
   match async_driver_registry.get(handle) {
     Some(driver) => {
@@ -846,6 +859,7 @@ fn async_provider_outcome(
 }
 
 ///|
+#export_name("__jsx_async_driver_provider_new")
 pub fn __jsx_async_driver_provider_new(
   driver_handle : Int32,
   generation_id : Int32,
@@ -879,6 +893,7 @@ pub fn __jsx_async_driver_provider_new(
 }
 
 ///|
+#export_name("__jsx_async_driver_provider_wait")
 pub fn __jsx_async_driver_provider_wait(
   provider_handle : Int32,
 ) -> @js_async.Promise[String] {
@@ -924,6 +939,7 @@ pub fn __jsx_async_driver_provider_wait(
 }
 
 ///|
+#export_name("__jsx_async_driver_provider_resolve")
 pub fn __jsx_async_driver_provider_resolve(
   provider_handle : Int32,
   payload : String,
@@ -942,6 +958,7 @@ pub fn __jsx_async_driver_provider_resolve(
 }
 
 ///|
+#export_name("__jsx_async_driver_provider_reject")
 pub fn __jsx_async_driver_provider_reject(
   provider_handle : Int32,
   code : String,
@@ -961,6 +978,7 @@ pub fn __jsx_async_driver_provider_reject(
 }
 
 ///|
+#export_name("__jsx_async_driver_provider_abort")
 pub fn __jsx_async_driver_provider_abort(provider_handle : Int32) -> Unit {
   match async_provider_registry.get(provider_handle) {
     Some(pending) =>

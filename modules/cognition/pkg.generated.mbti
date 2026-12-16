@@ -53,16 +53,11 @@ pub(all) enum CognitionKey {
   BudgetedContext(String, Int32, Int32)
   TruncatedContext(String, Int32, Int32)
 }
-pub fn CognitionKey::compare(Self, Self) -> Int32
 pub fn CognitionKey::equal(Self, Self) -> Bool
 pub fn CognitionKey::hash(Self) -> Int32
 pub fn CognitionKey::hash_combine(Self, Hasher) -> Unit
 pub fn CognitionKey::label(Self) -> String
 pub fn CognitionKey::not_equal(Self, Self) -> Bool
-pub fn CognitionKey::op_ge(Self, Self) -> Bool
-pub fn CognitionKey::op_gt(Self, Self) -> Bool
-pub fn CognitionKey::op_le(Self, Self) -> Bool
-pub fn CognitionKey::op_lt(Self, Self) -> Bool
 pub fn CognitionKey::to_repr(Self) -> @debug.Repr
 
 pub(all) struct CognitionProvider {
@@ -173,15 +168,10 @@ pub(all) enum GenerativeUiAggregation {
   Minimum
   Maximum
 }
-pub fn GenerativeUiAggregation::compare(Self, Self) -> Int32
 pub fn GenerativeUiAggregation::equal(Self, Self) -> Bool
 pub fn GenerativeUiAggregation::hash(Self) -> Int32
 pub fn GenerativeUiAggregation::hash_combine(Self, Hasher) -> Unit
 pub fn GenerativeUiAggregation::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiAggregation::op_ge(Self, Self) -> Bool
-pub fn GenerativeUiAggregation::op_gt(Self, Self) -> Bool
-pub fn GenerativeUiAggregation::op_le(Self, Self) -> Bool
-pub fn GenerativeUiAggregation::op_lt(Self, Self) -> Bool
 pub fn GenerativeUiAggregation::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
@@ -220,15 +210,10 @@ pub fn GenerativeUiCandidateNode::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct GenerativeUiDataBinding(String)
-pub fn GenerativeUiDataBinding::compare(Self, Self) -> Int32
 pub fn GenerativeUiDataBinding::equal(Self, Self) -> Bool
 pub fn GenerativeUiDataBinding::hash(Self) -> Int32
 pub fn GenerativeUiDataBinding::hash_combine(Self, Hasher) -> Unit
 pub fn GenerativeUiDataBinding::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiDataBinding::op_ge(Self, Self) -> Bool
-pub fn GenerativeUiDataBinding::op_gt(Self, Self) -> Bool
-pub fn GenerativeUiDataBinding::op_le(Self, Self) -> Bool
-pub fn GenerativeUiDataBinding::op_lt(Self, Self) -> Bool
 pub fn GenerativeUiDataBinding::to_repr(Self) -> @debug.Repr
 pub fn GenerativeUiDataBinding::to_string(Self) -> String
 
@@ -259,15 +244,10 @@ pub(all) enum GenerativeUiDiagnosticKind {
   UnexpectedChildren
   LimitExceeded
 }
-pub fn GenerativeUiDiagnosticKind::compare(Self, Self) -> Int32
 pub fn GenerativeUiDiagnosticKind::equal(Self, Self) -> Bool
 pub fn GenerativeUiDiagnosticKind::hash(Self) -> Int32
 pub fn GenerativeUiDiagnosticKind::hash_combine(Self, Hasher) -> Unit
 pub fn GenerativeUiDiagnosticKind::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiDiagnosticKind::op_ge(Self, Self) -> Bool
-pub fn GenerativeUiDiagnosticKind::op_gt(Self, Self) -> Bool
-pub fn GenerativeUiDiagnosticKind::op_le(Self, Self) -> Bool
-pub fn GenerativeUiDiagnosticKind::op_lt(Self, Self) -> Bool
 pub fn GenerativeUiDiagnosticKind::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
@@ -287,15 +267,10 @@ pub fn GenerativeUiEvent::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct GenerativeUiField(String)
-pub fn GenerativeUiField::compare(Self, Self) -> Int32
 pub fn GenerativeUiField::equal(Self, Self) -> Bool
 pub fn GenerativeUiField::hash(Self) -> Int32
 pub fn GenerativeUiField::hash_combine(Self, Hasher) -> Unit
 pub fn GenerativeUiField::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiField::op_ge(Self, Self) -> Bool
-pub fn GenerativeUiField::op_gt(Self, Self) -> Bool
-pub fn GenerativeUiField::op_le(Self, Self) -> Bool
-pub fn GenerativeUiField::op_lt(Self, Self) -> Bool
 pub fn GenerativeUiField::to_repr(Self) -> @debug.Repr
 pub fn GenerativeUiField::to_string(Self) -> String
 
@@ -307,28 +282,18 @@ pub(all) enum GenerativeUiFilterOperator {
   GreaterThan
   LessThan
 }
-pub fn GenerativeUiFilterOperator::compare(Self, Self) -> Int32
 pub fn GenerativeUiFilterOperator::equal(Self, Self) -> Bool
 pub fn GenerativeUiFilterOperator::hash(Self) -> Int32
 pub fn GenerativeUiFilterOperator::hash_combine(Self, Hasher) -> Unit
 pub fn GenerativeUiFilterOperator::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiFilterOperator::op_ge(Self, Self) -> Bool
-pub fn GenerativeUiFilterOperator::op_gt(Self, Self) -> Bool
-pub fn GenerativeUiFilterOperator::op_le(Self, Self) -> Bool
-pub fn GenerativeUiFilterOperator::op_lt(Self, Self) -> Bool
 pub fn GenerativeUiFilterOperator::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct GenerativeUiGenerationId(Int32)
-pub fn GenerativeUiGenerationId::compare(Self, Self) -> Int32
 pub fn GenerativeUiGenerationId::equal(Self, Self) -> Bool
 pub fn GenerativeUiGenerationId::hash(Self) -> Int32
 pub fn GenerativeUiGenerationId::hash_combine(Self, Hasher) -> Unit
 pub fn GenerativeUiGenerationId::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiGenerationId::op_ge(Self, Self) -> Bool
-pub fn GenerativeUiGenerationId::op_gt(Self, Self) -> Bool
-pub fn GenerativeUiGenerationId::op_le(Self, Self) -> Bool
-pub fn GenerativeUiGenerationId::op_lt(Self, Self) -> Bool
 pub fn GenerativeUiGenerationId::to_int(Self) -> Int32
 pub fn GenerativeUiGenerationId::to_repr(Self) -> @debug.Repr
 
@@ -463,29 +428,19 @@ pub struct GenerativeUiRevision {
   // private fields
 }
 pub fn GenerativeUiRevision::GenerativeUiRevision(Int32) -> Self
-pub fn GenerativeUiRevision::compare(Self, Self) -> Int32
 pub fn GenerativeUiRevision::equal(Self, Self) -> Bool
 pub fn GenerativeUiRevision::hash(Self) -> Int32
 pub fn GenerativeUiRevision::hash_combine(Self, Hasher) -> Unit
 pub fn GenerativeUiRevision::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiRevision::op_ge(Self, Self) -> Bool
-pub fn GenerativeUiRevision::op_gt(Self, Self) -> Bool
-pub fn GenerativeUiRevision::op_le(Self, Self) -> Bool
-pub fn GenerativeUiRevision::op_lt(Self, Self) -> Bool
 pub fn GenerativeUiRevision::to_int(Self) -> Int32
 pub fn GenerativeUiRevision::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct GenerativeUiSelectionKey(String)
-pub fn GenerativeUiSelectionKey::compare(Self, Self) -> Int32
 pub fn GenerativeUiSelectionKey::equal(Self, Self) -> Bool
 pub fn GenerativeUiSelectionKey::hash(Self) -> Int32
 pub fn GenerativeUiSelectionKey::hash_combine(Self, Hasher) -> Unit
 pub fn GenerativeUiSelectionKey::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiSelectionKey::op_ge(Self, Self) -> Bool
-pub fn GenerativeUiSelectionKey::op_gt(Self, Self) -> Bool
-pub fn GenerativeUiSelectionKey::op_le(Self, Self) -> Bool
-pub fn GenerativeUiSelectionKey::op_lt(Self, Self) -> Bool
 pub fn GenerativeUiSelectionKey::to_repr(Self) -> @debug.Repr
 pub fn GenerativeUiSelectionKey::to_string(Self) -> String
 
@@ -510,16 +465,11 @@ pub fn GenerativeUiTransition::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct ProviderDependencyFingerprint(String)
-pub fn ProviderDependencyFingerprint::compare(Self, Self) -> Int32
 pub fn ProviderDependencyFingerprint::equal(Self, Self) -> Bool
 pub fn ProviderDependencyFingerprint::hash(Self) -> Int32
 pub fn ProviderDependencyFingerprint::hash_combine(Self, Hasher) -> Unit
 pub fn ProviderDependencyFingerprint::new(String) -> Self
 pub fn ProviderDependencyFingerprint::not_equal(Self, Self) -> Bool
-pub fn ProviderDependencyFingerprint::op_ge(Self, Self) -> Bool
-pub fn ProviderDependencyFingerprint::op_gt(Self, Self) -> Bool
-pub fn ProviderDependencyFingerprint::op_le(Self, Self) -> Bool
-pub fn ProviderDependencyFingerprint::op_lt(Self, Self) -> Bool
 pub fn ProviderDependencyFingerprint::to_repr(Self) -> @debug.Repr
 pub fn ProviderDependencyFingerprint::to_string(Self) -> String
 
@@ -553,16 +503,11 @@ pub fn ProviderRequestDescriptor::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct ProviderRequestId(String)
-pub fn ProviderRequestId::compare(Self, Self) -> Int32
 pub fn ProviderRequestId::equal(Self, Self) -> Bool
 pub fn ProviderRequestId::hash(Self) -> Int32
 pub fn ProviderRequestId::hash_combine(Self, Hasher) -> Unit
 pub fn ProviderRequestId::new(String) -> Self
 pub fn ProviderRequestId::not_equal(Self, Self) -> Bool
-pub fn ProviderRequestId::op_ge(Self, Self) -> Bool
-pub fn ProviderRequestId::op_gt(Self, Self) -> Bool
-pub fn ProviderRequestId::op_le(Self, Self) -> Bool
-pub fn ProviderRequestId::op_lt(Self, Self) -> Bool
 pub fn ProviderRequestId::to_repr(Self) -> @debug.Repr
 pub fn ProviderRequestId::to_string(Self) -> String
 
@@ -651,30 +596,20 @@ pub fn ProviderStatusDescriptor::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct RedactedOptionIdentity(String)
-pub fn RedactedOptionIdentity::compare(Self, Self) -> Int32
 pub fn RedactedOptionIdentity::equal(Self, Self) -> Bool
 pub fn RedactedOptionIdentity::hash(Self) -> Int32
 pub fn RedactedOptionIdentity::hash_combine(Self, Hasher) -> Unit
 pub fn RedactedOptionIdentity::new(String) -> Self
 pub fn RedactedOptionIdentity::not_equal(Self, Self) -> Bool
-pub fn RedactedOptionIdentity::op_ge(Self, Self) -> Bool
-pub fn RedactedOptionIdentity::op_gt(Self, Self) -> Bool
-pub fn RedactedOptionIdentity::op_le(Self, Self) -> Bool
-pub fn RedactedOptionIdentity::op_lt(Self, Self) -> Bool
 pub fn RedactedOptionIdentity::to_repr(Self) -> @debug.Repr
 pub fn RedactedOptionIdentity::to_string(Self) -> String
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct Revision(Int32)
-pub fn Revision::compare(Self, Self) -> Int32
 pub fn Revision::equal(Self, Self) -> Bool
 pub fn Revision::hash(Self) -> Int32
 pub fn Revision::hash_combine(Self, Hasher) -> Unit
 pub fn Revision::not_equal(Self, Self) -> Bool
-pub fn Revision::op_ge(Self, Self) -> Bool
-pub fn Revision::op_gt(Self, Self) -> Bool
-pub fn Revision::op_le(Self, Self) -> Bool
-pub fn Revision::op_lt(Self, Self) -> Bool
 pub fn Revision::to_int(Self) -> Int32
 pub fn Revision::to_repr(Self) -> @debug.Repr
 

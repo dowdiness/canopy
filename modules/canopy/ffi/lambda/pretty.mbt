@@ -6,6 +6,7 @@ let pretty_view_states : Map[Int32, @editor.ViewUpdateState] = Default::default(
 ///|
 /// Get the pretty-printed ViewNode tree as JSON for a lambda editor.
 /// Returns "null" if any protected read fails.
+#export_name("get_pretty_view_json")
 pub fn get_pretty_view_json(handle : Int32) -> String raise Failure {
   match lambda_registry.get(handle) {
     Some(h) => {
@@ -35,6 +36,7 @@ pub fn get_pretty_view_json(handle : Int32) -> String raise Failure {
 /// Compute incremental pretty-view patches for a lambda editor.
 /// Returns a JSON array of ViewPatch objects, or "[]" if any protected read
 /// fails.
+#export_name("compute_pretty_patches_json")
 pub fn compute_pretty_patches_json(handle : Int32) -> String raise Failure {
   match lambda_registry.get(handle) {
     Some(h) => {
