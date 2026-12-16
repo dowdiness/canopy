@@ -123,7 +123,7 @@ test "token span: no token spans for simple expression" {
   let proj = @lambda_proj.to_proj_node(syntax, counter)
   let sm = SourceMap::from_ast(proj)
   @lambda_proj.populate_token_spans(sm, syntax, proj)
-  inspect(sm.token_spans.length(), content="0")
+  inspect(sm.get_all_token_spans(proj.id()).length(), content="0")
 }
 
 ///|

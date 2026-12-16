@@ -9,7 +9,7 @@ using @loomcore {type Range}
 /// Ranges here are `@loomcore.Range`; do not pass eg-walker item-space ranges
 /// or ProseMirror tree positions to SourceMap APIs.
 #derive(Debug, Eq)
-pub struct SourceMap {
+struct SourceMap {
   /// NodeId → UTF-16 source range mapping
   node_to_range : Map[NodeId, Range]
   /// Reverse index: position → candidate NodeIds (for point queries)
@@ -20,7 +20,7 @@ pub struct SourceMap {
   /// token role name, value = Range.
   token_spans : Map[NodeId, Map[String, Range]]
   /// Nodes synthesized by desugaring (no standalone replaceable source range)
-  priv synthetic_nodes : Map[NodeId, Unit]
+  synthetic_nodes : Set[NodeId]
 }
 
 ///|
@@ -30,7 +30,7 @@ pub fn SourceMap::new() -> SourceMap {
     node_to_range: Map([]),
     ranges: [],
     token_spans: Map([]),
-    synthetic_nodes: Map([]),
+    synthetic_nodes: Set([]),
   }
 }
 
@@ -73,6 +73,7 @@ pub fn SourceMap::rebuild_ranges(self : SourceMap) -> Unit {
 
 ///|
 /// Get the half-open UTF-16 source range for a node.
+#alias("_[_]")
 pub fn SourceMap::get_range(self : SourceMap, node_id : NodeId) -> Range? {
   self.node_to_range.get(node_id)
 }
@@ -110,19 +111,6 @@ pub fn[T] SourceMap::patch_subtree(
 }
 
 ///|
-fn SourceMap::node_to_range_at_position(
-  self : SourceMap,
-  position : Int32,
-) -> Map[NodeId, Range] {
-  self.ranges.fold(init=Default::default(), fn(acc, item) {
-    if item.0.contains(position) {
-      acc.set(item.1, item.0)
-    }
-    acc
-  })
-}
-
-///|
 /// Find all nodes that contain a given UTF-16 source offset.
 /// Returns nodes sorted by containing-range length descending — outermost
 /// (largest range) first, innermost (smallest range) last. Agrees with
@@ -137,12 +125,19 @@ pub fn SourceMap::nodes_at_position(
   self : SourceMap,
   position : Int32,
 ) -> Array[NodeId] {
-  let pairs : Array[(NodeId, Range)] = [
-    for id, range in self.node_to_range_at_position(position) => (id, range)
-  ]
+  let pairs : Array[(Range, NodeId)] = []
+  for pair in self.ranges {
+    let (range, _) = pair
+    if range.start > position {
+      break
+    }
+    if range.contains(position) {
+      pairs.push(pair)
+    }
+  }
   // Negated length key sorts descending: outermost (largest range) first.
-  pairs.sort_by_key(p => -p.1.length())
-  pairs.map(p => p.0)
+  pairs.sort_by_key(p => -p.0.length())
+  pairs.map(p => p.1)
 }
 
 ///|
@@ -151,24 +146,25 @@ pub fn SourceMap::innermost_node_at(
   self : SourceMap,
   position : Int32,
 ) -> NodeId? {
-  self
-  .node_to_range_at_position(position)
-  .iter()
-  .fold(init=None, fn(acc, item) {
-    if acc is None {
-      Some(item)
-    } else if acc is Some(map) {
-      let m = map.1.minimum_by_length(item.1)
-      if m == map.1 {
-        acc
-      } else {
-        Some(item)
-      }
-    } else {
-      acc
+  let mut best : (Range, NodeId)? = None
+  for pair in self.ranges {
+    let (range, _) = pair
+    if range.start > position {
+      break
     }
-  })
-  .map(fn(x) { x.0 })
+    if range.contains(position) {
+      best = match best {
+        None => Some(pair)
+        Some((best_range, _)) =>
+          if best_range.minimum_by_length(range) == best_range {
+            best
+          } else {
+            Some(pair)
+          }
+      }
+    }
+  }
+  best.map(p => p.1)
 }
 
 ///|
@@ -378,7 +374,7 @@ pub extend SourceMap with ToJson::{to_json}
 /// Mark a node as synthesized by desugaring (not backed by a standalone
 /// replaceable source expression range).
 pub fn SourceMap::mark_synthetic(self : SourceMap, node_id : NodeId) -> Unit {
-  self.synthetic_nodes[node_id] = ()
+  self.synthetic_nodes.insert(node_id)
 }
 
 ///|

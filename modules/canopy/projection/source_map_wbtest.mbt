@@ -4,10 +4,8 @@
 ///|
 test "apply_edit shifts positions backward on delete" {
   // Create a source map with a node at position 5-10
-  let source_map = SourceMap::new()
   let node_id = NodeId::from_int(1)
-  source_map.node_to_range[node_id] = Range::new(5, 10)
-  source_map.rebuild_ranges()
+  let source_map = SourceMap::from_ast(ProjNode((), 5, 10, 1, []))
 
   // Delete 2 characters at position 0-2 (before the node)
   let deleted_range = Range::new(0, 2)
@@ -25,10 +23,8 @@ test "apply_edit shifts positions backward on delete" {
 
 ///|
 test "apply_edit leaves nodes before deletion unchanged" {
-  let source_map = SourceMap::new()
   let node_id = NodeId::from_int(1)
-  source_map.node_to_range[node_id] = Range::new(0, 3)
-  source_map.rebuild_ranges()
+  let source_map = SourceMap::from_ast(ProjNode((), 0, 3, 1, []))
 
   // Delete characters at position 5-7 (after the node)
   let deleted_range = Range::new(5, 7)
@@ -46,11 +42,9 @@ test "apply_edit leaves nodes before deletion unchanged" {
 
 ///|
 test "apply_edit handles overlapping deletion" {
-  let source_map = SourceMap::new()
   let node_id = NodeId::from_int(1)
   // Node spans 3-10
-  source_map.node_to_range[node_id] = Range::new(3, 10)
-  source_map.rebuild_ranges()
+  let source_map = SourceMap::from_ast(ProjNode((), 3, 10, 1, []))
 
   // Delete characters at position 5-7 (inside the node)
   let deleted_range = Range::new(5, 7)
@@ -71,11 +65,11 @@ test "apply_edit handles overlapping deletion" {
 test "apply_edit multiple nodes" {
   let source_map = SourceMap::new()
   // Node A at 0-3 (before deletion)
-  source_map.node_to_range[NodeId::from_int(1)] = Range::new(0, 3)
+  source_map.patch_subtree(ProjNode((), 0, 3, 1, []))
   // Node B at 5-8 (overlaps with deletion end)
-  source_map.node_to_range[NodeId::from_int(2)] = Range::new(5, 8)
+  source_map.patch_subtree(ProjNode((), 5, 8, 2, []))
   // Node C at 10-15 (after deletion)
-  source_map.node_to_range[NodeId::from_int(3)] = Range::new(10, 15)
+  source_map.patch_subtree(ProjNode((), 10, 15, 3, []))
   source_map.rebuild_ranges()
 
   // Delete characters at position 4-6
@@ -112,10 +106,8 @@ test "apply_edit multiple nodes" {
 
 ///|
 test "apply_edit with zero-length deletion does nothing" {
-  let source_map = SourceMap::new()
   let node_id = NodeId::from_int(1)
-  source_map.node_to_range[node_id] = Range::new(5, 10)
-  source_map.rebuild_ranges()
+  let source_map = SourceMap::from_ast(ProjNode((), 5, 10, 1, []))
 
   // Zero-length deletion at position 3
   let deleted_range = Range::new(3, 3)
