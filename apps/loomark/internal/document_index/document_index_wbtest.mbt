@@ -578,3 +578,22 @@ test "return compares drawings with the frame, not a listing changed while cover
   guard back.grid is Some(frame) else { fail("expected a packed grid") }
   assert_eq(frame.visible.cards.map(p => p.rect.height), [77, 54, 31])
 }
+
+///|
+test "identical drawings reuse rectangles but bind the new document and its actions" {
+  let old = measured(three_cards(), 50)
+  let replacement = { ..seed("d", "# Alpha"), deletion: Pending, }
+  let back = old
+    .covered()
+    .returned_from([replacement, ..alpha_beta_gamma[1:]], key="d")
+  guard (old.grid, back.grid) is (Some(before), Some(after)) else {
+    fail("expected packed grids")
+  }
+  let first = after.visible.cards[0]
+  assert_true(physical_equal(before.visible.cards[0].rect, first.rect))
+  assert_eq(first.card.key, "d")
+  assert_eq(first.card.href, replacement.href)
+  assert_true(first.card.actions is Neither)
+  assert_true(back.focus_pending)
+  assert_eq(back.focused, Some("d"))
+}

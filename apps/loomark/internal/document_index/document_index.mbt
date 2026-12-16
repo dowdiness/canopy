@@ -233,6 +233,34 @@ fn[K] settled(index : DocumentIndex[K]) -> DocumentIndex[K] {
 }
 
 ///|
+/// Only a complete grid accounts for the entire measurement cache. Compare
+/// drawings in placement order, not keys or change times: the listing can
+/// have changed since this grid was drawn. Always bind the latest card data.
+fn[K] reuse_layout(
+  index : DocumentIndex[K],
+  cards : Array[Card[K]],
+) -> CardLayout[K]? {
+  guard index.grid is Some(frame) &&
+    index.pending.is_empty() &&
+    columns(index) == Some(frame.columns) &&
+    frame.heights == index.heights &&
+    frame.all.cards.length() == cards.length() else {
+    return None
+  }
+  for i, card in cards {
+    let old = frame.all.cards[i].card
+    if card.lead != old.lead || card.japanese != old.japanese {
+      return None
+    }
+  }
+  let all = {
+    ..frame.all,
+    cards: frame.all.cards.mapi((i, p) => { ..p, card: cards[i], }),
+  }
+  Some({ ..frame, all, visible: all, })
+}
+
+///|
 fn[K : Eq + Hash] relisted(
   index : DocumentIndex[K],
   cards : Array[Card[K]],
@@ -241,6 +269,10 @@ fn[K : Eq + Hash] relisted(
   // A covered listing catches up on `shown` or `returned_from`. Its last
   // measurement plan still describes the grid, not this new listing.
   guard index.presence is InFront else { return updated }
+  if updated.matches.length() == cards.length() &&
+    reuse_layout(index, cards) is Some(grid) {
+    return { ..updated, grid: Some(grid), }
+  }
   plan_listing(updated)
 }
 
