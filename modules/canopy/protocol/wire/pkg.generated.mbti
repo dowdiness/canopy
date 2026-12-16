@@ -60,14 +60,9 @@ pub(all) enum EphemeralNamespace {
   Drag
   Presence
 }
-pub fn EphemeralNamespace::compare(Self, Self) -> Int32
 pub fn EphemeralNamespace::equal(Self, Self) -> Bool
-pub fn EphemeralNamespace::ge(Self, Self) -> Bool
-pub fn EphemeralNamespace::gt(Self, Self) -> Bool
 pub fn EphemeralNamespace::hash(Self) -> Int32
 pub fn EphemeralNamespace::hash_combine(Self, Hasher) -> Unit
-pub fn EphemeralNamespace::le(Self, Self) -> Bool
-pub fn EphemeralNamespace::lt(Self, Self) -> Bool
 pub fn EphemeralNamespace::not_equal(Self, Self) -> Bool
 pub fn EphemeralNamespace::output(Self, &Logger) -> Unit
 pub fn EphemeralNamespace::to_repr(Self) -> @debug.Repr

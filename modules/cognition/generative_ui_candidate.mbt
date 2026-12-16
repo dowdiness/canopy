@@ -961,9 +961,6 @@ fn child_path(path : String, index : Int32) -> String {
 pub extend GenerativeUiAggregation with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-pub extend GenerativeUiAggregation with Compare::{compare, ge, gt, le, lt}
-
-///|
 pub extend GenerativeUiAggregation with Eq::{equal, not_equal}
 
 ///|
@@ -992,9 +989,6 @@ pub extend GenerativeUiCandidateNode with Eq::{equal, not_equal}
 pub extend GenerativeUiDataBinding with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-pub extend GenerativeUiDataBinding with Compare::{compare, ge, gt, le, lt}
-
-///|
 pub extend GenerativeUiDataBinding with Eq::{equal, not_equal}
 
 ///|
@@ -1012,9 +1006,6 @@ pub extend GenerativeUiDiagnosticKind with @moonbitlang/core/debug.Debug::{
 }
 
 ///|
-pub extend GenerativeUiDiagnosticKind with Compare::{compare, ge, gt, le, lt}
-
-///|
 pub extend GenerativeUiDiagnosticKind with Eq::{equal, not_equal}
 
 ///|
@@ -1022,9 +1013,6 @@ pub extend GenerativeUiDiagnosticKind with Hash::{hash, hash_combine}
 
 ///|
 pub extend GenerativeUiField with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend GenerativeUiField with Compare::{compare, ge, gt, le, lt}
 
 ///|
 pub extend GenerativeUiField with Eq::{equal, not_equal}
@@ -1036,9 +1024,6 @@ pub extend GenerativeUiField with Hash::{hash, hash_combine}
 pub extend GenerativeUiFilterOperator with @moonbitlang/core/debug.Debug::{
   to_repr,
 }
-
-///|
-pub extend GenerativeUiFilterOperator with Compare::{compare, ge, gt, le, lt}
 
 ///|
 pub extend GenerativeUiFilterOperator with Eq::{equal, not_equal}
@@ -1072,9 +1057,6 @@ pub extend GenerativeUiRawNode with Eq::{equal, not_equal}
 pub extend GenerativeUiSelectionKey with @moonbitlang/core/debug.Debug::{
   to_repr,
 }
-
-///|
-pub extend GenerativeUiSelectionKey with Compare::{compare, ge, gt, le, lt}
 
 ///|
 pub extend GenerativeUiSelectionKey with Eq::{equal, not_equal}

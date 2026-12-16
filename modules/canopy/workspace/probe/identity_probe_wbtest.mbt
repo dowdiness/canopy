@@ -134,8 +134,8 @@ test "B1: distinct agent_ids + sync — NodeIds are identical post-sync" {
   // Collect as arrays for comparison
   let ids_a : Array[@core.NodeId] = reg_a.keys().to_array()
   let ids_b : Array[@core.NodeId] = reg_b.keys().to_array()
-  ids_a.sort_by(fn(a, b) { @core.NodeId::compare(a, b) })
-  ids_b.sort_by(fn(a, b) { @core.NodeId::compare(a, b) })
+  ids_a.sort()
+  ids_b.sort()
   inspect(ids_a.length() == ids_b.length(), content="true")
   // Build a lookup set from B's ids
   let ids_b_set : Set[@core.NodeId] = Set([])
@@ -199,8 +199,8 @@ test "B1': same-variant divergence — NodeId→kind mapping is stable" {
   let reg_b = editor_b.get_registry()
   let ids_a : Array[@core.NodeId] = reg_a.keys().to_array()
   let ids_b : Array[@core.NodeId] = reg_b.keys().to_array()
-  ids_a.sort_by(fn(a, b) { @core.NodeId::compare(a, b) })
-  ids_b.sort_by(fn(a, b) { @core.NodeId::compare(a, b) })
+  ids_a.sort()
+  ids_b.sort()
   // NodeId sets are identical
   inspect(ids_a.length() == ids_b.length(), content="true")
   let ids_b_set : Set[@core.NodeId] = Set([])

@@ -42,9 +42,6 @@ pub fn all_namespaces() -> Array[EphemeralNamespace] {
 pub extend EphemeralNamespace with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-pub extend EphemeralNamespace with Compare::{compare, ge, gt, le, lt}
-
-///|
 pub extend EphemeralNamespace with Eq::{equal, not_equal}
 
 ///|

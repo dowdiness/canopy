@@ -116,9 +116,6 @@ pub fn CognitionKey::label(self : CognitionKey) -> String {
 pub extend CognitionKey with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-pub extend CognitionKey with Compare::{compare, ge, gt, le, lt}
-
-///|
 pub extend CognitionKey with Eq::{equal, not_equal}
 
 ///|
@@ -156,9 +153,6 @@ pub extend Dependency with Eq::{equal, not_equal}
 
 ///|
 pub extend Revision with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend Revision with Compare::{compare, ge, gt, le, lt}
 
 ///|
 pub extend Revision with Eq::{equal, not_equal}

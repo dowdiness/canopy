@@ -431,9 +431,6 @@ pub extend ProviderDependencyFingerprint with @moonbitlang/core/debug.Debug::{
 }
 
 ///|
-pub extend ProviderDependencyFingerprint with Compare::{compare, ge, gt, le, lt}
-
-///|
 pub extend ProviderDependencyFingerprint with Eq::{equal, not_equal}
 
 ///|
@@ -463,9 +460,6 @@ pub extend ProviderRequestDescriptor with Eq::{equal, not_equal}
 
 ///|
 pub extend ProviderRequestId with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend ProviderRequestId with Compare::{compare, ge, gt, le, lt}
 
 ///|
 pub extend ProviderRequestId with Eq::{equal, not_equal}
@@ -525,9 +519,6 @@ pub extend ProviderStatusDescriptor with Eq::{equal, not_equal}
 
 ///|
 pub extend RedactedOptionIdentity with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend RedactedOptionIdentity with Compare::{compare, ge, gt, le, lt}
 
 ///|
 pub extend RedactedOptionIdentity with Eq::{equal, not_equal}

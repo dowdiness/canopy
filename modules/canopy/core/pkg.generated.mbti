@@ -137,15 +137,10 @@ pub fn IdentityTransform::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct NodeId(Int32)
-pub fn NodeId::compare(Self, Self) -> Int32
 pub fn NodeId::equal(Self, Self) -> Bool
 pub fn NodeId::from_int(Int32) -> Self
-pub fn NodeId::ge(Self, Self) -> Bool
-pub fn NodeId::gt(Self, Self) -> Bool
 pub fn NodeId::hash(Self) -> Int32
 pub fn NodeId::hash_combine(Self, Hasher) -> Unit
-pub fn NodeId::le(Self, Self) -> Bool
-pub fn NodeId::lt(Self, Self) -> Bool
 pub fn NodeId::not_equal(Self, Self) -> Bool
 pub fn NodeId::output(Self, &Logger) -> Unit
 pub fn NodeId::to_json(Self) -> @json.Json

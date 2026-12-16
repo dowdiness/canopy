@@ -69,14 +69,9 @@ pub fn Decl::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) struct DeclId(Int32)
-pub fn DeclId::compare(Self, Self) -> Int32
 pub fn DeclId::equal(Self, Self) -> Bool
-pub fn DeclId::ge(Self, Self) -> Bool
-pub fn DeclId::gt(Self, Self) -> Bool
 pub fn DeclId::hash(Self) -> Int32
 pub fn DeclId::hash_combine(Self, Hasher) -> Unit
-pub fn DeclId::le(Self, Self) -> Bool
-pub fn DeclId::lt(Self, Self) -> Bool
 pub fn DeclId::not_equal(Self, Self) -> Bool
 pub fn DeclId::to_repr(Self) -> @debug.Repr
 
@@ -116,14 +111,9 @@ pub fn Ref::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) struct RefId(Int32)
-pub fn RefId::compare(Self, Self) -> Int32
 pub fn RefId::equal(Self, Self) -> Bool
-pub fn RefId::ge(Self, Self) -> Bool
-pub fn RefId::gt(Self, Self) -> Bool
 pub fn RefId::hash(Self) -> Int32
 pub fn RefId::hash_combine(Self, Hasher) -> Unit
-pub fn RefId::le(Self, Self) -> Bool
-pub fn RefId::lt(Self, Self) -> Bool
 pub fn RefId::not_equal(Self, Self) -> Bool
 pub fn RefId::to_repr(Self) -> @debug.Repr
 
@@ -163,14 +153,9 @@ pub fn ScopeGraph::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) struct ScopeId(Int32)
-pub fn ScopeId::compare(Self, Self) -> Int32
 pub fn ScopeId::equal(Self, Self) -> Bool
-pub fn ScopeId::ge(Self, Self) -> Bool
-pub fn ScopeId::gt(Self, Self) -> Bool
 pub fn ScopeId::hash(Self) -> Int32
 pub fn ScopeId::hash_combine(Self, Hasher) -> Unit
-pub fn ScopeId::le(Self, Self) -> Bool
-pub fn ScopeId::lt(Self, Self) -> Bool
 pub fn ScopeId::not_equal(Self, Self) -> Bool
 pub fn ScopeId::to_repr(Self) -> @debug.Repr
 

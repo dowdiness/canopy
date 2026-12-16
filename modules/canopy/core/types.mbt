@@ -218,9 +218,6 @@ pub extend GenericTreeOp with Show::{output, to_string}
 pub extend NodeId with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-pub extend NodeId with Compare::{compare, ge, gt, le, lt}
-
-///|
 pub extend NodeId with Eq::{equal, not_equal}
 
 ///|

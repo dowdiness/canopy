@@ -103,9 +103,6 @@ pub extend Decl with Eq::{equal, not_equal}
 pub extend DeclId with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-pub extend DeclId with Compare::{compare, ge, gt, le, lt}
-
-///|
 pub extend DeclId with Eq::{equal, not_equal}
 
 ///|
@@ -124,9 +121,6 @@ pub extend Ref with @moonbitlang/core/debug.Debug::{to_repr}
 pub extend RefId with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-pub extend RefId with Compare::{compare, ge, gt, le, lt}
-
-///|
 pub extend RefId with Eq::{equal, not_equal}
 
 ///|
@@ -143,9 +137,6 @@ pub extend ScopeGraph with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
 pub extend ScopeId with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend ScopeId with Compare::{compare, ge, gt, le, lt}
 
 ///|
 pub extend ScopeId with Eq::{equal, not_equal}
