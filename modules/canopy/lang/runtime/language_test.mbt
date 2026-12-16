@@ -39,7 +39,7 @@ fn stub_lang(
     },
     project~,
     edit~,
-    capabilities=_e => @editor.LanguageCapabilities::default(),
+    capabilities=_e => @editor.LanguageCapabilities(),
   )
 }
 

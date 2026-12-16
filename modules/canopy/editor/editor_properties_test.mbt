@@ -6,7 +6,7 @@
 ///|
 /// Property: Inserting empty string doesn't change state
 test "property: inserting empty string is no-op" {
-  let editor = try! @editor.Editor::new("test-agent")
+  let editor = try! @editor.Editor("test-agent")
   let before_text = editor.get_text()
   let before_cursor = editor.get_cursor()
   try! editor.insert("")
@@ -17,7 +17,7 @@ test "property: inserting empty string is no-op" {
 ///|
 /// Property: Delete on empty editor is safe
 test "property: delete on empty editor is safe" {
-  let editor = try! @editor.Editor::new("test-agent")
+  let editor = try! @editor.Editor("test-agent")
   let result = editor.delete()
   assert_eq(result, false)
   assert_eq(editor.get_text(), "")
@@ -26,7 +26,7 @@ test "property: delete on empty editor is safe" {
 ///|
 /// Property: Backspace on empty editor is safe
 test "property: backspace on empty editor is safe" {
-  let editor = try! @editor.Editor::new("test-agent")
+  let editor = try! @editor.Editor("test-agent")
   let result = editor.backspace()
   assert_eq(result, false)
   assert_eq(editor.get_text(), "")
@@ -40,7 +40,7 @@ test "property: insert then delete all gives empty" {
     if text.is_empty() {
       continue
     }
-    let editor = try! @editor.Editor::new("test-agent")
+    let editor = try! @editor.Editor("test-agent")
     try! editor.insert(text)
 
     // Delete all codepoints one by one
@@ -57,7 +57,7 @@ test "property: insert then delete all gives empty" {
 test "property: cursor advances after insert" {
   let texts : Array[String] = @quickcheck.samples(15)
   for text in texts {
-    let editor = try! @editor.Editor::new("test-agent")
+    let editor = try! @editor.Editor("test-agent")
     let start_pos = editor.get_cursor()
     try! editor.insert(text)
     let end_pos = editor.get_cursor()
@@ -72,7 +72,7 @@ test "property: cursor advances after insert" {
 test "property: sequential operations maintain invariants" {
   let ops_arrays : Array[Array[Int32]] = @quickcheck.samples(10)
   for ops in ops_arrays {
-    let editor = try! @editor.Editor::new("test-agent")
+    let editor = try! @editor.Editor("test-agent")
     for op in ops {
       // Positive: insert, negative: delete, zero: move cursor
       if op > 0 {

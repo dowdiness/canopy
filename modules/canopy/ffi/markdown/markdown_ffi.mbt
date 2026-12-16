@@ -275,21 +275,6 @@ pub fn markdown_compute_view_patches_json(
       )
     None => None
   }
-  let patches : Array[@protocol.ViewPatch] = []
-  match (state.previous, current) {
-    (None, None) => patches.push(@protocol.ViewPatch::FullTree(root=None))
-    (None, Some(curr)) =>
-      patches.push(@protocol.ViewPatch::FullTree(root=Some(curr)))
-    (Some(_), None) => patches.push(@protocol.ViewPatch::FullTree(root=None))
-    (Some(prev), Some(curr)) => diff_view_nodes(prev, curr, patches)
-  }
-  if diagnostics.length() > 0 {
-    patches.push(@protocol.ViewPatch::SetDiagnostics(diagnostics~))
-    state.set_had_errors(true)
-  } else if state.had_errors {
-    patches.push(@protocol.ViewPatch::SetDiagnostics(diagnostics=[]))
-    state.set_had_errors(false)
-  }
-  state.set_previous(current)
+  let patches = state.compute_patches(current, diagnostics~)
   Json::array(patches.map(fn(p) { p.to_json() })).stringify()
 }

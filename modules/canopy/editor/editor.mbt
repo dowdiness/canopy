@@ -5,7 +5,7 @@
 ///|
 /// Wraps a TextState and maintains cursor position
 #derive(Debug)
-pub struct Editor {
+struct Editor {
   doc : @text.TextState
   // Cursor positions use TextState's item-space coordinates: one Unicode
   // codepoint per position, rather than JavaScript UTF-16 code units.
@@ -15,7 +15,7 @@ pub struct Editor {
 ///|
 /// Create a new editor for a non-empty agent identifier.
 /// Raises `TextError::EmptyReplicaId` when `agent_id` is empty.
-pub fn Editor::new(agent_id : String) -> Editor raise @text.TextError {
+pub fn Editor::Editor(agent_id : String) -> Editor raise @text.TextError {
   { doc: @text.TextState::new(agent_id), cursor: 0, }
 }
 

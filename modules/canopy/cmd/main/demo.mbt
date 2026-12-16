@@ -39,7 +39,7 @@ pub fn run_convergence_demo() -> Unit raise {
   println("Demo: Text editing with CRDT operations")
   print_separator()
   println("")
-  let alice = @editor.Editor::new("alice")
+  let alice = @editor.Editor("alice")
   println("1. Alice types 'Hello'")
   alice.insert("Hello")
   show_editor("Alice", alice)

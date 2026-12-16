@@ -222,8 +222,8 @@ pub fn new_lambda_editor(
 fn build_lambda_capabilities(
   companion : LambdaCompanion,
 ) -> @editor.LanguageCapabilities[@ast.Term] {
-  @editor.LanguageCapabilities::new(
-    get_annotations=Some(fn() {
+  @editor.LanguageCapabilities(
+    get_annotations=fn() {
       let eval_results = companion.escalation_memo.read_or_abort()
       let proj_node = companion.cached_proj_node.read_or_abort()
       let eval_annotations = build_eval_annotations(eval_results, proj_node)
@@ -240,8 +240,8 @@ fn build_lambda_capabilities(
       companion.analysis_projection.annotations(
         eval_annotations, semantic_projection,
       )
-    }),
-    get_decorations=Some(fn() {
+    },
+    get_decorations=fn() {
       let semantic_decorations = match
         companion.cached_proj_node.read_or_abort() {
         Some(root) =>
@@ -252,8 +252,8 @@ fn build_lambda_capabilities(
         None => []
       }
       companion.analysis_projection.decorations(semantic_decorations)
-    }),
-    get_diagnostics=Some(fn() {
+    },
+    get_diagnostics=fn() {
       let snapshot = companion.parser.snapshot().read_or_abort()
       guard companion.cached_proj_node.read_or_abort() is Some(root) else {
         return None
@@ -271,13 +271,13 @@ fn build_lambda_capabilities(
       ) catch {
         _ => None
       }
-    }),
-    pretty_post_process=Some(fn(layout) {
+    },
+    pretty_post_process=fn(layout) {
       @lambda_eval.inject_eval_annotations(
         layout,
         companion.escalation_memo.read_or_abort(),
       )
-    }),
+    },
   )
 }
 

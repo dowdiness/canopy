@@ -18,7 +18,7 @@ test "get_view_tree returns Unit for empty editor" {
 test "FullTree emitted for empty editor then updated after text" {
   let editor = (try! @companion.new_lambda_editor("test")).0
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let patches1 = @editor.compute_view_patches(state, editor)
+  let patches1 = state.compute_view_patches(editor)
   let full_tree_unit = patches1
     .iter()
     .any(fn(p) {
@@ -30,7 +30,7 @@ test "FullTree emitted for empty editor then updated after text" {
     })
   assert_true(full_tree_unit)
   editor.set_text("1")
-  let patches2 = @editor.compute_view_patches(state, editor)
+  let patches2 = state.compute_view_patches(editor)
   let has_tree_update = patches2
     .iter()
     .any(fn(p) {
@@ -48,7 +48,7 @@ test "semantic decorations are emitted and stable" {
   let editor = (try! @companion.new_lambda_editor("test-semantic-decorations")).0
   editor.set_text("(x) => x")
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let patches = @editor.compute_view_patches(state, editor)
+  let patches = state.compute_view_patches(editor)
   let has_semantic_decoration = patches
     .iter()
     .any(fn(p) {
@@ -63,7 +63,7 @@ test "semantic decorations are emitted and stable" {
       }
     })
   assert_true(has_semantic_decoration)
-  let unchanged = @editor.compute_view_patches(state, editor)
+  let unchanged = state.compute_view_patches(editor)
   let repeats_decorations = unchanged
     .iter()
     .any(fn(p) {
@@ -102,7 +102,7 @@ test "analysis projection combines semantic and pattern decorations" {
     snapshot,
   )
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let patches = @editor.compute_view_patches(state, editor)
+  let patches = state.compute_view_patches(editor)
   let has_combined_decorations = patches
     .iter()
     .any(fn(p) {
@@ -145,7 +145,7 @@ test "analysis projection drops stale pattern decorations but keeps semantic dec
     stale_snapshot,
   )
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, editor)
+  let _ = state.compute_view_patches(editor)
   editor.set_text("(x) => x ")
   let current_source = editor.get_text()
   companion.clear_stale_pattern_analysis(
@@ -155,7 +155,7 @@ test "analysis projection drops stale pattern decorations but keeps semantic dec
       source=current_source,
     ),
   )
-  let patches = @editor.compute_view_patches(state, editor)
+  let patches = state.compute_view_patches(editor)
   let has_semantic_without_pattern = patches
     .iter()
     .any(fn(p) {
@@ -177,8 +177,7 @@ test "missing else projects an EOF point diagnostic" {
       "test-missing-else-diagnostic",
     )).0
   editor.set_text("if x then y")
-  let patches = @editor.compute_view_patches(
-    @editor.ViewUpdateState::ViewUpdateState(),
+  let patches = @editor.ViewUpdateState::ViewUpdateState().compute_view_patches(
     editor,
   )
   let patch = patches
@@ -201,8 +200,7 @@ test "missing else projects an EOF point diagnostic" {
 test "coded lexer diagnostic preserves its source range and code" {
   let editor = (try! @companion.new_lambda_editor("test-coded-lexer-diagnostic")).0
   editor.set_text("@")
-  let patches = @editor.compute_view_patches(
-    @editor.ViewUpdateState::ViewUpdateState(),
+  let patches = @editor.ViewUpdateState::ViewUpdateState().compute_view_patches(
     editor,
   )
   let patch = patches
@@ -224,8 +222,7 @@ test "coded lexer diagnostic preserves its source range and code" {
 test "unresolved reference publishes the neutral semantic warning" {
   let editor = (try! @companion.new_lambda_editor("test-semantic-diagnostic")).0
   editor.set_text("(x) => y")
-  let patches = @editor.compute_view_patches(
-    @editor.ViewUpdateState::ViewUpdateState(),
+  let patches = @editor.ViewUpdateState::ViewUpdateState().compute_view_patches(
     editor,
   )
   let patch = patches
@@ -254,8 +251,7 @@ test "parser and semantic diagnostics coexist in one current-source patch" {
       "test-parser-semantic-coexist",
     )).0
   editor.set_text("if x then y")
-  let patches = @editor.compute_view_patches(
-    @editor.ViewUpdateState::ViewUpdateState(),
+  let patches = @editor.ViewUpdateState::ViewUpdateState().compute_view_patches(
     editor,
   )
   let patch = patches
@@ -284,9 +280,9 @@ test "binding an unresolved reference clears its semantic warning" {
     )).0
   let state = @editor.ViewUpdateState::ViewUpdateState()
   editor.set_text("(x) => y")
-  let _ = @editor.compute_view_patches(state, editor)
+  let _ = state.compute_view_patches(editor)
   editor.set_text("(x) => x")
-  let patches = @editor.compute_view_patches(state, editor)
+  let patches = state.compute_view_patches(editor)
   inspect(
     patches
     .iter()

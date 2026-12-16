@@ -67,10 +67,10 @@ test "compute_view_patches (100 defs, single edit)" (b : @bench.T) {
   try! editor.set_text(bench_source(100))
   let state = ViewUpdateState::ViewUpdateState()
   // Initial full tree
-  let _ = compute_view_patches(state, editor)
+  let _ = state.compute_view_patches(editor)
   // Benchmark: single character edit + patch computation
   b.bench(() => {
     try! editor.set_text(bench_source(100))
-    b.keep(try! compute_view_patches(state, editor))
+    b.keep(try! state.compute_view_patches(editor))
   })
 }

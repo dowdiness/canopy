@@ -26,7 +26,7 @@ test "round-trip: new_markdown_editor + apply_markdown_edit" {
   ed.set_text("# Hello\n\nWorld\n")
   // Force a reparse/projection cycle
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, ed)
+  let _ = state.compute_view_patches(ed)
   // Apply heading level change
   let proj = ed.get_proj_node().unwrap()
   let heading_id = proj.children[0].id()
@@ -44,7 +44,7 @@ test "generic view path preserves ordered list kind" {
   let ed = try! new_markdown_editor("test")
   ed.set_text("1. one\n2. two\n")
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let patches = @editor.compute_view_patches(state, ed)
+  let patches = state.compute_view_patches(ed)
   match patches {
     [@protocol.ViewPatch::FullTree(root=Some(root)), ..] =>
       inspect(root.children[0].kind_tag, content="OrderedList")
@@ -57,7 +57,7 @@ test "move_block: unordered list item move preserves identity" {
   let ed = try! new_markdown_editor("test")
   ed.set_text("- A\n- B\n- C\n")
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, ed)
+  let _ = state.compute_view_patches(ed)
   let proj = ed.get_proj_node().unwrap()
   let items = proj.children[0].children
   let b_id = items[1].id()
@@ -71,7 +71,7 @@ test "move_block: unordered list item move preserves identity" {
     0,
   )
   inspect(result is Ok(_), content="true")
-  let _ = @editor.compute_view_patches(state, ed)
+  let _ = state.compute_view_patches(ed)
   let moved_proj = ed.get_proj_node().unwrap()
   inspect(moved_proj.children[0].children[0].id() == b_id, content="true")
 }
@@ -81,7 +81,7 @@ test "move_block: ordered list item move preserves identity across renumbering" 
   let ed = try! new_markdown_editor("test")
   ed.set_text("1. A\n2. B\n3. C\n")
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, ed)
+  let _ = state.compute_view_patches(ed)
   let proj = ed.get_proj_node().unwrap()
   let items = proj.children[0].children
   let c_id = items[2].id()
@@ -95,7 +95,7 @@ test "move_block: ordered list item move preserves identity across renumbering" 
     0,
   )
   inspect(result is Ok(_), content="true")
-  let _ = @editor.compute_view_patches(state, ed)
+  let _ = state.compute_view_patches(ed)
   let moved_proj = ed.get_proj_node().unwrap()
   inspect(moved_proj.children[0].children[0].id() == c_id, content="true")
 }
@@ -105,7 +105,7 @@ test "split_block: middle of paragraph" {
   let ed = try! new_markdown_editor("test")
   ed.set_text("Hello World\n")
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, ed)
+  let _ = state.compute_view_patches(ed)
   let proj = ed.get_proj_node().unwrap()
   let para_id = proj.children[0].id()
   let result = apply_markdown_edit(
@@ -125,7 +125,7 @@ test "split_block: offset 0 inserts before" {
   let ed = try! new_markdown_editor("test")
   ed.set_text("# Title\n")
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, ed)
+  let _ = state.compute_view_patches(ed)
   let proj = ed.get_proj_node().unwrap()
   let heading_id = proj.children[0].id()
   let result = apply_markdown_edit(
@@ -143,7 +143,7 @@ test "split_block: end of block inserts after" {
   let ed = try! new_markdown_editor("test")
   ed.set_text("Hello\n")
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, ed)
+  let _ = state.compute_view_patches(ed)
   let proj = ed.get_proj_node().unwrap()
   let para_id = proj.children[0].id()
   let result = apply_markdown_edit(
@@ -161,7 +161,7 @@ test "insert_block_after: ZWSP present in raw text, absent in export" {
   ed.set_text("Hello\n")
   // Force projection cycle
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, ed)
+  let _ = state.compute_view_patches(ed)
   let proj = ed.get_proj_node().unwrap()
   let para_id = proj.children[0].id()
   let result = apply_markdown_edit(
@@ -173,7 +173,7 @@ test "insert_block_after: ZWSP present in raw text, absent in export" {
   // Raw text has ZWSP (parser needs it)
   inspect(ed.get_text().contains("\u200B"), content="true")
   // Force re-projection so export_markdown_text sees the new sentinel paragraph.
-  let _ = @editor.compute_view_patches(state, ed)
+  let _ = state.compute_view_patches(ed)
   let exported = export_markdown_text(ed)
   inspect(exported.contains("\u200B"), content="false")
 }
@@ -184,7 +184,7 @@ test "export preserves legitimate ZWSP in user content" {
   // Simulate user content with ZWSP inside text (e.g., pasted from another tool)
   ed.set_text("Hello\u200Bworld\n")
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, ed)
+  let _ = state.compute_view_patches(ed)
   let exported = export_markdown_text(ed)
   // Legitimate ZWSP inside text is preserved
   inspect(exported.contains("\u200B"), content="true")
@@ -198,7 +198,7 @@ test "export preserves ZWSP-only line inside a code block" {
   let ed = try! new_markdown_editor("test")
   ed.set_text("```\nfoo\n\u200B\nbar\n```\n")
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, ed)
+  let _ = state.compute_view_patches(ed)
   let exported = export_markdown_text(ed)
   // ZWSP-only line inside the fenced code block is preserved.
   inspect(exported.contains("\n\u200B\n"), content="true")
@@ -211,7 +211,7 @@ test "merge cleans up ZWSP from empty block" {
   let ed = try! new_markdown_editor("test")
   ed.set_text("Hello\n")
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, ed)
+  let _ = state.compute_view_patches(ed)
   // Insert an empty block after "Hello"
   let proj = ed.get_proj_node().unwrap()
   let para_id = proj.children[0].id()
@@ -221,7 +221,7 @@ test "merge cleans up ZWSP from empty block" {
     0,
   )
   // Force re-projection to get new block's ID
-  let _ = @editor.compute_view_patches(state, ed)
+  let _ = state.compute_view_patches(ed)
   let proj2 = ed.get_proj_node().unwrap()
   // The new empty block should be at index 1
   assert_true(
@@ -245,18 +245,18 @@ test "export strips sentinels with CRLF CR and EOF terminators" {
   let crlf = try! new_markdown_editor("export-crlf")
   crlf.set_text("A\r\n\r\n\u{200B}\r\n\r\nB")
   let crlf_state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(crlf_state, crlf)
+  let _ = crlf_state.compute_view_patches(crlf)
   assert_eq(export_markdown_text(crlf), "A\r\n\r\n\r\n\r\nB")
 
   let cr = try! new_markdown_editor("export-cr")
   cr.set_text("A\r\r\u{200B}\r\rB")
   let cr_state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(cr_state, cr)
+  let _ = cr_state.compute_view_patches(cr)
   assert_eq(export_markdown_text(cr), "A\r\r\r\rB")
 
   let eof = try! new_markdown_editor("export-eof")
   eof.set_text("A\n\n\u{200B}")
   let eof_state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(eof_state, eof)
+  let _ = eof_state.compute_view_patches(eof)
   assert_eq(export_markdown_text(eof), "A\n\n")
 }

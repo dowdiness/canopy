@@ -25,10 +25,6 @@ pub fn adjust_position(Int32, Int32, Int32, Int32) -> Int32
 
 pub fn compute_edit(String, String) -> @dowdiness/loom/core.Edit
 
-pub fn[T : @pretty.Pretty] compute_pretty_patches(ViewUpdateState, SyncEditor[T]) -> Array[@protocol.ViewPatch] raise Failure
-
-pub fn[T : @dowdiness/loom/core.Renderable] compute_view_patches(ViewUpdateState, SyncEditor[T]) -> Array[@protocol.ViewPatch] raise Failure
-
 pub fn project_diagnostics_for_source(@diagnostic.SourceId, @dowdiness/loom/core.DiagnosticSet) -> Array[@protocol.Diagnostic]
 
 // Errors
@@ -62,21 +58,15 @@ pub(all) suberror TreeEditError {
 pub fn TreeEditError::message(Self) -> String
 
 // Types and methods
-#derive(Eq, @debug.Debug)
-pub struct DiagnosticConfigurationId {
-  // private fields
-}
-pub fn DiagnosticConfigurationId::DiagnosticConfigurationId(String) -> Self
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) struct DiagnosticConfigurationId(String)
 pub fn DiagnosticConfigurationId::equal(Self, Self) -> Bool
 pub fn DiagnosticConfigurationId::not_equal(Self, Self) -> Bool
 pub fn DiagnosticConfigurationId::to_repr(Self) -> @debug.Repr
 pub fn DiagnosticConfigurationId::to_string(Self) -> String
 
-#derive(Eq, Hash, @debug.Debug)
-pub struct DiagnosticDependencyId {
-  // private fields
-}
-pub fn DiagnosticDependencyId::DiagnosticDependencyId(String) -> Self
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) struct DiagnosticDependencyId(String)
 pub fn DiagnosticDependencyId::equal(Self, Self) -> Bool
 pub fn DiagnosticDependencyId::hash(Self) -> Int32
 pub fn DiagnosticDependencyId::hash_combine(Self, Hasher) -> Unit
@@ -86,30 +76,23 @@ pub fn DiagnosticDependencyId::to_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub struct DiagnosticDependencyRevision {
-  // private fields
+  dependency : DiagnosticDependencyId
+  identity : String
 }
 pub fn DiagnosticDependencyRevision::DiagnosticDependencyRevision(DiagnosticDependencyId, String) -> Self
-pub fn DiagnosticDependencyRevision::dependency(Self) -> DiagnosticDependencyId
 pub fn DiagnosticDependencyRevision::equal(Self, Self) -> Bool
-pub fn DiagnosticDependencyRevision::identity(Self) -> String
 pub fn DiagnosticDependencyRevision::not_equal(Self, Self) -> Bool
 pub fn DiagnosticDependencyRevision::to_repr(Self) -> @debug.Repr
 
-#derive(Eq, @debug.Debug)
-pub struct DiagnosticProducerGeneration {
-  // private fields
-}
-pub fn DiagnosticProducerGeneration::DiagnosticProducerGeneration(Int32) -> Self
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) struct DiagnosticProducerGeneration(Int32)
 pub fn DiagnosticProducerGeneration::equal(Self, Self) -> Bool
 pub fn DiagnosticProducerGeneration::not_equal(Self, Self) -> Bool
 pub fn DiagnosticProducerGeneration::to_int(Self) -> Int32
 pub fn DiagnosticProducerGeneration::to_repr(Self) -> @debug.Repr
 
-#derive(Eq, Hash, @debug.Debug)
-pub struct DiagnosticProducerId {
-  // private fields
-}
-pub fn DiagnosticProducerId::DiagnosticProducerId(String) -> Self
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) struct DiagnosticProducerId(String)
 pub fn DiagnosticProducerId::equal(Self, Self) -> Bool
 pub fn DiagnosticProducerId::hash(Self) -> Int32
 pub fn DiagnosticProducerId::hash_combine(Self, Hasher) -> Unit
@@ -118,35 +101,30 @@ pub fn DiagnosticProducerId::to_repr(Self) -> @debug.Repr
 pub fn DiagnosticProducerId::to_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
-pub struct DiagnosticPublicationInputSnapshot {
-  // private fields
-}
-pub fn DiagnosticPublicationInputSnapshot::DiagnosticPublicationInputSnapshot(DiagnosticProducerId, DiagnosticProducerGeneration, Array[DiagnosticPublicationSourceRevision], Array[DiagnosticDependencyRevision], DiagnosticConfigurationId) -> Self raise DiagnosticPublicationInputError
+type DiagnosticPublicationInputSnapshot
+pub fn DiagnosticPublicationInputSnapshot::DiagnosticPublicationInputSnapshot(DiagnosticProducerId, DiagnosticProducerGeneration, ArrayView[DiagnosticPublicationSourceRevision], ArrayView[DiagnosticDependencyRevision], DiagnosticConfigurationId) -> Self raise DiagnosticPublicationInputError
 pub fn DiagnosticPublicationInputSnapshot::configuration(Self) -> DiagnosticConfigurationId
-pub fn DiagnosticPublicationInputSnapshot::dependencies(Self) -> Array[DiagnosticDependencyRevision]
+pub fn DiagnosticPublicationInputSnapshot::dependencies(Self) -> ReadOnlyArray[DiagnosticDependencyRevision]
 pub fn DiagnosticPublicationInputSnapshot::equal(Self, Self) -> Bool
 pub fn DiagnosticPublicationInputSnapshot::generation(Self) -> DiagnosticProducerGeneration
 pub fn DiagnosticPublicationInputSnapshot::not_equal(Self, Self) -> Bool
 pub fn DiagnosticPublicationInputSnapshot::producer(Self) -> DiagnosticProducerId
-pub fn DiagnosticPublicationInputSnapshot::sources(Self) -> Array[DiagnosticPublicationSourceRevision]
+pub fn DiagnosticPublicationInputSnapshot::sources(Self) -> ReadOnlyArray[DiagnosticPublicationSourceRevision]
 pub fn DiagnosticPublicationInputSnapshot::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct DiagnosticPublicationSourceRevision {
-  // private fields
+  source : @diagnostic.SourceId
+  version : @text.Version
 }
 pub fn DiagnosticPublicationSourceRevision::DiagnosticPublicationSourceRevision(@diagnostic.SourceId, @text.Version) -> Self
 pub fn DiagnosticPublicationSourceRevision::equal(Self, Self) -> Bool
 pub fn DiagnosticPublicationSourceRevision::not_equal(Self, Self) -> Bool
-pub fn DiagnosticPublicationSourceRevision::source(Self) -> @diagnostic.SourceId
 pub fn DiagnosticPublicationSourceRevision::to_repr(Self) -> @debug.Repr
-pub fn DiagnosticPublicationSourceRevision::version(Self) -> @text.Version
 
 #derive(@debug.Debug)
-pub struct Editor {
-  doc : @text.TextState
-  mut cursor : Int32
-}
+type Editor
+pub fn Editor::Editor(String) -> Self raise @text.TextError
 pub fn Editor::admit(Self, @text.SyncMessage) -> @text.SyncReport raise @text.TextError
 pub fn Editor::apply_sync(Self, @text.SyncMessage) -> Unit raise
 pub fn Editor::backspace(Self) -> Bool raise @text.TextError
@@ -159,15 +137,11 @@ pub fn Editor::get_version(Self) -> @text.Version
 pub fn Editor::insert(Self, String) -> Unit raise
 pub fn Editor::insert_at(Self, Int32, String) -> Unit raise
 pub fn Editor::move_cursor(Self, Int32) -> Unit raise @text.TextError
-pub fn Editor::new(String) -> Self raise @text.TextError
 pub fn Editor::to_repr(Self) -> @debug.Repr
 
-pub struct LanguageCapabilities[T] {
-  // private fields
-}
-pub fn[T] LanguageCapabilities::default() -> Self[T]
-pub fn[T] LanguageCapabilities::new(get_annotations? : (() -> Map[@dowdiness/canopy/core.NodeId, Array[@protocol.ViewAnnotation]])?, get_decorations? : (() -> Array[@protocol.Decoration])?, get_diagnostics? : (() -> (String, @dowdiness/loom/core.DiagnosticSet)?)?, pretty_post_process? : ((@pretty.Layout[@pretty.SyntaxCategory]) -> @pretty.Layout[@pretty.SyntaxCategory])?) -> Self[T]
-pub fn[T] LanguageCapabilities::with_to_view_node(Self[T], (@dowdiness/canopy/core.ProjNode[T], @dowdiness/canopy/core.SourceMap, Map[@dowdiness/canopy/core.NodeId, Array[@protocol.ViewAnnotation]], String?) -> @protocol.ViewNode) -> Self[T]
+type LanguageCapabilities[T]
+pub fn[T] LanguageCapabilities::LanguageCapabilities(get_annotations? : () -> Map[@dowdiness/canopy/core.NodeId, Array[@protocol.ViewAnnotation]], get_decorations? : () -> Array[@protocol.Decoration], get_diagnostics? : () -> (String, @dowdiness/loom/core.DiagnosticSet)?, to_view_node? : (@dowdiness/canopy/core.ProjNode[T], @dowdiness/canopy/core.SourceMap, Map[@dowdiness/canopy/core.NodeId, Array[@protocol.ViewAnnotation]], String?) -> @protocol.ViewNode, pretty_post_process? : (@pretty.Layout[@pretty.SyntaxCategory]) -> @pretty.Layout[@pretty.SyntaxCategory]) -> Self[T]
+pub impl[T] Default for LanguageCapabilities[T]
 
 #derive(Eq, @debug.Debug)
 pub enum ProjectionObservationPhase {
@@ -179,9 +153,7 @@ pub fn ProjectionObservationPhase::equal(Self, Self) -> Bool
 pub fn ProjectionObservationPhase::not_equal(Self, Self) -> Bool
 pub fn ProjectionObservationPhase::to_repr(Self) -> @debug.Repr
 
-pub struct SyncEditor[T] {
-  // private fields
-}
+type SyncEditor[T]
 pub fn[T : Eq] SyncEditor::admit(Self[T], @text.SyncMessage) -> @text.SyncReport raise
 pub fn[T : Eq] SyncEditor::admit_with_limits(Self[T], @text.SyncMessage, @sync.Limits) -> @text.SyncReport raise
 pub fn[T] SyncEditor::apply_ephemeral(Self[T], Bytes) -> Unit
@@ -274,17 +246,14 @@ pub fn[T] SyncEditor::ws_on_open(Self[T], @transport_ws.JsWebSocket) -> Unit
 pub fn[T] SyncEditor::ws_send(Self[T], Bytes) -> Unit
 
 #derive(@debug.Debug)
-pub struct ViewUpdateState {
-  mut previous : @protocol.ViewNode?
-  mut previous_decorations : Array[@protocol.Decoration]?
-  mut had_errors : Bool
-  // private fields
-}
+type ViewUpdateState
 pub fn ViewUpdateState::ViewUpdateState() -> Self
 pub fn[T : Eq] ViewUpdateState::apply_diagnostic_fix(Self, SyncEditor[T], snapshot_id~ : Int32, diagnostic_id~ : Int32, fix_id~ : Int32, timestamp_ms~ : Int32) -> Bool raise Failure
-pub fn ViewUpdateState::set_had_errors(Self, Bool) -> Unit
-pub fn ViewUpdateState::set_previous(Self, @protocol.ViewNode?) -> Unit
+pub fn ViewUpdateState::compute_patches(Self, @protocol.ViewNode?, decorations? : Array[@protocol.Decoration], diagnostics? : Array[@protocol.Diagnostic]) -> Array[@protocol.ViewPatch]
+pub fn[T : @pretty.Pretty] ViewUpdateState::compute_pretty_patches(Self, SyncEditor[T]) -> Array[@protocol.ViewPatch] raise Failure
+pub fn[T : @dowdiness/loom/core.Renderable] ViewUpdateState::compute_view_patches(Self, SyncEditor[T]) -> Array[@protocol.ViewPatch] raise Failure
 pub fn ViewUpdateState::to_repr(Self) -> @debug.Repr
+pub impl Default for ViewUpdateState
 
 // Type aliases
 pub using @ephemeral {type DragPosition}

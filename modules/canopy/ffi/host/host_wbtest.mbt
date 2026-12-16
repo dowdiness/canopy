@@ -8,23 +8,22 @@
 test "view_state get-or-create returns the same state for the same handle" {
   let reg : HostRegistry[String] = HostRegistry::HostRegistry()
   let s1 = reg.view_state(7)
-  s1.set_had_errors(true)
-  // Same handle → same state object (mutation is visible through re-fetch).
-  assert_true(reg.view_state(7).had_errors)
+  // Same handle → same state object.
+  assert_true(physical_equal(s1, reg.view_state(7)))
   // Different handle → fresh state.
-  assert_false(reg.view_state(8).had_errors)
+  assert_false(physical_equal(s1, reg.view_state(8)))
 }
 
 ///|
 test "remove drops the handle and its view state" {
   let reg : HostRegistry[String] = HostRegistry::HostRegistry()
   reg.insert(1, "h1")
-  reg.view_state(1).set_had_errors(true)
+  let old_state = reg.view_state(1)
   reg.remove(1)
   assert_false(reg.contains(1))
   assert_false(reg.view_states.contains(1))
   // A re-created state is fresh, not the stale pre-remove one.
-  assert_false(reg.view_state(1).had_errors)
+  assert_false(physical_equal(old_state, reg.view_state(1)))
 }
 
 ///|
@@ -48,7 +47,7 @@ test "destroy refusal leaves bookkeeping intact; success removes it" {
   let editor_id = coordinator.register_editor("host_test_agent", [pcell.erase()])
   let reg : HostRegistry[String] = HostRegistry::HostRegistry()
   reg.insert(editor_id.0, "handle")
-  reg.view_state(editor_id.0).set_had_errors(true)
+  let original_state = reg.view_state(editor_id.0)
 
   // Refusal path: a workspace dep edge points at the editor.
   let ws_cell = @incr.Derived::Derived(rt, fn() { 0 }, label="host_test_ws")
@@ -57,7 +56,7 @@ test "destroy refusal leaves bookkeeping intact; success removes it" {
   assert_true(reg.contains(editor_id.0))
   assert_true(reg.view_states.contains(editor_id.0))
   // The retained view state is the same object, not a recreated one.
-  assert_true(reg.view_state(editor_id.0).had_errors)
+  assert_true(physical_equal(original_state, reg.view_state(editor_id.0)))
 
   // Success path: edge released → destroy proceeds, bookkeeping removed.
   coordinator.unregister_dep(ws_cell.id(), editor_id, d.id())

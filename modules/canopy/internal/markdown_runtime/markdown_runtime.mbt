@@ -122,7 +122,7 @@ fn make_language(
       }
     },
     capabilities=_ => {
-      @editor.LanguageCapabilities::default().with_to_view_node((
+      @editor.LanguageCapabilities(to_view_node=(
         proj,
         source_map,
         annotations,

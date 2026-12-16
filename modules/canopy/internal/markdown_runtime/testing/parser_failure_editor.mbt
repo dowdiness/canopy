@@ -32,7 +32,7 @@ pub fn new_parser_failure_editor(
         parser,
         identity_hints~,
       )
-      (memos.0, memos.1, memos.2, @editor.LanguageCapabilities::default(), ())
+      (memos.0, memos.1, memos.2, @editor.LanguageCapabilities(), ())
     },
   )
   editor
