@@ -382,7 +382,12 @@ pub fn[K : Eq + Hash] DocumentIndex::returned_from(
       ..self,
       presence: InFront,
       resize: Steady,
-      focused: Some(key),
+      // An untouched New document leaves no card to take focus.
+      focused: if seeds.any(seed => seed.key == key) {
+        Some(key)
+      } else {
+        self.focused
+      },
       highlight: None,
       announcement: "",
     },

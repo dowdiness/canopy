@@ -322,6 +322,18 @@ test("arrow keys move to the nearest card on screen in their direction", async (
   await expect(page.locator(`[id="${first.id}"]`)).toBeFocused()
 })
 
+test("leaving a New document untouched restores the previously focused card", async ({ page }) => {
+  const original = page.getByRole("link", { name: /^Reading notes/ })
+  await original.focus()
+  await page.keyboard.press("n")
+  await expect(page.getByRole("textbox", { name: "Text", exact: true })).toBeFocused()
+  await page.getByRole("button", { name: "Back to Notes", exact: true }).click()
+
+  await expect(original).toBeFocused()
+  await expect(original).toHaveAttribute("tabindex", "0")
+  await expect(page.locator(".grid.cards .card:visible")).toHaveCount(documents.length)
+})
+
 test("a New document left with text becomes the first card and takes focus", async ({ page }) => {
   const count = await page.locator(".grid.cards > .slot:not([hidden])").count()
   await page.locator(".grid.cards > .slot:not([hidden]) .card").first().focus()
