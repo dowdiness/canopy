@@ -31,25 +31,25 @@ test "find_path_to: root, children, grandchild, missing" {
   @debug.debug_inspect(
     find_path_to(tree, NodeId(0)),
     content=(
-      #|Some(<ReadOnlyArray: []>)
+      #|Some([])
     ),
   )
   @debug.debug_inspect(
     find_path_to(tree, NodeId(1)),
     content=(
-      #|Some(<ReadOnlyArray: [0]>)
+      #|Some([0])
     ),
   )
   @debug.debug_inspect(
     find_path_to(tree, NodeId(2)),
     content=(
-      #|Some(<ReadOnlyArray: [1]>)
+      #|Some([1])
     ),
   )
   @debug.debug_inspect(
     find_path_to(tree, NodeId(4)),
     content=(
-      #|Some(<ReadOnlyArray: [0, 1]>)
+      #|Some([0, 1])
     ),
   )
   inspect(find_path_to(tree, NodeId(99)) is None, content="true")
@@ -159,10 +159,22 @@ test "ProjCursor: Hash agrees with logical Eq ignoring cached path" {
 }
 
 ///|
-test "SourceMap: index alias returns same range as get_range" {
+test "SourceMap: index alias returns Range matching Map::at semantics" {
   let root = test_tree()
   let sm = SourceMap::from_ast(root)
   let id = NodeId::from_int(3)
-  assert_eq(sm[id], sm.get_range(id))
-  assert_eq(sm[NodeId::from_int(999)], None)
+  assert_eq(Some(sm[id]), sm.get_range(id))
+  assert_eq(sm.at(id), sm[id])
+}
+
+///|
+test "SourceMap: lazy ranges index and logical Eq ignore derived cache" {
+  let root = ProjNode(0, 0, 10, 0, [ProjNode(1, 0, 4, 1, [])])
+  let sm1 = SourceMap::from_ast(root)
+  let sm2 = SourceMap::new()
+  sm2.patch_subtree(root)
+  // Both are logically equal before or after position queries populate `ranges`
+  assert_eq(sm1, sm2)
+  assert_eq(sm2.innermost_node_at(2), Some(NodeId::from_int(1)))
+  assert_eq(sm1, sm2)
 }

@@ -33,6 +33,7 @@ fn prop_ranges_length_matches_node_count(expr : TestExpr) -> Bool {
   let counter = Ref(0)
   let root = to_proj_node(expr, counter)
   let sm = SourceMap::from_ast(root)
+  sm.ensure_ranges()
   sm.ranges.length() == sm.node_count()
 }
 
@@ -50,6 +51,7 @@ fn prop_ranges_sorted(expr : TestExpr) -> Bool {
   let offset = Ref(0)
   let root = to_proj_node_with_ranges(expr, counter, offset)
   let sm = SourceMap::from_ast(root)
+  sm.ensure_ranges()
   for i = 1; i < sm.ranges.length(); i = i + 1 {
     let (prev_range, _) = sm.ranges[i - 1]
     let (curr_range, _) = sm.ranges[i]

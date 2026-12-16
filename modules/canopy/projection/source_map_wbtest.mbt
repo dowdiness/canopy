@@ -70,7 +70,6 @@ test "apply_edit multiple nodes" {
   source_map.patch_subtree(ProjNode((), 5, 8, 2, []))
   // Node C at 10-15 (after deletion)
   source_map.patch_subtree(ProjNode((), 10, 15, 3, []))
-  source_map.rebuild_ranges()
 
   // Delete characters at position 4-6
   let deleted_range = Range::new(4, 6)
@@ -179,7 +178,6 @@ test "SourceMap::remove_subtree then patch_subtree replaces entries" {
 
   let new_child = ProjNode(@ast.Term::Int(2), 10, 11, 7, [])
   sm.patch_subtree(new_child)
-  sm.rebuild_ranges()
   inspect(sm.node_count(), content="3")
 
   @debug.debug_inspect(sm.get_range(NodeId::from_int(5)), content="None")

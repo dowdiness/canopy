@@ -18,7 +18,7 @@ pub(all) enum Direction {
 #derive(Debug)
 struct ProjCursor {
   id : NodeId
-  path : ReadOnlyArray[Int32]
+  path : Array[Int32]
 }
 
 ///|
@@ -49,10 +49,7 @@ pub fn ProjCursor::id(self : ProjCursor) -> NodeId {
 ///|
 /// DFS walk — find the sequence of child indices from root to target NodeId.
 /// Returns None when the target is not in the tree.
-fn[T] find_path_to(
-  root : ProjNode[T],
-  target : NodeId,
-) -> ReadOnlyArray[Int32]? {
+fn[T] find_path_to(root : ProjNode[T], target : NodeId) -> Array[Int32]? {
   let acc : Array[Int32] = []
   fn go(node : ProjNode[T]) -> Bool {
     if node.id() == target {
@@ -68,7 +65,7 @@ fn[T] find_path_to(
     false
   }
   if go(root) {
-    Some(ReadOnlyArray::from_array(acc))
+    Some(acc)
   } else {
     None
   }
@@ -89,7 +86,7 @@ fn[T] walk_path(root : ProjNode[T], path : ArrayView[Int32]) -> ProjNode[T]? {
 fn[T] ProjCursor::resolve_path(
   self : ProjCursor,
   root : ProjNode[T],
-) -> ReadOnlyArray[Int32]? {
+) -> Array[Int32]? {
   match walk_path(root, self.path) {
     Some(node) if node.id() == self.id => Some(self.path)
     _ => find_path_to(root, self.id)
@@ -107,38 +104,28 @@ pub fn[T] ProjCursor::step(
   root : ProjNode[T],
 ) -> ProjCursor? {
   guard self.resolve_path(root) is Some(path) else { return None }
-  match (direction, path[:]) {
+  match (direction, path) {
     (Up, [.. parent_path, _]) =>
       match walk_path(root, parent_path) {
-        Some(parent) =>
-          Some({
-            id: parent.id(),
-            path: ReadOnlyArray::from_array(parent_path.to_owned()),
-          })
+        Some(parent) => Some({ id: parent.id(), path: parent_path.to_owned(), })
         None => None
       }
     (Down, _) =>
       match walk_path(root, path) {
         Some({ children: [first, ..], .. }) =>
-          Some({ id: first.id(), path: ReadOnlyArray::from_array([..path, 0]), })
+          Some({ id: first.id(), path: [..path, 0], })
         _ => None
       }
     (Left, [.. parent_path, idx]) if idx > 0 =>
       match walk_path(root, parent_path) {
         Some(parent) if parent.children.get(idx - 1) is Some(sib) =>
-          Some({
-            id: sib.id(),
-            path: ReadOnlyArray::from_array([..parent_path, idx - 1]),
-          })
+          Some({ id: sib.id(), path: [..parent_path, idx - 1], })
         _ => None
       }
     (Right, [.. parent_path, idx]) =>
       match walk_path(root, parent_path) {
         Some(parent) if parent.children.get(idx + 1) is Some(sib) =>
-          Some({
-            id: sib.id(),
-            path: ReadOnlyArray::from_array([..parent_path, idx + 1]),
-          })
+          Some({ id: sib.id(), path: [..parent_path, idx + 1], })
         _ => None
       }
     _ => None

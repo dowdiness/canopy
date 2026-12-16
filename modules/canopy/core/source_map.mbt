@@ -8,13 +8,14 @@ using @loomcore {type Range}
 /// Maps between AST node IDs and half-open UTF-16 code-unit source ranges.
 /// Ranges here are `@loomcore.Range`; do not pass eg-walker item-space ranges
 /// or ProseMirror tree positions to SourceMap APIs.
-#derive(Debug, Eq)
+#derive(Debug)
 struct SourceMap {
   /// NodeId → UTF-16 source range mapping
   node_to_range : Map[NodeId, Range]
-  /// Reverse index: position → candidate NodeIds (for point queries)
-  /// Uses a simple array of (range, node_id) tuples sorted by start
+  /// Derived reverse index: (range, node_id) pairs sorted by start ascending.
+  /// Lazily rebuilt when `ranges_dirty` is true.
   ranges : Array[(Range, NodeId)]
+  mut ranges_dirty : Bool
   /// Token-level UTF-16 source spans within nodes (e.g., param name in lambda,
   /// binding name in let). Outer key = NodeId of containing node, inner key =
   /// token role name, value = Range.
@@ -24,11 +25,21 @@ struct SourceMap {
 }
 
 ///|
+/// Logical equality compares canonical mappings only, ignoring the derived
+/// `ranges` index cache.
+pub impl Eq for SourceMap with fn equal(self, other) {
+  self.node_to_range == other.node_to_range &&
+  self.token_spans == other.token_spans &&
+  self.synthetic_nodes == other.synthetic_nodes
+}
+
+///|
 /// Create an empty SourceMap
 pub fn SourceMap::new() -> SourceMap {
   {
     node_to_range: Map([]),
     ranges: [],
+    ranges_dirty: false,
     token_spans: Map([]),
     synthetic_nodes: Set([]),
   }
@@ -39,7 +50,7 @@ pub fn SourceMap::new() -> SourceMap {
 pub fn[T] SourceMap::from_ast(root : ProjNode[T]) -> SourceMap {
   let map = SourceMap::new()
   map.build_from_node(root)
-  map.rebuild_ranges()
+  map.ranges_dirty = true
   map
 }
 
@@ -52,8 +63,11 @@ fn[T] SourceMap::build_from_node(self : SourceMap, node : ProjNode[T]) -> Unit {
 }
 
 ///|
-/// Rebuild the sorted ranges array for efficient position queries
-pub fn SourceMap::rebuild_ranges(self : SourceMap) -> Unit {
+/// Lazily rebuild the sorted `ranges` index before position queries.
+fn SourceMap::ensure_ranges(self : SourceMap) -> Unit {
+  if !self.ranges_dirty {
+    return
+  }
   self.ranges.clear()
   for node_id, range in self.node_to_range {
     self.ranges.push((range, node_id))
@@ -69,19 +83,25 @@ pub fn SourceMap::rebuild_ranges(self : SourceMap) -> Unit {
       range_b.end.compare(range_a.end)
     }
   })
+  self.ranges_dirty = false
 }
 
 ///|
-/// Get the half-open UTF-16 source range for a node.
-#alias("_[_]")
+/// Get the half-open UTF-16 source range for a node, or `None` if unmapped.
 pub fn SourceMap::get_range(self : SourceMap, node_id : NodeId) -> Range? {
   self.node_to_range.get(node_id)
 }
 
 ///|
+/// Get the half-open UTF-16 source range for a mapped node (aborts if unmapped),
+/// matching MoonBit standard library `Map::at` / `m[k]` semantics.
+#alias("_[_]")
+pub fn SourceMap::at(self : SourceMap, node_id : NodeId) -> Range {
+  self.node_to_range[node_id]
+}
+
+///|
 /// Remove all entries for a ProjNode subtree from the source map.
-/// Does NOT rebuild the sorted ranges array — call rebuild_ranges() after
-/// all patches are done.
 pub fn[T] SourceMap::remove_subtree(
   self : SourceMap,
   node : ProjNode[T],
@@ -91,14 +111,13 @@ pub fn[T] SourceMap::remove_subtree(
     self.token_spans.remove(n.id())
     self.synthetic_nodes.remove(n.id())
   })
+  self.ranges_dirty = true
 }
 
 ///|
 /// Add entries for a ProjNode subtree to the source map.
 /// Clears any stale token_spans for patched nodes — call
 /// populate_token_spans() afterward to repopulate them.
-/// Does NOT rebuild the sorted ranges array — call rebuild_ranges() after
-/// all patches are done.
 pub fn[T] SourceMap::patch_subtree(
   self : SourceMap,
   node : ProjNode[T],
@@ -108,6 +127,7 @@ pub fn[T] SourceMap::patch_subtree(
     self.token_spans.remove(n.id())
     self.synthetic_nodes.remove(n.id())
   })
+  self.ranges_dirty = true
 }
 
 ///|
@@ -125,6 +145,7 @@ pub fn SourceMap::nodes_at_position(
   self : SourceMap,
   position : Int32,
 ) -> Array[NodeId] {
+  self.ensure_ranges()
   let pairs : Array[(Range, NodeId)] = []
   for pair in self.ranges {
     let (range, _) = pair
@@ -146,6 +167,7 @@ pub fn SourceMap::innermost_node_at(
   self : SourceMap,
   position : Int32,
 ) -> NodeId? {
+  self.ensure_ranges()
   let mut best : (Range, NodeId)? = None
   for pair in self.ranges {
     let (range, _) = pair
@@ -238,7 +260,7 @@ pub fn SourceMap::apply_edit(
     }
   }
 
-  self.rebuild_ranges()
+  self.ranges_dirty = true
 }
 
 ///|
@@ -255,7 +277,7 @@ pub fn[T] SourceMap::rebuild(self : SourceMap, root : ProjNode[T]) -> Unit {
   self.token_spans.clear()
   self.synthetic_nodes.clear()
   self.build_from_node(root)
-  self.rebuild_ranges()
+  self.ranges_dirty = true
 }
 
 ///|
