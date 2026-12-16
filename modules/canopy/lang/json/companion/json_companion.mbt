@@ -38,7 +38,7 @@ let json_lang : @lang_runtime.Language[
         )
     }
   },
-  capabilities=_e => @editor.LanguageCapabilities::default(),
+  capabilities=_e => @editor.LanguageCapabilities::new(),
 )
 
 ///|

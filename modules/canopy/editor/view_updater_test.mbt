@@ -32,7 +32,7 @@ test "empty generic editor yields an empty-document view and a FullTree patch" {
   inspect(node.children.length(), content="0")
   // First render emits a FullTree patch (previous view is None).
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let patches = @editor.compute_view_patches(state, editor)
+  let patches = state.compute_view_patches(editor)
   let has_full_tree = patches
     .iter()
     .any(fn(p) {
@@ -70,7 +70,7 @@ test "initial state produces FullTree patch" {
   let editor = try! @probe.new_test_editor("test")
   editor.set_text("f(x)")
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let patches = @editor.compute_view_patches(state, editor)
+  let patches = state.compute_view_patches(editor)
   // Should contain FullTree since previous is None
   let has_full_tree = patches
     .iter()
@@ -89,9 +89,9 @@ test "unchanged tree produces no tree patches" {
   editor.set_text("f(x)")
   let state = @editor.ViewUpdateState::ViewUpdateState()
   // First call: FullTree
-  let _ = @editor.compute_view_patches(state, editor)
+  let _ = state.compute_view_patches(editor)
   // Second call without changes: no tree patches (only diagnostics)
-  let patches = @editor.compute_view_patches(state, editor)
+  let patches = state.compute_view_patches(editor)
   let tree_patches = patches
     .iter()
     .filter(fn(p) {
@@ -121,10 +121,10 @@ test "single character leaf edit produces a minimal UpdateNode (not ReplaceNode)
   let editor = try! @probe.new_test_editor("test")
   editor.set_text("a")
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, editor)
+  let _ = state.compute_view_patches(editor)
   // Change "a" to "b"
   editor.set_text("b")
-  let patches = @editor.compute_view_patches(state, editor)
+  let patches = state.compute_view_patches(editor)
   // The new label "b" arrives via UpdateNode...
   let has_update_b = patches
     .iter()
@@ -153,10 +153,10 @@ test "structural edit produces ReplaceNode" {
   let editor = try! @probe.new_test_editor("test")
   editor.set_text("x")
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, editor)
+  let _ = state.compute_view_patches(editor)
   // Change from Leaf to Branch — structural change
   editor.set_text("f(x)")
-  let patches = @editor.compute_view_patches(state, editor)
+  let patches = state.compute_view_patches(editor)
   // Should contain a ReplaceNode (kind changed from Leaf to Branch)
   let has_replace = patches
     .iter()
@@ -288,7 +288,7 @@ test "parser diagnostic preserves EOF range severity message and code" {
   let editor = try! @probe.new_test_editor("test")
   editor.set_text("foo(") // unclosed '(' at UTF-16 EOF offset 4
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let patches = @editor.compute_view_patches(state, editor)
+  let patches = state.compute_view_patches(editor)
   let patch = patches
     .iter()
     .find_first(patch => patch is @protocol.ViewPatch::SetDiagnostics(_))
@@ -311,8 +311,7 @@ test "parser diagnostic preserves EOF range severity message and code" {
 ///|
 test "empty document does not suppress structured parser diagnostics" {
   let editor = try! @probe.new_empty_diagnostic_test_editor("test")
-  let patches = @editor.compute_view_patches(
-    @editor.ViewUpdateState::ViewUpdateState(),
+  let patches = @editor.ViewUpdateState::ViewUpdateState().compute_view_patches(
     editor,
   )
   let patch = patches
@@ -341,10 +340,10 @@ test "diagnostics are cleared when parse succeeds" {
   let editor = try! @probe.new_test_editor("test")
   editor.set_text("foo(") // unclosed '('
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, editor)
+  let _ = state.compute_view_patches(editor)
   // Fix the parse error
   editor.set_text("foo(x)")
-  let patches = @editor.compute_view_patches(state, editor)
+  let patches = state.compute_view_patches(editor)
   // Should contain SetDiagnostics with empty diagnostics
   let has_empty_diagnostics = patches
     .iter()
@@ -363,10 +362,10 @@ test "child insertion detected" {
   let editor = try! @probe.new_test_editor("test")
   editor.set_text("f(a)")
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, editor)
+  let _ = state.compute_view_patches(editor)
   // Add another child
   editor.set_text("f(a b)")
-  let patches = @editor.compute_view_patches(state, editor)
+  let patches = state.compute_view_patches(editor)
   // Should have InsertChild or ReplaceNode for the structural change
   let has_structural = patches
     .iter()
@@ -385,10 +384,10 @@ test "child removal detected" {
   let editor = try! @probe.new_test_editor("test")
   editor.set_text("f(a b)")
   let state = @editor.ViewUpdateState::ViewUpdateState()
-  let _ = @editor.compute_view_patches(state, editor)
+  let _ = state.compute_view_patches(editor)
   // Remove one child
   editor.set_text("f(a)")
-  let patches = @editor.compute_view_patches(state, editor)
+  let patches = state.compute_view_patches(editor)
   // Should have RemoveChild or ReplaceNode
   let has_structural = patches
     .iter()

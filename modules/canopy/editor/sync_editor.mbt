@@ -1295,11 +1295,11 @@ pub fn[T : @pretty.Pretty] SyncEditor::get_pretty_view(
 ///|
 /// Compute incremental pretty-view patches.
 /// Uses a separate ViewUpdateState from the structural view.
-pub fn[T : @pretty.Pretty] compute_pretty_patches(
-  state : ViewUpdateState,
+pub fn[T : @pretty.Pretty] ViewUpdateState::compute_pretty_patches(
+  self : ViewUpdateState,
   editor : SyncEditor[T],
 ) -> Array[@protocol.ViewPatch] raise Failure {
-  state.compute_patches(Some(editor.get_pretty_view()))
+  self.compute_patches(Some(editor.get_pretty_view()))
 }
 
 // ── History / construction identity ──────────────────────────────────────

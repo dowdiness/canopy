@@ -98,7 +98,7 @@ pub fn compute_view_patches_json(handle : Int32) -> String raise Failure {
       let snapshot = h.pattern_source_snapshot(source)
       h.companion.clear_stale_pattern_analysis(snapshot)
       let state = lambda_registry.view_state(handle)
-      let patches = @editor.compute_view_patches(state, h.editor)
+      let patches = state.compute_view_patches(h.editor)
       Json::array(patches.map(fn(p) { p.to_json() })).stringify()
     }
     None => "[]"

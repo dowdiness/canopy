@@ -25,10 +25,6 @@ pub fn adjust_position(Int32, Int32, Int32, Int32) -> Int32
 
 pub fn compute_edit(String, String) -> @dowdiness/loom/core.Edit
 
-pub fn[T : @pretty.Pretty] compute_pretty_patches(ViewUpdateState, SyncEditor[T]) -> Array[@protocol.ViewPatch] raise Failure
-
-pub fn[T : @dowdiness/loom/core.Renderable] compute_view_patches(ViewUpdateState, SyncEditor[T]) -> Array[@protocol.ViewPatch] raise Failure
-
 pub fn project_diagnostics_for_source(@diagnostic.SourceId, @dowdiness/loom/core.DiagnosticSet) -> Array[@protocol.Diagnostic]
 
 // Errors
@@ -146,9 +142,7 @@ pub fn Editor::new(String) -> Self raise @text.TextError
 pub fn Editor::to_repr(Self) -> @debug.Repr
 
 type LanguageCapabilities[T]
-pub fn[T] LanguageCapabilities::default() -> Self[T]
-pub fn[T] LanguageCapabilities::new(get_annotations? : (() -> Map[@dowdiness/canopy/core.NodeId, Array[@protocol.ViewAnnotation]])?, get_decorations? : (() -> Array[@protocol.Decoration])?, get_diagnostics? : (() -> (String, @dowdiness/loom/core.DiagnosticSet)?)?, pretty_post_process? : ((@pretty.Layout[@pretty.SyntaxCategory]) -> @pretty.Layout[@pretty.SyntaxCategory])?) -> Self[T]
-pub fn[T] LanguageCapabilities::with_to_view_node(Self[T], (@dowdiness/canopy/core.ProjNode[T], @dowdiness/canopy/core.SourceMap, Map[@dowdiness/canopy/core.NodeId, Array[@protocol.ViewAnnotation]], String?) -> @protocol.ViewNode) -> Self[T]
+pub fn[T] LanguageCapabilities::new(get_annotations? : () -> Map[@dowdiness/canopy/core.NodeId, Array[@protocol.ViewAnnotation]], get_decorations? : () -> Array[@protocol.Decoration], get_diagnostics? : () -> (String, @dowdiness/loom/core.DiagnosticSet)?, to_view_node? : (@dowdiness/canopy/core.ProjNode[T], @dowdiness/canopy/core.SourceMap, Map[@dowdiness/canopy/core.NodeId, Array[@protocol.ViewAnnotation]], String?) -> @protocol.ViewNode, pretty_post_process? : (@pretty.Layout[@pretty.SyntaxCategory]) -> @pretty.Layout[@pretty.SyntaxCategory]) -> Self[T]
 
 #derive(Eq, @debug.Debug)
 pub enum ProjectionObservationPhase {
@@ -256,7 +250,9 @@ pub fn[T] SyncEditor::ws_send(Self[T], Bytes) -> Unit
 type ViewUpdateState
 pub fn ViewUpdateState::ViewUpdateState() -> Self
 pub fn[T : Eq] ViewUpdateState::apply_diagnostic_fix(Self, SyncEditor[T], snapshot_id~ : Int32, diagnostic_id~ : Int32, fix_id~ : Int32, timestamp_ms~ : Int32) -> Bool raise Failure
-pub fn ViewUpdateState::compute_patches(Self, @protocol.ViewNode?, diagnostics? : Array[@protocol.Diagnostic]) -> Array[@protocol.ViewPatch]
+pub fn ViewUpdateState::compute_patches(Self, @protocol.ViewNode?, decorations? : Array[@protocol.Decoration], diagnostics? : Array[@protocol.Diagnostic]) -> Array[@protocol.ViewPatch]
+pub fn[T : @pretty.Pretty] ViewUpdateState::compute_pretty_patches(Self, SyncEditor[T]) -> Array[@protocol.ViewPatch] raise Failure
+pub fn[T : @dowdiness/loom/core.Renderable] ViewUpdateState::compute_view_patches(Self, SyncEditor[T]) -> Array[@protocol.ViewPatch] raise Failure
 pub fn ViewUpdateState::to_repr(Self) -> @debug.Repr
 
 // Type aliases

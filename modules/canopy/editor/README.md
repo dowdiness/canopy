@@ -16,7 +16,7 @@ Language-agnostic CRDT editor engine that combines text storage, undo/redo, reac
 
 ## Language-specific ViewNode conversion
 
-`LanguageCapabilities::with_to_view_node` is the intended hook when a language needs to convert `ProjNode[T]` to `protocol.ViewNode` differently from the generic `Renderable` path. Use it for language-specific view semantics that are derived from the projection tree, `SourceMap`, annotations, and optional source text.
+`LanguageCapabilities::new(to_view_node=...)` is the intended hook when a language needs to convert `ProjNode[T]` to `protocol.ViewNode` differently from the generic `Renderable` path. Use it for language-specific view semantics that are derived from the projection tree, `SourceMap`, annotations, and optional source text.
 
 The converter should keep the generic `ViewNode` wire contract. Prefer calling `@protocol.proj_to_view_node` first, then refining the returned tree narrowly. Markdown uses this path to preserve list-specific view tags while keeping generic editor and FFI view-patch code language-agnostic.
 

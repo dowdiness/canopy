@@ -340,7 +340,7 @@ fn build_test_editor_parts(
   Unit,
 ) {
   let memos = build_test_projection_memos(parser)
-  (memos.0, memos.1, memos.2, @editor.LanguageCapabilities::default(), ())
+  (memos.0, memos.1, memos.2, @editor.LanguageCapabilities::new(), ())
 }
 
 // === Editor factory ===

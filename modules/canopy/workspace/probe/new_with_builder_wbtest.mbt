@@ -16,7 +16,7 @@ test "new_with_builder returns the language-owned extras E" {
         memos.0,
         memos.1,
         memos.2,
-        @editor.LanguageCapabilities::default(),
+        @editor.LanguageCapabilities::new(),
         "extras-42",
       )
     },

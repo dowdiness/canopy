@@ -1,6 +1,7 @@
 // ViewUpdater: Computes incremental view patches by diffing ViewNode trees.
 
 ///|
+#derive(Debug)
 priv struct RegisteredDiagnosticFix {
   id : Int32
   fix : @loom_core.DiagnosticFix
@@ -12,6 +13,22 @@ fn RegisteredDiagnosticFix::RegisteredDiagnosticFix(
   fix : @loom_core.DiagnosticFix,
 ) -> RegisteredDiagnosticFix {
   { id, fix, }
+}
+
+///|
+#derive(Debug)
+priv struct DiagnosticFixEntry {
+  diagnostic_id : Int32
+  fixes : Array[RegisteredDiagnosticFix]
+}
+
+///|
+#derive(Debug)
+priv struct DiagnosticSnapshot {
+  snapshot_id : Int32
+  source_id : @loom_core.SourceId
+  version : @text.Version
+  entries : Array[DiagnosticFixEntry]
 }
 
 ///|
@@ -39,12 +56,7 @@ struct ViewUpdateState {
   mut previous_decorations : Array[@protocol.Decoration]?
   mut had_errors : Bool
   mut next_diagnostic_snapshot_id : Int32
-  mut diagnostic_snapshot : (
-    Int32,
-    @loom_core.SourceId,
-    @text.Version,
-    Array[(Int32, Array[(Int32, @loom_core.DiagnosticFix)])],
-  )?
+  mut diagnostic_snapshot : DiagnosticSnapshot?
 }
 
 ///|
@@ -59,11 +71,16 @@ pub fn ViewUpdateState::ViewUpdateState() -> ViewUpdateState {
 }
 
 ///|
-fn ViewUpdateState::diff_tree_into(
+/// Diff `current` against the previously published view tree and update
+/// internal snapshot state. When `decorations` or `diagnostics` are supplied,
+/// emit `SetDecorations` / `SetDiagnostics` patches only when changed.
+pub fn ViewUpdateState::compute_patches(
   self : ViewUpdateState,
   current : @protocol.ViewNode?,
-  patches : Array[@protocol.ViewPatch],
-) -> Unit {
+  decorations? : Array[@protocol.Decoration],
+  diagnostics? : Array[@protocol.Diagnostic],
+) -> Array[@protocol.ViewPatch] {
+  let patches : Array[@protocol.ViewPatch] = []
   match (self.previous, current) {
     (None, None) => patches.push(@protocol.ViewPatch::FullTree(root=None))
     (None, Some(curr)) =>
@@ -71,34 +88,37 @@ fn ViewUpdateState::diff_tree_into(
     (Some(_), None) => patches.push(@protocol.ViewPatch::FullTree(root=None))
     (Some(prev), Some(curr)) => diff_view_nodes(prev, curr, patches)
   }
-}
-
-///|
-fn ViewUpdateState::emit_diagnostics_into(
-  self : ViewUpdateState,
-  diagnostics : Array[@protocol.Diagnostic],
-  patches : Array[@protocol.ViewPatch],
-) -> Unit {
-  if !diagnostics.is_empty() {
-    patches.push(@protocol.ViewPatch::SetDiagnostics(diagnostics~))
-    self.had_errors = true
-  } else if self.had_errors {
-    patches.push(@protocol.ViewPatch::SetDiagnostics(diagnostics=[]))
-    self.had_errors = false
+  match decorations {
+    Some(current_decorations) => {
+      match self.previous_decorations {
+        Some(prev) if prev == current_decorations => ()
+        _ =>
+          if !current_decorations.is_empty() ||
+            self.previous_decorations is Some(_) {
+            patches.push(
+              @protocol.ViewPatch::SetDecorations(
+                decorations=current_decorations,
+              ),
+            )
+          }
+      }
+      self.previous_decorations = Some(current_decorations)
+    }
+    None => ()
   }
-}
-
-///|
-/// Diff `current` against the previously published view tree, update internal
-/// snapshot state, and emit `SetDiagnostics` when diagnostics appear or clear.
-pub fn ViewUpdateState::compute_patches(
-  self : ViewUpdateState,
-  current : @protocol.ViewNode?,
-  diagnostics~ : Array[@protocol.Diagnostic] = [],
-) -> Array[@protocol.ViewPatch] {
-  let patches : Array[@protocol.ViewPatch] = []
-  self.diff_tree_into(current, patches)
-  self.emit_diagnostics_into(diagnostics, patches)
+  match diagnostics {
+    Some(current_diagnostics) =>
+      if !current_diagnostics.is_empty() {
+        patches.push(
+          @protocol.ViewPatch::SetDiagnostics(diagnostics=current_diagnostics),
+        )
+        self.had_errors = true
+      } else if self.had_errors {
+        patches.push(@protocol.ViewPatch::SetDiagnostics(diagnostics=[]))
+        self.had_errors = false
+      }
+    None => ()
+  }
   self.previous = current
   patches
 }
@@ -256,16 +276,17 @@ fn[T] ViewUpdateState::publish_diagnostics(
       }
       PublishedDiagnostic(id, diagnostic, rendered_message, fixes)
     })
-  let registered = published
+  let entries = published
     .iter()
     .filter(item => !item.fixes.is_empty())
-    .map(item => {
-      (item.id, item.fixes.map(registered => (registered.id, registered.fix)))
-    })
+    .map(item => { diagnostic_id: item.id, fixes: item.fixes, })
     .to_array()
-  self.diagnostic_snapshot = Some(
-    (snapshot_id, source_id, editor.get_version(), registered),
-  )
+  self.diagnostic_snapshot = Some({
+    snapshot_id,
+    source_id,
+    version: editor.get_version(),
+    entries,
+  })
   published
   .iter()
   .flat_map(item => protocol_diagnostic_rows(source_id, snapshot_id, item))
@@ -284,34 +305,27 @@ pub fn[T : Eq] ViewUpdateState::apply_diagnostic_fix(
   guard snapshot_id >= 0 && diagnostic_id >= 0 && fix_id >= 0 else {
     return false
   }
-  guard self.diagnostic_snapshot
-    is Some((current_snapshot_id, source_id, version, diagnostics)) else {
+  guard self.diagnostic_snapshot is Some(snapshot) else { return false }
+  guard snapshot.snapshot_id == snapshot_id &&
+    snapshot.source_id == editor.parser_source_id() &&
+    snapshot.version == editor.get_version() else {
     return false
   }
-  guard current_snapshot_id == snapshot_id &&
-    source_id == editor.parser_source_id() &&
-    version == editor.get_version() else {
-    return false
-  }
-  guard diagnostics.search_by(item => {
-      match item {
-        (id, _) => id == diagnostic_id
-      }
-    })
+  guard snapshot.entries.search_by(entry => entry.diagnostic_id == diagnostic_id)
     is Some(diagnostic_index) else {
     return false
   }
-  let (_, fixes) = diagnostics[diagnostic_index]
-  guard fixes.search_by(item => {
-      match item {
-        (id, _) => id == fix_id
-      }
-    })
+  let entry = snapshot.entries[diagnostic_index]
+  guard entry.fixes.search_by(registered => registered.id == fix_id)
     is Some(fix_index) else {
     return false
   }
-  let (_, fix) = fixes[fix_index]
-  guard editor.apply_diagnostic_fix_candidate(source_id, fix, timestamp_ms) else {
+  let registered = entry.fixes[fix_index]
+  guard editor.apply_diagnostic_fix_candidate(
+    snapshot.source_id,
+    registered.fix,
+    timestamp_ms,
+  ) else {
     return false
   }
   self.diagnostic_snapshot = None
@@ -414,29 +428,15 @@ fn merge_current_diagnostics(
 }
 
 ///|
-pub fn[T : @loom_core.Renderable] compute_view_patches(
-  state : ViewUpdateState,
+pub fn[T : @loom_core.Renderable] ViewUpdateState::compute_view_patches(
+  self : ViewUpdateState,
   editor : SyncEditor[T],
 ) -> Array[@protocol.ViewPatch] raise Failure {
-  let patches : Array[@protocol.ViewPatch] = []
   let current = editor.get_view_tree()
-  let current_decorations = match
-    editor.projection.capabilities.get_decorations {
+  let decorations = match editor.projection.capabilities.get_decorations {
     Some(get_decos) => get_decos()
     None => []
   }
-  state.diff_tree_into(current, patches)
-  match state.previous_decorations {
-    Some(prev) if prev == current_decorations => ()
-    _ =>
-      if !current_decorations.is_empty() ||
-        state.previous_decorations is Some(_) {
-        patches.push(
-          @protocol.ViewPatch::SetDecorations(decorations=current_decorations),
-        )
-      }
-  }
-  state.previous_decorations = Some(current_decorations)
   let parser_snapshot = editor.parser_snapshot().read_or_abort()
   let semantic_snapshot = match editor.projection.capabilities.get_diagnostics {
     Some(get_diagnostics) => get_diagnostics()
@@ -448,10 +448,8 @@ pub fn[T : @loom_core.Renderable] compute_view_patches(
     parser_snapshot.diagnostics,
     semantic_snapshot,
   )
-  let diagnostics = state.publish_diagnostics(editor, current_diagnostics)
-  state.emit_diagnostics_into(diagnostics, patches)
-  state.previous = current
-  patches
+  let diagnostics = self.publish_diagnostics(editor, current_diagnostics)
+  self.compute_patches(current, decorations~, diagnostics~)
 }
 
 ///|
