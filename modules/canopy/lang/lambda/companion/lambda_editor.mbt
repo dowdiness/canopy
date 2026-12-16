@@ -222,7 +222,7 @@ pub fn new_lambda_editor(
 fn build_lambda_capabilities(
   companion : LambdaCompanion,
 ) -> @editor.LanguageCapabilities[@ast.Term] {
-  @editor.LanguageCapabilities::new(
+  @editor.LanguageCapabilities(
     get_annotations=fn() {
       let eval_results = companion.escalation_memo.read_or_abort()
       let proj_node = companion.cached_proj_node.read_or_abort()

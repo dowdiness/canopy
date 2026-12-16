@@ -12,13 +12,7 @@ test "new_with_builder returns the language-owned extras E" {
     },
     fn(parser, _channel) {
       let memos = build_test_projection_memos(parser)
-      (
-        memos.0,
-        memos.1,
-        memos.2,
-        @editor.LanguageCapabilities::new(),
-        "extras-42",
-      )
+      (memos.0, memos.1, memos.2, @editor.LanguageCapabilities(), "extras-42")
     },
   )
   inspect(extras, content="extras-42")

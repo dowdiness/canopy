@@ -17,7 +17,7 @@ struct ReplState {
 ///|
 /// Create a new REPL state
 fn ReplState::new(agent_id : String) -> ReplState raise @text.TextError {
-  let editor = @editor.Editor::new(agent_id)
+  let editor = @editor.Editor(agent_id)
   let identity = next_repl_source_identity.val
   next_repl_source_identity.val = identity + 1
   {

@@ -19,13 +19,13 @@
 /// raised when any remained; admission now reports the count, so the assertion
 /// is the count itself.
 test "ownership: checkpoint round-trips into a fresh editor" {
-  let original = @editor.Editor::new("assumption-writer-1")
+  let original = @editor.Editor("assumption-writer-1")
   original.insert_at(0, "# Title\n\nbody text\n")
   original.insert_at(8, "!")
   let want_text = original.get_text()
   let want_version = original.get_version()
   let checkpoint_json = original.export_all().to_json_string()
-  let restored = @editor.Editor::new("assumption-writer-2")
+  let restored = @editor.Editor("assumption-writer-2")
   let decoded = @text.SyncMessage::from_json_string(checkpoint_json)
   let report = restored.admit(decoded)
   inspect(report.pending_operations(), content="0")
@@ -52,8 +52,8 @@ test "ownership: checkpoint round-trips into a fresh editor" {
 /// Anything asserting "the document was restored correctly" must therefore
 /// compare canonical history, as the round-trip test above does.
 test "ownership: equal text and version do not imply equal history" {
-  let one = @editor.Editor::new("same-identity")
-  let two = @editor.Editor::new("same-identity")
+  let one = @editor.Editor("same-identity")
+  let two = @editor.Editor("same-identity")
   one.insert_at(0, "A")
   two.insert_at(0, "B")
   one.move_cursor(1)
@@ -81,7 +81,7 @@ test "ownership: equal text and version do not imply equal history" {
 /// This pins the hazard that requirement exists for: deciding whether to save
 /// by comparing text skips a save that mattered.
 test "ownership: text-preserving edit still advances the version" {
-  let ed = @editor.Editor::new("assumption-writer-4")
+  let ed = @editor.Editor("assumption-writer-4")
   ed.insert_at(0, "hello")
   let before_text = ed.get_text()
   let before_version = ed.get_version().to_json_string()

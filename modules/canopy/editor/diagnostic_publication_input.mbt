@@ -2,7 +2,8 @@
 /// A covered source's stable parser identity paired with its CRDT causal
 /// document version. No source text or parser value crosses this boundary.
 #derive(Eq, @debug.Debug)
-struct DiagnosticPublicationSourceRevision {
+#valtype
+pub struct DiagnosticPublicationSourceRevision {
   source : @loom_core.SourceId
   version : @text.Version
 }
@@ -13,20 +14,6 @@ pub fn DiagnosticPublicationSourceRevision::DiagnosticPublicationSourceRevision(
   version : @text.Version,
 ) -> DiagnosticPublicationSourceRevision {
   { source, version, }
-}
-
-///|
-pub fn DiagnosticPublicationSourceRevision::source(
-  self : DiagnosticPublicationSourceRevision,
-) -> @loom_core.SourceId {
-  self.source
-}
-
-///|
-pub fn DiagnosticPublicationSourceRevision::version(
-  self : DiagnosticPublicationSourceRevision,
-) -> @text.Version {
-  self.version
 }
 
 ///|
@@ -47,23 +34,23 @@ pub impl Show for DiagnosticPublicationInputError with fn output(self, logger) {
 struct DiagnosticPublicationInputSnapshot {
   producer : DiagnosticProducerId
   generation : DiagnosticProducerGeneration
-  sources : Array[DiagnosticPublicationSourceRevision]
-  dependencies : Array[DiagnosticDependencyRevision]
+  sources : ReadOnlyArray[DiagnosticPublicationSourceRevision]
+  dependencies : ReadOnlyArray[DiagnosticDependencyRevision]
   configuration : DiagnosticConfigurationId
 }
 
 ///|
 /// Pure validation and normalization boundary. The returned value owns fresh,
-/// deterministically ordered arrays; no caller-owned collection escapes.
+/// deterministically ordered read-only arrays; no caller-owned collection escapes.
 pub fn DiagnosticPublicationInputSnapshot::DiagnosticPublicationInputSnapshot(
   producer : DiagnosticProducerId,
   generation : DiagnosticProducerGeneration,
-  sources : Array[DiagnosticPublicationSourceRevision],
-  dependencies : Array[DiagnosticDependencyRevision],
+  sources : ArrayView[DiagnosticPublicationSourceRevision],
+  dependencies : ArrayView[DiagnosticDependencyRevision],
   configuration : DiagnosticConfigurationId,
 ) -> DiagnosticPublicationInputSnapshot raise DiagnosticPublicationInputError {
   guard !sources.is_empty() else { raise NoCoveredSources }
-  let normalized_sources = sources.copy()
+  let normalized_sources = sources.to_owned()
   let source_ids : Set[@loom_core.SourceId] = Set([])
   for source_revision in normalized_sources {
     guard source_ids.insert_and_check(source_revision.source) else {
@@ -73,7 +60,7 @@ pub fn DiagnosticPublicationInputSnapshot::DiagnosticPublicationInputSnapshot(
   normalized_sources.sort_by((left, right) => {
     left.source.value().compare(right.source.value())
   })
-  let normalized_dependencies = dependencies.copy()
+  let normalized_dependencies = dependencies.to_owned()
   let dependency_ids : Set[DiagnosticDependencyId] = Set([])
   for dependency_revision in normalized_dependencies {
     guard dependency_ids.insert_and_check(dependency_revision.dependency) else {
@@ -81,13 +68,13 @@ pub fn DiagnosticPublicationInputSnapshot::DiagnosticPublicationInputSnapshot(
     }
   }
   normalized_dependencies.sort_by((left, right) => {
-    left.dependency.to_string().compare(right.dependency.to_string())
+    Compare::compare(left.dependency, right.dependency)
   })
   {
     producer,
     generation,
-    sources: normalized_sources,
-    dependencies: normalized_dependencies,
+    sources: ReadOnlyArray::from_array(normalized_sources),
+    dependencies: ReadOnlyArray::from_array(normalized_dependencies),
     configuration,
   }
 }
@@ -109,15 +96,15 @@ pub fn DiagnosticPublicationInputSnapshot::generation(
 ///|
 pub fn DiagnosticPublicationInputSnapshot::sources(
   self : DiagnosticPublicationInputSnapshot,
-) -> Array[DiagnosticPublicationSourceRevision] {
-  self.sources.copy()
+) -> ReadOnlyArray[DiagnosticPublicationSourceRevision] {
+  self.sources
 }
 
 ///|
 pub fn DiagnosticPublicationInputSnapshot::dependencies(
   self : DiagnosticPublicationInputSnapshot,
-) -> Array[DiagnosticDependencyRevision] {
-  self.dependencies.copy()
+) -> ReadOnlyArray[DiagnosticDependencyRevision] {
+  self.dependencies
 }
 
 ///|

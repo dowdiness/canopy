@@ -41,8 +41,8 @@ test "diagnostic input snapshot captures one real Lambda editor" {
   let snapshot = snapshot_handle.read().unwrap()
   let sources = snapshot.sources()
   assert_eq(sources.length(), 1)
-  assert_eq(sources[0].source(), editor_handle.editor.parser_source_id())
-  assert_eq(sources[0].version(), editor_handle.editor.get_version())
+  assert_eq(sources[0].source, editor_handle.editor.parser_source_id())
+  assert_eq(sources[0].version, editor_handle.editor.get_version())
   assert_eq(snapshot.producer(), producer)
   assert_eq(snapshot.configuration(), configuration.peek())
   assert_eq(snapshot.generation(), generation.peek())
@@ -78,9 +78,9 @@ test "diagnostic input snapshot keeps A0 A1 A0 causally distinct" {
   editor_handle.editor.set_text("A0")
   let restored = snapshot_handle.read().unwrap()
   assert_eq(try! editor_handle.editor.get_text(), "A0")
-  assert_true(first.sources()[0].version() != middle.sources()[0].version())
-  assert_true(first.sources()[0].version() != restored.sources()[0].version())
-  assert_true(middle.sources()[0].version() != restored.sources()[0].version())
+  assert_true(first.sources()[0].version != middle.sources()[0].version)
+  assert_true(first.sources()[0].version != restored.sources()[0].version)
+  assert_true(middle.sources()[0].version != restored.sources()[0].version)
   snapshot_handle.dispose()
   destroy_editor(raw_handle)
 }
@@ -129,23 +129,23 @@ test "diagnostic input snapshot observes one batched multi-source host tuple" {
   let after_sources = after.sources()
   assert_true(
     after_sources.any(source => {
-      source.source() == handle_a.editor.parser_source_id() &&
-      source.version() == handle_a.editor.get_version()
+      source.source == handle_a.editor.parser_source_id() &&
+      source.version == handle_a.editor.get_version()
     }),
   )
   assert_true(
     after_sources.any(source => {
-      source.source() == handle_b.editor.parser_source_id() &&
-      source.version() == handle_b.editor.get_version()
+      source.source == handle_b.editor.parser_source_id() &&
+      source.version == handle_b.editor.get_version()
     }),
   )
-  assert_eq(after.dependencies()[0].identity(), "dependency-1")
+  assert_eq(after.dependencies()[0].identity, "dependency-1")
   assert_eq(
     after.configuration(),
     @editor.DiagnosticConfigurationId("config-1"),
   )
   assert_eq(after.generation(), @editor.DiagnosticProducerGeneration(1))
-  assert_eq(before.dependencies()[0].identity(), "dependency-0")
+  assert_eq(before.dependencies()[0].identity, "dependency-0")
   assert_eq(
     before.configuration(),
     @editor.DiagnosticConfigurationId("config-0"),
@@ -198,7 +198,7 @@ test "diagnostic input snapshot invalidates only for declared inputs" {
   generation.set(@editor.DiagnosticProducerGeneration(1))
   let after_generation = snapshot_handle.read().unwrap()
   assert_true(after_generation != after_configuration)
-  assert_eq(initial.dependencies()[0].identity(), "dependency-0")
+  assert_eq(initial.dependencies()[0].identity, "dependency-0")
   assert_eq(
     initial.configuration(),
     @editor.DiagnosticConfigurationId("config-0"),

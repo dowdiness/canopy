@@ -1,21 +1,12 @@
 ///|
 /// Host-only identity for a diagnostic producer. It is intentionally distinct
 /// from both source and display-channel identity.
-#derive(Eq, Hash, @debug.Debug)
-struct DiagnosticProducerId {
-  value : String
-}
-
-///|
-pub fn DiagnosticProducerId::DiagnosticProducerId(
-  value : String,
-) -> DiagnosticProducerId {
-  { value, }
-}
+#derive(Eq, Compare, Hash, @debug.Debug)
+pub(all) struct DiagnosticProducerId(String)
 
 ///|
 pub fn DiagnosticProducerId::to_string(self : DiagnosticProducerId) -> String {
-  self.value
+  self.0
 }
 
 ///|
@@ -29,63 +20,36 @@ fn DiagnosticSourceId::new(value : String) -> DiagnosticSourceId {
 }
 
 ///|
-#derive(Eq, Hash, @debug.Debug)
-struct DiagnosticDependencyId {
-  value : String
-}
-
-///|
-pub fn DiagnosticDependencyId::DiagnosticDependencyId(
-  value : String,
-) -> DiagnosticDependencyId {
-  { value, }
-}
+#derive(Eq, Compare, Hash, @debug.Debug)
+pub(all) struct DiagnosticDependencyId(String)
 
 ///|
 pub fn DiagnosticDependencyId::to_string(
   self : DiagnosticDependencyId,
 ) -> String {
-  self.value
+  self.0
 }
 
 ///|
-#derive(Eq, @debug.Debug)
-struct DiagnosticConfigurationId {
-  value : String
-}
-
-///|
-pub fn DiagnosticConfigurationId::DiagnosticConfigurationId(
-  value : String,
-) -> DiagnosticConfigurationId {
-  { value, }
-}
+#derive(Eq, Compare, Hash, @debug.Debug)
+pub(all) struct DiagnosticConfigurationId(String)
 
 ///|
 pub fn DiagnosticConfigurationId::to_string(
   self : DiagnosticConfigurationId,
 ) -> String {
-  self.value
+  self.0
 }
 
 ///|
-#derive(Eq, @debug.Debug)
-struct DiagnosticProducerGeneration {
-  value : Int32
-}
-
-///|
-pub fn DiagnosticProducerGeneration::DiagnosticProducerGeneration(
-  value : Int32,
-) -> DiagnosticProducerGeneration {
-  { value, }
-}
+#derive(Eq, Compare, Hash, @debug.Debug)
+pub(all) struct DiagnosticProducerGeneration(Int32)
 
 ///|
 pub fn DiagnosticProducerGeneration::to_int(
   self : DiagnosticProducerGeneration,
 ) -> Int32 {
-  self.value
+  self.0
 }
 
 ///|
@@ -136,7 +100,8 @@ fn DiagnosticSourceRevision::new(
 
 ///|
 #derive(Eq, @debug.Debug)
-struct DiagnosticDependencyRevision {
+#valtype
+pub struct DiagnosticDependencyRevision {
   dependency : DiagnosticDependencyId
   identity : String
 }
@@ -147,20 +112,6 @@ pub fn DiagnosticDependencyRevision::DiagnosticDependencyRevision(
   identity : String,
 ) -> DiagnosticDependencyRevision {
   { dependency, identity, }
-}
-
-///|
-pub fn DiagnosticDependencyRevision::dependency(
-  self : DiagnosticDependencyRevision,
-) -> DiagnosticDependencyId {
-  self.dependency
-}
-
-///|
-pub fn DiagnosticDependencyRevision::identity(
-  self : DiagnosticDependencyRevision,
-) -> String {
-  self.identity
 }
 
 ///|

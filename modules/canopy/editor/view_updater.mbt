@@ -46,7 +46,7 @@ fn PublishedDiagnostic::PublishedDiagnostic(
   rendered_message : String?,
   fixes : Array[RegisteredDiagnosticFix],
 ) -> PublishedDiagnostic {
-  { id, diagnostic, rendered_message, fixes: fixes.copy(), }
+  { id, diagnostic, rendered_message, fixes, }
 }
 
 ///|
@@ -68,6 +68,11 @@ pub fn ViewUpdateState::ViewUpdateState() -> ViewUpdateState {
     next_diagnostic_snapshot_id: 0,
     diagnostic_snapshot: None,
   }
+}
+
+///|
+pub impl Default for ViewUpdateState with fn default() {
+  ViewUpdateState()
 }
 
 ///|
