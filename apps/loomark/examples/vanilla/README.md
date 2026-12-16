@@ -14,6 +14,19 @@ The script builds the production release, rejects unexpected JavaScript or
 removed Worker artifacts, type-checks the tests, and runs editor, Focus, and
 sidebar correctness suites.
 
+After building a release, run `npm run benchmark:index` here. Set
+`LOOMARK_STANDALONE_DIST` to measure another build. Each JSON line gives a
+transition and timings in ms: input to count mutation or focus (`dom`), then
+to the second animation frame (`frame`, not presentation time), plus Chromium
+script, style and layout deltas. Compare the two motion settings separately
+(`-- --project=reduce` runs only reduced motion). Keep the first pass
+(`round: 0`) separate. `散歩` and `walk` match the same documents. Compare
+clearing directly (`from` is the query) and after keyboard navigation
+(`from` is `after-arrows:<query>`) separately. After rapid typing and clearing, a separate row gives
+the post-GC JS heap in bytes and DOM node count, not total browser memory.
+Repeat with `-- --repeat-each=3` and alternate release order for comparisons.
+The benchmark checks results, not machine-dependent time limits.
+
 Long-document measurement runs separately and requires Node.js 24. From two
 checkouts with initialized submodules and dependencies:
 

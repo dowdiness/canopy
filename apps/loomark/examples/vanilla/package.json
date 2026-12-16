@@ -5,6 +5,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.standalone.json",
     "test": "node ./run-standalone-tests.mjs",
+    "benchmark:index": "LOOMARK_PLAYWRIGHT_CONFIG=benchmarks/index.config.ts node ./run-standalone-tests.mjs",
     "benchmark:writing": "node benchmarks/writing.ts",
     "test:benchmark-report": "node --test benchmarks/writing-report.test.ts",
     "test:retention": "LOOMARK_PLAYWRIGHT_CONFIG=playwright.retention.config.ts node ./run-standalone-tests.mjs",
