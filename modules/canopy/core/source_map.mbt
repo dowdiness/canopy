@@ -20,7 +20,7 @@ pub struct SourceMap {
   /// token role name, value = Range.
   token_spans : Map[NodeId, Map[String, Range]]
   /// Nodes synthesized by desugaring (no standalone replaceable source range)
-  synthetic_nodes : Map[NodeId, Unit]
+  priv synthetic_nodes : Map[NodeId, Unit]
 }
 
 ///|

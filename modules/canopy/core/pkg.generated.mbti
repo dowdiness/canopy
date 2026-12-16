@@ -50,13 +50,15 @@ pub(all) suberror EditError {
 pub fn EditError::message(Self) -> String
 
 // Types and methods
-#derive(@debug.Debug)
+#derive(Eq, @debug.Debug)
 pub(all) enum Direction {
   Up
   Down
   Left
   Right
 }
+pub fn Direction::equal(Self, Self) -> Bool
+pub fn Direction::not_equal(Self, Self) -> Bool
 pub fn Direction::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
@@ -206,7 +208,7 @@ pub struct SourceMap {
   node_to_range : Map[NodeId, @dowdiness/loom/core.Range]
   ranges : Array[(@dowdiness/loom/core.Range, NodeId)]
   token_spans : Map[NodeId, Map[String, @dowdiness/loom/core.Range]]
-  synthetic_nodes : Map[NodeId, Unit]
+  // private fields
 }
 pub fn SourceMap::apply_edit(Self, Int32, @dowdiness/loom/core.Range) -> Unit
 pub fn SourceMap::equal(Self, Self) -> Bool

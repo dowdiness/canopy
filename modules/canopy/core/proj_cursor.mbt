@@ -6,7 +6,7 @@
 // never have to retry or manage a separate `Array[Int32]?` cache.
 
 ///|
-#derive(Debug)
+#derive(Debug, Eq)
 pub(all) enum Direction {
   Up
   Down
@@ -128,6 +128,9 @@ pub fn[T] ProjCursor::step(
 
 ///|
 pub extend Direction with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend Direction with Eq::{equal, not_equal}
 
 ///|
 pub extend ProjCursor with @moonbitlang/core/debug.Debug::{to_repr}
