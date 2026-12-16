@@ -66,6 +66,7 @@ fn apply_text(
     changed_at,
   )
   let lead_source = match record.lead_source {
+    Unlisted if is_composing(record.edit) => Available(record.document.text())
     Unlisted => LeadSource::Available(text)
     source => source
   }

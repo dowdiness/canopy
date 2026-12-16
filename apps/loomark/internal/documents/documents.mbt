@@ -326,6 +326,11 @@ pub fn Model::recent(self : Self) -> Array[ListedDocument] {
     Some({
       key: record.key(),
       source,
+      index_text: if is_composing(record.edit) {
+        source
+      } else {
+        record.document.text()
+      },
       save_status: self.record_save_status(record),
       delete_status: record.delete_status(),
       index_key: record.document.index_key(),

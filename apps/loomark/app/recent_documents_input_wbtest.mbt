@@ -126,6 +126,24 @@ test "adapter preserves accepted sources and page-local row order" {
 }
 
 ///|
+test "returning after switching documents searches even the previous pending edit" {
+  let editing = test_editing()
+  let documents = expect_document_edit(
+      editing.documents,
+      source_key("two"),
+      "revised",
+    ).model
+  let editing = { ..editing, documents, }
+  let model = test_model(Editing(editing), @sync.State())
+  assert_true(input_for(documents).any(s => s.source() == "two"))
+  assert_true(
+    index_seeds(model, editing).any(s => {
+      s.key == source_key("two") && s.text == "revised"
+    }),
+  )
+}
+
+///|
 test "adapter selects the Editing Document by ID" {
   let seeds = input_for(test_editing().documents)
   let one = seeds

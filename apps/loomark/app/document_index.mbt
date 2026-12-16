@@ -64,7 +64,7 @@ fn listed_documents(
   (@source_repository.IndexKey, @recent_documents.Seed[@documents.Key]),
 ] {
   let remote = remote_document_seeds(remote_documents(model))
-  listed_rows(editing, remote)
+  listed_rows(editing, remote, item => item.index_text)
 }
 
 ///|

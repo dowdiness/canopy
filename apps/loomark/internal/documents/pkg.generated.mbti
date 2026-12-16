@@ -132,6 +132,7 @@ pub impl Show for Key
 pub struct ListedDocument {
   key : Key
   source : String
+  index_text : String
   save_status : SaveStatus
   delete_status : DeleteStatus
   index_key : @source_repository.IndexKey

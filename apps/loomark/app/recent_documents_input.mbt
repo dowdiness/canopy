@@ -69,7 +69,9 @@ fn recent_document_seeds(
     (@source_repository.IndexKey, @recent_documents.Seed[@documents.Key]),
   ],
 ) -> @vector.Vector[@recent_documents.Seed[@documents.Key]] {
-  @vector.Vector(listed_rows(editing, remote).map(row => row.1)[:])
+  @vector.Vector(
+    listed_rows(editing, remote, item => item.source).map(row => row.1)[:],
+  )
 }
 
 ///|
@@ -79,6 +81,7 @@ fn listed_rows(
   remote : Array[
     (@source_repository.IndexKey, @recent_documents.Seed[@documents.Key]),
   ],
+  text : (@documents.ListedDocument) -> String,
 ) -> Array[
   (@source_repository.IndexKey, @recent_documents.Seed[@documents.Key]),
 ] {
@@ -88,10 +91,10 @@ fn listed_rows(
     .map(item => {
       let {
         key: id,
-        source,
         save_status: save,
         delete_status: deletion_status,
         index_key,
+        ..
       } = item
       let selection = if id == editing.activation.key {
         @recent_documents.Selection::Editing
@@ -128,7 +131,7 @@ fn listed_rows(
         index_key,
         @recent_documents.Seed::Seed(
           docid=id,
-          source~,
+          source=text(item),
           selection~,
           deletion~,
           status~,

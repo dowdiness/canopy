@@ -279,6 +279,8 @@ pub struct ListedDocument {
   key : Key
   /// The text its lead is taken from, which lags typing by a short pause.
   source : String
+  /// The index searches current text, excluding uncommitted IME composition.
+  index_text : String
   save_status : SaveStatus
   delete_status : DeleteStatus
   index_key : @source_repository.IndexKey

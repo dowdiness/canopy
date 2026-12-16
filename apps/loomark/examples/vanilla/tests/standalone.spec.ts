@@ -4995,7 +4995,7 @@ test("document names follow committed edits across reflow and IME composition", 
   await text.fill("# Replaced\n")
   await expect(documents.getByRole("button", { name: "Replaced", exact: true })).toBeVisible()
   await page.clock.install()
-  await page.clock.pauseAt(new Date())
+  await page.clock.pauseAt(new Date(Date.now() + 1_000))
   await text.evaluate(element => {
     const textarea = element as HTMLTextAreaElement
     textarea.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }))

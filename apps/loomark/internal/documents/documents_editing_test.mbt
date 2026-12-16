@@ -91,6 +91,38 @@ test "editing updates text immediately but publishes Recent after the quiet call
 }
 
 ///|
+test "index text excludes IME composition and includes the committed edit before the lead settles" {
+  let key = editing_fixture_key("a0000000-0000-4000-8000-000000000011")
+  let composing = editing_applied(
+      editing_fixture_model().update(CompositionStarted(key)),
+    ).model
+  guard composing.edit(key, "かな", test_change_time(1.0)) is Changed(edit) else {
+    fail("expected a composition edit")
+  }
+  let row = (model : @documents.Model) => {
+    model.recent().iter().find_first(r => r.key == key).unwrap()
+  }
+  assert_eq(row(edit.model).index_text, "one")
+  let committed = editing_applied(edit.model.update(CompositionEnded(key))).model
+  assert_eq(row(committed).index_text, "かな")
+}
+
+///|
+test "the first composition in a new document never publishes provisional text" {
+  let id = editing_fixture_id("a0000000-0000-4000-8000-000000000013")
+  let key = @documents.Key::source(id)
+  let created = editing_fixture_model().create(id, test_change_time(0.0)).model
+  let composing = editing_applied(created.update(CompositionStarted(key))).model
+  guard composing.edit(key, "か", test_change_time(1.0)) is Changed(edit) else {
+    fail("expected first edit")
+  }
+  assert_eq(edit.model.recent()[0].index_text, "")
+  assert_eq(editing_recent_text(edit.model, key), Some(""))
+  let committed = editing_applied(edit.model.update(CompositionEnded(key))).model
+  assert_eq(committed.recent()[0].index_text, "か")
+}
+
+///|
 test "returning exactly to saved text cancels pending work and Recent lead" {
   let key = editing_fixture_key("a0000000-0000-4000-8000-000000000011")
   let (documents, _) = match
