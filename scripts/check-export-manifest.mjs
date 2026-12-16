@@ -2,18 +2,19 @@
 // Compare the declared FFI export manifest (apps/ideal/export-manifest.json)
 // against the three hand-maintained live layers of the lambda app seam:
 //
-//   1. modules/canopy/ffi/lambda/moon.pkg — JS "exports" array of the FFI package
-//   2. apps/ideal/main/moon.pkg   — JS "exports" array of the app package
+//   1. modules/canopy/ffi/lambda/*.mbt — `#export_name("...")` attributes on the
+//      foreign_library FFI package
+//   2. apps/ideal/main/moon.pkg        — JS "exports" array of the executable app package
 //   3. apps/ideal/main/crdt_reexport.mbt — `pub fn` wrapper definitions
 //
 // Parallel-run contract (S4 PR2): the live files remain authoritative; this
 // check reports symbol-level discrepancies in each direction (manifest-only,
-// moon.pkg-only, wrapper-only) so an author knows exactly which symbol is
-// missing from which layer. It never rewrites or generates any of the files.
+// live-only) so an author knows exactly which symbol is missing from which
+// layer. It never rewrites or generates any of the files.
 //
 // Exit code 0 = all layers agree with the manifest; 1 = discrepancies found.
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,6 +23,31 @@ const MANIFEST_PATH = "apps/ideal/export-manifest.json";
 
 function read(rel) {
   return readFileSync(join(repoRoot, rel), "utf8");
+}
+
+// Parse `#export_name("...")` attributes from non-test `.mbt` files in a
+// `foreign_library` package directory.
+function parseExportNameAttrs(dirRel) {
+  const dirAbs = join(repoRoot, dirRel);
+  const files = readdirSync(dirAbs)
+    .filter(
+      (f) =>
+        f.endsWith(".mbt") &&
+        !f.endsWith("_test.mbt") &&
+        !f.endsWith("_wbtest.mbt"),
+    )
+    .sort();
+  const names = [];
+  for (const file of files) {
+    const src = read(join(dirRel, file)).replace(/\/\/.*$/gm, "");
+    for (const m of src.matchAll(/^#export_name\("([A-Za-z0-9_]+)"\)/gm)) {
+      names.push(m[1]);
+    }
+  }
+  if (names.length === 0) {
+    throw new Error(`${dirRel}: parsed zero #export_name attributes`);
+  }
+  return names;
 }
 
 // Parse the JS "exports" string array out of a moon.pkg options(link:) block.
@@ -81,7 +107,7 @@ function dupes(names) {
 }
 
 const manifest = JSON.parse(read(MANIFEST_PATH));
-const ffiLive = parseMoonPkgExports(manifest.ffi_package);
+const ffiLive = parseExportNameAttrs(manifest.ffi_package);
 const appLive = parseMoonPkgExports(manifest.app_package);
 const wrapperLive = parseWrapperFns(manifest.wrapper_file);
 
@@ -90,7 +116,7 @@ let failed = false;
 for (const [name, list] of [
   [`${MANIFEST_PATH} ffi_exports`, manifest.ffi_exports],
   [`${MANIFEST_PATH} app_reexports`, manifest.app_reexports],
-  [manifest.ffi_package, ffiLive],
+  [`${manifest.ffi_package}/*.mbt`, ffiLive],
   [manifest.app_package, appLive],
   [manifest.wrapper_file, wrapperLive],
 ]) {
@@ -101,9 +127,9 @@ for (const [name, list] of [
 }
 
 failed = diffSets(
-  "manifest<->ffi moon.pkg",
+  "manifest<->ffi #export_name",
   manifest.ffi_exports, "manifest ffi_exports",
-  ffiLive, manifest.ffi_package,
+  ffiLive, `${manifest.ffi_package}/*.mbt`,
 ) || failed;
 failed = diffSets(
   "manifest<->app moon.pkg",
