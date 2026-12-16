@@ -23,6 +23,7 @@ fn get_or_create_room(room_id : String) -> @relay.RelayRoom {
 /// If the call creates a new room and the peer is then rejected, the empty
 /// room is removed so that clients cannot leak room entries by sending
 /// repeated invalid connects to unique room IDs.
+#export_name("relay_on_connect")
 pub fn relay_on_connect(
   room_id : String,
   peer_id : String,
@@ -37,6 +38,7 @@ pub fn relay_on_connect(
 }
 
 ///|
+#export_name("relay_on_message")
 pub fn relay_on_message(
   room_id : String,
   peer_id : String,
@@ -49,6 +51,7 @@ pub fn relay_on_message(
 }
 
 ///|
+#export_name("relay_on_disconnect")
 pub fn relay_on_disconnect(room_id : String, peer_id : String) -> Unit {
   match relay_rooms.get(room_id) {
     Some(room) => {

@@ -233,7 +233,7 @@ test "reconcile: duplicate exact siblings preserve identity order" {
   inspect(new_div.children[2].id() != old_div.children[0].id(), content="true")
   inspect(new_div.children[2].id() != old_div.children[1].id(), content="true")
   inspect(
-    @core.NodeId::op_ge(new_div.children[2].id(), @core.NodeId::from_int(1000)),
+    @core.NodeId::ge(new_div.children[2].id(), @core.NodeId::from_int(1000)),
     content="true",
   )
 }

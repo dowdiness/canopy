@@ -3,6 +3,7 @@
 ///|
 /// Get the ViewNode tree as JSON for a lambda editor.
 /// Returns "null" if no projection is available or any protected read fails.
+#export_name("get_view_tree_json")
 pub fn get_view_tree_json(handle : Int32) -> String raise Failure {
   match lambda_registry.get(handle) {
     Some(h) => {
@@ -51,6 +52,7 @@ pub fn get_view_tree_json(handle : Int32) -> String raise Failure {
 /// Compute incremental view patches for a lambda editor.
 /// Returns a JSON array of ViewPatch objects, or "[]" if any protected read
 /// fails.
+#export_name("compute_view_patches_json")
 pub fn compute_view_patches_json(handle : Int32) -> String raise Failure {
   match lambda_registry.get(handle) {
     Some(h) => {

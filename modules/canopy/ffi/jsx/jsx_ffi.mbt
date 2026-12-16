@@ -73,6 +73,7 @@ fn proj_node_to_json(node : @canopy_core.ProjNode[@jsx_ast.JsxNode]) -> Json {
 /// Parse JSX text and return the ProjNode tree as JSON.
 /// The JSON includes node_ids, kind tags, and structural info so the demo
 /// page can highlight stable-vs-new NodeIds across streaming re-parses.
+#export_name("jsx_parse_to_json")
 pub fn jsx_parse_to_json(text : String) -> String raise {
   let (proj, errors) = @jsx_proj.parse_to_proj_node(
     allocate_jsx_source_id(),
@@ -101,6 +102,7 @@ pub fn jsx_parse_to_json(text : String) -> String raise {
 /// Input: a single string with prefixes separated by '\0' (NUL byte).
 /// Output: a JSON array of step objects, each with `prefix_index`, `success`,
 /// `root`, and `errors`.
+#export_name("jsx_streaming_to_json")
 pub fn jsx_streaming_to_json(prefixes_input : String) -> String raise {
   let parts : Array[String] = [
     for sv in prefixes_input.split("\u0000") => sv.to_owned()
@@ -161,6 +163,7 @@ fn get_or_empty_errors(
 /// Legacy one-cycle compatibility wrapper. Identity stability belongs to
 /// `jsx_session_new`/`jsx_session_render`; this function intentionally parses
 /// independently on every call and keeps no parser or DOM ownership state.
+#export_name("jsx_parse_and_render")
 pub fn jsx_parse_and_render(
   text : String,
   existing_json : String,
@@ -197,6 +200,7 @@ fn render_proj(
 ///|
 /// Reset all stateful sessions and the legacy registry. This is a compatibility
 /// operation for old demo callers; new callers should dispose their handle.
+#export_name("reset_jsx_state")
 pub fn reset_jsx_state() -> Unit {
   reset_all_jsx_sessions()
   clear_registry()

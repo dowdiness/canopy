@@ -423,7 +423,7 @@ pub extend DocumentId with @moonbitlang/core/debug.Debug::{to_repr}
 pub extend DocumentId with Eq::{equal, not_equal}
 
 ///|
-pub extend DocumentId with Compare::{compare, op_lt, op_le, op_gt, op_ge}
+pub extend DocumentId with Compare::{compare, lt, le, gt, ge}
 
 ///|
 pub extend DocumentId with Hash::{hash, hash_combine}
@@ -462,7 +462,7 @@ pub extend SavedDocuments with Eq::{equal, not_equal}
 pub extend ChangeTime with Eq::{equal, not_equal}
 
 ///|
-pub extend ChangeTime with Compare::{compare, op_lt, op_le, op_gt, op_ge}
+pub extend ChangeTime with Compare::{compare, lt, le, gt, ge}
 
 ///|
 pub extend ChangeTime with @moonbitlang/core/debug.Debug::{to_repr}
@@ -483,7 +483,7 @@ pub extend InvalidChangeTime with @moonbitlang/core/debug.Debug::{to_repr}
 pub extend IndexKey with Eq::{equal, not_equal}
 
 ///|
-pub extend IndexKey with Compare::{compare, op_lt, op_le, op_gt, op_ge}
+pub extend IndexKey with Compare::{compare, lt, le, gt, ge}
 
 ///|
 pub extend IndexKey with @moonbitlang/core/debug.Debug::{to_repr}

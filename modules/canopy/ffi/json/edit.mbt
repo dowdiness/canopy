@@ -3,6 +3,7 @@
 ///|
 /// Apply a structural JSON edit from a JSON-encoded JsonEditOp.
 /// Returns "ok" on success, or "error: <message>" on failure.
+#export_name("json_apply_edit")
 pub fn json_apply_edit(
   handle : Int32,
   op_json : String,

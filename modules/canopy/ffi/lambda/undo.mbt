@@ -4,6 +4,7 @@
 ///|
 /// Create a new SyncEditor with undo support.
 /// Returns a unique handle for this editor, or `-1` when `agent_id` is invalid.
+#export_name("create_editor_with_undo")
 pub fn create_editor_with_undo(
   agent_id : String,
   capture_timeout_ms : Int32,
@@ -13,6 +14,7 @@ pub fn create_editor_with_undo(
 
 ///|
 /// Insert text at cursor position and record for undo
+#export_name("insert_and_record")
 pub fn insert_and_record(
   handle : Int32,
   text : String,
@@ -29,6 +31,7 @@ pub fn insert_and_record(
 
 ///|
 /// Delete character at cursor (forward delete) and record for undo
+#export_name("delete_and_record")
 pub fn delete_and_record(
   handle : Int32,
   timestamp_ms : Int32,
@@ -41,6 +44,7 @@ pub fn delete_and_record(
 
 ///|
 /// Delete character before cursor (backspace) and record for undo
+#export_name("backspace_and_record")
 pub fn backspace_and_record(
   handle : Int32,
   timestamp_ms : Int32,
@@ -53,6 +57,7 @@ pub fn backspace_and_record(
 
 ///|
 /// Set text content directly and record changes for undo
+#export_name("set_text_and_record")
 pub fn set_text_and_record(
   handle : Int32,
   new_text : String,
@@ -66,6 +71,7 @@ pub fn set_text_and_record(
 
 ///|
 /// Undo the last operation group.
+#export_name("undo_manager_undo")
 pub fn undo_manager_undo(handle : Int32) -> Bool raise Failure {
   match lambda_registry.get(handle) {
     Some(h) => h.editor.undo()
@@ -75,6 +81,7 @@ pub fn undo_manager_undo(handle : Int32) -> Bool raise Failure {
 
 ///|
 /// Redo the last undone operation group.
+#export_name("undo_manager_redo")
 pub fn undo_manager_redo(handle : Int32) -> Bool raise Failure {
   match lambda_registry.get(handle) {
     Some(h) => h.editor.redo()
@@ -85,6 +92,7 @@ pub fn undo_manager_redo(handle : Int32) -> Bool raise Failure {
 ///|
 /// Undo and return sync ops as JSON for peer broadcast.
 /// Returns empty string if undo stack is empty.
+#export_name("undo_and_export_json")
 pub fn undo_and_export_json(handle : Int32) -> String raise Failure {
   match lambda_registry.get(handle) {
     Some(h) =>
@@ -99,6 +107,7 @@ pub fn undo_and_export_json(handle : Int32) -> String raise Failure {
 ///|
 /// Redo and return sync ops as JSON for peer broadcast.
 /// Returns empty string if redo stack is empty.
+#export_name("redo_and_export_json")
 pub fn redo_and_export_json(handle : Int32) -> String raise Failure {
   match lambda_registry.get(handle) {
     Some(h) =>
@@ -112,6 +121,7 @@ pub fn redo_and_export_json(handle : Int32) -> String raise Failure {
 
 ///|
 /// Check if undo is possible
+#export_name("undo_manager_can_undo")
 pub fn undo_manager_can_undo(handle : Int32) -> Bool {
   match lambda_registry.get(handle) {
     Some(h) => h.editor.can_undo()
@@ -121,6 +131,7 @@ pub fn undo_manager_can_undo(handle : Int32) -> Bool {
 
 ///|
 /// Check if redo is possible
+#export_name("undo_manager_can_redo")
 pub fn undo_manager_can_redo(handle : Int32) -> Bool {
   match lambda_registry.get(handle) {
     Some(h) => h.editor.can_redo()
@@ -130,6 +141,7 @@ pub fn undo_manager_can_redo(handle : Int32) -> Bool {
 
 ///|
 /// Enable or disable undo tracking
+#export_name("undo_manager_set_tracking")
 pub fn undo_manager_set_tracking(
   handle : Int32,
   enabled : Bool,
@@ -142,6 +154,7 @@ pub fn undo_manager_set_tracking(
 
 ///|
 /// Clear both undo and redo stacks
+#export_name("undo_manager_clear")
 pub fn undo_manager_clear(handle : Int32) -> Unit raise Failure {
   match lambda_registry.get(handle) {
     Some(h) => h.editor.clear_undo()

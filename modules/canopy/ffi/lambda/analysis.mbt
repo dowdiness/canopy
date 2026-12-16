@@ -96,6 +96,7 @@ fn is_utf8_byte_boundary(bytes : Bytes, offset : Int32) -> Bool {
 /// `[ { "byte_start": number, "byte_end": number, "pattern_id": string }, ... ]`.
 /// Byte offsets are converted to UTF-16 positions only inside
 /// `@analysis.from_ast_grep_matches`, which is the provider adapter boundary.
+#export_name("apply_ast_grep_results_json")
 pub fn apply_ast_grep_results_json(
   handle : Int32,
   matches_json : String,
@@ -135,6 +136,7 @@ pub fn apply_ast_grep_results_json(
 ///|
 /// Return current structural-search matches as normalized UTF-16 ranges.
 /// Stale provider facts collapse to an empty array.
+#export_name("get_pattern_matches_json")
 pub fn get_pattern_matches_json(handle : Int32) -> String raise Failure {
   match lambda_registry.get(handle) {
     Some(h) => {

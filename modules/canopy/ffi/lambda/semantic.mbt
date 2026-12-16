@@ -41,6 +41,7 @@ fn empty_semantic_projection_json() -> String {
 /// Returns `{annotations, decorations, diagnostics}` and never mutates editor
 /// state; semantic edits still lower through text/CRDT edit paths. Returns the
 /// empty projection if any protected read fails.
+#export_name("get_semantic_projection_json")
 pub fn get_semantic_projection_json(handle : Int32) -> String {
   match lambda_registry.get(handle) {
     Some(h) => {
@@ -96,6 +97,7 @@ pub fn get_semantic_projection_json(handle : Int32) -> String {
 /// Rename a semantic binder/reference node through the normal text edit path.
 /// This is a thin semantic-action prototype: the overlay gates the action, then
 /// `TreeEditOp::Rename` computes and applies `SpanEdit`s to the text CRDT.
+#export_name("rename_semantic_node")
 pub fn rename_semantic_node(
   handle : Int32,
   node_id : Int32,

@@ -330,6 +330,7 @@ fn feasibility_commit_session(
 }
 
 ///|
+#export_name("__jsx_evaluate_feasibility_candidate_json")
 pub fn __jsx_evaluate_feasibility_candidate_json(
   candidate_json : String,
   capabilities_json : String,
@@ -354,6 +355,7 @@ pub fn __jsx_evaluate_feasibility_candidate_json(
 }
 
 ///|
+#export_name("__jsx_commit_feasibility_candidate_json")
 pub fn __jsx_commit_feasibility_candidate_json(
   handle : Int32,
   base_revision : Int32,

@@ -64,6 +64,7 @@ fn assemble_json_handle(agent_id : String) -> @workspace.EditorId raise {
 ///|
 /// Create a new JSON SyncEditor instance.
 /// Returns a unique handle, or `-1` when `agent_id` is invalid.
+#export_name("create_json_editor")
 pub fn create_json_editor(agent_id : String) -> Int32 raise {
   assemble_json_handle(agent_id).0
 }
@@ -73,6 +74,7 @@ pub fn create_json_editor(agent_id : String) -> Int32 raise {
 /// refuses if workspace deps still reference the editor; in that case the
 /// FFI-side bookkeeping (registry handle entry, view-state entry) is
 /// intentionally left intact so reads of cached state remain valid.
+#export_name("try_destroy_json_editor")
 pub fn try_destroy_json_editor(handle : Int32) -> Bool {
   let h = match json_registry.get(handle) {
     Some(v) => v
@@ -82,12 +84,14 @@ pub fn try_destroy_json_editor(handle : Int32) -> Bool {
 }
 
 ///|
+#export_name("destroy_json_editor")
 pub fn destroy_json_editor(handle : Int32) -> Unit {
   ignore(try_destroy_json_editor(handle))
 }
 
 ///|
 /// Get current text content of the JSON editor.
+#export_name("json_get_text")
 pub fn json_get_text(handle : Int32) -> String raise Failure {
   match json_registry.get(handle) {
     Some(h) => h.editor.get_text()
@@ -97,6 +101,7 @@ pub fn json_get_text(handle : Int32) -> String raise Failure {
 
 ///|
 /// Set text content directly (replaces entire JSON document).
+#export_name("json_set_text")
 pub fn json_set_text(handle : Int32, new_text : String) -> Unit raise {
   match json_registry.get(handle) {
     Some(h) => h.editor.set_text(new_text)
@@ -115,6 +120,7 @@ pub fn json_set_text(handle : Int32, new_text : String) -> Unit raise {
 /// `ed.get_errors()` call. Without this guard the migration would surface
 /// spurious empty-doc parser diagnostics that consumers were never
 /// previously exposed to (Codex round-2 #1).
+#export_name("json_get_errors")
 pub fn json_get_errors(handle : Int32) -> String raise Failure {
   let h = match json_registry.get(handle) {
     Some(v) => v
@@ -135,6 +141,7 @@ pub fn json_get_errors(handle : Int32) -> String raise Failure {
 ///|
 /// Get the ProjNode tree as JSON string.
 /// Returns "null" if no projection is available or the protected read fails.
+#export_name("json_get_proj_node_json")
 pub fn json_get_proj_node_json(handle : Int32) -> String {
   match json_registry.get(handle) {
     Some(h) =>
@@ -154,6 +161,7 @@ pub fn json_get_proj_node_json(handle : Int32) -> String {
 /// Get the SourceMap as JSON string.
 /// Returns an array of {node_id, start, end} entries, or "[]" if the
 /// protected read fails.
+#export_name("json_get_source_map_json")
 pub fn json_get_source_map_json(handle : Int32) -> String {
   match json_registry.get(handle) {
     Some(h) =>
@@ -173,6 +181,7 @@ pub fn json_get_source_map_json(handle : Int32) -> String {
 ///|
 /// Get the ViewNode tree as JSON for a JSON editor.
 /// Returns "null" if no projection is available or any protected read fails.
+#export_name("json_get_view_tree_json")
 pub fn json_get_view_tree_json(handle : Int32) -> String raise Failure {
   match json_registry.get(handle) {
     Some(h) => {
@@ -213,6 +222,7 @@ pub fn json_get_view_tree_json(handle : Int32) -> String raise Failure {
 /// Compute incremental view patches for a JSON editor.
 /// Returns a JSON array of ViewPatch objects, or "[]" if any protected read
 /// fails.
+#export_name("json_compute_view_patches_json")
 pub fn json_compute_view_patches_json(handle : Int32) -> String raise Failure {
   match json_registry.get(handle) {
     Some(h) => {
@@ -262,6 +272,7 @@ pub fn json_compute_view_patches_json(handle : Int32) -> String raise Failure {
 
 ///|
 /// {start, end, role} objects. Read from the reactive protected cell.
+#export_name("json_get_role_spans_json")
 pub fn json_get_role_spans_json(handle : Int32) -> String {
   guard json_registry.get(handle) is Some(h) else { return "[]" }
   match coordinator.read_protected(h.editor_id, h.cells.parser_role_spans) {

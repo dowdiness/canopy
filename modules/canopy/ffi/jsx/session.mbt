@@ -370,6 +370,7 @@ fn allocate_session_handle() -> Int32 {
 /// Create a session and perform its initial render. A failed initial render
 /// never enters `session_registry` and its partially created DOM is cleaned
 /// through the session-owned registry.
+#export_name("jsx_session_new")
 pub fn jsx_session_new(source : String, root_id : String) -> String {
   let session = new_jsx_session(source, root_id) catch {
     Failure::Failure(_) =>
@@ -436,6 +437,7 @@ pub fn jsx_session_new(source : String, root_id : String) -> String {
 
 ///|
 /// Render a new source through one live session.
+#export_name("jsx_session_render")
 pub fn jsx_session_render(handle : Int32, source : String) -> String {
   match session_registry.get(handle) {
     Some(session) =>
@@ -478,6 +480,7 @@ pub fn jsx_session_render(handle : Int32, source : String) -> String {
 /// Lower one validated candidate through the same dry-run and DOM commit
 /// boundary as a regular JSX session render. The base revision is checked
 /// before the parser or DOM is touched.
+#export_name("jsx_session_commit_candidate")
 pub fn jsx_session_commit_candidate(
   handle : Int32,
   base_revision : @cognition.GenerativeUiRevision,
@@ -543,6 +546,7 @@ pub fn jsx_session_commit_candidate(
 
 ///|
 /// Explicit, idempotent session disposal.
+#export_name("jsx_session_dispose")
 pub fn jsx_session_dispose(handle : Int32) -> Unit {
   match session_registry.get(handle) {
     Some(session) => {

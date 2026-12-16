@@ -6,6 +6,7 @@
 ///|
 /// Inject the JS host that performs the actual picker/write. Call once at
 /// startup: `lambdaModule.register_file_host({ save, open })`.
+#export_name("register_file_host")
 pub fn register_file_host(host : @js.Any) -> Unit {
   @io.register_host(host)
 }
@@ -14,6 +15,7 @@ pub fn register_file_host(host : @js.Any) -> Unit {
 /// Open a file picker and load the chosen file's text into editor `handle`.
 /// Asynchronous — returns immediately; the host reads the file and calls
 /// `on_file_opened` below. A cancelled picker is a no-op.
+#export_name("load_file")
 pub fn load_file(handle : Int32) -> Unit {
   @io.request_open(handle)
 }
@@ -23,6 +25,7 @@ pub fn load_file(handle : Int32) -> Unit {
 /// `content`, recording the change so the load is undoable (same path as
 /// `LoadExample` / CodeMirror edits in the app). `timestamp_ms` orders the
 /// undo entry. A miss on `handle` (editor already destroyed) drops the content.
+#export_name("on_file_opened")
 pub fn on_file_opened(
   handle : Int32,
   content : String,
@@ -33,6 +36,7 @@ pub fn on_file_opened(
 
 ///|
 /// Save editor `handle`'s current text to a file named `suggested_name`.
+#export_name("save_file")
 pub fn save_file(handle : Int32, suggested_name : String) -> Unit raise Failure {
   @io.save_text(get_text(handle), suggested_name)
 }

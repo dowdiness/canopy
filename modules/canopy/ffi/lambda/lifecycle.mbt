@@ -94,6 +94,7 @@ pub fn get_lambda_companion() -> @lang_lambda.LambdaCompanion? {
 ///|
 /// Create a new SyncEditor instance.
 /// Returns a unique handle, or `-1` when `agent_id` is invalid.
+#export_name("create_editor")
 pub fn create_editor(agent_id : String) -> Int32 raise {
   assemble_lambda_handle(agent_id).0
 }
@@ -103,6 +104,7 @@ pub fn create_editor(agent_id : String) -> Int32 raise {
 /// gateway refuses if workspace deps still reference the editor; in that
 /// case the FFI-side bookkeeping and analysis attachment are intentionally
 /// left intact so reads of cached state remain valid.
+#export_name("try_destroy_editor")
 pub fn try_destroy_editor(handle : Int32) -> Bool {
   let h = match lambda_registry.get(handle) {
     Some(v) => v
@@ -129,12 +131,14 @@ pub fn try_destroy_editor(handle : Int32) -> Bool {
 }
 
 ///|
+#export_name("destroy_editor")
 pub fn destroy_editor(handle : Int32) -> Unit {
   ignore(try_destroy_editor(handle))
 }
 
 ///|
 /// Get current text content
+#export_name("get_text")
 pub fn get_text(handle : Int32) -> String raise Failure {
   match lambda_registry.get(handle) {
     Some(h) => h.editor.get_text()
@@ -144,6 +148,7 @@ pub fn get_text(handle : Int32) -> String raise Failure {
 
 ///|
 /// Set text content directly (replaces entire document)
+#export_name("set_text")
 pub fn set_text(handle : Int32, new_text : String) -> Unit raise {
   match lambda_registry.get(handle) {
     Some(h) => h.editor.set_text(new_text)

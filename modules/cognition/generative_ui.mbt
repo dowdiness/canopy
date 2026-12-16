@@ -611,13 +611,7 @@ pub extend GenerativeUiGenerationId with @moonbitlang/core/debug.Debug::{
 }
 
 ///|
-pub extend GenerativeUiGenerationId with Compare::{
-  compare,
-  op_ge,
-  op_gt,
-  op_le,
-  op_lt,
-}
+pub extend GenerativeUiGenerationId with Compare::{compare, ge, gt, le, lt}
 
 ///|
 pub extend GenerativeUiGenerationId with Eq::{equal, not_equal}
@@ -667,13 +661,7 @@ pub extend GenerativeUiRejection with Eq::{equal, not_equal}
 pub extend GenerativeUiRevision with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
-pub extend GenerativeUiRevision with Compare::{
-  compare,
-  op_ge,
-  op_gt,
-  op_le,
-  op_lt,
-}
+pub extend GenerativeUiRevision with Compare::{compare, ge, gt, le, lt}
 
 ///|
 pub extend GenerativeUiRevision with Eq::{equal, not_equal}

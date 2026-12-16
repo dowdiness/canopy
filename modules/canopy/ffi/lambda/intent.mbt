@@ -3,6 +3,7 @@
 ///|
 /// Insert text at a specific position without moving the cursor.
 /// Records the operation for undo. Used by ProseMirror bridge.
+#export_name("insert_at")
 pub fn insert_at(
   handle : Int32,
   position : Int32,
@@ -19,6 +20,7 @@ pub fn insert_at(
 /// Delete the character at a specific position without moving the cursor.
 /// Records the operation for undo. Returns false if position is out of bounds.
 /// Used by ProseMirror bridge.
+#export_name("delete_at")
 pub fn delete_at(
   handle : Int32,
   position : Int32,
@@ -33,6 +35,7 @@ pub fn delete_at(
 ///|
 /// Apply a structural tree edit from a JSON-encoded TreeEditOp.
 /// Returns "ok" on success, or "error: <message>" on failure.
+#export_name("apply_tree_edit_json")
 pub fn apply_tree_edit_json(
   handle : Int32,
   op_json : String,
@@ -92,6 +95,7 @@ pub fn apply_tree_edit_json(
 /// Snap-splice variant: endpoints are expanded to enclosing grapheme
 /// boundaries per §1.1. For exact-splice semantics that reject non-boundary
 /// endpoints, use `handle_text_intent_checked`.
+#export_name("handle_text_intent")
 pub fn handle_text_intent(
   handle : Int32,
   from : Int32,
@@ -111,6 +115,7 @@ pub fn handle_text_intent(
 /// by the JS bridge (`bridge.ts::applySpliceChanges`) to maintain its own
 /// posOffset bookkeeping; silently snapping inside the seam would cause the
 /// bookkeeping to drift.
+#export_name("handle_text_intent_checked")
 pub fn handle_text_intent_checked(
   handle : Int32,
   from : Int32,
@@ -129,6 +134,7 @@ pub fn handle_text_intent_checked(
 /// Apply one opaque diagnostic-fix selection against the exact publication
 /// snapshot that produced it. Stale, unknown, or cross-editor IDs are rejected
 /// without changing source text.
+#export_name("handle_diagnostic_fix_intent")
 pub fn handle_diagnostic_fix_intent(
   handle : Int32,
   snapshot_id : Int32,
@@ -152,11 +158,13 @@ pub fn handle_diagnostic_fix_intent(
 }
 
 ///|
+#export_name("handle_undo")
 pub fn handle_undo(handle : Int32) -> Bool raise Failure {
   undo_manager_undo(handle)
 }
 
 ///|
+#export_name("handle_redo")
 pub fn handle_redo(handle : Int32) -> Bool raise Failure {
   undo_manager_redo(handle)
 }
@@ -164,6 +172,7 @@ pub fn handle_redo(handle : Int32) -> Bool raise Failure {
 ///|
 /// Apply a structural edit intent with optional params.
 /// params_json is a JSON object string like '{"var_name":"x"}' or ''.
+#export_name("handle_structural_intent")
 pub fn handle_structural_intent(
   handle : Int32,
   op : String,
