@@ -32,8 +32,6 @@ pub fn download(String, String) -> @cmd.Cmd
 
 pub fn element_document(@dom.Element) -> @dom.Document
 
-pub fn element_width(String, @dom.HTMLElement, @cmd.Emit[Double]) -> @sub.Sub
-
 pub fn focus_after_render(String) -> @cmd.Cmd
 
 pub fn focus_when_drawn(String, @cmd.Cmd) -> @sub.Sub
@@ -73,6 +71,8 @@ pub fn replace_document(String) -> @cmd.Cmd
 pub fn replace_text_data(@dom.Node, Int32, Int32, String) -> Unit
 
 pub fn request_idle(@dom.Window, Int32, () -> Unit) -> Unit
+
+pub fn roving_tab_pair(String, (String, String)?) -> @sub.Sub
 
 pub fn save_data_requested(@dom.Window) -> Bool
 
