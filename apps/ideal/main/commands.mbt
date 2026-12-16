@@ -34,7 +34,7 @@ fn cm_mount_cmd(emit : Emit[Msg], model : Model) -> Cmd {
 ///|
 fn publish_proj_node_cmd(model : Model) -> Cmd raise {
   let snapshot = match model.editor.get_proj_node() {
-    Some(proj_node) => proj_node.to_json().stringify()
+    Some(proj_node) => ToJson::to_json(proj_node).stringify()
     None => Json::null().stringify()
   }
   @rabbita_cmd.custom_cmd(

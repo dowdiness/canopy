@@ -27,16 +27,10 @@ pub(all) enum TestExpr {
   Branch(String, Array[TestExpr])
 }
 pub fn TestExpr::children(Self) -> Array[Self]
-pub fn TestExpr::equal(Self, Self) -> Bool
 pub fn TestExpr::kind_tag(Self) -> String
 pub fn TestExpr::label(Self) -> String
-pub fn TestExpr::not_equal(Self, Self) -> Bool
-pub fn TestExpr::output(Self, &Logger) -> Unit
 pub fn TestExpr::placeholder(Self) -> String
 pub fn TestExpr::same_kind(Self, Self) -> Bool
-pub fn TestExpr::to_json(Self) -> @json.Json
-pub fn TestExpr::to_repr(Self) -> @debug.Repr
-pub fn TestExpr::to_string(Self) -> String
 pub fn TestExpr::unparse(Self) -> String
 pub impl @core.Renderable for TestExpr
 pub impl @core.TreeNode for TestExpr
@@ -45,14 +39,9 @@ pub impl @json.ToJson for TestExpr
 
 #derive(Eq, @debug.Debug)
 type TestKind
-pub fn TestKind::equal(Self, Self) -> Bool
-pub fn TestKind::not_equal(Self, Self) -> Bool
-pub fn TestKind::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 type TestToken
-pub fn TestToken::equal(Self, Self) -> Bool
-pub fn TestToken::not_equal(Self, Self) -> Bool
 
 // Type aliases
 

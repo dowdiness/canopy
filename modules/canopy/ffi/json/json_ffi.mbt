@@ -146,7 +146,7 @@ pub fn json_get_proj_node_json(handle : Int32) -> String {
   match json_registry.get(handle) {
     Some(h) =>
       match coordinator.read_protected(h.editor_id, h.cells.cached_proj_node) {
-        Ok(Some(proj)) => proj.to_json().stringify()
+        Ok(Some(proj)) => ToJson::to_json(proj).stringify()
         Ok(None) => "null"
         Err(report) => {
           println("json_get_proj_node_json proj read: \{report}")
@@ -166,7 +166,7 @@ pub fn json_get_source_map_json(handle : Int32) -> String {
   match json_registry.get(handle) {
     Some(h) =>
       match coordinator.read_protected(h.editor_id, h.cells.source_map_memo) {
-        Ok(sm) => sm.to_json().stringify()
+        Ok(sm) => ToJson::to_json(sm).stringify()
         Err(report) => {
           println("json_get_source_map_json source_map read: \{report}")
           "[]"
@@ -210,7 +210,7 @@ pub fn json_get_view_tree_json(handle : Int32) -> String raise Failure {
         }
       }
       match h.editor.get_view_tree() {
-        Some(view_node) => view_node.to_json().stringify()
+        Some(view_node) => ToJson::to_json(view_node).stringify()
         None => "null"
       }
     }
@@ -260,7 +260,7 @@ pub fn json_compute_view_patches_json(handle : Int32) -> String raise Failure {
       }
       let state = json_registry.view_state(handle)
       let patches = state.compute_view_patches(h.editor)
-      Json::array(patches.map(fn(p) { p.to_json() })).stringify()
+      Json::array(patches.map(fn(p) { ToJson::to_json(p) })).stringify()
     }
     None => "[]"
   }

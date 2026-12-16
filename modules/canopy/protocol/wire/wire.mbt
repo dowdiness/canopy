@@ -261,12 +261,3 @@ pub let sub_join : Byte = b'\x01'
 ///|
 /// Sub-type byte for PeerLeft.
 pub let sub_leave : Byte = b'\x02'
-
-///|
-pub extend SyncMessage with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend SyncMessage with Eq::{equal, not_equal}
-
-///|
-pub extend SyncMessage with Show::{output, to_string}

@@ -37,11 +37,6 @@ pub enum SyncErrorReason {
   LocalVersionLimitExceeded(kind~ : @sync.LimitKind, limit~ : Int32, actual~ : Int32)
   LocalVersionEncodingFailed
 }
-pub fn SyncErrorReason::equal(Self, Self) -> Bool
-pub fn SyncErrorReason::not_equal(Self, Self) -> Bool
-pub fn SyncErrorReason::output(Self, &Logger) -> Unit
-pub fn SyncErrorReason::to_repr(Self) -> @debug.Repr
-pub fn SyncErrorReason::to_string(Self) -> String
 pub impl Show for SyncErrorReason
 
 pub struct SyncHost {
@@ -82,11 +77,6 @@ pub enum SyncStatus {
   Recovering(peer_id~ : String, attempt~ : Int32)
   Error(reason~ : SyncErrorReason)
 }
-pub fn SyncStatus::equal(Self, Self) -> Bool
-pub fn SyncStatus::not_equal(Self, Self) -> Bool
-pub fn SyncStatus::output(Self, &Logger) -> Unit
-pub fn SyncStatus::to_repr(Self) -> @debug.Repr
-pub fn SyncStatus::to_string(Self) -> String
 pub impl Show for SyncStatus
 
 // Type aliases

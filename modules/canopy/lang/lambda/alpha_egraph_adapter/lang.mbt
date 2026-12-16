@@ -46,7 +46,7 @@ fn hash_origin(origin : @alpha.BinderOrigin, hasher : Hasher) -> Unit {
 
 ///|
 fn hash_binder(binder : @alpha.Binder, hasher : Hasher) -> Unit {
-  binder.id.hash_combine(hasher)
+  Hash::hash_combine(binder.id, hasher)
   hasher.combine_string(binder.hint)
   hash_origin(binder.origin, hasher)
 }
@@ -71,7 +71,7 @@ fn hash_ref(alpha_ref : @alpha.AlphaRef, hasher : Hasher) -> Unit {
   match alpha_ref {
     Bound(id) => {
       hasher.combine_int(0)
-      id.hash_combine(hasher)
+      Hash::hash_combine(id, hasher)
     }
     Free(free) => {
       hasher.combine_int(1)
@@ -141,7 +141,7 @@ impl Hash for AlphaLang with fn hash_combine(self, hasher) {
     }
     ASubst(target, value, body) => {
       hasher.combine_int(11)
-      target.hash_combine(hasher)
+      Hash::hash_combine(target, hasher)
       value.hash_combine(hasher)
       body.hash_combine(hasher)
     }

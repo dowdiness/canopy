@@ -89,15 +89,3 @@ pub extend TestExpr with @dowdiness/loom/core.Renderable::{
 
 ///|
 pub extend TestExpr with @dowdiness/loom/core.TreeNode::{children, same_kind}
-
-///|
-pub extend TestExpr with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend TestExpr with Eq::{equal, not_equal}
-
-///|
-pub extend TestExpr with Show::{output, to_string}
-
-///|
-pub extend TestExpr with ToJson::{to_json}

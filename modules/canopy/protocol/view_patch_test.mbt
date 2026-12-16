@@ -3,7 +3,7 @@
 ///|
 test "Decoration to_json produces object-based JSON" {
   let dec = @protocol.Decoration(from=0, to=5, css_class="keyword")
-  let s = dec.to_json().stringify()
+  let s = ToJson::to_json(dec).stringify()
   inspect(
     s,
     content="{\"from\":0,\"to\":5,\"css_class\":\"keyword\",\"data\":null,\"widget\":false}",
@@ -19,7 +19,7 @@ test "Decoration with data and widget to_json" {
     data="Alice",
     widget=true,
   )
-  let s = dec.to_json().stringify()
+  let s = ToJson::to_json(dec).stringify()
   assert_true(s.contains("\"data\":\"Alice\""))
   assert_true(s.contains("\"widget\":true"))
   assert_true(s.contains("\"css_class\":\"peer-cursor\""))
@@ -34,7 +34,7 @@ test "Diagnostic to_json always includes nullable code" {
     message="unbound var",
   )
   inspect(
-    without_code.to_json().stringify(),
+    ToJson::to_json(without_code).stringify(),
     content="{\"from\":0,\"to\":3,\"severity\":\"error\",\"message\":\"unbound var\",\"code\":null,\"snapshot_id\":null,\"diagnostic_id\":null,\"fixes\":[]}",
   )
   let with_code = @protocol.Diagnostic(
@@ -45,7 +45,7 @@ test "Diagnostic to_json always includes nullable code" {
     code="parse.expected-else",
   )
   inspect(
-    with_code.to_json().stringify(),
+    ToJson::to_json(with_code).stringify(),
     content="{\"from\":3,\"to\":3,\"severity\":\"hint\",\"message\":\"expected else\",\"code\":\"parse.expected-else\",\"snapshot_id\":null,\"diagnostic_id\":null,\"fixes\":[]}",
   )
 }
@@ -74,7 +74,7 @@ test "Diagnostic to_json includes opaque IDs and ordered fix summaries" {
     ],
   )
   inspect(
-    diagnostic.to_json().stringify(),
+    ToJson::to_json(diagnostic).stringify(),
     content="{\"from\":11,\"to\":11,\"severity\":\"error\",\"message\":\"missing else\",\"code\":\"loom.lambda.expected_else\",\"snapshot_id\":7,\"diagnostic_id\":2,\"fixes\":[{\"id\":0,\"title\":\"Insert missing else branch\",\"applicability\":\"always\"},{\"id\":1,\"title\":\"Insert explicit fallback\",\"applicability\":\"maybe-incorrect\"}]}",
   )
 }
@@ -104,7 +104,7 @@ test "Diagnostic constructor defensively copies fix summaries" {
 ///|
 test "ViewPatch::TextChange to_json" {
   let patch = @protocol.ViewPatch::TextChange(from=1, to=5, insert="hello")
-  let s = patch.to_json().stringify()
+  let s = ToJson::to_json(patch).stringify()
   assert_true(s.contains("\"type\":\"TextChange\""))
   assert_true(s.contains("\"from\":1"))
   assert_true(s.contains("\"to\":5"))
@@ -123,7 +123,7 @@ test "ViewPatch::ReplaceNode to_json" {
     node_id=@core.NodeId::from_int(42),
     node~,
   )
-  let s = patch.to_json().stringify()
+  let s = ToJson::to_json(patch).stringify()
   assert_true(s.contains("\"type\":\"ReplaceNode\""))
   assert_true(s.contains("\"node_id\":42"))
   assert_true(s.contains("\"kind_tag\":\"Var\""))
@@ -142,7 +142,7 @@ test "ViewPatch::InsertChild to_json" {
     index=2,
     child~,
   )
-  let s = patch.to_json().stringify()
+  let s = ToJson::to_json(patch).stringify()
   assert_true(s.contains("\"type\":\"InsertChild\""))
   assert_true(s.contains("\"parent_id\":1"))
   assert_true(s.contains("\"index\":2"))
@@ -155,7 +155,7 @@ test "ViewPatch::RemoveChild to_json" {
     index=0,
     child_id=@core.NodeId::from_int(5),
   )
-  let s = patch.to_json().stringify()
+  let s = ToJson::to_json(patch).stringify()
   assert_true(s.contains("\"type\":\"RemoveChild\""))
   assert_true(s.contains("\"parent_id\":1"))
   assert_true(s.contains("\"index\":0"))
@@ -170,7 +170,7 @@ test "ViewPatch::UpdateNode to_json with text" {
     css_class="Int",
     text=Some("42"),
   )
-  let s = patch.to_json().stringify()
+  let s = ToJson::to_json(patch).stringify()
   assert_true(s.contains("\"type\":\"UpdateNode\""))
   assert_true(s.contains("\"node_id\":7"))
   assert_true(s.contains("\"label\":\"42\""))
@@ -185,7 +185,7 @@ test "ViewPatch::UpdateNode to_json without text" {
     css_class="Var",
     text=None,
   )
-  let s = patch.to_json().stringify()
+  let s = ToJson::to_json(patch).stringify()
   assert_true(s.contains("\"text\":null"))
 }
 
@@ -196,7 +196,7 @@ test "ViewPatch::SetDecorations to_json" {
     @protocol.Decoration(from=4, to=5, css_class="ident"),
   ]
   let patch = @protocol.ViewPatch::SetDecorations(decorations=decs)
-  let s = patch.to_json().stringify()
+  let s = ToJson::to_json(patch).stringify()
   assert_true(s.contains("\"type\":\"SetDecorations\""))
   assert_true(s.contains("\"decorations\":["))
   assert_true(s.contains("\"keyword\""))
@@ -214,7 +214,7 @@ test "ViewPatch::SetDiagnostics to_json" {
     ),
   ]
   let patch = @protocol.ViewPatch::SetDiagnostics(diagnostics=diags)
-  let s = patch.to_json().stringify()
+  let s = ToJson::to_json(patch).stringify()
   assert_true(s.contains("\"type\":\"SetDiagnostics\""))
   assert_true(s.contains("\"diagnostics\":["))
   assert_true(s.contains("\"severity\":\"error\""))
@@ -223,7 +223,7 @@ test "ViewPatch::SetDiagnostics to_json" {
 ///|
 test "ViewPatch::SetSelection to_json" {
   let patch = @protocol.ViewPatch::SetSelection(anchor=5, head=10)
-  let s = patch.to_json().stringify()
+  let s = ToJson::to_json(patch).stringify()
   inspect(s, content="{\"type\":\"SetSelection\",\"anchor\":5,\"head\":10}")
 }
 
@@ -232,7 +232,7 @@ test "ViewPatch::SelectNode to_json" {
   let patch = @protocol.ViewPatch::SelectNode(
     node_id=@core.NodeId::from_int(99),
   )
-  let s = patch.to_json().stringify()
+  let s = ToJson::to_json(patch).stringify()
   inspect(s, content="{\"type\":\"SelectNode\",\"node_id\":99}")
 }
 
@@ -245,7 +245,7 @@ test "ViewPatch::FullTree to_json with node" {
     text_range=(0, 10),
   )
   let patch = @protocol.ViewPatch::FullTree(root=Some(root))
-  let s = patch.to_json().stringify()
+  let s = ToJson::to_json(patch).stringify()
   assert_true(s.contains("\"type\":\"FullTree\""))
   assert_true(s.contains("\"root\":{"))
 }
@@ -253,6 +253,6 @@ test "ViewPatch::FullTree to_json with node" {
 ///|
 test "ViewPatch::FullTree to_json with null root" {
   let patch = @protocol.ViewPatch::FullTree(root=None)
-  let s = patch.to_json().stringify()
+  let s = ToJson::to_json(patch).stringify()
   inspect(s, content="{\"type\":\"FullTree\",\"root\":null}")
 }

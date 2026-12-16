@@ -6,7 +6,7 @@ fn result_to_json(
     Ok(actions) =>
       Json::object({ "ok": Json(true), "actions": Json(actions) }).stringify()
     Err(err) =>
-      Json::object({ "ok": Json(false), "error": Json(err.to_string()) }).stringify()
+      Json::object({ "ok": Json(false), "error": Json(Show::to_string(err)) }).stringify()
   }
 }
 

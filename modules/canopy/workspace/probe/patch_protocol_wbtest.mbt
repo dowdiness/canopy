@@ -49,7 +49,7 @@ fn show_intent(intent : @protocol.UserIntent) -> String {
 /// tuple-struct destructuring (which is restricted — CLAUDE.md / Reuse
 /// Existing Types). Same form `parse_nodeid` consumes below.
 fn nodeid_str(id : @core.NodeId) -> String {
-  id.to_json().stringify()
+  ToJson::to_json(id).stringify()
 }
 
 ///|
@@ -80,7 +80,9 @@ test "A1 Rename — FIT-CLEAN" {
   )
 
   // Wire round-trip (the UserIntent JSON survives encode→decode).
-  let decoded_wire : @protocol.UserIntent = @json.from_json(wire.to_json())
+  let decoded_wire : @protocol.UserIntent = @json.from_json(
+    ToJson::to_json(wire),
+  )
   assert_eq(show_intent(decoded_wire), show_intent(wire))
 
   // Decode back to TreeEditOp (inline — no production decoder exists yet).
@@ -108,7 +110,9 @@ test "A2 ExtractToLet — FIT-CLEAN" {
     op="ExtractToLet",
     params~,
   )
-  let decoded_wire : @protocol.UserIntent = @json.from_json(wire.to_json())
+  let decoded_wire : @protocol.UserIntent = @json.from_json(
+    ToJson::to_json(wire),
+  )
   let restored : @lambda_edits.TreeEditOp = match decoded_wire {
     StructuralEdit(node_id~, op~, params~) => {
       assert_eq(op, "ExtractToLet")
@@ -139,7 +143,7 @@ test "A3 WrapInLambda — FIT-CLEAN (with default-on-missing)" {
     params=params_explicit,
   )
   let decoded_explicit : @protocol.UserIntent = @json.from_json(
-    wire_explicit.to_json(),
+    ToJson::to_json(wire_explicit),
   )
   let restored_explicit : @lambda_edits.TreeEditOp = match decoded_explicit {
     StructuralEdit(node_id~, op~, params~) => {
@@ -159,7 +163,7 @@ test "A3 WrapInLambda — FIT-CLEAN (with default-on-missing)" {
     params=params_empty,
   )
   let decoded_empty : @protocol.UserIntent = @json.from_json(
-    wire_empty.to_json(),
+    ToJson::to_json(wire_empty),
   )
   let restored_empty : @lambda_edits.TreeEditOp = match decoded_empty {
     StructuralEdit(node_id~, op=_, params~) => {
@@ -204,7 +208,9 @@ test "B1 WrapInBop — FIT-TOKENIZED (Bop tag)" {
     params~,
   )
 
-  let decoded_wire : @protocol.UserIntent = @json.from_json(wire.to_json())
+  let decoded_wire : @protocol.UserIntent = @json.from_json(
+    ToJson::to_json(wire),
+  )
   let restored : @lambda_edits.TreeEditOp = match decoded_wire {
     StructuralEdit(node_id~, op~, params~) => {
       assert_eq(op, "WrapInBop")
@@ -260,7 +266,9 @@ test "B2 Drop — FIT-TOKENIZED (Int + Enum tags + duplicated node_id)" {
     params~,
   )
 
-  let decoded_wire : @protocol.UserIntent = @json.from_json(wire.to_json())
+  let decoded_wire : @protocol.UserIntent = @json.from_json(
+    ToJson::to_json(wire),
+  )
   let restored : @lambda_edits.TreeEditOp = match decoded_wire {
     StructuralEdit(node_id~, op~, params~) => {
       assert_eq(op, "Drop")
@@ -319,7 +327,9 @@ test "C1 InsertChild — NEEDS-WIDENING (Term as JSON-in-string)" {
   )
 
   // Wire roundtrip — the protocol cannot tell `kind` is JSON.
-  let decoded_wire : @protocol.UserIntent = @json.from_json(wire.to_json())
+  let decoded_wire : @protocol.UserIntent = @json.from_json(
+    ToJson::to_json(wire),
+  )
   assert_eq(show_intent(decoded_wire), show_intent(wire))
 
   // The `kind` value comes out as a JSON-bearing String.

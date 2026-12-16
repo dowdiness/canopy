@@ -45,7 +45,7 @@ fn compute_commit_edit(
         Some(r) => (r, true)
         None =>
           raise @core.EditError::SourceSpanMissing(
-            detail="no editable span for node " + node_id.to_string(),
+            detail="no editable span for node \{node_id}",
           )
       }
   }
@@ -108,7 +108,7 @@ fn ensure_editable_target(
   if source_map.get_token_span(node_id, "text") is None &&
     source_map.get_token_span(node_id, "code") is None {
     raise @core.EditError::SourceSpanMissing(
-      detail="no editable span for node " + node_id.to_string(),
+      detail="no editable span for node \{node_id}",
     )
   }
 }
@@ -580,7 +580,7 @@ fn compute_merge_with_previous(
     Some(range) => range
     None =>
       raise @core.EditError::SourceSpanMissing(
-        detail="no editable text span for merge target " + node_id.to_string(),
+        detail="no editable text span for merge target \{node_id}",
       )
   }
   let prev_node = siblings[idx - 1]
@@ -606,7 +606,7 @@ fn compute_merge_with_previous(
     None =>
       raise @core.EditError::SourceSpanMissing(
         detail="no editable text span for previous block " +
-          prev_node.id().to_string(),
+          Show::to_string(prev_node.id()),
       )
   }
   let prev_text = source[prev_text_range.start:prev_text_range.end].to_owned()

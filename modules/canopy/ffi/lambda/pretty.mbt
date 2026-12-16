@@ -26,7 +26,7 @@ pub fn get_pretty_view_json(handle : Int32) -> String raise Failure {
           return "null"
         }
       }
-      h.editor.get_pretty_view().to_json().stringify()
+      ToJson::to_json(h.editor.get_pretty_view()).stringify()
     }
     None => "null"
   }
@@ -60,7 +60,7 @@ pub fn compute_pretty_patches_json(handle : Int32) -> String raise Failure {
         @editor.ViewUpdateState::ViewUpdateState()
       })
       let patches = state.compute_pretty_patches(h.editor)
-      Json::array(patches.map(fn(p) { p.to_json() })).stringify()
+      Json::array(patches.map(fn(p) { ToJson::to_json(p) })).stringify()
     }
     None => "[]"
   }

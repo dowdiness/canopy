@@ -35,9 +35,6 @@ pub struct PortableCommit {
 }
 pub fn PortableCommit::after(Self) -> String
 pub fn PortableCommit::before(Self) -> String
-pub fn PortableCommit::equal(Self, Self) -> Bool
-pub fn PortableCommit::not_equal(Self, Self) -> Bool
-pub fn PortableCommit::to_repr(Self) -> @debug.Repr
 pub fn PortableCommit::transform(Self) -> @dowdiness/canopy/core.SpanEdit
 
 pub(all) enum PortableCommitError {
@@ -52,9 +49,6 @@ pub struct PortableCommitEvidence {
 }
 pub fn PortableCommitEvidence::after(Self) -> String?
 pub fn PortableCommitEvidence::before(Self) -> String
-pub fn PortableCommitEvidence::equal(Self, Self) -> Bool
-pub fn PortableCommitEvidence::not_equal(Self, Self) -> Bool
-pub fn PortableCommitEvidence::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PortableCommitIssue {
@@ -63,9 +57,6 @@ pub(all) enum PortableCommitIssue {
   ProjectionFailed(error~ : PortableProjectionError)
   UnexpectedTransformCount(count~ : Int32)
 }
-pub fn PortableCommitIssue::equal(Self, Self) -> Bool
-pub fn PortableCommitIssue::not_equal(Self, Self) -> Bool
-pub fn PortableCommitIssue::to_repr(Self) -> @debug.Repr
 
 pub(all) enum PortableCommitOutcome {
   Applied(PortableCommit)
@@ -77,13 +68,10 @@ pub(all) enum PortableCommitOutcome {
 pub struct PortableCoordinateMap {
   // private fields
 }
-pub fn PortableCoordinateMap::equal(Self, Self) -> Bool
-pub fn PortableCoordinateMap::not_equal(Self, Self) -> Bool
 pub fn PortableCoordinateMap::project_edit(Self, @dowdiness/canopy/core.SpanEdit, Self) -> Result[@dowdiness/canopy/core.SpanEdit, PortableProjectionError]
 pub fn PortableCoordinateMap::project_offset(Self, Int32) -> Result[Int32, PortableProjectionError]
 pub fn PortableCoordinateMap::project_range(Self, Int32, Int32) -> Result[(Int32, Int32), PortableProjectionError]
 pub fn PortableCoordinateMap::source(Self) -> String
-pub fn PortableCoordinateMap::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub enum PortableProjectionError {
@@ -94,9 +82,6 @@ pub enum PortableProjectionError {
   CanonicalAfterSourceMismatch
   NonRepresentable
 }
-pub fn PortableProjectionError::equal(Self, Self) -> Bool
-pub fn PortableProjectionError::not_equal(Self, Self) -> Bool
-pub fn PortableProjectionError::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

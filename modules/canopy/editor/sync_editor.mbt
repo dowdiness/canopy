@@ -1337,11 +1337,3 @@ pub fn[T] SyncEditor::causal_view(self : SyncEditor[T]) -> @history.CausalView {
 pub fn[T] SyncEditor::identity(self : SyncEditor[T]) -> Int32 {
   self.authority.identity()
 }
-
-///|
-pub extend ProjectionObservationPhase with @moonbitlang/core/debug.Debug::{
-  to_repr,
-}
-
-///|
-pub extend ProjectionObservationPhase with Eq::{equal, not_equal}

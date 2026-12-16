@@ -22,11 +22,11 @@ fn semantic_projection_json(
   projection : @lambda_semantic.SemanticProjection,
   diagnostics : Array[@protocol.Diagnostic],
 ) -> String {
-  guard projection.to_json() is Json::Object(fields) else {
+  guard ToJson::to_json(projection) is Json::Object(fields) else {
     abort("SemanticProjection must serialize to an object")
   }
   fields["diagnostics"] = Json::array(
-    diagnostics.map(diagnostic => diagnostic.to_json()),
+    diagnostics.map(diagnostic => ToJson::to_json(diagnostic)),
   )
   Json::object(fields).stringify()
 }

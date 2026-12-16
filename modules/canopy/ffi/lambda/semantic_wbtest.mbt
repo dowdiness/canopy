@@ -16,7 +16,7 @@ test "rename_semantic_node rejects free references" {
     Some(h) =>
       match h.editor.get_proj_node() {
         Some(root) =>
-          match root.children[0].id().to_json() {
+          match ToJson::to_json(root.children[0].id()) {
             Json::Number(n, ..) => n.to_int()
             _ => fail("expected numeric node id")
           }
@@ -40,7 +40,7 @@ test "rename_semantic_node renames let binder through flat binding id" {
     Some(h) =>
       match h.editor.get_proj_node() {
         Some(root) =>
-          match root.children[0].id().to_json() {
+          match ToJson::to_json(root.children[0].id()) {
             Json::Number(n, ..) => n.to_int()
             _ => fail("expected numeric binding node id")
           }
@@ -61,7 +61,7 @@ test "rename_semantic_node renames binder and usages through text edits" {
     Some(h) =>
       match h.editor.get_proj_node() {
         Some(root) =>
-          match root.children[0].id().to_json() {
+          match ToJson::to_json(root.children[0].id()) {
             Json::Number(n, ..) => n.to_int()
             _ => fail("expected numeric node id")
           }

@@ -275,7 +275,7 @@ test "workstream 3 (json): json_apply_edit rejects after coordinator destroy" {
   let h = json_registry.get(handle).unwrap()
   let node_id = match h.editor.get_proj_node() {
     Some(root) =>
-      match root.id().to_json() {
+      match ToJson::to_json(root.id()) {
         Json::Number(n, ..) => n.to_int()
         _ => fail("expected numeric node id")
       }

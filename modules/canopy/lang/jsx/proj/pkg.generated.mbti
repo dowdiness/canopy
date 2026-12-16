@@ -40,9 +40,6 @@ pub(all) enum DomPatch {
   SetAttrs(Int32, Array[@jsx.JsxAttr])
   Release(Int32)
 }
-pub fn DomPatch::equal(Self, Self) -> Bool
-pub fn DomPatch::not_equal(Self, Self) -> Bool
-pub fn DomPatch::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct DryRunModel {
@@ -50,9 +47,6 @@ pub struct DryRunModel {
 }
 pub fn DryRunModel::apply(Self, Array[DomPatch]) -> Result[Self, String]
 pub fn DryRunModel::empty() -> Self
-pub fn DryRunModel::equal(Self, Self) -> Bool
-pub fn DryRunModel::not_equal(Self, Self) -> Bool
-pub fn DryRunModel::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub enum DryRunNode {
@@ -60,9 +54,6 @@ pub enum DryRunNode {
   Text(Int32, String)
   ExprSpan(Int32, String)
 }
-pub fn DryRunNode::equal(Self, Self) -> Bool
-pub fn DryRunNode::not_equal(Self, Self) -> Bool
-pub fn DryRunNode::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

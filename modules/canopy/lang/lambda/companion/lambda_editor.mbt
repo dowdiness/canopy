@@ -67,7 +67,7 @@ let lambda_language : @lang_runtime.Language[
         )
       None =>
         raise @core.EditError::UnsupportedOperation(
-          detail="Unhandled tree edit op: " + op.to_string(),
+          detail="Unhandled tree edit op: \{op}",
         )
     }
   },

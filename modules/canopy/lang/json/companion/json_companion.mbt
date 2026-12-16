@@ -34,7 +34,7 @@ let json_lang : @lang_runtime.Language[
         @lang_runtime.EditResult::Edits(edits, focus_hint, None)
       None =>
         raise @core.EditError::UnsupportedOperation(
-          detail="unhandled edit op: " + op.to_string(),
+          detail="unhandled edit op: \{op}",
         )
     }
   },

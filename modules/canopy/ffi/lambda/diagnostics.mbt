@@ -197,7 +197,7 @@ pub fn get_proj_node_json(handle : Int32) -> String {
   match lambda_registry.get(handle) {
     Some(h) =>
       match coordinator.read_protected(h.editor_id, h.cells.cached_proj_node) {
-        Ok(Some(proj)) => proj.to_json().stringify()
+        Ok(Some(proj)) => ToJson::to_json(proj).stringify()
         Ok(None) => "null"
         Err(report) => {
           println("get_proj_node_json: \{report}")
@@ -217,7 +217,7 @@ pub fn get_source_map_json(handle : Int32) -> String {
   match lambda_registry.get(handle) {
     Some(h) =>
       match coordinator.read_protected(h.editor_id, h.cells.source_map_memo) {
-        Ok(sm) => sm.to_json().stringify()
+        Ok(sm) => ToJson::to_json(sm).stringify()
         Err(report) => {
           println("get_source_map_json: \{report}")
           "[]"

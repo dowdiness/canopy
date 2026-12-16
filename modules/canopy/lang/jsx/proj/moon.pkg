@@ -6,7 +6,6 @@ import {
   "dowdiness/loom",
   "dowdiness/loom/core" @loomcore,
   "dowdiness/seam",
-  "moonbitlang/core/debug",
 }
 
 import {

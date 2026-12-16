@@ -20,11 +20,6 @@ pub(all) enum AbortKind {
   CycleDetected
   ProtectedCellDisposed
 }
-pub fn AbortKind::equal(Self, Self) -> Bool
-pub fn AbortKind::not_equal(Self, Self) -> Bool
-pub fn AbortKind::output(Self, &Logger) -> Unit
-pub fn AbortKind::to_repr(Self) -> @debug.Repr
-pub fn AbortKind::to_string(Self) -> String
 pub impl Show for AbortKind
 
 #derive(@debug.Debug)
@@ -36,9 +31,6 @@ pub(all) struct AbortReport {
   cell_label : String?
   domain_tag : String?
 }
-pub fn AbortReport::output(Self, &Logger) -> Unit
-pub fn AbortReport::to_repr(Self) -> @debug.Repr
-pub fn AbortReport::to_string(Self) -> String
 pub impl Show for AbortReport
 
 pub struct Coordinator {
@@ -55,13 +47,6 @@ pub fn Coordinator::unregister_dep(Self, @types.CellId, EditorId, @types.CellId)
 
 #derive(Eq, Hash, @debug.Debug)
 pub(all) struct EditorId(Int32)
-pub fn EditorId::equal(Self, Self) -> Bool
-pub fn EditorId::hash(Self) -> Int32
-pub fn EditorId::hash_combine(Self, Hasher) -> Unit
-pub fn EditorId::not_equal(Self, Self) -> Bool
-pub fn EditorId::output(Self, &Logger) -> Unit
-pub fn EditorId::to_repr(Self) -> @debug.Repr
-pub fn EditorId::to_string(Self) -> String
 pub impl Show for EditorId
 
 pub struct ProtectedCell[T] {
