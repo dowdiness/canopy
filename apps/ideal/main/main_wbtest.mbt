@@ -508,19 +508,11 @@ fn selected_test_model() -> (Model, String) raise {
 }
 
 ///|
-test "select_with_highlight obeys its explicit reset_nav policy" {
+test "select_with_highlight updates selection and scope highlights" {
   let (model, node_id) = selected_test_model()
-  model.nav_cursor = Some(
-    @canopy_core.ProjCursor::at(@canopy_core.NodeId::from_int(0)),
-  )
-  let preserved = select_with_highlight(model, Some(node_id), false)
-  inspect(preserved.highlight_set.is_empty(), content="false")
-  @debug.assert_eq(
-    preserved.nav_cursor,
-    Some(@canopy_core.ProjCursor::at(@canopy_core.NodeId::from_int(0))),
-  )
-  let reset = select_with_highlight(model, Some(node_id), true)
-  inspect(reset.nav_cursor is None, content="true")
+  let selected = select_with_highlight(model, Some(node_id))
+  @debug.assert_eq(selected.selected_node, Some(node_id))
+  inspect(selected.highlight_set.is_empty(), content="false")
 }
 
 ///|
@@ -546,23 +538,19 @@ test "commit_tree_edit returns the committed model" {
 }
 
 ///|
-test "refresh preserves surviving selection across text edits and invalidates navigation" {
+test "refresh preserves surviving selection across text edits" {
   let (initial, node_id) = selected_test_model()
-  let model = select_with_highlight(initial, Some(node_id), false)
-  model.nav_cursor = Some(
-    @canopy_core.ProjCursor::at(@canopy_core.NodeId::from_int(0)),
-  )
+  let model = select_with_highlight(initial, Some(node_id))
   @debug.assert_eq(model.editor.apply_text_edit_exact(0, 0, "\n", 1), true)
   let refreshed = refresh(model)
   @debug.assert_eq(refreshed.selected_node, Some(node_id))
-  @debug.assert_eq(refreshed.nav_cursor, None)
   inspect(refreshed.highlight_set.is_empty(), content="false")
 }
 
 ///|
 test "refresh clears selection when its node disappears" {
   let (initial, node_id) = selected_test_model()
-  let model = select_with_highlight(initial, Some(node_id), false)
+  let model = select_with_highlight(initial, Some(node_id))
   model.editor.set_text("0")
   let refreshed = refresh(model)
   @debug.assert_eq(refreshed.selected_node, None)
@@ -570,16 +558,12 @@ test "refresh clears selection when its node disappears" {
 }
 
 ///|
-test "selection characterization: outline click selects highlights and clears nav" {
+test "selection characterization: outline click selects and highlights" {
   let (model, node_id) = selected_test_model()
-  model.nav_cursor = Some(
-    @canopy_core.ProjCursor::at(@canopy_core.NodeId::from_int(0)),
-  )
   match handle_outline(test_parent_emit(), OutlineNodeClicked(node_id), model) {
     Some((_, changed)) => {
       inspect(changed.selected_node == Some(node_id), content="true")
       inspect(changed.highlight_set.is_empty(), content="false")
-      inspect(changed.nav_cursor is None, content="true")
     }
     None => abort("OutlineNodeClicked was not handled")
   }
@@ -617,9 +601,6 @@ test "outline navigation with an invalid id is a handled no-op" {
 ///|
 test "selection characterization: outline structural edit refreshes selection" {
   let (model, node_id) = selected_test_model()
-  model.nav_cursor = Some(
-    @canopy_core.ProjCursor::at(@canopy_core.NodeId::from_int(0)),
-  )
   let nid = parse_node_id(node_id).unwrap()
   match
     handle_structural(
@@ -627,21 +608,16 @@ test "selection characterization: outline structural edit refreshes selection" {
       OutlineStructuralEdit(@lambda_edits.TreeEditOp::Select(node_id=nid)),
       model,
     ) {
-    Some((_, changed)) => {
+    Some((_, changed)) =>
       inspect(changed.highlight_set.is_empty(), content="false")
-      inspect(changed.nav_cursor is None, content="true")
-    }
     None => abort("OutlineStructuralEdit was not handled")
   }
 }
 
 ///|
-test "selection characterization: structure selection highlights and clears nav" {
+test "selection characterization: structure selection highlights" {
   let (initial, node_id) = selected_test_model()
   let model = { ..initial, mode: Structure, }
-  model.nav_cursor = Some(
-    @canopy_core.ProjCursor::at(@canopy_core.NodeId::from_int(0)),
-  )
   match
     handle_structure_mode(
       test_parent_emit(),
@@ -651,7 +627,6 @@ test "selection characterization: structure selection highlights and clears nav"
     Some((_, changed)) => {
       inspect(changed.selected_node == Some(node_id), content="true")
       inspect(changed.highlight_set.is_empty(), content="false")
-      inspect(changed.nav_cursor is None, content="true")
     }
     None => abort("StructureNodeSelected was not handled")
   }
@@ -663,7 +638,6 @@ test "Structure selection clearing removes Inspector and highlight state" {
   let selected = select_with_highlight(
     { ..model, mode: Structure, },
     Some(node_id),
-    false,
   )
   match
     handle_structure_mode(
@@ -682,7 +656,7 @@ test "Structure selection clearing removes Inspector and highlight state" {
 ///|
 test "Structure selection ignores inactive and invalid node reports" {
   let (initial, node_id) = selected_test_model()
-  let selected = select_with_highlight(initial, Some(node_id), false)
+  let selected = select_with_highlight(initial, Some(node_id))
   for
     test_case in [
       (Text, ""),

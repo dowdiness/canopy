@@ -15,10 +15,17 @@ pub(all) enum Direction {
 }
 
 ///|
-#derive(Debug, Eq)
+#derive(Debug)
 pub struct ProjCursor {
-  id : NodeId
+  priv id : NodeId
   priv path : Array[Int32]
+}
+
+///|
+/// Logical cursor equality compares focused `NodeId` only, ignoring the
+/// internal cached path.
+pub impl Eq for ProjCursor with fn equal(self, other) {
+  self.id == other.id
 }
 
 ///|
@@ -124,6 +131,3 @@ pub extend Direction with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
 pub extend ProjCursor with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend ProjCursor with Eq::{equal, not_equal}

@@ -8,7 +8,7 @@ fn handle_outline(
   match msg {
     OutlineNodeClicked(node_id) => {
       let cmd = select_editor_node_cmd(model, node_id)
-      let selected = select_with_highlight(model, Some(node_id), true)
+      let selected = select_with_highlight(model, Some(node_id))
       Some((cmd, selected))
     }
     OutlineNavigate(node_id_str) => {
@@ -36,7 +36,7 @@ fn handle_outline(
           ])
         None => none
       }
-      let selected = select_with_highlight(model, new_selected, false)
+      let selected = select_with_highlight(model, new_selected)
       Some((cmd, { ..selected, outline_state, }))
     }
     // Drag-and-drop

@@ -11,11 +11,11 @@ fn handle_structure_mode(
         Some((none, model))
       } else if node_id.is_empty() {
         // The rendered PM selection has no semantic node (e.g. AllSelection).
-        Some((none, select_with_highlight(model, None, true)))
+        Some((none, select_with_highlight(model, None)))
       } else {
         match parse_node_id(node_id) {
           Some(id) if model.editor.get_node(id) is Some(_) =>
-            Some((none, select_with_highlight(model, Some(node_id), true)))
+            Some((none, select_with_highlight(model, Some(node_id))))
           _ => Some((none, model))
         }
       }

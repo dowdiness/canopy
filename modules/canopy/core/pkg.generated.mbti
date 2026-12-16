@@ -154,17 +154,15 @@ pub fn NodeId::to_string(Self) -> String
 pub impl Show for NodeId
 pub impl @json.ToJson for NodeId
 
-#derive(Eq, @debug.Debug)
+#derive(@debug.Debug)
 pub struct ProjCursor {
-  id : NodeId
   // private fields
 }
 pub fn ProjCursor::at(NodeId) -> Self
-pub fn ProjCursor::equal(Self, Self) -> Bool
 pub fn ProjCursor::id(Self) -> NodeId
-pub fn ProjCursor::not_equal(Self, Self) -> Bool
 pub fn[T] ProjCursor::step(Self, Direction, ProjNode[T]) -> Self?
 pub fn ProjCursor::to_repr(Self) -> @debug.Repr
+pub impl Eq for ProjCursor
 
 #derive(Eq, @debug.Debug)
 pub struct ProjNode[T] {

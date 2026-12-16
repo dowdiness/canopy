@@ -114,3 +114,11 @@ test "ProjCursor::step missing cursor and single-node tree" {
   inspect(step_id(NodeId(0), Left, single) is None, content="true")
   inspect(step_id(NodeId(0), Right, single) is None, content="true")
 }
+
+///|
+test "ProjCursor::equal ignores internal cached path" {
+  let root = test_tree()
+  let stepped = ProjCursor::at(root.id()).step(Down, root).unwrap()
+  let fresh = ProjCursor::at(stepped.id())
+  inspect(stepped == fresh, content="true")
+}
