@@ -71,9 +71,7 @@ fn tree_editor_test_refresh_minimal(
   previous_nodes : Map[NodeId, InteractiveTreeNode[@ast.Term]],
 ) -> RefreshedInteractiveNode[@ast.Term] {
   let new_loaded_nodes : Map[NodeId, InteractiveTreeNode[@ast.Term]] = Map([])
-  refresh_node_minimal(
-    node, source_map, ui_state, previous_nodes, new_loaded_nodes,
-  )
+  refresh_node(node, source_map, ui_state, previous_nodes, new_loaded_nodes)
 }
 
 ///|
@@ -95,7 +93,7 @@ test "refresh_node_minimal skips unchanged subtrees" {
     drop_target: None,
   }
   let new_loaded_nodes : Map[NodeId, InteractiveTreeNode[@ast.Term]] = Map([])
-  let left_result = refresh_node_minimal(
+  let left_result = refresh_node(
     reconciled.children[0],
     source_map,
     ui_state,
@@ -716,17 +714,10 @@ test "TreeEditorState::refresh preserves unchanged sibling subtree through publi
     refreshed_right,
   )
 
-  inspect(
-    interactive_node_stamp(refreshed_left) == interactive_node_stamp(old_left),
-    content="true",
-  )
-  // Stamp uses shallow kind_tag + label (not deep T equality).
-  // Right subtree's kind_tag and label are unchanged (both "Bop" / "+"),
-  // so stamps match — deep child changes are caught by recursive child walk.
-  inspect(
-    interactive_node_stamp(refreshed_right) == interactive_node_stamp(old_right),
-    content="true",
-  )
+  // Unchanged left subtree is structurally shared (reused by reference).
+  inspect(physical_equal(refreshed_left, old_left), content="true")
+  // Modified right subtree is rebuilt because a descendant leaf changed.
+  inspect(physical_equal(refreshed_right, old_right), content="false")
   inspect(refreshed_right_children[1].label, content="5")
 }
 

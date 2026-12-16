@@ -1,119 +1,40 @@
-// Interactive Tree Editor: Refresh/reuse logic and tree indexes
+// Interactive Tree Editor: Single-pass bottom-up refresh with structural sharing
 
 ///|
-/// Check if a subtree can be completely skipped during refresh.
-fn[T : TreeNode + Renderable] can_skip_subtree(
-  proj_node : ProjNode[T],
-  prev_node : InteractiveTreeNode[T],
-  source_map : SourceMap,
-  ui_state : TreeUIState,
+/// Check whether a node's shallow metadata and UI flags match `previous`.
+fn[T : TreeNode] matches_previous_shallow(
+  node : ProjNode[T],
+  previous : InteractiveTreeNode[T],
+  text_range : Range,
+  label : String,
+  selected : Bool,
+  editing : Bool,
+  collapsed : Bool,
+  drop_target : Bool,
 ) -> Bool {
-  let node_id = prev_node.id
-  // Check text_range — positions shift when text is inserted/deleted before this node
-  let text_range = match source_map.get(node_id) {
-    Some(range) => range
-    None => Range::new(proj_node.start, proj_node.end)
-  }
-  if text_range != prev_node.text_range {
-    return false
-  }
-  // Check UI state matches
-  let collapsed = ui_state.collapsed_nodes.contains(node_id)
-  if collapsed != prev_node.collapsed {
-    return false
-  }
-  let selected = ui_state.selection.contains(node_id)
-  if selected != prev_node.selected {
-    return false
-  }
-  let editing = match ui_state.editing_node {
-    Some(id) => id == node_id
-    None => false
-  }
-  if editing != prev_node.editing {
-    return false
-  }
-  let drop_target = match ui_state.drop_target {
-    Some(id) => id == node_id
-    None => false
-  }
-  if drop_target != prev_node.drop_target {
-    return false
-  }
-  // Check kind matches — use same_kind + label instead of full T equality
-  // to avoid deep subtree comparison on complex AST types
-  if !TreeNode::same_kind(proj_node.kind, prev_node.kind) {
-    return false
-  }
-  if Renderable::label(proj_node.kind) != prev_node.label {
-    return false
-  }
-  // Check children match recursively. Recursive verification is necessary
-  // because reconcile_ast preserves node IDs when kinds match (e.g.,
-  // Int(4) → Int(5) keeps the same ID). A shallow ID-only check would
-  // miss leaf value changes. The recursive cost is O(subtree) but cheaper
-  // than full refresh_node_minimal (no stamp alloc, no new InteractiveTreeNode).
-  match prev_node.children {
-    Loaded(prev_children) => {
-      // If currently collapsed but previously loaded, must rebuild as Elided
-      if collapsed {
-        return false
-      }
-      if proj_node.children.length() != prev_children.length() {
-        return false
-      }
-      for i, child in proj_node.children {
-        if child.id() != prev_children[i].id {
-          return false
-        }
-        if !can_skip_subtree(child, prev_children[i], source_map, ui_state) {
-          return false
-        }
-      }
-      true
-    }
-    Elided(prev_count) =>
-      // Must still be collapsed AND descendant count unchanged.
-      // Without the count check, edits inside a collapsed subtree
-      // (e.g., adding/removing a let-def) would reuse a stale Elided(n).
-      if !collapsed {
-        false
-      } else {
-        let mut current_count = 0
-        for child in proj_node.children {
-          current_count += count_projection_descendants(child)
-        }
-        current_count == prev_count
-      }
-  }
+  previous.text_range == text_range &&
+  previous.selected == selected &&
+  previous.editing == editing &&
+  previous.collapsed == collapsed &&
+  previous.drop_target == drop_target &&
+  previous.label == label &&
+  TreeNode::same_kind(node.kind, previous.kind)
 }
 
 ///|
-/// Copy all loaded_nodes entries from a reused subtree.
-fn[T] carry_over_loaded_nodes(
-  node : InteractiveTreeNode[T],
-  target : Map[NodeId, InteractiveTreeNode[T]],
-) -> Unit {
-  target[node.id] = node
-  match node.children {
-    Loaded(children) =>
-      for child in children {
-        carry_over_loaded_nodes(child, target)
-      }
-    Elided(_) => ()
-  }
-}
-
-///|
-/// Simplified refresh that skips eager index building.
-/// Populates `new_loaded_nodes` as it walks but does not build preorder_ids,
-/// parent_by_child, or preorder_range_by_root.
-fn[T : TreeNode + Renderable] refresh_node_minimal(
+/// Single-pass bottom-up refresh that reuses unchanged `InteractiveTreeNode`
+/// subtrees in place and populates `new_loaded_nodes` in O(N).
+///
+/// `expected_prev` carries the positional child from the previous tree so
+/// unchanged subtrees avoid `previous_nodes` hash lookups; `children` arrays
+/// are only allocated lazily if a child actually changes.
+fn[T : TreeNode + Renderable] refresh_node(
   node : ProjNode[T],
   source_map : SourceMap,
   ui_state : TreeUIState,
   previous_nodes : Map[NodeId, InteractiveTreeNode[T]],
   new_loaded_nodes : Map[NodeId, InteractiveTreeNode[T]],
+  expected_prev~ : InteractiveTreeNode[T]? = None,
 ) -> RefreshedInteractiveNode[T] {
   let node_id = node.id()
   let text_range = match source_map.get(node_id) {
@@ -131,25 +52,29 @@ fn[T : TreeNode + Renderable] refresh_node_minimal(
     None => false
   }
   let label = Renderable::label(node.kind)
-  let previous_node = previous_nodes.get(node_id)
-  // Phase 2: subtree skip — check if entire subtree can be reused
-  match previous_node {
-    Some(previous) =>
-      if can_skip_subtree(node, previous, source_map, ui_state) {
-        // Carry over all loaded_nodes entries from reused subtree
-        carry_over_loaded_nodes(previous, new_loaded_nodes)
-        return { node: previous, reused_previous: true, }
-      }
-    None => ()
+  let previous_node = match expected_prev {
+    Some(prev) if prev.id == node_id => Some(prev)
+    _ => previous_nodes.get(node_id)
   }
   if collapsed {
     let mut descendant_count = 0
     for child in node.children {
       descendant_count += count_projection_descendants(child)
     }
-    // No stamp comparison needed: can_skip_subtree (called above) already
-    // validated all stamp fields for the collapsed case. If we reach here,
-    // either the subtree changed or there is no previous node to reuse.
+    match previous_node {
+      Some(previous) =>
+        match previous.children {
+          Elided(prev_count) if prev_count == descendant_count &&
+            matches_previous_shallow(
+              node, previous, text_range, label, selected, editing, collapsed, drop_target,
+            ) => {
+            new_loaded_nodes[node_id] = previous
+            return { node: previous, reused_previous: true, }
+          }
+          _ => ()
+        }
+      None => ()
+    }
     let refreshed : InteractiveTreeNode[T] = {
       id: node_id,
       kind: node.kind,
@@ -164,73 +89,66 @@ fn[T : TreeNode + Renderable] refresh_node_minimal(
     new_loaded_nodes[node_id] = refreshed
     { node: refreshed, reused_previous: false, }
   } else {
-    let children : Array[InteractiveTreeNode[T]] = []
-    let child_ids : Array[NodeId] = []
     let previous_loaded_children = match previous_node {
       Some(previous) =>
         match previous.children {
-          Loaded(previous_children) => Some(previous_children)
-          Elided(_) => None
+          Loaded(prev_children) if prev_children.length() ==
+            node.children.length() => Some(prev_children)
+          _ => None
         }
       None => None
     }
-    let mut children_reused = previous_loaded_children is Some(_)
+    let mut children_opt : Array[InteractiveTreeNode[T]]? = match
+      previous_loaded_children {
+      Some(_) => None
+      None => Some(Array(capacity=node.children.length()))
+    }
     for child_index, child in node.children {
-      let child_result = refresh_node_minimal(
-        child, source_map, ui_state, previous_nodes, new_loaded_nodes,
+      let expected_child = match previous_loaded_children {
+        Some(prev_children) => Some(prev_children[child_index])
+        None => None
+      }
+      let child_result = refresh_node(
+        child,
+        source_map,
+        ui_state,
+        previous_nodes,
+        new_loaded_nodes,
+        expected_prev=expected_child,
       )
-      child_ids.push(child_result.node.id)
-      children.push(child_result.node)
-      match previous_loaded_children {
-        Some(previous_children) =>
-          if child_index >= previous_children.length() ||
-            previous_children[child_index].id != child_result.node.id ||
-            !child_result.reused_previous {
-            children_reused = false
+      match children_opt {
+        Some(children) => children.push(child_result.node)
+        None =>
+          match previous_loaded_children {
+            Some(prev_children) =>
+              if !child_result.reused_previous ||
+                prev_children[child_index].id != child_result.node.id {
+                let children : Array[InteractiveTreeNode[T]] = Array(
+                  capacity=node.children.length(),
+                )
+                for i in 0..<child_index {
+                  children.push(prev_children[i])
+                }
+                children.push(child_result.node)
+                children_opt = Some(children)
+              }
+            None => ()
           }
-        None => ()
       }
     }
-    match previous_loaded_children {
-      Some(previous_children) =>
-        if previous_children.length() != children.length() {
-          children_reused = false
+    match (previous_node, children_opt) {
+      (Some(previous), None) if matches_previous_shallow(
+          node, previous, text_range, label, selected, editing, collapsed, drop_target,
+        ) => {
+        new_loaded_nodes[node_id] = previous
+        { node: previous, reused_previous: true, }
+      }
+      _ => {
+        let children = match (children_opt, previous_loaded_children) {
+          (Some(c), _) => c
+          (None, Some(prev_children)) => prev_children
+          (None, None) => []
         }
-      None => ()
-    }
-    let stamp : InteractiveNodeStamp = {
-      id: node_id,
-      kind_tag: Renderable::kind_tag(node.kind),
-      label,
-      child_ids,
-      elided_descendant_count: None,
-      selected,
-      editing,
-      collapsed,
-      drop_target,
-      text_range,
-    }
-    match previous_node {
-      Some(previous) =>
-        if children_reused && interactive_node_stamp(previous) == stamp {
-          new_loaded_nodes[node_id] = previous
-          { node: previous, reused_previous: true, }
-        } else {
-          let refreshed : InteractiveTreeNode[T] = {
-            id: node_id,
-            kind: node.kind,
-            label,
-            children: Loaded(children),
-            selected,
-            editing,
-            collapsed,
-            drop_target,
-            text_range,
-          }
-          new_loaded_nodes[node_id] = refreshed
-          { node: refreshed, reused_previous: false, }
-        }
-      None => {
         let refreshed : InteractiveTreeNode[T] = {
           id: node_id,
           kind: node.kind,
@@ -252,7 +170,6 @@ fn[T : TreeNode + Renderable] refresh_node_minimal(
 ///|
 /// Refresh tree from projection while preserving UI state (collapsed nodes).
 /// Also prunes stale IDs from UI state that no longer exist in the tree.
-/// Uses `refresh_node_minimal` — no eager structural indexes are built.
 pub fn[T : TreeNode + Renderable] TreeEditorState::refresh(
   self : TreeEditorState[T],
   proj : ProjNode[T]?,
@@ -267,14 +184,18 @@ pub fn[T : TreeNode + Renderable] TreeEditorState::refresh(
         editing_node: self.editing_node,
         drop_target: self.drop_target,
       }
-      let new_loaded_nodes : Map[NodeId, InteractiveTreeNode[T]] = Map([])
+      let new_loaded_nodes : Map[NodeId, InteractiveTreeNode[T]] = Map(
+        [],
+        capacity=self.loaded_nodes.length(),
+      )
       let tree = Some(
-        refresh_node_minimal(
+        refresh_node(
           ast,
           source_map,
           ui_state,
           self.loaded_nodes,
           new_loaded_nodes,
+          expected_prev=self.tree,
         ).node,
       )
       // Prune stale UI state using new_loaded_nodes.
@@ -375,12 +296,13 @@ fn[T : TreeNode + Renderable] TreeEditorState::hydrate_subtree(
               }
               let subtree_loaded_nodes : Map[NodeId, InteractiveTreeNode[T]] = Map([],
               )
-              let hydrated = refresh_node_minimal(
+              let hydrated = refresh_node(
                 proj_node,
                 source_map,
                 ui_state,
                 self.loaded_nodes,
                 subtree_loaded_nodes,
+                expected_prev=Some(current_node),
               )
               let (updated_tree, changed_nodes) = replace_loaded_subtree(
                 Some(tree),

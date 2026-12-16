@@ -214,7 +214,7 @@ fn tree_node_is_elided(
   state : @proj.TreeEditorState[@ast.Term],
   node_id : @canopy_core.NodeId,
 ) -> Bool {
-  match state.get_loaded_node(node_id) {
+  match state.get(node_id) {
     Some(node) =>
       match node.children {
         @proj.Elided(_) => true
