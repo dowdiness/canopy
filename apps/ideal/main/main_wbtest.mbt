@@ -510,12 +510,17 @@ fn selected_test_model() -> (Model, String) raise {
 ///|
 test "select_with_highlight obeys its explicit reset_nav policy" {
   let (model, node_id) = selected_test_model()
-  model.nav_path = Some([0])
+  model.nav_cursor = Some(
+    @canopy_core.ProjCursor::at(@canopy_core.NodeId::from_int(0)),
+  )
   let preserved = select_with_highlight(model, Some(node_id), false)
   inspect(preserved.highlight_set.is_empty(), content="false")
-  @debug.assert_eq(preserved.nav_path, Some([0]))
+  @debug.assert_eq(
+    preserved.nav_cursor,
+    Some(@canopy_core.ProjCursor::at(@canopy_core.NodeId::from_int(0))),
+  )
   let reset = select_with_highlight(model, Some(node_id), true)
-  inspect(reset.nav_path is None, content="true")
+  inspect(reset.nav_cursor is None, content="true")
 }
 
 ///|
@@ -544,11 +549,13 @@ test "commit_tree_edit returns the committed model" {
 test "refresh preserves surviving selection across text edits and invalidates navigation" {
   let (initial, node_id) = selected_test_model()
   let model = select_with_highlight(initial, Some(node_id), false)
-  model.nav_path = Some([0])
+  model.nav_cursor = Some(
+    @canopy_core.ProjCursor::at(@canopy_core.NodeId::from_int(0)),
+  )
   @debug.assert_eq(model.editor.apply_text_edit_exact(0, 0, "\n", 1), true)
   let refreshed = refresh(model)
   @debug.assert_eq(refreshed.selected_node, Some(node_id))
-  @debug.assert_eq(refreshed.nav_path, None)
+  @debug.assert_eq(refreshed.nav_cursor, None)
   inspect(refreshed.highlight_set.is_empty(), content="false")
 }
 
@@ -565,12 +572,14 @@ test "refresh clears selection when its node disappears" {
 ///|
 test "selection characterization: outline click selects highlights and clears nav" {
   let (model, node_id) = selected_test_model()
-  model.nav_path = Some([0])
+  model.nav_cursor = Some(
+    @canopy_core.ProjCursor::at(@canopy_core.NodeId::from_int(0)),
+  )
   match handle_outline(test_parent_emit(), OutlineNodeClicked(node_id), model) {
     Some((_, changed)) => {
       inspect(changed.selected_node == Some(node_id), content="true")
       inspect(changed.highlight_set.is_empty(), content="false")
-      inspect(changed.nav_path is None, content="true")
+      inspect(changed.nav_cursor is None, content="true")
     }
     None => abort("OutlineNodeClicked was not handled")
   }
@@ -579,12 +588,17 @@ test "selection characterization: outline click selects highlights and clears na
 ///|
 test "selection characterization: outline navigation preserves nav cache" {
   let (model, node_id) = selected_test_model()
-  model.nav_path = Some([0])
+  model.nav_cursor = Some(
+    @canopy_core.ProjCursor::at(@canopy_core.NodeId::from_int(0)),
+  )
   match handle_outline(test_parent_emit(), OutlineNavigate(node_id), model) {
     Some((_, changed)) => {
       inspect(changed.selected_node == Some(node_id), content="true")
       inspect(changed.highlight_set.is_empty(), content="false")
-      @debug.assert_eq(changed.nav_path, Some([0]))
+      @debug.assert_eq(
+        changed.nav_cursor,
+        Some(@canopy_core.ProjCursor::at(@canopy_core.NodeId::from_int(0))),
+      )
     }
     None => abort("OutlineNavigate was not handled")
   }
@@ -603,7 +617,9 @@ test "outline navigation with an invalid id is a handled no-op" {
 ///|
 test "selection characterization: outline structural edit refreshes selection" {
   let (model, node_id) = selected_test_model()
-  model.nav_path = Some([0])
+  model.nav_cursor = Some(
+    @canopy_core.ProjCursor::at(@canopy_core.NodeId::from_int(0)),
+  )
   let nid = parse_node_id(node_id).unwrap()
   match
     handle_structural(
@@ -613,7 +629,7 @@ test "selection characterization: outline structural edit refreshes selection" {
     ) {
     Some((_, changed)) => {
       inspect(changed.highlight_set.is_empty(), content="false")
-      inspect(changed.nav_path is None, content="true")
+      inspect(changed.nav_cursor is None, content="true")
     }
     None => abort("OutlineStructuralEdit was not handled")
   }
@@ -623,7 +639,9 @@ test "selection characterization: outline structural edit refreshes selection" {
 test "selection characterization: structure selection highlights and clears nav" {
   let (initial, node_id) = selected_test_model()
   let model = { ..initial, mode: Structure, }
-  model.nav_path = Some([0])
+  model.nav_cursor = Some(
+    @canopy_core.ProjCursor::at(@canopy_core.NodeId::from_int(0)),
+  )
   match
     handle_structure_mode(
       test_parent_emit(),
@@ -633,7 +651,7 @@ test "selection characterization: structure selection highlights and clears nav"
     Some((_, changed)) => {
       inspect(changed.selected_node == Some(node_id), content="true")
       inspect(changed.highlight_set.is_empty(), content="false")
-      inspect(changed.nav_path is None, content="true")
+      inspect(changed.nav_cursor is None, content="true")
     }
     None => abort("StructureNodeSelected was not handled")
   }

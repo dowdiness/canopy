@@ -5,7 +5,7 @@ fn compute_unwrap(
   keep_child_index : Int32,
 ) -> EditResult raise EditError {
   let (node, range) = ctx.resolve(node_id)
-  ensure_replaceable_node_range(ctx, node_id, node, range)
+  ensure_replaceable_node_range(ctx, node_id)
   guard keep_child_index >= 0 && keep_child_index < node.children.length() else {
     raise Invariant(detail="Child index out of range")
   }
@@ -33,7 +33,7 @@ fn compute_swap_children(
   node_id : NodeId,
 ) -> EditResult raise EditError {
   let (node, range) = ctx.resolve(node_id)
-  ensure_replaceable_node_range(ctx, node_id, node, range)
+  ensure_replaceable_node_range(ctx, node_id)
   match node.kind {
     @ast.Term::Bop(op, left, right) => {
       let new_kind = @ast.Term::Bop(op, right, left)
@@ -78,7 +78,7 @@ fn compute_change_operator(
   new_op : @ast.Bop,
 ) -> EditResult raise EditError {
   let (node, range) = ctx.resolve(node_id)
-  ensure_replaceable_node_range(ctx, node_id, node, range)
+  ensure_replaceable_node_range(ctx, node_id)
   match node.kind {
     @ast.Term::Bop(_op, left, right) => {
       let new_kind = @ast.Term::Bop(new_op, left, right)

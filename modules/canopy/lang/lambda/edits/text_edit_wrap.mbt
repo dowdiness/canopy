@@ -5,7 +5,7 @@ fn compute_wrap_lambda(
   var_name : String,
 ) -> EditResult raise EditError {
   let (node, range) = ctx.resolve(node_id)
-  ensure_replaceable_node_range(ctx, node_id, node, range)
+  ensure_replaceable_node_range(ctx, node_id)
   let wrapped = @ast.print_term(@ast.Term::Lam(var_name, node.kind))
   let wrapped = match find_parent(ctx.registry, node_id) {
     Some(_) => "(" + wrapped + ")"
@@ -31,7 +31,7 @@ fn compute_wrap_app(
   node_id : NodeId,
 ) -> EditResult raise EditError {
   let (node, range) = ctx.resolve(node_id)
-  ensure_replaceable_node_range(ctx, node_id, node, range)
+  ensure_replaceable_node_range(ctx, node_id)
   let wrapped = @ast.print_term(App(node.kind, Var("a")))
   Some(
     (
@@ -53,7 +53,7 @@ fn compute_wrap_if(
   node_id : NodeId,
 ) -> EditResult raise EditError {
   let (node, range) = ctx.resolve(node_id)
-  ensure_replaceable_node_range(ctx, node_id, node, range)
+  ensure_replaceable_node_range(ctx, node_id)
   let wrapped = @ast.print_term(If(Int(0), node.kind, Int(0)))
   // "if 0 then ..." — condition placeholder "0" starts at offset 3
   let condition_pos = range.start + 3
@@ -78,7 +78,7 @@ fn compute_wrap_bop(
   op : @ast.Bop,
 ) -> EditResult raise EditError {
   let (node, range) = ctx.resolve(node_id)
-  ensure_replaceable_node_range(ctx, node_id, node, range)
+  ensure_replaceable_node_range(ctx, node_id)
   let wrapped = @ast.print_term(Bop(op, node.kind, Int(0)))
   // "expr + 0" — the printer emits no redundant outer parens (loom printer
   // catamorphism migration), so the placeholder "0" is the final character.
@@ -142,7 +142,7 @@ fn compute_insert_child(
       )
     }
     _ => {
-      ensure_replaceable_node_range(ctx, parent, parent_node, parent_range)
+      ensure_replaceable_node_range(ctx, parent)
       // Re-render whole parent with new child inserted
       let new_child = ProjNode(kind, 0, 0, 0, [])
       let new_parent = insert_child_at(parent_node, index, new_child)

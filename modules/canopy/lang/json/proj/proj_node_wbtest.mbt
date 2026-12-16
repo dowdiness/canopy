@@ -209,3 +209,19 @@ test "parse negative number" {
   inspect(errors.length(), content="0")
   inspect(proj.kind, content="Number(-42)")
 }
+
+///|
+test "parse string with unicode surrogate pair → decoded emoji" {
+  let (proj, errors) = parse_to_proj_node(
+    json_projection_test_source, "\"\\uD83D\\uDE00\"",
+  )
+  inspect(errors.length(), content="0")
+  inspect(proj.kind, content="String(\"😀\")")
+}
+
+///|
+test "decode_json_string rejects malformed escapes and unterminated strings" {
+  assert_eq(decode_json_string("\"\\x\""), None)
+  assert_eq(decode_json_string("\"unterminated"), None)
+  assert_eq(decode_json_string("\"\\uD83D\""), None)
+}

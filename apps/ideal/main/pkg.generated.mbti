@@ -126,7 +126,7 @@ pub struct Model {
   scope_map : Map[@core.NodeId, @scope.ScopeAnnotation]
   highlight_set : @hashset.HashSet[@core.NodeId]
   drag_source : @core.NodeId?
-  mut nav_path : Array[Int32]?
+  mut nav_cursor : @core.ProjCursor?
   drop_target_id : @core.NodeId?
   drop_position : @core.DropPosition?
   intent_log : Array[String]

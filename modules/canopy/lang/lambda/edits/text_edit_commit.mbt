@@ -5,7 +5,7 @@ fn compute_commit(
   new_value : String,
 ) -> EditResult raise EditError {
   let (node, range) = ctx.resolve(node_id)
-  ensure_replaceable_node_range(ctx, node_id, node, range)
+  ensure_replaceable_node_range(ctx, node_id)
   Some(
     (
       [

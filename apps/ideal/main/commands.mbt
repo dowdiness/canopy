@@ -190,7 +190,7 @@ fn refresh(model : Model) -> Model raise {
     outline_state,
     scope_map,
     highlight_set,
-    nav_path: None,
+    nav_cursor: None,
   }
 }
 
@@ -217,7 +217,7 @@ fn select_with_highlight(
 ) -> Model {
   let highlight_set = highlight_set_for(selected_node, model.scope_map)
   if reset_nav {
-    { ..model, selected_node, highlight_set, nav_path: None, }
+    { ..model, selected_node, highlight_set, nav_cursor: None, }
   } else {
     { ..model, selected_node, highlight_set, }
   }

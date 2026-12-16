@@ -21,10 +21,9 @@ pub fn syntax_to_proj_node(
     ArrayNode => build_array_node(node, counter)
     StringValue => {
       let text = node.token_text(@json.StringToken.to_raw())
-      let value = if text.length() >= 2 {
-        @json.JsonValue::String(parse_json_string(text))
-      } else {
-        @json.JsonValue::Error("malformed string")
+      let value = match decode_json_string(text) {
+        Some(s) => @json.JsonValue::String(s)
+        None => @json.JsonValue::Error("malformed string")
       }
       ProjNode::leaf(value, node, counter)
     }
@@ -119,6 +118,15 @@ fn build_array_node(
 }
 
 ///|
+/// Decode a raw JSON string token using the standard RFC 8259 parser.
+fn decode_json_string(raw : String) -> String? {
+  match (@core_json.parse(raw) catch { _ => return None }) {
+    String(s) => Some(s)
+    _ => None
+  }
+}
+
+///|
 /// Extract key and value ProjNode from a MemberNode.
 /// Key comes from the first StringToken in all_children(),
 /// value comes from nth_child(0) (first node child).
@@ -126,16 +134,14 @@ fn extract_member(
   member_node : @seam.SyntaxNode,
   counter : Ref[Int32],
 ) -> (String, ProjNode[@json.JsonValue]) {
-  // Extract key from the first StringToken (direct child only)
-  let mut key_text = ""
-  for elem in member_node.all_children() {
+  let key = for elem in member_node.all_children() {
     if elem is @seam.SyntaxElement::Token(t) &&
       t.kind() == @json.StringToken.to_raw() {
-      key_text = parse_json_string(t.text())
-      break
+      break decode_json_string(t.text())
     }
+  } nobreak {
+    None
   }
-  // Extract value from first node child
   let value_proj = match member_node.nth_child(0) {
     Some(v) => syntax_to_proj_node(v, counter)
     None =>
@@ -145,7 +151,18 @@ fn extract_member(
         counter,
       )
   }
-  (key_text, value_proj)
+  match key {
+    Some(k) => (k, value_proj)
+    None =>
+      (
+        "",
+        ProjNode::leaf(
+          @json.JsonValue::Error("malformed member key"),
+          member_node,
+          counter,
+        ),
+      )
+  }
 }
 
 ///|

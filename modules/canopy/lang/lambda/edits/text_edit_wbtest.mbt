@@ -198,9 +198,7 @@ test "compute_text_edit: Delete replaces Var with placeholder" {
 ///|
 test "compute_text_edit: Delete inside fn body preserves braces" {
   let text = "fn id(x : Int) { x }\nid 1"
-  let (proj, _) = parse_to_proj_node(lambda_text_edit_test_source, text)
-  let source_map = SourceMap::from_ast(proj)
-  let registry = text_edit_test_registry(proj)
+  let (proj, source_map, registry) = parse_with_token_spans(text)
   let body = proj.children[0].children[0].children[0]
   let result = test_edit(
     Delete(node_id=body.id()),
@@ -614,9 +612,7 @@ test "compute_text_edit: Drop synthetic multi-param lambda source is rejected" {
 ///|
 test "compute_text_edit: Drop synthetic multi-param lambda target is rejected" {
   let text = "(x, y) => x + z"
-  let (proj, _) = parse_to_proj_node(lambda_text_edit_test_source, text)
-  let source_map = SourceMap::from_ast(proj)
-  let registry = text_edit_test_registry(proj)
+  let (proj, source_map, registry) = parse_with_token_spans(text)
   let inner_lam = proj.children[0]
   let body_bop = inner_lam.children[0]
   let source = body_bop.children[1]
@@ -678,9 +674,7 @@ test "compute_text_edit: Unwrap Lam keeps body" {
 ///|
 test "compute_text_edit: Unwrap synthetic fn lambda is rejected" {
   let text = "fn id(x : Int) { x }\nid 1"
-  let (proj, _) = parse_to_proj_node(lambda_text_edit_test_source, text)
-  let source_map = SourceMap::from_ast(proj)
-  let registry = text_edit_test_registry(proj)
+  let (proj, source_map, registry) = parse_with_token_spans(text)
   let lam = proj.children[0].children[0]
   let result = test_edit(
     Unwrap(node_id=lam.id(), keep_child_index=0),
@@ -692,9 +686,7 @@ test "compute_text_edit: Unwrap synthetic fn lambda is rejected" {
 ///|
 test "compute_text_edit: Unwrap synthetic multi-param lambda is rejected" {
   let text = "(x, y) => x"
-  let (proj, _) = parse_to_proj_node(lambda_text_edit_test_source, text)
-  let source_map = SourceMap::from_ast(proj)
-  let registry = text_edit_test_registry(proj)
+  let (proj, source_map, registry) = parse_with_token_spans(text)
   let inner_lam = proj.children[0]
   let result = test_edit(
     Unwrap(node_id=inner_lam.id(), keep_child_index=0),
