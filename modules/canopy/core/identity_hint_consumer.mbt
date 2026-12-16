@@ -5,8 +5,8 @@
 /// projection builders. Adapters can pass it to the core projection-memo shell
 /// but cannot drain, push, pop, taint, replace, or retain the editor's mutable
 /// queue.
-pub struct IdentityHintConsumer {
-  priv take_pending_impl : () -> Array[IdentityTransform]
+struct IdentityHintConsumer {
+  take_pending_impl : () -> Array[IdentityTransform]
 }
 
 ///|

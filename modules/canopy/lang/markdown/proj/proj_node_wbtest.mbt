@@ -455,7 +455,7 @@ test "source map: aligned block quote and heading keep matching ranges" {
   populate_token_spans(source_map, @seam.SyntaxNode::from_cst(cst), proj)
   let quote = proj.children[0]
   let heading = proj.children[1]
-  match source_map.get_range(quote.id()) {
+  match source_map.get(quote.id()) {
     Some(range) => {
       assert_eq(range.start, 0)
       assert_eq(range.end, 8)
@@ -464,7 +464,7 @@ test "source map: aligned block quote and heading keep matching ranges" {
   }
   assert_true(source_map.get_token_span(quote.id(), "text") is None)
   assert_true(source_map.get_token_span(quote.id(), "code") is None)
-  match source_map.get_range(heading.id()) {
+  match source_map.get(heading.id()) {
     Some(range) => {
       assert_eq(range.start, 9)
       assert_eq(range.end, 19)

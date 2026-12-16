@@ -265,7 +265,7 @@ fn heading_observation(
 ) -> HeadingObservation? {
   match node.kind {
     Heading(level, inlines) =>
-      match source_map.get_range(node.id()) {
+      match source_map.get(node.id()) {
         Some(range) =>
           Some({
             id: node.id(),

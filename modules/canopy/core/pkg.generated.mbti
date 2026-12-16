@@ -117,9 +117,7 @@ pub fn GenericTreeOp::to_repr(Self) -> @debug.Repr
 pub fn GenericTreeOp::to_string(Self) -> String
 pub impl Show for GenericTreeOp
 
-pub struct IdentityHintConsumer {
-  // private fields
-}
+type IdentityHintConsumer
 pub fn IdentityHintConsumer::IdentityHintConsumer(() -> Array[IdentityTransform]) -> Self
 
 #derive(Eq, @debug.Debug)
@@ -157,14 +155,15 @@ pub impl Show for NodeId
 pub impl @json.ToJson for NodeId
 
 #derive(@debug.Debug)
-pub struct ProjCursor {
-  // private fields
-}
+type ProjCursor
 pub fn ProjCursor::at(NodeId) -> Self
+pub fn ProjCursor::hash(Self) -> Int32
+pub fn ProjCursor::hash_combine(Self, Hasher) -> Unit
 pub fn ProjCursor::id(Self) -> NodeId
 pub fn[T] ProjCursor::step(Self, Direction, ProjNode[T]) -> Self?
 pub fn ProjCursor::to_repr(Self) -> @debug.Repr
 pub impl Eq for ProjCursor
+pub impl Hash for ProjCursor
 
 #derive(Eq, @debug.Debug)
 pub struct ProjNode[T] {
@@ -204,17 +203,13 @@ pub fn ReconcileTraceEvent::equal(Self, Self) -> Bool
 pub fn ReconcileTraceEvent::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
-pub struct SourceMap {
-  node_to_range : Map[NodeId, @dowdiness/loom/core.Range]
-  ranges : Array[(@dowdiness/loom/core.Range, NodeId)]
-  token_spans : Map[NodeId, Map[String, @dowdiness/loom/core.Range]]
-  // private fields
-}
-pub fn SourceMap::apply_edit(Self, Int32, @dowdiness/loom/core.Range) -> Unit
+type SourceMap
+#alias("_[_]")
+pub fn SourceMap::at(Self, NodeId) -> @dowdiness/loom/core.Range
 pub fn SourceMap::equal(Self, Self) -> Bool
 pub fn[T] SourceMap::from_ast(ProjNode[T]) -> Self
+pub fn SourceMap::get(Self, NodeId) -> @dowdiness/loom/core.Range?
 pub fn SourceMap::get_all_token_spans(Self, NodeId) -> Array[(String, @dowdiness/loom/core.Range)]
-pub fn SourceMap::get_range(Self, NodeId) -> @dowdiness/loom/core.Range?
 pub fn SourceMap::get_token_span(Self, NodeId, String) -> @dowdiness/loom/core.Range?
 pub fn SourceMap::innermost_node_at(Self, Int32) -> NodeId?
 pub fn SourceMap::is_synthetic(Self, NodeId) -> Bool
@@ -222,12 +217,7 @@ pub fn SourceMap::mark_synthetic(Self, NodeId) -> Unit
 pub fn SourceMap::new() -> Self
 pub fn SourceMap::node_count(Self) -> Int32
 pub fn SourceMap::nodes_at_position(Self, Int32) -> Array[NodeId]
-pub fn SourceMap::nodes_in_range(Self, @dowdiness/loom/core.Range) -> Array[NodeId]
 pub fn SourceMap::not_equal(Self, Self) -> Bool
-pub fn[T] SourceMap::patch_subtree(Self, ProjNode[T]) -> Unit
-pub fn[T] SourceMap::rebuild(Self, ProjNode[T]) -> Unit
-pub fn SourceMap::rebuild_ranges(Self) -> Unit
-pub fn[T] SourceMap::remove_subtree(Self, ProjNode[T]) -> Unit
 pub fn SourceMap::set_span_from_token(Self, NodeId, String, @seam.SyntaxNode, @seam.RawKind) -> Unit
 pub fn SourceMap::set_token_span(Self, NodeId, String, @dowdiness/loom/core.Range) -> Unit
 pub fn SourceMap::to_json(Self) -> @json.Json

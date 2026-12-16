@@ -1,5 +1,5 @@
 // SourceMap: Bidirectional mapping between AST nodes and UTF-16 source ranges.
-// Enables efficient lookup in both directions for projectional editing.
+// Built as a snapshot per projection pass for projectional editing.
 
 ///|
 using @loomcore {type Range}
@@ -9,117 +9,44 @@ using @loomcore {type Range}
 /// Ranges here are `@loomcore.Range`; do not pass eg-walker item-space ranges
 /// or ProseMirror tree positions to SourceMap APIs.
 #derive(Debug, Eq)
-pub struct SourceMap {
+struct SourceMap {
   /// NodeId → UTF-16 source range mapping
   node_to_range : Map[NodeId, Range]
-  /// Reverse index: position → candidate NodeIds (for point queries)
-  /// Uses a simple array of (range, node_id) tuples sorted by start
-  ranges : Array[(Range, NodeId)]
   /// Token-level UTF-16 source spans within nodes (e.g., param name in lambda,
   /// binding name in let). Outer key = NodeId of containing node, inner key =
   /// token role name, value = Range.
   token_spans : Map[NodeId, Map[String, Range]]
   /// Nodes synthesized by desugaring (no standalone replaceable source range)
-  priv synthetic_nodes : Map[NodeId, Unit]
+  synthetic_nodes : Set[NodeId]
 }
 
 ///|
 /// Create an empty SourceMap
 pub fn SourceMap::new() -> SourceMap {
-  {
-    node_to_range: Map([]),
-    ranges: [],
-    token_spans: Map([]),
-    synthetic_nodes: Map([]),
-  }
+  { node_to_range: Map([]), token_spans: Map([]), synthetic_nodes: Set([]), }
 }
 
 ///|
 /// Build a SourceMap from a ProjNode tree
 pub fn[T] SourceMap::from_ast(root : ProjNode[T]) -> SourceMap {
   let map = SourceMap::new()
-  map.build_from_node(root)
-  map.rebuild_ranges()
+  root.walk_preorder(n => map.node_to_range[n.id()] = Range::new(n.start, n.end))
   map
 }
 
 ///|
-/// Walk the tree via walk_preorder to build the node-to-range map
-fn[T] SourceMap::build_from_node(self : SourceMap, node : ProjNode[T]) -> Unit {
-  node.walk_preorder(n => {
-    self.node_to_range[n.id()] = Range::new(n.start, n.end)
-  })
-}
-
-///|
-/// Rebuild the sorted ranges array for efficient position queries
-pub fn SourceMap::rebuild_ranges(self : SourceMap) -> Unit {
-  self.ranges.clear()
-  for node_id, range in self.node_to_range {
-    self.ranges.push((range, node_id))
-  }
-  // Sort by start position, then by end position (larger ranges first)
-  self.ranges.sort_by(fn(a, b) {
-    let (range_a, _) = a
-    let (range_b, _) = b
-    if range_a.start != range_b.start {
-      range_a.start.compare(range_b.start)
-    } else {
-      // Larger ranges (higher end) come first for proper nesting
-      range_b.end.compare(range_a.end)
-    }
-  })
-}
-
-///|
-/// Get the half-open UTF-16 source range for a node.
-pub fn SourceMap::get_range(self : SourceMap, node_id : NodeId) -> Range? {
+/// Get the half-open UTF-16 source range for a node, or `None` if unmapped,
+/// matching MoonBit standard library `Map::get` semantics.
+pub fn SourceMap::get(self : SourceMap, node_id : NodeId) -> Range? {
   self.node_to_range.get(node_id)
 }
 
 ///|
-/// Remove all entries for a ProjNode subtree from the source map.
-/// Does NOT rebuild the sorted ranges array — call rebuild_ranges() after
-/// all patches are done.
-pub fn[T] SourceMap::remove_subtree(
-  self : SourceMap,
-  node : ProjNode[T],
-) -> Unit {
-  node.walk_preorder(n => {
-    self.node_to_range.remove(n.id())
-    self.token_spans.remove(n.id())
-    self.synthetic_nodes.remove(n.id())
-  })
-}
-
-///|
-/// Add entries for a ProjNode subtree to the source map.
-/// Clears any stale token_spans for patched nodes — call
-/// populate_token_spans() afterward to repopulate them.
-/// Does NOT rebuild the sorted ranges array — call rebuild_ranges() after
-/// all patches are done.
-pub fn[T] SourceMap::patch_subtree(
-  self : SourceMap,
-  node : ProjNode[T],
-) -> Unit {
-  node.walk_preorder(n => {
-    self.node_to_range[n.id()] = Range::new(n.start, n.end)
-    self.token_spans.remove(n.id())
-    self.synthetic_nodes.remove(n.id())
-  })
-}
-
-///|
-fn SourceMap::node_to_range_at_position(
-  self : SourceMap,
-  position : Int32,
-) -> Map[NodeId, Range] {
-  self.ranges.fold(init=Default::default(), fn(acc, item) {
-    if item.0.contains(position) {
-      acc.set(item.1, item.0)
-    }
-    acc
-  })
+/// Get the half-open UTF-16 source range for a mapped node (aborts if unmapped),
+/// matching MoonBit standard library `Map::at` / `m[k]` semantics.
+#alias("_[_]")
+pub fn SourceMap::at(self : SourceMap, node_id : NodeId) -> Range {
+  self.node_to_range[node_id]
 }
 
 ///|
@@ -137,12 +64,15 @@ pub fn SourceMap::nodes_at_position(
   self : SourceMap,
   position : Int32,
 ) -> Array[NodeId] {
-  let pairs : Array[(NodeId, Range)] = [
-    for id, range in self.node_to_range_at_position(position) => (id, range)
-  ]
+  let pairs : Array[(Range, NodeId)] = []
+  for node_id, range in self.node_to_range {
+    if range.contains(position) {
+      pairs.push((range, node_id))
+    }
+  }
   // Negated length key sorts descending: outermost (largest range) first.
-  pairs.sort_by_key(p => -p.1.length())
-  pairs.map(p => p.0)
+  pairs.sort_by_key(p => -p.0.length())
+  pairs.map(p => p.1)
 }
 
 ///|
@@ -151,115 +81,21 @@ pub fn SourceMap::innermost_node_at(
   self : SourceMap,
   position : Int32,
 ) -> NodeId? {
-  self
-  .node_to_range_at_position(position)
-  .iter()
-  .fold(init=None, fn(acc, item) {
-    if acc is None {
-      Some(item)
-    } else if acc is Some(map) {
-      let m = map.1.minimum_by_length(item.1)
-      if m == map.1 {
-        acc
-      } else {
-        Some(item)
+  let mut best : (Range, NodeId)? = None
+  for node_id, range in self.node_to_range {
+    if range.contains(position) {
+      best = match best {
+        None => Some((range, node_id))
+        Some((best_range, _)) =>
+          if best_range.minimum_by_length(range) == best_range {
+            best
+          } else {
+            Some((range, node_id))
+          }
       }
-    } else {
-      acc
-    }
-  })
-  .map(fn(x) { x.0 })
-}
-
-///|
-/// Find nodes whose UTF-16 source ranges overlap with a given range.
-pub fn SourceMap::nodes_in_range(
-  self : SourceMap,
-  range : Range,
-) -> Array[NodeId] {
-  self.node_to_range
-  .iter()
-  .filter_map(item => {
-    if range.start < item.1.end && range.end > item.1.start {
-      Some(item.0)
-    } else {
-      None
-    }
-  })
-  .collect()
-}
-
-///|
-/// Shift a UTF-16 source range by `delta` using the same deletion semantics as
-/// node ranges.
-fn shift_range(
-  r : Range,
-  edit_start : Int32,
-  old_end : Int32,
-  delta : Int32,
-) -> Range {
-  if r.end <= edit_start {
-    r
-  } else if r.start >= old_end {
-    Range::new(r.start - delta, r.end - delta)
-  } else {
-    // Overlap: the deleted region intersects this range. Clamp start/end to
-    // the deletion boundary — the deleted portion is removed, and any surviving
-    // suffix past old_end shifts left by delta.
-    let new_start = if r.start < edit_start { r.start } else { edit_start }
-    let new_end = if r.end <= old_end { edit_start } else { r.end - delta }
-    Range::new(new_start, new_end)
-  }
-}
-
-///|
-/// Update UTF-16 source positions after a text deletion.
-/// Shifts all node ranges and token spans after the deleted range backward.
-pub fn SourceMap::apply_edit(
-  self : SourceMap,
-  edit_start : Int32,
-  old_range : Range,
-) -> Unit {
-  let delta = old_range.length()
-  let old_end = old_range.end
-
-  // Update node ranges. Snapshot the entries first so we don't mutate the
-  // map mid-iteration; the key set is unchanged, only the values shift.
-  let entries = self.node_to_range.iter().collect()
-  for pair in entries {
-    self.node_to_range[pair.0] = shift_range(pair.1, edit_start, old_end, delta)
-  }
-
-  // Shift token spans by the same delta
-  for _node_id, roles in self.token_spans {
-    let shifted : Array[(String, Range)] = [
-      for role, span in roles => {
-        (role, shift_range(span, edit_start, old_end, delta))
-      }
-    ]
-    for pair in shifted {
-      roles[pair.0] = pair.1
     }
   }
-
-  self.rebuild_ranges()
-}
-
-///|
-/// Recovery / debug API: full SourceMap regeneration from a fresh projection tree.
-/// Property-tested in `source_map_properties_wbtest.mbt`. No production consumer
-/// exists today; stale-map diagnostics or replay/resync flows may use it later.
-/// It is not bundled into click-path wiring because no UI consumer is committed.
-///
-/// Note: this clears token_spans. Call populate_token_spans() afterward
-/// if token-level spans are needed.
-pub fn[T] SourceMap::rebuild(self : SourceMap, root : ProjNode[T]) -> Unit {
-  self.node_to_range.clear()
-  self.ranges.clear()
-  self.token_spans.clear()
-  self.synthetic_nodes.clear()
-  self.build_from_node(root)
-  self.rebuild_ranges()
+  best.map(p => p.1)
 }
 
 ///|
@@ -342,6 +178,19 @@ pub fn SourceMap::get_all_token_spans(
 }
 
 ///|
+/// Mark a node as synthesized by desugaring (not backed by a standalone
+/// replaceable source expression range).
+pub fn SourceMap::mark_synthetic(self : SourceMap, node_id : NodeId) -> Unit {
+  self.synthetic_nodes.insert(node_id)
+}
+
+///|
+/// Return whether `node_id` was marked synthetic during span population.
+pub fn SourceMap::is_synthetic(self : SourceMap, node_id : NodeId) -> Bool {
+  self.synthetic_nodes.contains(node_id)
+}
+
+///|
 pub impl ToJson for SourceMap with fn to_json(self) {
   let entries : Array[Json] = []
   for node_id, range in self.node_to_range {
@@ -360,6 +209,9 @@ pub impl ToJson for SourceMap with fn to_json(self) {
       }
       None => ()
     }
+    if self.synthetic_nodes.contains(node_id) {
+      entry["synthetic"] = Json(true)
+    }
     entries.push(Json::object(entry))
   }
   Json::array(entries)
@@ -373,16 +225,3 @@ pub extend SourceMap with Eq::{equal, not_equal}
 
 ///|
 pub extend SourceMap with ToJson::{to_json}
-
-///|
-/// Mark a node as synthesized by desugaring (not backed by a standalone
-/// replaceable source expression range).
-pub fn SourceMap::mark_synthetic(self : SourceMap, node_id : NodeId) -> Unit {
-  self.synthetic_nodes[node_id] = ()
-}
-
-///|
-/// Return whether `node_id` was marked synthetic during span population.
-pub fn SourceMap::is_synthetic(self : SourceMap, node_id : NodeId) -> Bool {
-  self.synthetic_nodes.contains(node_id)
-}

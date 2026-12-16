@@ -28,7 +28,7 @@ fn compute_delete(
     Some((parent_id, parent_node, child_index)) if !ctx.source_map.is_synthetic(
         parent_id,
       ) => {
-      guard ctx.source_map.get_range(parent_id) is Some(parent_range) else {
+      guard ctx.source_map.get(parent_id) is Some(parent_range) else {
         raise NodeNotInSourceMap(action="Delete", node_id=parent_id)
       }
       let new_children : Array[ProjNode[@ast.Term]] = [

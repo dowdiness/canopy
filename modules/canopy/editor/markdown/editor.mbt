@@ -1997,7 +1997,7 @@ fn append_editable_block_snapshot(
   source_map : @core.SourceMap,
   coordinates : @markdown_runtime.PortableCoordinateMap,
 ) -> Unit raise Failure {
-  guard source_map.get_range(node.id()) is Some(source_range) else { return }
+  guard source_map.get(node.id()) is Some(source_range) else { return }
   let text_span = match source_map.get_token_span(node.id(), "text") {
     Some(span) => span
     None =>
@@ -2113,11 +2113,11 @@ fn tight_top_level_list(
   for i in 0..<(list.children.length() - 1) {
     let current = list.children[i]
     let next = list.children[i + 1]
-    let current_range = match source_map.get_range(current.id()) {
+    let current_range = match source_map.get(current.id()) {
       Some(range) => range
       None => return false
     }
-    let next_range = match source_map.get_range(next.id()) {
+    let next_range = match source_map.get(next.id()) {
       Some(range) => range
       None => return false
     }

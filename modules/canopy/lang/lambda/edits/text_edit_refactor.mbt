@@ -43,7 +43,7 @@ fn compute_extract_to_let(
     let block_view = EditModuleView::from_root(block_node)
     let block_body_start = match block_view.final_expr {
       Some(body) =>
-        match ctx.source_map.get_range(body.id()) {
+        match ctx.source_map.get(body.id()) {
           Some(r) => r.start
           None => source_text.length()
         }
@@ -54,7 +54,7 @@ fn compute_extract_to_let(
       // body, so free vars of the expression remain in scope — no rebind check.
       let block_body_end = match block_view.final_expr {
         Some(body) =>
-          match ctx.source_map.get_range(body.id()) {
+          match ctx.source_map.get(body.id()) {
             Some(r) => r.end
             None => source_text.length()
           }
@@ -210,7 +210,7 @@ fn compute_extract_to_let(
     // Has Module — insert let before body, replace expr with var_name
     let body_start = match module_view.final_expr {
       Some(body) =>
-        match ctx.source_map.get_range(body.id()) {
+        match ctx.source_map.get(body.id()) {
           Some(r) => r.start
           None => source_text.length()
         }
@@ -224,7 +224,7 @@ fn compute_extract_to_let(
       //   "let var = expr\n" + (prefix before node) + var_name + (suffix after node)
       let body_end = match module_view.final_expr {
         Some(body) =>
-          match ctx.source_map.get_range(body.id()) {
+          match ctx.source_map.get(body.id()) {
             Some(r) => r.end
             None => source_text.length()
           }
@@ -427,7 +427,7 @@ fn compute_inline_all_usages(
   // Collect reference ranges, sorted by position (descending)
   let ref_ranges : Array[(Int32, Int32)] = []
   for rid in ref_ids {
-    if ctx.source_map.get_range(rid) is Some(r) {
+    if ctx.source_map.get(rid) is Some(r) {
       ref_ranges.push((r.start, r.end))
     }
   }

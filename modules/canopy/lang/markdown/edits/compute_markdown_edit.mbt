@@ -99,7 +99,7 @@ fn ensure_editable_target(
   source_map : SourceMap,
   node_id : NodeId,
 ) -> Unit raise @core.EditError {
-  guard source_map.get_range(node_id) is Some(_) else {
+  guard source_map.get(node_id) is Some(_) else {
     raise @core.EditError::NodeNotFound(
       action="compute_markdown_edit",
       node_id~,
@@ -184,7 +184,7 @@ fn compute_change_heading_level(
 ) -> (Array[SpanEdit], FocusHint)? raise @core.EditError {
   ensure_change_heading_target(proj, node_id)
   ensure_editable_target(source_map, node_id)
-  let range = match source_map.get_range(node_id) {
+  let range = match source_map.get(node_id) {
     Some(r) => r
     None =>
       raise @core.EditError::NodeNotInSourceMap(
@@ -267,7 +267,7 @@ fn compute_toggle_list_item(
 ) -> (Array[SpanEdit], FocusHint)? raise @core.EditError {
   ensure_toggle_list_item_target(proj, node_id)
   ensure_editable_target(source_map, node_id)
-  let range = match source_map.get_range(node_id) {
+  let range = match source_map.get(node_id) {
     Some(r) => r
     None =>
       raise @core.EditError::NodeNotInSourceMap(
@@ -336,7 +336,7 @@ fn compute_delete(
   source_map : SourceMap,
   node_id : NodeId,
 ) -> (Array[SpanEdit], FocusHint)? raise @core.EditError {
-  let range = match source_map.get_range(node_id) {
+  let range = match source_map.get(node_id) {
     Some(r) => r
     None =>
       raise @core.EditError::NodeNotInSourceMap(
@@ -364,7 +364,7 @@ fn compute_insert_block_after(
   source_map : SourceMap,
   node_id : NodeId,
 ) -> (Array[SpanEdit], FocusHint)? raise @core.EditError {
-  let range = match source_map.get_range(node_id) {
+  let range = match source_map.get(node_id) {
     Some(r) => r
     None =>
       raise @core.EditError::NodeNotInSourceMap(
@@ -417,7 +417,7 @@ fn compute_split_block(
     None =>
       raise @core.EditError::SourceSpanMissing(detail="no text span for split")
   }
-  let range = match source_map.get_range(node_id) {
+  let range = match source_map.get(node_id) {
     Some(r) => r
     None =>
       raise @core.EditError::NodeNotInSourceMap(
@@ -591,7 +591,7 @@ fn compute_merge_with_previous(
       detail="merge requires a mergeable current and previous block",
     )
   }
-  let curr_range = match source_map.get_range(node_id) {
+  let curr_range = match source_map.get(node_id) {
     Some(r) => r
     None =>
       raise @core.EditError::NodeNotInSourceMap(

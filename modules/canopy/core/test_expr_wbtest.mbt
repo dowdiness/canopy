@@ -198,8 +198,8 @@ test "SourceMap::from_ast works with TestExpr" {
   let root = ProjNode(Branch("root", [Leaf("a")]), 0, 5, 0, [child])
   let sm = SourceMap::from_ast(root)
   inspect(sm.node_count(), content="2")
-  inspect(sm.get_range(NodeId::from_int(0)) is Some(_), content="true")
-  inspect(sm.get_range(NodeId::from_int(1)) is Some(_), content="true")
+  inspect(sm.get(NodeId::from_int(0)) is Some(_), content="true")
+  inspect(sm.get(NodeId::from_int(1)) is Some(_), content="true")
 }
 
 ///|

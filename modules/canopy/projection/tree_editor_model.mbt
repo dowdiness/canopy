@@ -155,7 +155,7 @@ fn[T : Renderable] from_term_node_impl(
   ui_state : TreeUIState,
 ) -> InteractiveTreeNode[T] {
   let node_id = node.id()
-  let text_range = match source_map.get_range(node_id) {
+  let text_range = match source_map.get(node_id) {
     Some(range) => range
     None => Range::new(node.start, node.end)
   }

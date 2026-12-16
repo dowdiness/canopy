@@ -148,10 +148,10 @@ test "SourceMap from_ast produces correct ranges" {
   // Root + 2 children = 3 nodes
   inspect(sm.node_count(), content="3")
   // Root range
-  inspect(sm.get_range(proj.id()) is Some(_), content="true")
+  inspect(sm.get(proj.id()) is Some(_), content="true")
   // Children ranges
-  inspect(sm.get_range(proj.children[0].id()) is Some(_), content="true")
-  inspect(sm.get_range(proj.children[1].id()) is Some(_), content="true")
+  inspect(sm.get(proj.children[0].id()) is Some(_), content="true")
+  inspect(sm.get(proj.children[1].id()) is Some(_), content="true")
 }
 
 ///|

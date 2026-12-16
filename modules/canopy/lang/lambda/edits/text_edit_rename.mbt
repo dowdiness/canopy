@@ -88,7 +88,7 @@ fn ref_edit_range(
   node_id : NodeId,
   old_name : String,
 ) -> (Int32, Int32) raise EditError {
-  guard ctx.source_map.get_range(node_id) is Some(r) else {
+  guard ctx.source_map.get(node_id) is Some(r) else {
     raise NodeNotInSourceMap(action="Rename reference", node_id~)
   }
   tight_name_range(ctx.source_text, r, old_name)
@@ -211,7 +211,7 @@ fn rename_lam_param(
       })
     None =>
       // Fallback: if no token span, re-render the whole Lam
-      match (lam_node.kind, source_map.get_range(lam_id)) {
+      match (lam_node.kind, source_map.get(lam_id)) {
         (@ast.Term::Lam(_, body), Some(range)) => {
           let new_kind = @ast.Term::Lam(new_name, body)
           let new_text = @ast.print_term(new_kind)

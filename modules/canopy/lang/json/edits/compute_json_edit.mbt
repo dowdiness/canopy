@@ -103,7 +103,7 @@ fn compute_delete(
     find_parent_member_span(proj, source_map, node_id) {
     Some(span) => span
     None => {
-      guard source_map.get_range(node_id) is Some(r) else {
+      guard source_map.get(node_id) is Some(r) else {
         raise @core.EditError::NodeNotInSourceMap(
           action="compute_json_edit",
           node_id~,
@@ -234,7 +234,7 @@ fn compute_add_member(
   object_id : NodeId,
   key : String,
 ) -> (Array[SpanEdit], FocusHint)? raise @core.EditError {
-  guard source_map.get_range(object_id) is Some(range) else {
+  guard source_map.get(object_id) is Some(range) else {
     raise @core.EditError::NodeNotInSourceMap(
       action="compute_json_edit",
       node_id=object_id,
@@ -284,7 +284,7 @@ fn compute_add_element(
   source_map : SourceMap,
   array_id : NodeId,
 ) -> (Array[SpanEdit], FocusHint)? raise @core.EditError {
-  guard source_map.get_range(array_id) is Some(range) else {
+  guard source_map.get(array_id) is Some(range) else {
     raise @core.EditError::NodeNotInSourceMap(
       action="compute_json_edit",
       node_id=array_id,
@@ -318,7 +318,7 @@ fn compute_wrap_in_array(
   source_map : SourceMap,
   node_id : NodeId,
 ) -> (Array[SpanEdit], FocusHint)? raise @core.EditError {
-  guard source_map.get_range(node_id) is Some(range) else {
+  guard source_map.get(node_id) is Some(range) else {
     raise @core.EditError::NodeNotInSourceMap(
       action="compute_json_edit",
       node_id~,
@@ -343,7 +343,7 @@ fn compute_wrap_in_object(
   node_id : NodeId,
   key : String,
 ) -> (Array[SpanEdit], FocusHint)? raise @core.EditError {
-  guard source_map.get_range(node_id) is Some(range) else {
+  guard source_map.get(node_id) is Some(range) else {
     raise @core.EditError::NodeNotInSourceMap(
       action="compute_json_edit",
       node_id~,
@@ -368,7 +368,7 @@ fn compute_unwrap(
   source_map : SourceMap,
   node_id : NodeId,
 ) -> (Array[SpanEdit], FocusHint)? raise @core.EditError {
-  guard source_map.get_range(node_id) is Some(range) else {
+  guard source_map.get(node_id) is Some(range) else {
     raise @core.EditError::NodeNotInSourceMap(
       action="compute_json_edit",
       node_id~,
@@ -385,7 +385,7 @@ fn compute_unwrap(
     )
   }
   let child = node.children[0]
-  guard source_map.get_range(child.id()) is Some(child_range) else {
+  guard source_map.get(child.id()) is Some(child_range) else {
     raise @core.EditError::NodeNotInSourceMap(
       action="compute_json_edit",
       node_id=child.id(),
@@ -410,7 +410,7 @@ fn compute_change_type(
   node_id : NodeId,
   new_type : JsonType,
 ) -> (Array[SpanEdit], FocusHint)? raise @core.EditError {
-  guard source_map.get_range(node_id) is Some(range) else {
+  guard source_map.get(node_id) is Some(range) else {
     raise @core.EditError::NodeNotInSourceMap(
       action="compute_json_edit",
       node_id~,
@@ -471,7 +471,7 @@ fn compute_commit_edit(
   node_id : NodeId,
   new_value : String,
 ) -> (Array[SpanEdit], FocusHint)? raise @core.EditError {
-  guard source_map.get_range(node_id) is Some(range) else {
+  guard source_map.get(node_id) is Some(range) else {
     raise @core.EditError::NodeNotInSourceMap(
       action="compute_json_edit",
       node_id~,

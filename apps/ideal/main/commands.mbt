@@ -103,7 +103,7 @@ fn select_text_node_cmd(model : Model, node_id : String) -> Cmd raise {
   match parse_node_id(node_id) {
     None => none
     Some(nid) =>
-      match model.editor.get_source_map().get_range(nid) {
+      match model.editor.get_source_map().get(nid) {
         None => none
         Some(range) =>
           @rabbita.batch([

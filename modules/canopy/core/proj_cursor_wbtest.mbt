@@ -26,13 +26,33 @@ fn step_id(id : NodeId, dir : Direction, tree : ProjNode[Int32]) -> NodeId? {
 }
 
 ///|
-test "find_path_to: root, children, grandchild, missing" {
+test "find_focus: root, children, grandchild, missing" {
   let tree = test_tree()
-  @debug.debug_inspect(find_path_to(tree, NodeId(0)), content="Some([])")
-  @debug.debug_inspect(find_path_to(tree, NodeId(1)), content="Some([0])")
-  @debug.debug_inspect(find_path_to(tree, NodeId(2)), content="Some([1])")
-  @debug.debug_inspect(find_path_to(tree, NodeId(4)), content="Some([0, 1])")
-  inspect(find_path_to(tree, NodeId(99)) is None, content="true")
+  @debug.debug_inspect(
+    find_focus(tree, NodeId(0)).map(f => f.0),
+    content=(
+      #|Some([])
+    ),
+  )
+  @debug.debug_inspect(
+    find_focus(tree, NodeId(1)).map(f => f.0),
+    content=(
+      #|Some([0])
+    ),
+  )
+  @debug.debug_inspect(
+    find_focus(tree, NodeId(2)).map(f => f.0),
+    content=(
+      #|Some([1])
+    ),
+  )
+  @debug.debug_inspect(
+    find_focus(tree, NodeId(4)).map(f => f.0),
+    content=(
+      #|Some([0, 1])
+    ),
+  )
+  inspect(find_focus(tree, NodeId(99)) is None, content="true")
 }
 
 ///|
@@ -121,4 +141,42 @@ test "ProjCursor::equal ignores internal cached path" {
   let stepped = ProjCursor::at(root.id()).step(Down, root).unwrap()
   let fresh = ProjCursor::at(stepped.id())
   inspect(stepped == fresh, content="true")
+}
+
+///|
+test "ProjCursor: Hash agrees with logical Eq ignoring cached path" {
+  let root = test_tree()
+  let from_root = ProjCursor::at(NodeId::from_int(0))
+    .step(Down, root)
+    .unwrap()
+    .step(Down, root)
+    .unwrap()
+  let fresh = ProjCursor::at(NodeId::from_int(3))
+  assert_eq(from_root, fresh)
+  assert_eq(from_root.hash(), fresh.hash())
+  let set : Set[ProjCursor] = Set([from_root])
+  assert_true(set.contains(fresh))
+}
+
+///|
+test "SourceMap: get/at/#alias(\"_[_]\") match Map semantics" {
+  let root = test_tree()
+  let sm = SourceMap::from_ast(root)
+  let id = NodeId::from_int(3)
+  assert_eq(Some(sm[id]), sm.get(id))
+  assert_eq(sm.at(id), sm[id])
+  assert_eq(sm.get(NodeId::from_int(999)), None)
+}
+
+///|
+test "SourceMap: ToJson includes synthetic flag when marked" {
+  let root = ProjNode(0, 0, 10, 1, [])
+  let sm = SourceMap::from_ast(root)
+  sm.mark_synthetic(NodeId::from_int(1))
+  inspect(
+    sm.to_json().stringify(),
+    content=(
+      #|[{"node_id":1,"start":0,"end":10,"synthetic":true}]
+    ),
+  )
 }

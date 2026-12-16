@@ -13,33 +13,25 @@ pub fn[T : @loomcore.Renderable] proj_to_view_node(
   let node_id = node.id()
   let kind_tag = @loomcore.Renderable::kind_tag(node.kind)
   let label = @loomcore.Renderable::label(node.kind)
-  let text_range = match source_map.get_range(node_id) {
+  let text_range = match source_map.get(node_id) {
     Some(r) => (r.start, r.end)
     None => (node.start, node.end)
   }
-  let token_spans : Array[TokenSpan] = []
-  match source_map.token_spans.get(node_id) {
-    Some(roles) =>
-      for role, range in roles {
-        token_spans.push(TokenSpan(role~, start=range.start, end=range.end))
-      }
-    None => ()
-  }
+  let token_spans : Array[TokenSpan] = source_map
+    .get_all_token_spans(node_id)
+    .map(pair => {
+      let (role, range) = pair
+      TokenSpan(role~, start=range.start, end=range.end)
+    })
   // Extract visible text from "text" or "code" token span when source_text is provided
   let text : String? = match source_text {
-    Some(src) =>
-      match source_map.token_spans.get(node_id) {
-        Some(roles) =>
-          match roles.get("text") {
-            Some(range) => Some(src[range.start:range.end].to_owned())
-            None =>
-              match roles.get("code") {
-                Some(range) => Some(src[range.start:range.end].to_owned())
-                None => None
-              }
-          }
-        None => None
+    Some(src) => {
+      let span = match source_map.get_token_span(node_id, "text") {
+        Some(range) => Some(range)
+        None => source_map.get_token_span(node_id, "code")
       }
+      span.map(range => src[range.start:range.end].to_owned())
+    }
     None => None
   }
   let editable = text is Some(_)

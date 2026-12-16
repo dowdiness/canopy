@@ -32,7 +32,7 @@ test "new_json_editor — source map positions" {
   let sm = editor.get_source_map()
   let proj = editor.get_proj_node()
   match proj {
-    Some(p) => inspect(sm.get_range(p.id()) is Some(_), content="true")
+    Some(p) => inspect(sm.get(p.id()) is Some(_), content="true")
     None => fail("expected projection")
   }
 }
