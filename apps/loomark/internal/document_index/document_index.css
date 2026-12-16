@@ -120,6 +120,10 @@
 .loomark-index .grid { position: relative; margin: 0 auto; padding: 0; list-style: none; }
 /* Filtering thousands of unnumbered cards need not renumber list markers. */
 .loomark-index .grid.cards > .slot:not([hidden]) { display: block; }
+.loomark-index .grid.cards.filtered > .slot:not(.hit) { display: none; }
+/* Keep the named link and delete button accessible. Only skip laying out
+   the preview inside a sized card, never the measuring copy. */
+.loomark-index .grid.cards > .slot > .card { content-visibility: auto; }
 /* A changed card moving to the front is the one causal motion here. */
 .loomark-index .grid.cards > .slot {
   position: absolute; top: 0; left: 0;

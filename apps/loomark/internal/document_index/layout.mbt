@@ -134,13 +134,22 @@ fn[K] Card::of(seed : Seed[K], previous : Card[K]?) -> Card[K] {
 /// Cards for `seeds` in their order, built on the cards of `previous`.
 fn[K : Eq + Hash] cards_of(
   seeds : ArrayView[Seed[K]],
-  previous : Vector[Card[K]],
-) -> Vector[Card[K]] {
-  let known : Map[K, Card[K]] = Map([])
-  for card in previous {
-    known[card.key] = card
+  previous : Array[Card[K]],
+) -> Array[Card[K]] {
+  // Keys are unique. Only displaced cards need an entry for another position.
+  let displaced : Map[K, Card[K]] = Map([])
+  for i, card in previous {
+    if i >= seeds.length() || seeds[i].key != card.key {
+      displaced[card.key] = card
+    }
   }
-  Vector(seeds.map(seed => Card::of(seed, known.get(seed.key))))
+  seeds.mapi((i, seed) => {
+    let old = match previous.get(i) {
+      Some(card) if card.key == seed.key => Some(card)
+      _ => displaced.get(seed.key)
+    }
+    Card::of(seed, old)
+  })
 }
 
 ///|
@@ -171,6 +180,7 @@ fn is_wide(lead : @document_lead.DocumentLead) -> Bool {
 ///|
 /// The column grid that fits `grid_width` with columns at least `min_column`
 /// wide.
+#derive(Eq)
 priv struct Columns {
   count : Int32
   width : Int32
@@ -209,108 +219,82 @@ fn[K] Card::measure(self : Card[K], width : Int32) -> CardMeasure {
 }
 
 ///|
-/// A card with its measured heights.
-priv struct MeasuredCard[K] {
+#derive(Eq)
+priv struct Placed[K] {
   card : Card[K]
-  narrow : Int32
-  /// The height at two columns, for a card that may take them.
-  wide : Int32?
-}
-
-///|
-/// Parse the cards into measured ones, or `None` while any card that may be
-/// drawn is not measured yet.
-fn[K] measured_cards(
-  heights : @hashmap.HashMap[CardMeasure, Int32],
-  cards : Cursor[Card[K]],
-  columns : Columns,
-) -> Cursor[MeasuredCard[K]]? {
-  cards.map_all(card => {
-    let height = (span : Int32) => {
-      heights.get(card.measure(columns.span_width(span)))
-    }
-    match (height(1), may_be_wide(card, columns)) {
-      (Some(narrow), false) => Some({ card, narrow, wide: None, })
-      (Some(narrow), true) =>
-        height(2).map(wide_height => { card, narrow, wide: Some(wide_height), })
-      (None, _) => None
-    }
-  })
+  rect : CardRect
 }
 
 ///|
 #derive(Eq)
-priv struct Placed[K] {
-  card : Card[K]
-  x : Int32
-  y : Int32
-  width : Int32
+priv struct Packed[K] {
+  cards : Array[Placed[K]]
   height : Int32
 }
 
 ///|
 #derive(Eq)
 priv struct CardLayout[K] {
-  cards : Cursor[Placed[K]]
-  width : Int32
-  height : Int32
+  all : Packed[K]
+  visible : Packed[K]
+  columns : Columns
+  /// The immutable measurements used for this frame, including filtered cards.
+  heights : @hashmap.HashMap[CardMeasure, Int32]
 }
 
 ///|
 /// Pack measured cards into the column grid with skyline Bottom-Left
-/// placement.
+/// placement. A search during remeasurement may include new drawings that
+/// the displayed frame cannot size yet. Never guess their dimensions.
 ///
 /// Cards keep their order; each lands at the lowest, then leftmost, column
 /// start where it fits. A wide card whose placement would trap more than
 /// `FALLBACK_GAP` pixels of column height is placed at one column.
 /// Every card is packed one gap wider and taller than it is drawn.
 fn[K] pack_cards(
-  cards : Cursor[MeasuredCard[K]],
+  cards : Array[Card[K]],
   columns : Columns,
-) -> CardLayout[K] {
+  heights : @hashmap.HashMap[CardMeasure, Int32],
+) -> Packed[K] {
   let step = columns.width + GAP
   let starts = Array::makei(columns.count, i => i * step)
   let packer = try! @skyline.Packer(width=columns.count * step)
-  let cards = cards.map(measured => {
-    let narrow = (1, measured.narrow)
-    let (span, height) = match measured.wide {
-      None => narrow
-      Some(wide_height) => {
-        let size = try! @skyline.Size(width=2 * step, height=wide_height + GAP)
-        let fits = (try! packer.preview(size, allowed_x=starts)).map(preview => {
-          preview.trapped_area <= FALLBACK_GAP.to_int64() * step.to_int64()
-        })
-        if fits is Some(true) {
-          (2, wide_height)
-        } else {
-          narrow
-        }
+  let placed = []
+  for card in cards {
+    guard heights.get(card.measure(columns.width)) is Some(narrow) else {
+      continue
+    }
+    let (span, height) = if may_be_wide(card, columns) {
+      guard heights.get(card.measure(columns.span_width(2))) is Some(wide) else {
+        continue
       }
+      let size = try! @skyline.Size(width=2 * step, height=wide + GAP)
+      if (try! packer.preview(size, allowed_x=starts)) is Some(preview) &&
+        preview.trapped_area <= FALLBACK_GAP.to_int64() * step.to_int64() {
+        (2, wide)
+      } else {
+        (1, narrow)
+      }
+    } else {
+      (1, narrow)
     }
     let size = try! @skyline.Size(width=span * step, height=height + GAP)
     let placement = try! packer.place_constrained(size, starts)
-    {
-      card: measured.card,
-      x: placement.x,
-      y: placement.y,
-      width: columns.span_width(span),
-      height,
-    }
-  })
-  {
-    cards,
-    width: columns.count * step - GAP,
-    height: (packer.height() - GAP).max(0),
+    placed.push(Placed::{
+      card,
+      rect: {
+        left: placement.x,
+        top: placement.y,
+        width: columns.span_width(span),
+        height,
+      },
+    })
   }
+  { cards: placed, height: (packer.height() - GAP).max(0), }
 }
 
 ///|
-fn[K] Placed::rect(self : Placed[K]) -> CardRect[K] {
-  {
-    id: self.card.key,
-    left: self.x,
-    top: self.y,
-    width: self.width,
-    height: self.height,
-  }
+fn[K : Eq] focus_at(cards : Array[Placed[K]], focused : K?) -> Int32 {
+  guard focused is Some(key) else { return 0 }
+  cards.search_by(c => c.card.key == key).unwrap_or(0)
 }

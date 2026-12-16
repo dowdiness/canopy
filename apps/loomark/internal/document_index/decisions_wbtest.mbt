@@ -5,23 +5,32 @@
 /// a a b b c
 /// w w w w c
 ///         d
-let wide_card_under_two : Array[CardRect[String]] = [
-  { id: "a", left: 0, top: 0, width: 100, height: 50, },
-  { id: "b", left: 114, top: 0, width: 100, height: 80, },
-  { id: "c", left: 228, top: 0, width: 100, height: 120, },
-  { id: "w", left: 0, top: 94, width: 214, height: 40, },
-  { id: "d", left: 228, top: 134, width: 100, height: 30, },
+let wide_card_under_two : Array[Placed[String]] = [
+  {
+    card: Card::of(seed("a", "a"), None),
+    rect: { left: 0, top: 0, width: 100, height: 50, },
+  },
+  {
+    card: Card::of(seed("b", "b"), None),
+    rect: { left: 114, top: 0, width: 100, height: 80, },
+  },
+  {
+    card: Card::of(seed("c", "c"), None),
+    rect: { left: 228, top: 0, width: 100, height: 120, },
+  },
+  {
+    card: Card::of(seed("w", "w"), None),
+    rect: { left: 0, top: 94, width: 214, height: 40, },
+  },
+  {
+    card: Card::of(seed("d", "d"), None),
+    rect: { left: 228, top: 134, width: 100, height: 30, },
+  },
 ]
 
 ///|
-/// The layout above with the focus on card `id`.
-fn focused_on(id : String) -> Cursor[CardRect[String]] {
-  Cursor::focus_on(Vector(wide_card_under_two), card => card.id == id).unwrap()
-}
-
-///|
 fn moved_to(id : String, direction : Direction) -> String? {
-  neighbour(focused_on(id), direction).map(card => card.id)
+  neighbour(wide_card_under_two, Some(id), direction).map(p => p.card.key)
 }
 
 ///|
@@ -44,17 +53,11 @@ test "at the right edge, Right continues in reading order" {
 }
 
 ///|
-test "a cursor focuses the wanted item, or the first, and is absent only when empty" {
-  let filtered_out = Cursor::focus_on(Vector(["a", "b", "c"]), id => id == "z").unwrap()
-  assert_eq(filtered_out.current, "a")
-  let wanted = Cursor::focus_on(Vector(["a", "b", "c"]), id => id == "c").unwrap()
-  assert_eq(
-    (wanted.before.to_array(), wanted.current, wanted.after.to_array()),
-    (["a", "b"], "c", []),
-  )
-  assert_eq(wanted.next(), None)
-  assert_eq(wanted.previous(), Some("b"))
-  assert_true(Cursor::focus_on(Vector([]), (_ : String) => true) is None)
+test "focus falls back to the first, or is absent when empty" {
+  assert_eq(moved_to("z", Right), Some("b"))
+  assert_eq(moved_to("c", Left), Some("b"))
+  let empty : Array[Placed[String]] = []
+  assert_true(neighbour(empty, None, First) is None)
 }
 
 ///|

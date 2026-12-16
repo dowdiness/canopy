@@ -409,7 +409,7 @@ fn settle_screen(model : Model) -> (Model, @rabbita.Cmd) {
       match browsing.card_deletion {
         // The document deleted from its card is gone; focus takes its place.
         Some(key) if !seeds.iter().any(seed => seed.key == key) => {
-          let (index, command) = model.index.removed(
+          let index = model.index.removed(
             seeds[:],
             key~,
             announcement="Document deleted",
@@ -419,7 +419,7 @@ fn settle_screen(model : Model) -> (Model, @rabbita.Cmd) {
               ..browsing,
               card_deletion: None,
             }),
-            command,
+            @cmd.none,
           )
         }
         _ => ({ ..model, index: model.index.listing(seeds[:]), }, @cmd.none)

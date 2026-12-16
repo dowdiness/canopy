@@ -25,12 +25,11 @@ pub fn[K] DocumentIndex::covered(Self[K]) -> Self[K]
 pub fn[K : Eq] DocumentIndex::equal(Self[K], Self[K]) -> Bool
 pub fn[K : Eq + Hash] DocumentIndex::listing(Self[K], ArrayView[Seed[K]]) -> Self[K]
 pub fn[K : Eq] DocumentIndex::not_equal(Self[K], Self[K]) -> Bool
-pub fn[K : Eq + Hash] DocumentIndex::removed(Self[K], ArrayView[Seed[K]], key~ : K, announcement~ : String) -> (Self[K], @cmd.Cmd)
-pub fn[K : Eq] DocumentIndex::return_focus(Self[K]) -> Self[K]
+pub fn[K : Eq + Hash] DocumentIndex::removed(Self[K], ArrayView[Seed[K]], key~ : K, announcement~ : String) -> Self[K]
 pub fn[K : Eq + Hash] DocumentIndex::returned_from(Self[K], ArrayView[Seed[K]], key~ : K) -> Self[K]
-pub fn[K : Eq] DocumentIndex::shown(Self[K]) -> Self[K]
+pub fn[K : Eq + Hash] DocumentIndex::shown(Self[K]) -> Self[K]
 pub fn[K : Eq + Show] DocumentIndex::subscriptions(Self[K], @dom.EventTarget, @cmd.Emit[Msg[K]]) -> @sub.Sub
-pub fn[K : Eq + Show] DocumentIndex::update(Self[K], Msg[K], on_new~ : @cmd.Cmd) -> (Self[K], @cmd.Cmd)
+pub fn[K : Eq] DocumentIndex::update(Self[K], Msg[K], on_new~ : @cmd.Cmd) -> (Self[K], @cmd.Cmd)
 
 type Msg[K]
 

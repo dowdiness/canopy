@@ -76,7 +76,7 @@ function boxes(page: Page): Promise<Box[]> {
  */
 function layoutFaults(page: Page) {
   return page.locator(".grid.cards").evaluate(grid => {
-    const slots = [...grid.querySelectorAll<HTMLElement>(":scope > .slot:not([hidden])")]
+    const slots = [...grid.querySelectorAll<HTMLElement>(":scope > .slot")].filter(slot => slot.checkVisibility())
     const cards = slots.map(slot => slot.firstElementChild as HTMLElement)
     const overflowing = cards
       .filter(card => card.scrollHeight > card.clientHeight + 1)
@@ -162,7 +162,7 @@ test("a search paints its matches in any case and keeps cards at their measured 
 
 test("typing a search is one Undo step, even as cards and matches come and go", async ({ page }) => {
   const search = page.locator("#document-index-search")
-  const shown = page.locator(".grid.cards > .slot:not([hidden])")
+  const shown = page.locator(".grid.cards > .slot:visible")
   const all = await shown.count()
   await search.click()
   // Each step waits for the index to show it, so the index changes between
@@ -181,12 +181,38 @@ test("typing a search is one Undo step, even as cards and matches come and go", 
 })
 
 test("clearing a search that matched nothing returns to the search field", async ({ page }) => {
-  const count = await page.locator(".grid.cards > .slot:not([hidden])").count()
+  const shown = page.locator(".grid.cards > .slot:visible")
+  const count = await shown.count()
   await page.locator("#document-index-search").fill("zzz")
+  await expect(shown).toHaveCount(0)
+  await expect(page.locator(".grid.cards [tabindex='0']")).toHaveCount(0)
   await page.getByRole("button", { name: "Clear search" }).click()
   await expect(page.locator("#document-index-search")).toBeFocused()
   await expect(page.locator("#document-index-search")).toHaveValue("")
-  await expect(page.locator(".grid.cards > .slot:not([hidden])")).toHaveCount(count)
+  await expect(shown).toHaveCount(count)
+  await expect(page.locator(".grid.cards [tabindex='0']")).toHaveCount(2)
+  await expect(page.locator(".grid.cards .card").first()).toHaveAttribute("tabindex", "0")
+})
+
+test("offscreen cards keep their link names and delete buttons in Chromium's accessibility tree", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 320 })
+  const records = Array.from({ length: 80 }, (_, i) => {
+    const document_id = `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`
+    const text = `# Note ${i}\n\nPreview ${i}`
+    return { key: sourceKey(document_id), value: encodeStoredDocument({ document_id, text }) }
+  })
+  await replaceStoreRecords(page, records)
+  await page.reload()
+  await expect(page.locator(".grid.cards .card")).toHaveCount(records.length)
+  await packed(page)
+  await expect(page.locator(".grid.cards .card").last()).not.toBeInViewport()
+  const session = await page.context().newCDPSession(page)
+  const { nodes } = await session.send("Accessibility.getFullAXTree")
+  const names = new Set(nodes.map(node => `${node.role?.value}:${node.name?.value}`))
+  for (const i of records.keys()) {
+    expect(names.has(`link:Note ${i} Preview ${i}`)).toBe(true)
+    expect(names.has(`button:Delete "Note ${i}"`)).toBe(true)
+  }
 })
 
 test("a font that loads after startup measures every card again", async ({ page }) => {
@@ -268,12 +294,39 @@ test("an edited note slides to the front, highlighted, and keeps focus", async (
 
   const card = page.locator(`[id="${id}"]`)
   await expect(card).toContainText("Reading notes, revised")
+  await expect(page.locator(".loomark-index [aria-live=polite]")).toHaveText("Moved to first: Reading notes, revised")
   await expect(card).toBeFocused()
   await expect(card).toHaveClass(/just-moved/)
   await expect(page.locator(".grid.cards > .slot:not([hidden]) .card").first()).toHaveId(id!)
   await expect(card).not.toHaveClass(/just-moved/, { timeout: 3_000 })
   await expectPackedWell(page)
 })
+
+for (const query of ["idea", "Small idea"]) {
+  test(`returning after editing away the match for “${query}” keeps the search`, async ({ page }) => {
+    const search = page.locator("#document-index-search")
+    const cards = page.locator(".grid.cards .card:visible")
+    await search.fill(query)
+    await cards.filter({ hasText: "Small idea" }).click()
+    const editor = page.getByRole("textbox", { name: "Text", exact: true })
+    await expect(editor).toBeFocused()
+    await editor.press("ControlOrMeta+a")
+    await page.keyboard.insertText("# Revised")
+    await expect(editor).toHaveValue("# Revised")
+    await page.getByRole("button", { name: "Back to Notes", exact: true }).click()
+    await expect(search).toHaveValue(query)
+    if (query === "idea") {
+      await expect(cards).toHaveCount(1)
+      await expect(cards).toContainText("A longer thought")
+      await expect(cards).toBeFocused()
+    } else {
+      await expect(cards).toHaveCount(0)
+      await expect(search).toBeFocused()
+    }
+    await expect(page.locator(".loomark-index .just-moved")).toHaveCount(0)
+    await expect(page.locator(".loomark-index [aria-live=polite]")).toBeEmpty()
+  })
+}
 
 test("a saved document emptied in the editor keeps an empty card and focus", async ({ page }) => {
   const cards = page.locator(".grid.cards > .slot:not([hidden]) .card")
@@ -294,8 +347,22 @@ test("a saved document emptied in the editor keeps an empty card and focus", asy
   await expectPackedWell(page)
 })
 
+test("deleting a search result focuses the next match across hidden cards", async ({ page }) => {
+  const search = page.locator("#document-index-search")
+  // One match in the body of A longer thought, one in the title Small idea.
+  await search.fill("idea")
+  const results = page.locator(".grid.cards > .slot:visible")
+  await expect(results).toHaveCount(2)
+  await results.first().locator(".card-delete").click()
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete document" }).click()
+  await expect(results).toHaveCount(1)
+  await expect(results.locator(".card")).toContainText("Small idea")
+  await expect(results.locator(".card")).toBeFocused()
+  await expect(search).toHaveValue("idea")
+})
+
 test("a card's trash button follows it in Tab order and deletes after confirmation", async ({ page }) => {
-  const cards = page.locator(".grid.cards > .slot:not([hidden]) .card")
+  const cards = page.locator(".grid.cards .card:visible")
   const count = await cards.count()
   const ids = await cards.evaluateAll(each => each.map(card => card.id))
   const before = await boxes(page)
@@ -317,12 +384,18 @@ test("a card's trash button follows it in Tab order and deletes after confirmati
   await expect(cards).toHaveCount(count)
   await expect(trash).toBeFocused()
 
-  // Escape cancels as well, even after the confirmation was answered once.
+  // A pointer can reach a trash button outside the current Tab pair.
+  await cards.first().focus()
+  await expect(trash).toHaveAttribute("tabindex", "-1")
   await trash.click()
   await expect(dialog).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(page.locator("#loomark-delete-document")).toHaveCount(0)
   await expect(cards).toHaveCount(count)
+  await expect(trash).toBeFocused()
+  await page.keyboard.press("Shift+Tab")
+  await expect(second).toBeFocused()
+  await page.keyboard.press("Tab")
   await expect(trash).toBeFocused()
 
   // Hold the real deletion transaction open, rather than depending on a
@@ -345,6 +418,9 @@ test("a card's trash button follows it in Tab order and deletes after confirmati
   await expect(dialog).toBeVisible()
   await dialog.getByRole("button", { name: "Delete document" }).click()
   await expect(second).toHaveAttribute("aria-disabled", "true")
+  await expect(second).toHaveAttribute("tabindex", "0")
+  await expect(trash).toHaveAttribute("tabindex", "0")
+  await expect(page.locator(".grid.cards [tabindex='0']")).toHaveCount(2)
   await expect(page.locator(".loomark-index").getByRole("status").filter({ hasText: "Deleting" })).toBeVisible()
   expect(await boxes(page)).toEqual(before)
   await second.click({ force: true })

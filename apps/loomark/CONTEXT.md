@@ -322,7 +322,9 @@ screen readers follow recency order, and only one card is a Tab stop. Choosing a
 card performs a Document switch into the Editor. On returning, a changed
 document's card moves to the first position with movement easing (immediately
 under reduced motion), keeps focus, is briefly highlighted, and is announced;
-an unchanged document's card keeps its place and focus.
+an unchanged document's card keeps its place and focus. If the edit no longer
+matches the search, keep the query, skip the movement highlight and announcement,
+and focus the first remaining match or Search when no match remains.
 
 Each card offers Delete document with the same trash button, availability, and
 Delete confirmation as its Recent documents entry; the button sits on the card

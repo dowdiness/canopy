@@ -62,8 +62,8 @@ fn grid_width_of(measured : Double) -> Int32 {
 
 ///|
 /// A card's box in grid pixels.
-priv struct CardRect[K] {
-  id : K
+#derive(Eq, Hash)
+priv struct CardRect {
   left : Int32
   top : Int32
   width : Int32
@@ -71,12 +71,12 @@ priv struct CardRect[K] {
 }
 
 ///|
-fn[K] CardRect::right(self : CardRect[K]) -> Int32 {
+fn CardRect::right(self : CardRect) -> Int32 {
   self.left + self.width
 }
 
 ///|
-fn[K] CardRect::bottom(self : CardRect[K]) -> Int32 {
+fn CardRect::bottom(self : CardRect) -> Int32 {
   self.top + self.height
 }
 
@@ -85,14 +85,26 @@ fn[K] CardRect::bottom(self : CardRect[K]) -> Int32 {
 /// that direction that shares a column (Up/Down) or a row (Left/Right). At an
 /// edge, Left and Right continue in reading order. `None` means no card lies
 /// that way, so focus stays.
-fn[K] neighbour(
-  cards : Cursor[CardRect[K]],
+fn[K : Eq] neighbour(
+  cards : Array[Placed[K]],
+  focused : K?,
   direction : Direction,
-) -> CardRect[K]? {
-  let from = cards.current
+) -> Placed[K]? {
+  if direction is First {
+    return cards.get(0)
+  }
+  if direction is Last {
+    return cards.last()
+  }
+  let at = focus_at(cards, focused)
+  guard cards.get(at) is Some({ rect: from, .. }) else { return None }
   let middle = (from.top + from.bottom()) / 2
-  let mut best : (CardRect[K], Double)? = None
-  for card in cards.others() {
+  let mut best : (Placed[K], Double)? = None
+  for i, placed in cards {
+    let card = placed.rect
+    if i == at {
+      continue
+    }
     let shares_column = card.right().min(from.right()) -
       card.left.max(from.left) >
       1
@@ -113,17 +125,15 @@ fn[K] neighbour(
       _ => None
     }
     match (distance, best) {
-      (Some(d), None) => best = Some((card, d))
-      (Some(d), Some((_, b))) if d < b => best = Some((card, d))
+      (Some(d), None) => best = Some((placed, d))
+      (Some(d), Some((_, b))) if d < b => best = Some((placed, d))
       _ => ()
     }
   }
   match (best, direction) {
     (Some((card, _)), _) => Some(card)
-    (None, First) => Some(cards.first())
-    (None, Last) => Some(cards.last())
-    (None, Right) => cards.next()
-    (None, Left) => cards.previous()
-    (None, Up | Down) => None
+    (None, Right) => cards.get(at + 1)
+    (None, Left) => cards.get(at - 1)
+    _ => None
   }
 }

@@ -39,13 +39,14 @@ fn tidied_lines(text : String) -> String {
 }
 
 ///|
-/// A card's Document lead. The browser breaks and clamps its lines.
-fn lead_view(lead : @document_lead.DocumentLead) -> Array[Html] {
+/// Derive the accessible name from the same lines as the visible preview.
+/// The browser can skip rendering the children of off-screen links.
+fn lead_view(lead : @document_lead.DocumentLead) -> (Array[Html], String) {
   let text = marked(lead.primary(), lead.primary_truncated())
-  let primary = match lead.form() {
-    Empty => @html.nothing
-    Heading => @html.div(class="lead lead-heading", text)
-    Quote => @html.div(class="lead lead-quote", text)
+  let (primary, name) = match lead.form() {
+    Empty => (@html.nothing, "Empty document")
+    Heading => (@html.div(class="lead lead-heading", text), text)
+    Quote => (@html.div(class="lead lead-quote", text), text)
     Code => {
       let lines = lead
         .primary()
@@ -58,28 +59,30 @@ fn lead_view(lead : @document_lead.DocumentLead) -> Array[Html] {
         shown[last],
         lines.length() > CODE_LINES || lead.primary_truncated(),
       )
-      @html.div(
+      let code = @html.div(
         class="lead lead-code",
         shown.map(line => @html.div(class="code-line", line)),
       )
+      (code, shown.join("\n"))
     }
-    Task(done) =>
-      @html.div(
-        class=if done { "lead lead-task done" } else { "lead lead-task" },
-        (if done { "☑ " } else { "☐ " }) + text,
-      )
-    List(marker) => @html.div(class="lead", tidied(marker + " " + text))
-    Plain => @html.div(class="lead", text)
+    Task(done) => {
+      let task = (if done { "☑ " } else { "☐ " }) + text
+      let class = if done { "lead lead-task done" } else { "lead lead-task" }
+      (@html.div(class~, task), task)
+    }
+    List(marker) => {
+      let item = tidied(marker + " " + text)
+      (@html.div(class="lead", item), item)
+    }
+    Plain => (@html.div(class="lead", text), text)
   }
-  let description = match (lead.form(), lead.description()) {
-    (Empty, _) | (_, "") => @html.nothing
-    (_, description) =>
-      @html.div(
-        class="desc",
-        tidied_lines(marked(description, lead.description_truncated())),
-      )
+  match (lead.form(), lead.description()) {
+    (Empty, _) | (_, "") => ([primary, @html.nothing], name)
+    (_, description) => {
+      let desc = tidied_lines(marked(description, lead.description_truncated()))
+      ([primary, @html.div(class="desc", desc)], "\{name} \{desc}")
+    }
   }
-  [primary, description]
 }
 
 ///|
@@ -94,39 +97,30 @@ fn card_attrs(japanese : Bool) -> @html.Attrs {
 
 ///|
 fn[K : Show] card_view(
-  emit : Emit[Msg[K]],
+  focused : (@dom.FocusEvent) -> @cmd.Cmd,
   card : Card[K],
   just_arrived : Bool,
-  tab_stop : Bool,
 ) -> Html {
   let key = card.key
+  let (children, name) = lead_view(card.lead)
   let attrs = card_attrs(card.japanese)
-    .tabindex(if tab_stop { 0 } else { -1 })
-    .on_focus(_ => emit(CardFocused(key)))
-  // An empty document draws no text, so its card names what it is.
-  if card.lead.form() is Empty {
-    ignore(attrs.aria_label("Empty document"))
-  }
+    .tabindex(-1)
+    .aria_label(name)
+    .on_focus(focused)
   if card.notice is Problem(label) {
     ignore(attrs.aria_description(label))
   }
   let class = if just_arrived { "card just-moved" } else { "card" }
   match card.actions {
     ChooseOrDelete | ChooseOnly =>
-      @html.a(
-        href=card.href,
-        id=card_dom_id(key),
-        class~,
-        attrs~,
-        lead_view(card.lead),
-      )
+      @html.a(href=card.href, id=card_dom_id(key), class~, attrs~, children)
     // A card being deleted stays in place but leads nowhere.
     Neither =>
       @html.div(
         id=card_dom_id(key),
         class~,
         attrs=attrs.role("link").aria_disabled("true"),
-        lead_view(card.lead),
+        children,
       )
   }
 }
@@ -163,13 +157,14 @@ fn notice_view(notice : Notice) -> Html {
 /// order only while the card holds the Tab stop.
 fn[K : Show] delete_view(
   card : Card[K],
-  tab_stop : Bool,
   on_delete : Emit[K],
+  focused : (@dom.FocusEvent) -> @cmd.Cmd,
 ) -> Html {
   let label = "Delete \"\{card_label(card)}\""
   let attrs = @html.Attrs::build()
-    .tabindex(if tab_stop { 0 } else { -1 })
+    .tabindex(-1)
     .aria_label(label)
+    .on_focus(focused)
   // Unavailable rather than `disabled`, so focus stays on it while the
   // deletion it started is pending.
   let on_click = match card.actions {
@@ -207,23 +202,11 @@ fn card_measure_view(requests : Array[CardMeasure]) -> Html {
         @html.div(
           class="card",
           attrs=card_attrs(request.japanese),
-          lead_view(request.lead),
+          lead_view(request.lead).0,
         ),
       ])
     }),
   )
-}
-
-///|
-/// Where a card slot is on screen.
-#derive(Eq, Hash)
-priv enum SlotPlace {
-  /// Placed in the packed grid on screen.
-  At(x~ : Int32, y~ : Int32, width~ : Int32, height~ : Int32, tab_stop~ : Bool)
-  /// Left out of the grid on screen, such as by the search, yet still drawn,
-  /// so that typing in Search never removes a node from the document:
-  /// Chromium ends a typing Undo step whenever one leaves.
-  Hidden
 }
 
 ///|
@@ -233,45 +216,77 @@ priv enum SlotPlace {
 #derive(Eq, Hash)
 priv struct CardSlot[K] {
   card : Card[K]
-  place : SlotPlace
+  rect : CardRect?
+  hit : Bool
   just_arrived : Bool
+}
+
+///|
+/// Moving focus changes the Tab pair without rebuilding slots.
+#derive(Eq)
+priv struct SlotInputs[K] {
+  cards : Array[Card[K]]
+  grid : CardLayout[K]?
+  highlight : K?
+  held : Bool
+}
+
+///|
+fn[K] slot_inputs(index : DocumentIndex[K]) -> SlotInputs[K] {
+  {
+    cards: index.cards,
+    grid: index.grid,
+    highlight: index.highlight,
+    held: index.held(),
+  }
 }
 
 ///|
 /// A slot for every listed card, most recently changed first, so the order
 /// of the drawn slots never changes with the search. A card the grid on
 /// screen places shows as it was placed.
-fn[K : Eq + Hash] card_slots(
-  index : DocumentIndex[K],
+fn[K : Eq + Hash] slots_for(
+  index : SlotInputs[K],
 ) -> @vector.Vector[CardSlot[K]] {
-  guard index.grid is Packed(layout) else { return @vector.Vector([]) }
-  let (placed, tab_stop) = match visible_cursor(index) {
-    Some(_) => (layout.cards.to_array(), Some(layout.cards.current.card.key))
-    None => ([], None)
+  guard index.grid is Some(layout) else { return @vector.Vector([]) }
+  let visible = layout.visible.cards
+  // A fresh pack is a subsequence of the listing. Only a held frame can
+  // still be in the previous order, including a move to the front.
+  let positions = if index.held {
+    Some(Map::from_iter(visible.iter().map(p => (p.card.key, p))))
+  } else {
+    None
   }
-  let placed = @hashmap.HashMap(placed.map(card => (card.card.key, card)))
-  let slots = index.cards
-    .iter()
-    .map(card => {
+  // Only a settled frame has measurements for the entire current listing.
+  // Leave non-matches at their ordinary positions so clearing the filter
+  // changes the grid class and just the previously matching slots.
+  let filtered = visible.length() < index.cards.length()
+  let mut cursor = 0
+  @vector.Vector(
+    index.cards.mapi((i, card) => {
       let just_arrived = index.highlight == Some(card.key)
-      match placed.get(card.key) {
-        Some(placed) =>
-          {
-            card: placed.card,
-            place: At(
-              x=placed.x,
-              y=placed.y,
-              width=placed.width,
-              height=placed.height,
-              tab_stop=tab_stop == Some(card.key),
-            ),
-            just_arrived,
-          }
-        None => { card, place: Hidden, just_arrived, }
+      let placed = match positions {
+        Some(map) => map.get(card.key)
+        None if visible.get(cursor) is Some(p) && p.card.key == card.key => {
+          cursor += 1
+          Some(p)
+        }
+        None => None
       }
-    })
-    .collect()
-  @vector.Vector(slots)
+      match placed {
+        None => {
+          let rect = if index.held {
+            None
+          } else {
+            Some(layout.all.cards[i].rect)
+          }
+          { card, rect, hit: false, just_arrived, }
+        }
+        Some(p) =>
+          { card: p.card, rect: Some(p.rect), hit: filtered, just_arrived, }
+      }
+    }),
+  )
 }
 
 ///|
@@ -297,24 +312,26 @@ fn[K : Show] card_slot_view(
   emit : Emit[Msg[K]],
   on_delete : Emit[K],
 ) -> Html {
-  let (style, tab_stop) = match slot.place {
-    At(x~, y~, width~, height~, tab_stop~) =>
-      (
-        [
-          "transform:translate(\{x}px,\{y}px);width:\{width}px;height:\{height}px",
-        ],
-        tab_stop,
-      )
-    Hidden => ([], false)
+  let style = match slot.rect {
+    Some({ left: x, top: y, width, height, }) =>
+      ["transform:translate(\{x}px,\{y}px);width:\{width}px;height:\{height}px"]
+    None => []
   }
+  let class = if slot.card.actions is Neither {
+    "slot deleting"
+  } else {
+    "slot"
+  }
+  let key = slot.card.key
+  let focused = (_ : @dom.FocusEvent) => emit(CardFocused(key))
   @html.li(
-    class=if slot.card.actions is Neither { "slot deleting" } else { "slot" },
+    class=if slot.hit { class + " hit" } else { class },
     style~,
-    attrs=@html.Attrs::build().hidden(slot.place is Hidden),
+    attrs=@html.Attrs::build().hidden(slot.rect is None),
     [
-      card_view(emit, slot.card, slot.just_arrived, tab_stop),
+      card_view(focused, slot.card, slot.just_arrived),
       notice_view(slot.card.notice),
-      delete_view(slot.card, tab_stop, on_delete),
+      delete_view(slot.card, on_delete, focused),
     ],
   )
 }
@@ -328,7 +345,9 @@ fn[K : Show] grid_view(
   rows : @vector.Vector[Html],
 ) -> Html {
   let items : Map[String, Html] = Map([])
+  let mut filtered = false
   for pair in slots.iter().zip(rows.iter()) {
+    filtered = filtered || pair.0.hit
     items[pair.0.card.key.to_string()] = pair.1
   }
   let style = match size {
@@ -337,7 +356,7 @@ fn[K : Show] grid_view(
   }
   @html.ol(
     id=GRID_ID,
-    class="grid cards",
+    class=if filtered { "grid cards filtered" } else { "grid cards" },
     style~,
     attrs=@html.Attrs::build()
       .hidden(size is None)
@@ -374,19 +393,13 @@ priv enum Documents {
 }
 
 ///|
-fn[K : Eq] header_and_documents(
-  index : DocumentIndex[K],
-) -> (Header, Documents) {
+fn[K] header_and_documents(index : DocumentIndex[K]) -> (Header, Documents) {
   let total = index.cards.length()
-  let cursor = visible_cursor(index)
-  let count = match (index.query, cursor) {
-    ("", _) => None
-    (_, Some(shown)) => Some("\{shown.length()} of \{total}")
-    (_, None) => Some("0 of \{total}")
-  }
+  let n = index.matches.length()
+  let count = if index.query == "" { None } else { Some("\{n} of \{total}") }
   let documents = match total {
     0 => NoDocuments
-    _ => Listed(query=index.query, matched=cursor is Some(_))
+    _ => Listed(query=index.query, matched=n > 0)
   }
   ({ count, query: index.query, new_href: index.new_href, }, documents)
 }
@@ -469,17 +482,20 @@ fn[K] documents_view(
 
 ///|
 /// The size of the packed grid on screen while it shows any card.
-fn[K : Eq] grid_size(index : DocumentIndex[K]) -> (Int32, Int32)? {
-  match (index.grid, visible_cursor(index)) {
-    (Packed(layout), Some(_)) => Some((layout.width, layout.height))
-    (NotMeasured, _) | (_, None) => None
+fn[K] grid_size(index : DocumentIndex[K]) -> (Int32, Int32)? {
+  match index.grid {
+    Some(layout) if !layout.visible.cards.is_empty() =>
+      Some(
+        (layout.columns.span_width(layout.columns.count), layout.visible.height),
+      )
+    _ => None
   }
 }
 
 ///|
 /// The index as an incremental graph. Each part derives the few values it
 /// shows and is rebuilt only when they change; each card is a branch keyed by
-/// its document, so moving the focus rebuilds two cards, not all.
+/// its document. Moving focus changes the Tab pair, not the card contents.
 ///
 /// Delete document on a card asks the host through `on_delete` with the
 /// card's key; the host confirms and deletes, and lists the result.
@@ -496,7 +512,7 @@ pub fn[K : Eq + Hash + Show] view(
   let header = header_and_documents
     .map(pair => pair.0)
     .view(header => header_view(header, emit))
-  let slots = index.map(card_slots)
+  let slots = index.map(slot_inputs).map(slots_for)
   let rows = slots.assoc_by((_, slot) => card_slot(slot, emit, on_delete), by=slot => {
     slot.card.key
   })
