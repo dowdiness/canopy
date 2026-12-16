@@ -1,143 +1,97 @@
-// Interactive Tree Editor: parent-map / preorder index builders and queries
+// Interactive Tree Editor: Direct O(subtree) and preorder tree queries
 
 ///|
-/// Build parent map by walking the InteractiveTreeNode tree.
-fn[T] build_parent_map_from_tree(
-  tree : InteractiveTreeNode[T]?,
-) -> Map[NodeId, NodeId] {
-  let map : Map[NodeId, NodeId] = Map([])
-  match tree {
-    Some(root) => build_parent_map_walk(root, map)
-    None => ()
-  }
-  map
-}
-
-///|
-fn[T] build_parent_map_walk(
+/// Append all loaded node IDs in `node`'s subtree in preorder.
+fn[T] collect_subtree_ids_from_node(
   node : InteractiveTreeNode[T],
-  map : Map[NodeId, NodeId],
+  acc : Array[NodeId],
 ) -> Unit {
+  acc.push(node.id)
   match node.children {
     Loaded(children) =>
       for child in children {
-        map[child.id] = node.id
-        build_parent_map_walk(child, map)
+        collect_subtree_ids_from_node(child, acc)
       }
     Elided(_) => ()
   }
 }
 
 ///|
-/// Build preorder index by walking the InteractiveTreeNode tree.
-fn[T] build_preorder_from_tree(tree : InteractiveTreeNode[T]?) -> LazyPreorder {
-  let ids : Array[NodeId] = []
-  let range_by_root : Map[NodeId, (Int32, Int32)] = Map([])
-  match tree {
-    Some(root) => build_preorder_walk(root, ids, range_by_root)
-    None => ()
-  }
-  { ids, range_by_root, }
-}
-
-///|
-fn[T] build_preorder_walk(
-  node : InteractiveTreeNode[T],
-  ids : Array[NodeId],
-  range_by_root : Map[NodeId, (Int32, Int32)],
-) -> Unit {
-  let start = ids.length()
-  ids.push(node.id)
-  match node.children {
-    Loaded(children) =>
-      for child in children {
-        build_preorder_walk(child, ids, range_by_root)
-      }
-    Elided(_) => ()
-  }
-  range_by_root[node.id] = (start, ids.length() - 1)
-}
-
-///|
-/// Collect a contiguous preorder slice from the structural index.
-fn collect_preorder_slice(
-  preorder_ids : Array[NodeId],
-  start_idx : Int32,
-  end_idx : Int32,
-) -> Array[NodeId] {
-  [
-    for i in start_idx..<=end_idx => preorder_ids[i]
-  ]
-}
-
-///|
-/// Collect all node IDs in a subtree rooted at the given node using preorder ranges.
+/// Collect all loaded node IDs in the subtree rooted at `root_id`.
 fn[T] collect_subtree_ids(
   state : TreeEditorState[T],
   root_id : NodeId,
 ) -> Array[NodeId] {
-  let preorder = build_preorder_from_tree(state.tree)
-  match preorder.range_by_root.get(root_id) {
-    Some((start_idx, end_idx)) =>
-      collect_preorder_slice(preorder.ids, start_idx, end_idx)
-    None => []
+  let acc : Array[NodeId] = []
+  if state.loaded_nodes.get(root_id) is Some(node) {
+    collect_subtree_ids_from_node(node, acc)
   }
+  acc
 }
 
 ///|
-/// Check whether `node_id` is structurally under `ancestor_id` via parent links.
-fn is_descendant_in_parent_links(
-  parent_by_child : Map[NodeId, NodeId],
-  node_id : NodeId,
-  ancestor_id : NodeId,
-) -> Bool {
-  match parent_by_child.get(node_id) {
-    Some(parent_id) =>
-      if parent_id == ancestor_id {
-        true
-      } else {
-        is_descendant_in_parent_links(parent_by_child, parent_id, ancestor_id)
+/// Return whether `target` appears anywhere in `node`'s loaded subtree.
+fn[T] contains_node_id(node : InteractiveTreeNode[T], target : NodeId) -> Bool {
+  if node.id == target {
+    return true
+  }
+  match node.children {
+    Loaded(children) =>
+      for child in children {
+        if contains_node_id(child, target) {
+          return true
+        }
       }
-    None => false
+    Elided(_) => ()
   }
+  false
 }
 
 ///|
-/// Check if a node is a descendant of another node.
-/// Short-circuits if either node is not in loaded_nodes (e.g., inside an
-/// Elided subtree or missing entirely). Only builds the parent map when
-/// both nodes are confirmed loaded.
+/// Check whether `node_id` is a strict descendant of `ancestor_id` in the
+/// loaded interactive tree.
 fn[T] is_descendant_of(
   state : TreeEditorState[T],
   node_id : NodeId,
   ancestor_id : NodeId,
 ) -> Bool {
-  if node_id == ancestor_id {
+  if node_id == ancestor_id || state.loaded_nodes.get(node_id) is None {
     return false
   }
-  // Both nodes must be loaded (visible in the UI) for ancestry to matter.
-  // Elided or missing nodes cannot be valid drag targets/sources.
-  if state.loaded_nodes.get(node_id) is None ||
-    state.loaded_nodes.get(ancestor_id) is None {
-    return false
+  match state.loaded_nodes.get(ancestor_id) {
+    Some(ancestor) => contains_node_id(ancestor, node_id)
+    None => false
   }
-  let parent_map = build_parent_map_from_tree(state.tree)
-  is_descendant_in_parent_links(parent_map, node_id, ancestor_id)
 }
 
 ///|
-/// Collect all node IDs between start and end (inclusive) using preorder indexes.
+/// Collect all loaded node IDs between `start` and `end` (inclusive) in preorder.
 fn[T] collect_nodes_in_range(
   state : TreeEditorState[T],
   start : NodeId,
   end : NodeId,
 ) -> Array[NodeId] {
-  let preorder = build_preorder_from_tree(state.tree)
-  match (preorder.range_by_root.get(start), preorder.range_by_root.get(end)) {
-    (Some((start_idx, _)), Some((end_idx, _))) => {
-      let min_idx = if start_idx < end_idx { start_idx } else { end_idx }
-      let max_idx = if start_idx > end_idx { start_idx } else { end_idx }
-      collect_preorder_slice(preorder.ids, min_idx, max_idx)
+  let ids : Array[NodeId] = []
+  if state.tree is Some(root) {
+    collect_subtree_ids_from_node(root, ids)
+  }
+  let mut start_idx : Int32? = None
+  let mut end_idx : Int32? = None
+  for i, id in ids {
+    if id == start {
+      start_idx = Some(i)
+    }
+    if id == end {
+      end_idx = Some(i)
+    }
+  }
+  match (start_idx, end_idx) {
+    (Some(a), Some(b)) => {
+      let lo = if a < b { a } else { b }
+      let hi = if a > b { a } else { b }
+      [
+        for i in lo..<=hi => ids[i]
+      ]
     }
     _ => []
   }

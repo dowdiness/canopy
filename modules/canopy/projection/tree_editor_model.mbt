@@ -91,13 +91,6 @@ priv struct RefreshedInteractiveNode[T] {
 }
 
 ///|
-/// Lazy preorder index, built on demand.
-priv struct LazyPreorder {
-  ids : Array[NodeId]
-  range_by_root : Map[NodeId, (Int32, Int32)]
-}
-
-///|
 /// Count projection descendants using fold.
 fn[T] count_projection_descendants(node : ProjNode[T]) -> Int32 {
   node.fold((_, child_counts) => {

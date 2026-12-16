@@ -261,10 +261,7 @@ pub fn[T : TreeNode + Renderable] TreeEditorState::expand_node(
   match self.loaded_nodes.get(node_id) {
     Some(current_node) =>
       match current_node.children {
-        Elided(_) => {
-          let hydrated = self.hydrate_subtree(node_id, proj, source_map)
-          hydrated.apply_edit(Expand(node_id~))
-        }
+        Elided(_) => self.hydrate_subtree(node_id, proj, source_map)
         Loaded(_) => self.apply_edit(Expand(node_id~))
       }
     None => self
@@ -288,8 +285,9 @@ fn[T : TreeNode + Renderable] TreeEditorState::hydrate_subtree(
         Elided(_) =>
           match @core.get_node_in_tree(proj, node_id) {
             Some(proj_node) => {
+              let collapsed_nodes = self.collapsed_nodes.remove(node_id)
               let ui_state : TreeUIState = {
-                collapsed_nodes: self.collapsed_nodes.remove(node_id),
+                collapsed_nodes,
                 selection: @immut/hashset.from_iter(self.selection.iter()),
                 editing_node: self.editing_node,
                 drop_target: self.drop_target,
@@ -315,7 +313,7 @@ fn[T : TreeNode + Renderable] TreeEditorState::hydrate_subtree(
                 subtree_loaded_nodes,
                 changed_nodes,
               )
-              { ..self, tree: updated_tree, loaded_nodes, }
+              { ..self, tree: updated_tree, collapsed_nodes, loaded_nodes, }
             }
             None => self
           }
