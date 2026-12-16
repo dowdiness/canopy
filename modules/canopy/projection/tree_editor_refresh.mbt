@@ -10,7 +10,7 @@ fn[T : TreeNode + Renderable] can_skip_subtree(
 ) -> Bool {
   let node_id = prev_node.id
   // Check text_range — positions shift when text is inserted/deleted before this node
-  let text_range = match source_map.get_range(node_id) {
+  let text_range = match source_map.get(node_id) {
     Some(range) => range
     None => Range::new(proj_node.start, proj_node.end)
   }
@@ -116,7 +116,7 @@ fn[T : TreeNode + Renderable] refresh_node_minimal(
   new_loaded_nodes : Map[NodeId, InteractiveTreeNode[T]],
 ) -> RefreshedInteractiveNode[T] {
   let node_id = node.id()
-  let text_range = match source_map.get_range(node_id) {
+  let text_range = match source_map.get(node_id) {
     Some(range) => range
     None => Range::new(node.start, node.end)
   }

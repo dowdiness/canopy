@@ -502,7 +502,7 @@ fn selected_test_model() -> (Model, String) raise {
       !@scope.compute_highlight_set(nid, model.scope_map).is_empty()
     })
     .unwrap()
-  let range = model.editor.get_source_map().get_range(node_id).unwrap()
+  let range = model.editor.get_source_map().get(node_id).unwrap()
   model.editor.move_cursor(range.start)
   (model, node_id_to_string(node_id))
 }

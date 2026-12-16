@@ -37,7 +37,7 @@ pub fn[T] EditContext::resolve(
   self : EditContext[T],
   node_id : @core.NodeId,
 ) -> (@core.ProjNode[T], @loom_core.Range) raise @core.EditError {
-  guard self.source_map.get_range(node_id) is Some(range) else {
+  guard self.source_map.get(node_id) is Some(range) else {
     raise @core.EditError::NodeNotInSourceMap(action="Resolve", node_id~)
   }
   guard self.registry.get(node_id) is Some(node) else {

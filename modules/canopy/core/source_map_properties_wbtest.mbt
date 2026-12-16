@@ -1,6 +1,6 @@
 // Property-based tests for source_map.mbt using @qc (quickcheck).
-// These test structural invariants: node coverage, range consistency,
-// sorted-ranges ordering, and token span containment.
+// These test structural invariants: node coverage, range enclosure,
+// and position-query ordering/minimality.
 
 ///|
 /// Property 1: Every node in a ProjNode tree has a range in the SourceMap.
@@ -14,7 +14,7 @@ fn prop_from_ast_covers_all_nodes(expr : TestExpr) -> Bool {
     return false
   }
   for id in ids {
-    if sm.get_range(NodeId::from_int(id)) is None {
+    if sm.get(NodeId::from_int(id)) is None {
       return false
     }
   }
@@ -24,79 +24,6 @@ fn prop_from_ast_covers_all_nodes(expr : TestExpr) -> Bool {
 ///|
 test "property: from_ast covers all nodes" {
   @qc.quick_check_fn(prop_from_ast_covers_all_nodes)
-}
-
-///|
-/// Property 2: The sorted ranges array has the same length as node_to_range.
-/// After from_ast, ranges should contain exactly one entry per node.
-fn prop_ranges_length_matches_node_count(expr : TestExpr) -> Bool {
-  let counter = Ref(0)
-  let root = to_proj_node(expr, counter)
-  let sm = SourceMap::from_ast(root)
-  sm.ensure_ranges()
-  sm.ranges.length() == sm.node_count()
-}
-
-///|
-test "property: ranges array length matches node count" {
-  @qc.quick_check_fn(prop_ranges_length_matches_node_count)
-}
-
-///|
-/// Property 3: The ranges array is sorted by start position (ascending),
-/// with ties broken by end position (descending — larger ranges first).
-/// Uses realistic nested ranges so sorting is non-trivially exercised.
-fn prop_ranges_sorted(expr : TestExpr) -> Bool {
-  let counter = Ref(0)
-  let offset = Ref(0)
-  let root = to_proj_node_with_ranges(expr, counter, offset)
-  let sm = SourceMap::from_ast(root)
-  sm.ensure_ranges()
-  for i = 1; i < sm.ranges.length(); i = i + 1 {
-    let (prev_range, _) = sm.ranges[i - 1]
-    let (curr_range, _) = sm.ranges[i]
-    if prev_range.start > curr_range.start {
-      return false
-    }
-    if prev_range.start == curr_range.start && prev_range.end < curr_range.end {
-      return false
-    }
-  }
-  true
-}
-
-///|
-test "property: ranges array is correctly sorted" {
-  @qc.quick_check_fn(prop_ranges_sorted)
-}
-
-///|
-/// Property 4: rebuild() then from_ast() produce the same SourceMap content.
-/// Rebuilding from the same tree should yield identical node_to_range entries.
-fn prop_rebuild_matches_from_ast(expr : TestExpr) -> Bool {
-  let counter = Ref(0)
-  let root = to_proj_node(expr, counter)
-  let sm1 = SourceMap::from_ast(root)
-  let sm2 = SourceMap::new()
-  sm2.rebuild(root)
-  if sm1.node_count() != sm2.node_count() {
-    return false
-  }
-  let ids = collect_ids(root)
-  for id in ids {
-    let nid = NodeId::from_int(id)
-    let r1 = sm1.get_range(nid)
-    let r2 = sm2.get_range(nid)
-    if r1 != r2 {
-      return false
-    }
-  }
-  true
-}
-
-///|
-test "property: rebuild matches from_ast" {
-  @qc.quick_check_fn(prop_rebuild_matches_from_ast)
 }
 
 ///|
@@ -131,7 +58,7 @@ fn to_proj_node_with_ranges(
 }
 
 ///|
-/// Property 5: Parent ranges enclose child ranges in the SourceMap.
+/// Property 2: Parent ranges enclose child ranges in the SourceMap.
 /// For every node with children, the parent's range should contain
 /// each child's range.
 fn prop_parent_encloses_children(expr : TestExpr) -> Bool {
@@ -144,12 +71,12 @@ fn prop_parent_encloses_children(expr : TestExpr) -> Bool {
 
 ///|
 fn check_enclosure(node : ProjNode[TestExpr], sm : SourceMap) -> Bool {
-  let parent_range = match sm.get_range(node.id()) {
+  let parent_range = match sm.get(node.id()) {
     Some(r) => r
     None => return false
   }
   for child in node.children {
-    let child_range = match sm.get_range(child.id()) {
+    let child_range = match sm.get(child.id()) {
       Some(r) => r
       None => return false
     }
@@ -170,7 +97,7 @@ test "property: parent ranges enclose child ranges" {
 }
 
 ///|
-/// Property 6: innermost_node_at returns the node with the smallest
+/// Property 3: innermost_node_at returns the node with the smallest
 /// containing range among all nodes that contain the query position.
 /// Probes multiple positions across the root range for better coverage.
 fn prop_innermost_node_has_minimal_range(expr : TestExpr) -> Bool {
@@ -178,7 +105,7 @@ fn prop_innermost_node_has_minimal_range(expr : TestExpr) -> Bool {
   let offset = Ref(0)
   let root = to_proj_node_with_ranges(expr, counter, offset)
   let sm = SourceMap::from_ast(root)
-  let root_range = match sm.get_range(root.id()) {
+  let root_range = match sm.get(root.id()) {
     Some(r) => r
     None => return true
   }
@@ -192,7 +119,7 @@ fn prop_innermost_node_has_minimal_range(expr : TestExpr) -> Bool {
     match sm.innermost_node_at(pos) {
       None => return false // should find at least the root
       Some(nid) => {
-        let innermost_range = match sm.get_range(nid) {
+        let innermost_range = match sm.get(nid) {
           Some(r) => r
           None => return false
         }
@@ -205,7 +132,7 @@ fn prop_innermost_node_has_minimal_range(expr : TestExpr) -> Bool {
         let innermost_len = innermost_range.end - innermost_range.start
         let all_containing = sm.nodes_at_position(pos)
         for other_nid in all_containing {
-          match sm.get_range(other_nid) {
+          match sm.get(other_nid) {
             Some(other_range) => {
               let other_len = other_range.end - other_range.start
               if other_len < innermost_len {
@@ -227,7 +154,7 @@ test "property: innermost_node_at returns minimal containing node" {
 }
 
 ///|
-/// Property 6b: nodes_at_position returns nodes ordered outermost→innermost.
+/// Property 4: nodes_at_position returns nodes ordered outermost→innermost.
 /// For any two consecutive nodes in the returned array, the earlier node's
 /// range must contain (or equal) the later node's range — equivalently,
 /// `prev.length() >= curr.length()`. The two formulations agree on properly
@@ -238,7 +165,7 @@ fn prop_nodes_at_position_outermost_first(expr : TestExpr) -> Bool {
   let offset = Ref(0)
   let root = to_proj_node_with_ranges(expr, counter, offset)
   let sm = SourceMap::from_ast(root)
-  guard sm.get_range(root.id()) is Some(root_range) else { return true }
+  guard sm.get(root.id()) is Some(root_range) else { return true }
   let positions = [
     root_range.start,
     (root_range.start + root_range.end) / 2,
@@ -247,8 +174,8 @@ fn prop_nodes_at_position_outermost_first(expr : TestExpr) -> Bool {
   for pos in positions {
     let ids = sm.nodes_at_position(pos)
     for i in 1..<ids.length() {
-      guard sm.get_range(ids[i - 1]) is Some(prev) else { return false }
-      guard sm.get_range(ids[i]) is Some(curr) else { return false }
+      guard sm.get(ids[i - 1]) is Some(prev) else { return false }
+      guard sm.get(ids[i]) is Some(curr) else { return false }
       if prev.start > curr.start || prev.end < curr.end {
         return false
       }
@@ -260,42 +187,4 @@ fn prop_nodes_at_position_outermost_first(expr : TestExpr) -> Bool {
 ///|
 test "property: nodes_at_position returns outermost first" {
   @qc.quick_check_fn(prop_nodes_at_position_outermost_first)
-}
-
-///|
-/// Property 7: rebuild() clears token spans.
-/// Set token spans on the SourceMap, then rebuild from the same tree.
-/// All token spans should be gone after rebuild (as documented in
-/// source_map.mbt — "clears token_spans").
-fn prop_rebuild_clears_token_spans(expr : TestExpr) -> Bool {
-  let counter = Ref(0)
-  let offset = Ref(0)
-  let root = to_proj_node_with_ranges(expr, counter, offset)
-  let sm = SourceMap::from_ast(root)
-  // Set a token span on the root node
-  let node_range = match sm.get_range(root.id()) {
-    Some(r) => r
-    None => return true
-  }
-  if node_range.start >= node_range.end {
-    return true
-  }
-  let span = @loomcore.Range::new(
-    node_range.start,
-    (node_range.start + node_range.end) / 2 + 1,
-  )
-  sm.set_token_span(root.id(), "test_role", span)
-  // Verify it was set
-  if sm.get_token_span(root.id(), "test_role") is None {
-    return false
-  }
-  // Rebuild from the same tree
-  sm.rebuild(root)
-  // Token spans should be cleared
-  sm.get_token_span(root.id(), "test_role") is None
-}
-
-///|
-test "property: rebuild clears token spans" {
-  @qc.quick_check_fn(prop_rebuild_clears_token_spans)
 }

@@ -895,7 +895,7 @@ pub fn[T] SyncEditor::get_node_range(
   id : @core.NodeId,
 ) -> @loom_core.Range? raise Failure {
   self.ensure_parser_healthy()
-  self.projection.source_map_memo.read_or_abort().get_range(id)
+  self.projection.source_map_memo.read_or_abort().get(id)
 }
 
 ///|

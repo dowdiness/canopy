@@ -13,7 +13,7 @@ pub fn[T : @loomcore.Renderable] proj_to_view_node(
   let node_id = node.id()
   let kind_tag = @loomcore.Renderable::kind_tag(node.kind)
   let label = @loomcore.Renderable::label(node.kind)
-  let text_range = match source_map.get_range(node_id) {
+  let text_range = match source_map.get(node_id) {
     Some(r) => (r.start, r.end)
     None => (node.start, node.end)
   }

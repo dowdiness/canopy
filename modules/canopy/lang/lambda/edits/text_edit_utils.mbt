@@ -97,13 +97,13 @@ fn get_binding_text_range(
   def : EditModuleBinding,
 ) -> (Int32, Int32) raise EditError {
   let init_node = def.init
-  guard source_map.get_range(init_node.id()) is Some(init_range) else {
+  guard source_map.get(init_node.id()) is Some(init_range) else {
     raise NodeNotInSourceMap(
       action="Get binding text range",
       node_id=init_node.id(),
     )
   }
-  let binding_end = match source_map.get_range(def.binding_id) {
+  let binding_end = match source_map.get(def.binding_id) {
     Some(binding_range) => binding_range.end
     None =>
       raise NodeNotInSourceMap(

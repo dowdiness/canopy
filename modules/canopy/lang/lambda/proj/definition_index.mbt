@@ -67,10 +67,10 @@ pub fn DefinitionIndex::cutoff_at_node(
   source_map : SourceMap,
   node_id : NodeId,
 ) -> Int32 {
-  guard source_map.get_range(node_id) is Some(r) else { return self.length() }
+  guard source_map.get(node_id) is Some(r) else { return self.length() }
   self.entries
   .search_by(fn(entry) {
-    source_map.get_range(entry.init.id()) is Some(dr) &&
+    source_map.get(entry.init.id()) is Some(dr) &&
     r.start >= dr.start &&
     r.start < dr.end
   })

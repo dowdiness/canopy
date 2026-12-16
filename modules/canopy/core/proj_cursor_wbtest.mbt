@@ -26,33 +26,33 @@ fn step_id(id : NodeId, dir : Direction, tree : ProjNode[Int32]) -> NodeId? {
 }
 
 ///|
-test "find_path_to: root, children, grandchild, missing" {
+test "find_focus: root, children, grandchild, missing" {
   let tree = test_tree()
   @debug.debug_inspect(
-    find_path_to(tree, NodeId(0)),
+    find_focus(tree, NodeId(0)).map(f => f.0),
     content=(
       #|Some([])
     ),
   )
   @debug.debug_inspect(
-    find_path_to(tree, NodeId(1)),
+    find_focus(tree, NodeId(1)).map(f => f.0),
     content=(
       #|Some([0])
     ),
   )
   @debug.debug_inspect(
-    find_path_to(tree, NodeId(2)),
+    find_focus(tree, NodeId(2)).map(f => f.0),
     content=(
       #|Some([1])
     ),
   )
   @debug.debug_inspect(
-    find_path_to(tree, NodeId(4)),
+    find_focus(tree, NodeId(4)).map(f => f.0),
     content=(
       #|Some([0, 1])
     ),
   )
-  inspect(find_path_to(tree, NodeId(99)) is None, content="true")
+  inspect(find_focus(tree, NodeId(99)) is None, content="true")
 }
 
 ///|
@@ -159,22 +159,24 @@ test "ProjCursor: Hash agrees with logical Eq ignoring cached path" {
 }
 
 ///|
-test "SourceMap: index alias returns Range matching Map::at semantics" {
+test "SourceMap: get/at/#alias(\"_[_]\") match Map semantics" {
   let root = test_tree()
   let sm = SourceMap::from_ast(root)
   let id = NodeId::from_int(3)
-  assert_eq(Some(sm[id]), sm.get_range(id))
+  assert_eq(Some(sm[id]), sm.get(id))
   assert_eq(sm.at(id), sm[id])
+  assert_eq(sm.get(NodeId::from_int(999)), None)
 }
 
 ///|
-test "SourceMap: lazy ranges index and logical Eq ignore derived cache" {
-  let root = ProjNode(0, 0, 10, 0, [ProjNode(1, 0, 4, 1, [])])
-  let sm1 = SourceMap::from_ast(root)
-  let sm2 = SourceMap::new()
-  sm2.patch_subtree(root)
-  // Both are logically equal before or after position queries populate `ranges`
-  assert_eq(sm1, sm2)
-  assert_eq(sm2.innermost_node_at(2), Some(NodeId::from_int(1)))
-  assert_eq(sm1, sm2)
+test "SourceMap: ToJson includes synthetic flag when marked" {
+  let root = ProjNode(0, 0, 10, 1, [])
+  let sm = SourceMap::from_ast(root)
+  sm.mark_synthetic(NodeId::from_int(1))
+  inspect(
+    sm.to_json().stringify(),
+    content=(
+      #|[{"node_id":1,"start":0,"end":10,"synthetic":true}]
+    ),
+  )
 }

@@ -205,7 +205,7 @@ fn BindingRewriteSource::inline_text(
     FnBinding(param_list~, body~, has_params~) =>
       fn_binding_inline_text(source_text, param_list, body, has_params)
     ValueBinding => {
-      guard source_map.get_range(self.def.init.id()) is Some(r) else {
+      guard source_map.get(self.def.init.id()) is Some(r) else {
         raise SourceSpanMissing(
           detail="Cannot inline binding: init source range not found",
         )

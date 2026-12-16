@@ -308,7 +308,7 @@ fn add_node_decoration(
   css_class : String,
   data : String,
 ) -> Unit {
-  match source_map.get_range(node_id) {
+  match source_map.get(node_id) {
     Some(range) =>
       add_decoration(projection, range.start, range.end, css_class, data)
     None => ()

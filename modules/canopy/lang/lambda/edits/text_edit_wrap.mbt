@@ -112,7 +112,7 @@ fn compute_insert_child(
   guard registry.get(parent) is Some(parent_node) else {
     raise NodeNotFound(action="Wrap", node_id=parent)
   }
-  guard source_map.get_range(parent) is Some(parent_range) else {
+  guard source_map.get(parent) is Some(parent_range) else {
     raise NodeNotInSourceMap(action="Wrap parent", node_id=parent)
   }
   match parent_node.kind {
@@ -122,14 +122,14 @@ fn compute_insert_child(
       let insert_pos = if index >= parent_node.children.length() {
         // Insert before the body (last child)
         let body = parent_node.children[parent_node.children.length() - 1]
-        match source_map.get_range(body.id()) {
+        match source_map.get(body.id()) {
           // Synthetic body (empty-def block): body start equals parent end.
           // Insert before the closing brace instead of after it.
           Some(r) if r.start < parent_range.end => r.start
           _ => parent_range.end - 1
         }
       } else {
-        match source_map.get_range(parent_node.children[index].id()) {
+        match source_map.get(parent_node.children[index].id()) {
           Some(r) if r.start < parent_range.end => r.start
           _ => parent_range.end - 1
         }

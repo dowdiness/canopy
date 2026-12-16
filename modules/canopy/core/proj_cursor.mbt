@@ -1,9 +1,9 @@
 // ProjNode tree navigation via a self-healing cursor.
 //
 // `ProjCursor` pairs a `NodeId` with a cached root-to-node child-index path.
-// On `step`, the cached path is validated in O(depth); if stale (e.g. after a
-// projection reconcile), it is transparently re-resolved via DFS so callers
-// never have to retry or manage a separate `Array[Int32]?` cache.
+// On `step`, the cached path is validated in a single O(depth) walk; if stale
+// (e.g. after a projection reconcile), it is transparently re-resolved via DFS
+// so callers never have to retry or manage a separate path cache.
 
 ///|
 #derive(Debug, Eq)
@@ -47,49 +47,57 @@ pub fn ProjCursor::id(self : ProjCursor) -> NodeId {
 }
 
 ///|
-/// DFS walk — find the sequence of child indices from root to target NodeId.
-/// Returns None when the target is not in the tree.
-fn[T] find_path_to(root : ProjNode[T], target : NodeId) -> Array[Int32]? {
+/// DFS walk — find the child-index path, node, and parent for `target`.
+/// Returns `None` when `target` is not in the tree.
+fn[T] find_focus(
+  root : ProjNode[T],
+  target : NodeId,
+) -> (Array[Int32], ProjNode[T], ProjNode[T]?)? {
   let acc : Array[Int32] = []
-  fn go(node : ProjNode[T]) -> Bool {
+  fn go(
+    node : ProjNode[T],
+    parent : ProjNode[T]?,
+  ) -> (ProjNode[T], ProjNode[T]?)? {
     if node.id() == target {
-      return true
+      return Some((node, parent))
     }
     for i, child in node.children {
       acc.push(i)
-      if go(child) {
-        return true
+      if go(child, Some(node)) is Some(found) {
+        return Some(found)
       }
       let _ = acc.pop()
     }
-    false
-  }
-  if go(root) {
-    Some(acc)
-  } else {
     None
   }
+  go(root, None).map(found => (acc, found.0, found.1))
 }
 
 ///|
-/// Walk `root` following `path`, returning the node at that depth.
-fn[T] walk_path(root : ProjNode[T], path : ArrayView[Int32]) -> ProjNode[T]? {
-  for idx in path; node = root {
-    guard node.children.get(idx) is Some(child) else { break None }
-    continue child
-  } nobreak {
-    Some(node)
+/// Walk `root` following `path`, returning the node at that depth and its parent.
+fn[T] walk_path(
+  root : ProjNode[T],
+  path : ArrayView[Int32],
+) -> (ProjNode[T], ProjNode[T]?)? {
+  let mut parent : ProjNode[T]? = None
+  let mut node = root
+  for idx in path {
+    guard node.children.get(idx) is Some(child) else { return None }
+    parent = Some(node)
+    node = child
   }
+  Some((node, parent))
 }
 
 ///|
-fn[T] ProjCursor::resolve_path(
+fn[T] ProjCursor::resolve_focus(
   self : ProjCursor,
   root : ProjNode[T],
-) -> Array[Int32]? {
+) -> (Array[Int32], ProjNode[T], ProjNode[T]?)? {
   match walk_path(root, self.path) {
-    Some(node) if node.id() == self.id => Some(self.path)
-    _ => find_path_to(root, self.id)
+    Some((node, parent)) if node.id() == self.id =>
+      Some((self.path, node, parent))
+    _ => find_focus(root, self.id)
   }
 }
 
@@ -103,31 +111,25 @@ pub fn[T] ProjCursor::step(
   direction : Direction,
   root : ProjNode[T],
 ) -> ProjCursor? {
-  guard self.resolve_path(root) is Some(path) else { return None }
-  match (direction, path) {
-    (Up, [.. parent_path, _]) =>
-      match walk_path(root, parent_path) {
-        Some(parent) => Some({ id: parent.id(), path: parent_path.to_owned(), })
-        None => None
+  guard self.resolve_focus(root) is Some((path, node, parent)) else {
+    return None
+  }
+  match (direction, path, parent) {
+    (Up, [.. parent_path, _], Some(p)) =>
+      Some({ id: p.id(), path: parent_path.to_owned(), })
+    (Down, _, _) =>
+      match node.children {
+        [first, ..] => Some({ id: first.id(), path: [..path, 0], })
+        [] => None
       }
-    (Down, _) =>
-      match walk_path(root, path) {
-        Some({ children: [first, ..], .. }) =>
-          Some({ id: first.id(), path: [..path, 0], })
-        _ => None
-      }
-    (Left, [.. parent_path, idx]) if idx > 0 =>
-      match walk_path(root, parent_path) {
-        Some(parent) if parent.children.get(idx - 1) is Some(sib) =>
-          Some({ id: sib.id(), path: [..parent_path, idx - 1], })
-        _ => None
-      }
-    (Right, [.. parent_path, idx]) =>
-      match walk_path(root, parent_path) {
-        Some(parent) if parent.children.get(idx + 1) is Some(sib) =>
-          Some({ id: sib.id(), path: [..parent_path, idx + 1], })
-        _ => None
-      }
+    (Left, [.. parent_path, idx], Some(p)) if idx > 0 =>
+      p.children
+      .get(idx - 1)
+      .map(sib => { id: sib.id(), path: [..parent_path, idx - 1], })
+    (Right, [.. parent_path, idx], Some(p)) =>
+      p.children
+      .get(idx + 1)
+      .map(sib => { id: sib.id(), path: [..parent_path, idx + 1], })
     _ => None
   }
 }

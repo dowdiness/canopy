@@ -69,7 +69,7 @@ pub fn scope_span(
   source_map : @core.SourceMap,
 ) -> @loomcore.Range? {
   let ScopeId(index) = scope
-  g.scopes.get(index).bind(owner => source_map.get_range(owner.owner_node_id))
+  g.scopes.get(index).bind(owner => source_map.get(owner.owner_node_id))
 }
 
 ///|

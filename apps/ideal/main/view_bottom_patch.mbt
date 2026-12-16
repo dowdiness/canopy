@@ -6,7 +6,7 @@ fn format_structured_change(
   source_text : String,
 ) -> String {
   fn snippet(node_id : @canopy_core.NodeId) -> String {
-    match source_map.get_range(node_id) {
+    match source_map.get(node_id) {
       Some(r) => source_text[r.start:r.end].to_owned()
       None => ""
     }

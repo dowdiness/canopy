@@ -175,7 +175,7 @@ fn compute_root_move_source(
 ) -> (Int32, Int32, String) raise @core.EditError {
   let reordered = reordered_siblings(siblings, source_idx, target_idx, position)
   validate_no_unclosed_code_before_sibling(reordered, source_map)
-  let first_range = match source_map.get_range(siblings[0].id()) {
+  let first_range = match source_map.get(siblings[0].id()) {
     Some(r) => r
     None =>
       raise @core.EditError::NodeNotInSourceMap(
@@ -183,8 +183,7 @@ fn compute_root_move_source(
         node_id=siblings[0].id(),
       )
   }
-  let last_range = match
-    source_map.get_range(siblings[siblings.length() - 1].id()) {
+  let last_range = match source_map.get(siblings[siblings.length() - 1].id()) {
     Some(r) => r
     None =>
       raise @core.EditError::NodeNotInSourceMap(
@@ -223,7 +222,7 @@ fn compute_list_item_move_source(
   source_map : SourceMap,
 ) -> (Int32, Int32, String) raise @core.EditError {
   let reordered = reordered_siblings(siblings, source_idx, target_idx, position)
-  let first_range = match source_map.get_range(siblings[0].id()) {
+  let first_range = match source_map.get(siblings[0].id()) {
     Some(r) => r
     None =>
       raise @core.EditError::NodeNotInSourceMap(
@@ -231,8 +230,7 @@ fn compute_list_item_move_source(
         node_id=siblings[0].id(),
       )
   }
-  let last_range = match
-    source_map.get_range(siblings[siblings.length() - 1].id()) {
+  let last_range = match source_map.get(siblings[siblings.length() - 1].id()) {
     Some(r) => r
     None =>
       raise @core.EditError::NodeNotInSourceMap(
@@ -291,7 +289,7 @@ fn reject_loose_list_separators(
   source_map : SourceMap,
 ) -> Unit raise @core.EditError {
   for idx in 0..<(siblings.length() - 1) {
-    let left_range = match source_map.get_range(siblings[idx].id()) {
+    let left_range = match source_map.get(siblings[idx].id()) {
       Some(r) => r
       None =>
         raise @core.EditError::NodeNotInSourceMap(
@@ -299,7 +297,7 @@ fn reject_loose_list_separators(
           node_id=siblings[idx].id(),
         )
     }
-    let right_range = match source_map.get_range(siblings[idx + 1].id()) {
+    let right_range = match source_map.get(siblings[idx + 1].id()) {
       Some(r) => r
       None =>
         raise @core.EditError::NodeNotInSourceMap(
@@ -355,7 +353,7 @@ fn ordered_list_marker_parts(
   node : ProjNode[@markdown.Block],
   source_map : SourceMap,
 ) -> (String, Int32)? {
-  let range = match source_map.get_range(node.id()) {
+  let range = match source_map.get(node.id()) {
     Some(r) => r
     None => return None
   }
@@ -407,7 +405,7 @@ fn ordered_list_item_content(
   source_map : SourceMap,
   marker : String,
 ) -> String raise @core.EditError {
-  let range = match source_map.get_range(node.id()) {
+  let range = match source_map.get(node.id()) {
     Some(r) => r
     None =>
       raise @core.EditError::NodeNotInSourceMap(
@@ -483,7 +481,7 @@ fn block_text_without_trailing_newlines(
   node : ProjNode[@markdown.Block],
   source_map : SourceMap,
 ) -> String raise @core.EditError {
-  let range = match source_map.get_range(node.id()) {
+  let range = match source_map.get(node.id()) {
     Some(r) => r
     None =>
       raise @core.EditError::NodeNotInSourceMap(
@@ -560,7 +558,7 @@ fn original_adjacent_separator(
 ) -> String? raise @core.EditError {
   for idx in 0..<(siblings.length() - 1) {
     if siblings[idx].id() == left.id() && siblings[idx + 1].id() == right.id() {
-      let left_range = match source_map.get_range(left.id()) {
+      let left_range = match source_map.get(left.id()) {
         Some(r) => r
         None =>
           raise @core.EditError::NodeNotInSourceMap(
@@ -568,7 +566,7 @@ fn original_adjacent_separator(
             node_id=left.id(),
           )
       }
-      let right_range = match source_map.get_range(right.id()) {
+      let right_range = match source_map.get(right.id()) {
         Some(r) => r
         None =>
           raise @core.EditError::NodeNotInSourceMap(
