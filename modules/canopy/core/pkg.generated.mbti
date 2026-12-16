@@ -22,10 +22,6 @@ pub fn compute_move(String, NodeId, @dowdiness/loom/core.Range, NodeId, @dowdine
 
 pub fn[T] get_node_in_tree(ProjNode[T], NodeId) -> ProjNode[T]?
 
-pub fn[T] navigate_proj(NodeId, Direction, ProjNode[T]) -> NodeId?
-
-pub fn[T] navigate_proj_cached(NodeId, Direction, ProjNode[T], Array[Int32]?) -> (Array[Int32]?, NodeId?)
-
 pub fn next_proj_node_id(@ref.Ref[Int32]) -> Int32
 
 pub fn[T : @dowdiness/loom/core.TreeNode + @dowdiness/loom/core.Renderable] reconcile(ProjNode[T], ProjNode[T], @ref.Ref[Int32], trace_ref? : @ref.Ref[Array[ReconcileTraceEvent]]?) -> ProjNode[T]
@@ -54,13 +50,15 @@ pub(all) suberror EditError {
 pub fn EditError::message(Self) -> String
 
 // Types and methods
-#derive(@debug.Debug)
+#derive(Eq, @debug.Debug)
 pub(all) enum Direction {
   Up
   Down
   Left
   Right
 }
+pub fn Direction::equal(Self, Self) -> Bool
+pub fn Direction::not_equal(Self, Self) -> Bool
 pub fn Direction::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
@@ -158,6 +156,16 @@ pub fn NodeId::to_string(Self) -> String
 pub impl Show for NodeId
 pub impl @json.ToJson for NodeId
 
+#derive(@debug.Debug)
+pub struct ProjCursor {
+  // private fields
+}
+pub fn ProjCursor::at(NodeId) -> Self
+pub fn ProjCursor::id(Self) -> NodeId
+pub fn[T] ProjCursor::step(Self, Direction, ProjNode[T]) -> Self?
+pub fn ProjCursor::to_repr(Self) -> @debug.Repr
+pub impl Eq for ProjCursor
+
 #derive(Eq, @debug.Debug)
 pub struct ProjNode[T] {
   node_id : Int32
@@ -200,6 +208,7 @@ pub struct SourceMap {
   node_to_range : Map[NodeId, @dowdiness/loom/core.Range]
   ranges : Array[(@dowdiness/loom/core.Range, NodeId)]
   token_spans : Map[NodeId, Map[String, @dowdiness/loom/core.Range]]
+  // private fields
 }
 pub fn SourceMap::apply_edit(Self, Int32, @dowdiness/loom/core.Range) -> Unit
 pub fn SourceMap::equal(Self, Self) -> Bool
@@ -208,6 +217,8 @@ pub fn SourceMap::get_all_token_spans(Self, NodeId) -> Array[(String, @dowdiness
 pub fn SourceMap::get_range(Self, NodeId) -> @dowdiness/loom/core.Range?
 pub fn SourceMap::get_token_span(Self, NodeId, String) -> @dowdiness/loom/core.Range?
 pub fn SourceMap::innermost_node_at(Self, Int32) -> NodeId?
+pub fn SourceMap::is_synthetic(Self, NodeId) -> Bool
+pub fn SourceMap::mark_synthetic(Self, NodeId) -> Unit
 pub fn SourceMap::new() -> Self
 pub fn SourceMap::node_count(Self) -> Int32
 pub fn SourceMap::nodes_at_position(Self, Int32) -> Array[NodeId]

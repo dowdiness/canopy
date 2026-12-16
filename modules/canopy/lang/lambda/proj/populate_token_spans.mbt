@@ -189,7 +189,12 @@ fn collect_token_spans_let_def(
   if param_count == 0 {
     collect_token_spans_expr(source_map, init_syn, init_proj)
   } else {
-    collect_token_spans_lambda_params(source_map, def_syn, init_proj)
+    collect_token_spans_lambda_params(
+      source_map,
+      def_syn,
+      init_proj,
+      all_synthetic=true,
+    )
     match lambda_body_proj(init_proj, param_count) {
       Some(body_proj) =>
         collect_token_spans_expr(source_map, init_syn, body_proj)
@@ -282,20 +287,22 @@ fn collect_token_spans_lambda_params(
   source_map : SourceMap,
   syntax_node : @seam.SyntaxNode,
   proj_node : ProjNode[@ast.Term],
+  all_synthetic~ : Bool = false,
 ) -> Unit {
   let tokens = param_ident_tokens(syntax_node)
   let mut current = proj_node
   for index, tok in tokens {
+    if all_synthetic || index > 0 {
+      source_map.mark_synthetic(current.id())
+    }
     source_map.set_token_span(
       current.id(),
       PARAM_ROLE,
       @loomcore.Range::new(tok.start(), tok.end()),
     )
     if index + 1 < tokens.length() {
-      if current.children.length() == 0 {
-        break
-      }
-      current = current.children[0]
+      guard current.children is [next, ..] else { break }
+      current = next
     }
   }
 }

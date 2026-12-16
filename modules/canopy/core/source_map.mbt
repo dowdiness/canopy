@@ -19,12 +19,19 @@ pub struct SourceMap {
   /// binding name in let). Outer key = NodeId of containing node, inner key =
   /// token role name, value = Range.
   token_spans : Map[NodeId, Map[String, Range]]
+  /// Nodes synthesized by desugaring (no standalone replaceable source range)
+  priv synthetic_nodes : Map[NodeId, Unit]
 }
 
 ///|
 /// Create an empty SourceMap
 pub fn SourceMap::new() -> SourceMap {
-  { node_to_range: Map([]), ranges: [], token_spans: Map([]), }
+  {
+    node_to_range: Map([]),
+    ranges: [],
+    token_spans: Map([]),
+    synthetic_nodes: Map([]),
+  }
 }
 
 ///|
@@ -81,6 +88,7 @@ pub fn[T] SourceMap::remove_subtree(
   node.walk_preorder(n => {
     self.node_to_range.remove(n.id())
     self.token_spans.remove(n.id())
+    self.synthetic_nodes.remove(n.id())
   })
 }
 
@@ -97,6 +105,7 @@ pub fn[T] SourceMap::patch_subtree(
   node.walk_preorder(n => {
     self.node_to_range[n.id()] = Range::new(n.start, n.end)
     self.token_spans.remove(n.id())
+    self.synthetic_nodes.remove(n.id())
   })
 }
 
@@ -248,6 +257,7 @@ pub fn[T] SourceMap::rebuild(self : SourceMap, root : ProjNode[T]) -> Unit {
   self.node_to_range.clear()
   self.ranges.clear()
   self.token_spans.clear()
+  self.synthetic_nodes.clear()
   self.build_from_node(root)
   self.rebuild_ranges()
 }
@@ -363,3 +373,16 @@ pub extend SourceMap with Eq::{equal, not_equal}
 
 ///|
 pub extend SourceMap with ToJson::{to_json}
+
+///|
+/// Mark a node as synthesized by desugaring (not backed by a standalone
+/// replaceable source expression range).
+pub fn SourceMap::mark_synthetic(self : SourceMap, node_id : NodeId) -> Unit {
+  self.synthetic_nodes[node_id] = ()
+}
+
+///|
+/// Return whether `node_id` was marked synthetic during span population.
+pub fn SourceMap::is_synthetic(self : SourceMap, node_id : NodeId) -> Bool {
+  self.synthetic_nodes.contains(node_id)
+}

@@ -23,7 +23,7 @@ fn compute_extract_to_let(
   let { source_text, .. } = ctx
   let module_view = edit_module_view(ctx)
   let (node, range) = ctx.resolve(node_id)
-  ensure_replaceable_node_range(ctx, node_id, node, range)
+  ensure_replaceable_node_range(ctx, node_id)
   let g = @scope.build(ctx.registry, ctx.source_map)
   let node_subtree = subtree_node_ids(node)
   let outside_refs = @scope.references_outside_subtree(

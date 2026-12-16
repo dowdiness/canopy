@@ -184,14 +184,7 @@ fn refresh(model : Model) -> Model raise {
   js_perf_end("refreshTotal")
   // Navigation paths belong to the old projection even if the selected ID
   // survives. Invalidate here, not as a side effect of renderer notifications.
-  {
-    ..model,
-    selected_node,
-    outline_state,
-    scope_map,
-    highlight_set,
-    nav_path: None,
-  }
+  { ..model, selected_node, outline_state, scope_map, highlight_set, }
 }
 
 ///|
@@ -210,17 +203,9 @@ fn highlight_set_for(
 }
 
 ///|
-fn select_with_highlight(
-  model : Model,
-  selected_node : String?,
-  reset_nav : Bool,
-) -> Model {
+fn select_with_highlight(model : Model, selected_node : String?) -> Model {
   let highlight_set = highlight_set_for(selected_node, model.scope_map)
-  if reset_nav {
-    { ..model, selected_node, highlight_set, nav_path: None, }
-  } else {
-    { ..model, selected_node, highlight_set, }
-  }
+  { ..model, selected_node, highlight_set, }
 }
 
 ///|

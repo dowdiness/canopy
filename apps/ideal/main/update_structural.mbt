@@ -50,7 +50,7 @@ fn handle_structural(
             }
             None => (None, new_model.outline_state)
           }
-          let selected = select_with_highlight(new_model, new_selected, true)
+          let selected = select_with_highlight(new_model, new_selected)
           Some((cmd, { ..selected, outline_state, }))
         }
         Err(_) => Some((none, model))

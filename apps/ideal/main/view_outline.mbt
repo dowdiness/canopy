@@ -249,32 +249,23 @@ fn view_outline_node(
 
 ///|
 /// Compute structural navigation from the current selection.
-/// Uses `navigate_proj_cached` to reuse the path from the previous
-/// navigation, avoiding an O(n) DFS on consecutive keystrokes.
+/// Uses `ProjCursor::step` to reuse the cached path across consecutive
+/// keystrokes while transparently recovering if the projection changed.
 fn navigate_outline(
   model : Model,
   direction : @canopy_core.Direction,
 ) -> String? raise {
-  let node_id_str = match model.selected_node {
-    Some(s) => s
-    None => return None
+  guard model.selected_node.bind(parse_node_id) is Some(node_id) else {
+    return None
   }
-  let node_id = match parse_node_id(node_id_str) {
-    Some(id) => id
-    None => return None
+  guard model.editor.get_proj_node() is Some(proj_root) else { return None }
+  let cursor = match model.nav_cursor {
+    Some(c) if c.id() == node_id => c
+    _ => @canopy_core.ProjCursor::at(node_id)
   }
-  let proj_root = match model.editor.get_proj_node() {
-    Some(p) => p
-    None => return None
-  }
-  let (new_path, new_id) = @canopy_core.navigate_proj_cached(
-    node_id,
-    direction,
-    proj_root,
-    model.nav_path,
-  )
-  model.nav_path = new_path
-  new_id.map(fn(id) { node_id_to_string(id) })
+  guard cursor.step(direction, proj_root) is Some(next) else { return None }
+  model.nav_cursor = Some(next)
+  Some(node_id_to_string(next.id()))
 }
 
 ///|
@@ -328,13 +319,13 @@ fn view_outline_tree(dispatch : Emit[Msg], model : Model) -> Html raise {
     }
   }
   // The headless `@treeview` behavior owns the tree keyboard vocabulary. The
-  // four directional commands map onto domain `navigate_proj`; Activate (Enter)
+  // four directional commands map onto domain `ProjCursor::step`; Activate (Enter)
   // toggles collapse/expand. Keys the behavior does not claim — Delete/Backspace
   // (structural edit), "." (action overlay), Escape — fall through unchanged.
   //
   // Compatibility mode: arrows drive *domain* navigation (parent/child/sibling
-  // via `navigate_proj`), NOT the WAI-ARIA APG expand/collapse-on-arrow model.
-  // The locked outline E2E asserts these navigate_proj semantics; `@treeview`
+  // via `ProjCursor::step`), NOT the WAI-ARIA APG expand/collapse-on-arrow model.
+  // The locked outline E2E asserts these ProjCursor::step semantics; `@treeview`
   // keeps its `TreeCommand`s direction-named precisely so this consumer can
   // assign that meaning. See `modules/rabbita-treeview` for the rationale.
   let handle_keydown = fn(kb : @html.Keyboard) {

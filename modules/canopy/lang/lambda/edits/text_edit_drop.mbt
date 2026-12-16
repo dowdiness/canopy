@@ -12,8 +12,8 @@ fn compute_drop(
   let { source_text, .. } = ctx
   let (source_node, source_range) = ctx.resolve(source)
   let (target_node, target_range) = ctx.resolve(target)
-  ensure_replaceable_node_range(ctx, source, source_node, source_range)
-  ensure_replaceable_node_range(ctx, target, target_node, target_range)
+  ensure_replaceable_node_range(ctx, source)
+  ensure_replaceable_node_range(ctx, target)
   // Legality: descendant-drop (target is inside source)
   guard !(target_range.start >= source_range.start &&
     target_range.end <= source_range.end) else {

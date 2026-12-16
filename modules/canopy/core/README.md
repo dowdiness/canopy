@@ -11,7 +11,7 @@ This package owns nothing computational: no parsing, no CRDT, no rendering. It o
 - `SourceMap` — bidirectional index from `NodeId` to text range and back; supports incremental `patch_subtree` / `remove_subtree`
 - `GenericTreeOp` — UI-level tree operations (select, drag-drop, structural edit, collapse) that language packages translate to via `to_generic()`
 - `DropPosition` (`Before` / `After` / `Inside`) — drag-and-drop placement enum used by `GenericTreeOp` and by language-specific edit ops
-- `Direction` (`Up` / `Down` / `Left` / `Right`) — navigation direction used by `navigate_proj`
+- `Direction` (`Up` / `Down` / `Left` / `Right`) — navigation direction used by `ProjCursor::step`
 - `SpanEdit` / `FocusHint` — low-level text-edit and cursor-placement hints returned by edit handlers
 - `build_projection_memos` — wires `SyntaxNode → ProjNode → SourceMap` as three reactive `Derived` cells; languages can provide a custom reconciliation hook when `TreeNode::same_kind` is too coarse for a sibling boundary
 
