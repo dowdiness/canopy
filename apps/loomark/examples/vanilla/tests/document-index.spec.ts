@@ -160,6 +160,64 @@ test("a search paints its matches in any case and keeps cards at their measured 
   await expectPackedWell(page)
 })
 
+test("a frequent character paints more matches than a JS argument list can hold", async ({ page }) => {
+  const text = `# Notes\n\n${"あ".repeat(100)}`
+  const records = Array.from({ length: 1500 }, (_, i) => {
+    const document_id = `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`
+    return { key: sourceKey(document_id), value: encodeStoredDocument({ document_id, text }) }
+  })
+  await replaceStoreRecords(page, records)
+  await page.reload()
+  await expect(page.locator(".grid.cards .card")).toHaveCount(records.length)
+  await packed(page)
+  await page.locator("#document-index-search").fill("あ")
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get("document-index-match")?.size)).toBe(150_000)
+})
+
+test("queries in one frame paint only the last search", async ({ page }) => {
+  const search = page.locator("#document-index-search")
+  await search.fill("w")
+  await expect.poll(() => page.evaluate(() => CSS.highlights.has("document-index-match"))).toBe(true)
+  const paints = await search.evaluate(async (input: HTMLInputElement) => {
+    const registry = CSS.highlights
+    const set = registry.set.bind(registry)
+    const matches: string[][] = []
+    registry.set = (name, highlight) => {
+      if (name === "document-index-match") matches.push([...highlight].map(range => range.toString().toLowerCase()))
+      return set(name, highlight)
+    }
+    for (const value of ["wr", "wri", "writ"]) {
+      input.value = value
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }))
+    }
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    return matches
+  })
+  expect(paints).toHaveLength(1)
+  expect(new Set(paints[0])).toEqual(new Set(["writ"]))
+})
+
+test("focus keeps search ranges and deletion removes the departed match", async ({ page }) => {
+  await page.locator("#document-index-search").fill("idea")
+  const results = page.locator(".grid.cards .card:visible")
+  await expect(results).toHaveCount(2)
+  const occurrences = () => page.evaluate(() => [...(CSS.highlights.get("document-index-match") ?? [])]
+    .map(range => range.toString()))
+  const before = await occurrences()
+  expect(before.length).toBeGreaterThan(1)
+  const painted = await page.evaluateHandle(() => CSS.highlights.get("document-index-match"))
+  await results.first().focus()
+  await page.keyboard.press("End")
+  await expect(results.last()).toBeFocused()
+  await expect(results.last()).toHaveAttribute("tabindex", "0")
+  expect(await painted.evaluate(previous => CSS.highlights.get("document-index-match") === previous)).toBe(true)
+  await page.keyboard.press("Tab")
+  await page.keyboard.press("Enter")
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete document" }).click()
+  await expect(results).toHaveCount(1)
+  await expect.poll(occurrences).toEqual(before.slice(0, -1))
+})
+
 test("typing a search is one Undo step, even as cards and matches come and go", async ({ page }) => {
   const search = page.locator("#document-index-search")
   const shown = page.locator(".grid.cards > .slot:visible")

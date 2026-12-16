@@ -1,40 +1,38 @@
 ///|
-/// A live range over part of a text node, as a CSS highlight paints it.
 #external
-priv type TextRange
+priv type Highlight
 
 ///|
-extern "js" fn text_nodes(element : @dom.Element) -> FixedArray[@dom.Node] =
-  #| (element) => {
+extern "js" fn each_text(
+  element : @dom.HTMLElement,
+  visit : (@dom.Node) -> Unit,
+) -> Unit =
+  #| (element, visit) => {
   #|   const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-  #|   const nodes = [];
-  #|   while (walker.nextNode()) nodes.push(walker.currentNode);
-  #|   return nodes;
+  #|   while (walker.nextNode()) visit(walker.currentNode);
   #| }
 
 ///|
-extern "js" fn text_data(text : @dom.Node) -> String =
-  #| (text) => text.data
+extern "js" fn Highlight::new() -> Highlight = "() => new Highlight()"
 
 ///|
-extern "js" fn text_range(
+/// Adding directly avoids the JS argument limit for frequent matches.
+extern "js" fn Highlight::add_match(
+  self : Highlight,
   text : @dom.Node,
   start : Int32,
   end : Int32,
-) -> TextRange =
-  #| (text, start, end) => {
+) -> Unit =
+  #| (highlight, text, start, end) => {
   #|   const range = text.ownerDocument.createRange();
   #|   range.setStart(text, start);
   #|   range.setEnd(text, end);
-  #|   return range;
+  #|   highlight.add(range);
   #| }
 
 ///|
-extern "js" fn set_highlight(
-  name : String,
-  ranges : FixedArray[TextRange],
-) -> Unit =
-  #| (name, ranges) => CSS.highlights.set(name, new Highlight(...ranges))
+extern "js" fn set_highlight(name : String, highlight : Highlight) -> Unit =
+  #| (name, highlight) => CSS.highlights.set(name, highlight)
 
 ///|
 extern "js" fn delete_highlight(name : String) -> Unit =
@@ -46,22 +44,8 @@ priv suberror HighlightOccurrences {
 }
 
 ///|
-/// Where a highlight subscription stands: waiting for the first render to
-/// find its element, painting in it, or released.
-priv enum Highlighting {
-  Connecting
-  Painting(@dom.Element)
-  Stopped
-}
-
-///|
-/// Paint every occurrence of `query` in the text of `#element_id` with the
-/// CSS highlight `name`, after each render while the subscription is active.
-/// The element is found once, after the first render, and must stay in the
-/// document while the subscription is active. A highlight paints without
-/// changing the DOM, so typing that changes `query` keeps its native Undo
-/// steps whole; Chromium ends a typing step whenever a node leaves the
-/// document.
+/// The grid stays mounted. Only its text nodes and the normalized query
+/// determine the ranges. Painting never edits the DOM or interrupts Undo.
 pub fn highlight_occurrences(
   name : String,
   element_id : String,
@@ -74,43 +58,40 @@ pub fn highlight_occurrences(
     (payload, scheduler) => {
       guard payload is HighlightOccurrences(query) else { return None }
       let mut query = query
-      let mut state = Connecting
-      let paint_in = (element : @dom.Element) => {
-        let ranges = []
-        for text in text_nodes(element) {
-          for (start, end) in query.occurrences(text_data(text)) {
-            ranges.push(text_range(text, start, end))
-          }
-        }
-        set_highlight(name, FixedArray::from_array(ranges))
-      }
       let paint = () => {
-        match state {
-          Connecting => {
-            guard @dom.document().get_element_by_id(element_id).to_option()
-              is Some(element) else {
-              abort("#\{element_id} must be rendered while it is highlighted")
-            }
-            state = Painting(element)
-            paint_in(element)
+        let highlight = Highlight::new()
+        each_text(rendered_element(element_id), text => {
+          for (start, end) in query.occurrences(text.get_node_value()) {
+            highlight.add_match(text, start, end)
           }
-          Painting(element) => paint_in(element)
-          Stopped => ()
-        }
+        })
+        set_highlight(name, highlight)
       }
-      scheduler.queue_command(after_render(paint))
-      Some({
-        unload: _ => {
-          state = Stopped
+      let observer = @dom.MutationObserver::new((_, _) => paint())
+      sync_after_render(
+        scheduler,
+        () => {
+          observer.observe(
+            rendered_element(element_id).as_node(),
+            child_list=true,
+            character_data=true,
+            subtree=true,
+          )
+          paint()
+        },
+        update=payload => {
+          guard payload is HighlightOccurrences(next) && next != query else {
+            return false
+          }
+          query = next
+          observer.disconnect()
+          true
+        },
+        unload=() => {
+          observer.disconnect()
           delete_highlight(name)
         },
-        update_tagger: payload => {
-          if payload is HighlightOccurrences(next) {
-            query = next
-            scheduler.queue_command(after_render(paint))
-          }
-        },
-      })
+      )
     },
   )
 }

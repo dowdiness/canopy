@@ -4,6 +4,7 @@
 
 ///|
 /// Text searched for ignoring case: trimmed, in lower case, and never empty.
+#derive(Eq)
 pub struct Query {
   priv lower : String
 }
@@ -52,6 +53,9 @@ pub fn Query::occurrences(self : Query, text : String) -> Array[(Int32, Int32)] 
   }
   found
 }
+
+///|
+pub extend Query with Eq::{equal, not_equal}
 
 ///|
 pub extend Searchable with Eq::{equal, not_equal}
