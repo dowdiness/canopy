@@ -55,7 +55,7 @@ test "TreeEditorState from_projection" {
     Some(root),
     @core.SourceMap::from_ast(root),
   )
-  inspect(state.tree is Some(_), content="true")
+  inspect(state.tree() is Some(_), content="true")
 }
 
 ///|

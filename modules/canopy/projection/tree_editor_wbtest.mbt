@@ -71,9 +71,7 @@ fn tree_editor_test_refresh_minimal(
   previous_nodes : Map[NodeId, InteractiveTreeNode[@ast.Term]],
 ) -> RefreshedInteractiveNode[@ast.Term] {
   let new_loaded_nodes : Map[NodeId, InteractiveTreeNode[@ast.Term]] = Map([])
-  refresh_node_minimal(
-    node, source_map, ui_state, previous_nodes, new_loaded_nodes,
-  )
+  refresh_node(node, source_map, ui_state, previous_nodes, new_loaded_nodes)
 }
 
 ///|
@@ -95,7 +93,7 @@ test "refresh_node_minimal skips unchanged subtrees" {
     drop_target: None,
   }
   let new_loaded_nodes : Map[NodeId, InteractiveTreeNode[@ast.Term]] = Map([])
-  let left_result = refresh_node_minimal(
+  let left_result = refresh_node(
     reconciled.children[0],
     source_map,
     ui_state,
@@ -195,8 +193,7 @@ test "refresh elides collapsed descendants while keeping structural indexes" {
     tree_editor_test_elided_descendant_count(refreshed_right),
     content="2",
   )
-  let preorder = build_preorder_from_tree(refreshed.tree)
-  inspect(preorder.range_by_root.get(right.id) is Some(_), content="true")
+  inspect(refreshed.loaded_nodes.get(right.id) is Some(_), content="true")
   inspect(refreshed.loaded_nodes.get(right_leaf_id) is None, content="true")
 }
 
@@ -488,17 +485,12 @@ test "from_projection builds structural indexes" {
   let right_id = root_children[1].id
   let right_leaf_id = right_children[1].id
 
-  let preorder = build_preorder_from_tree(state.tree)
-  let parent_map = build_parent_map_from_tree(state.tree)
-  inspect(preorder.ids == ids, content="true")
-  inspect(
-    preorder.range_by_root.get(root_id) == Some((0, ids.length() - 1)),
-    content="true",
-  )
-  inspect(preorder.range_by_root.get(left_id) == Some((1, 3)), content="true")
-  inspect(preorder.range_by_root.get(right_id) == Some((4, 6)), content="true")
-  inspect(parent_map.get(left_id) == Some(root_id), content="true")
-  inspect(parent_map.get(right_leaf_id) == Some(right_id), content="true")
+  inspect(collect_subtree_ids(state, root_id) == ids, content="true")
+  inspect(collect_subtree_ids(state, left_id).length(), content="3")
+  inspect(collect_subtree_ids(state, right_id).length(), content="3")
+  inspect(is_descendant_of(state, left_id, root_id), content="true")
+  inspect(is_descendant_of(state, right_leaf_id, right_id), content="true")
+  inspect(is_descendant_of(state, right_leaf_id, left_id), content="false")
   inspect(state.loaded_nodes.get(right_leaf_id) is Some(_), content="true")
 }
 
@@ -525,11 +517,9 @@ test "refresh rebuilds structural indexes for updated projection" {
   let right_id = root_children[1].id
   let right_leaf_id = right_children[1].id
 
-  let preorder = build_preorder_from_tree(refreshed.tree)
-  let parent_map = build_parent_map_from_tree(refreshed.tree)
-  inspect(preorder.ids == ids, content="true")
-  inspect(preorder.range_by_root.get(right_id) == Some((4, 6)), content="true")
-  inspect(parent_map.get(right_leaf_id) == Some(right_id), content="true")
+  inspect(collect_subtree_ids(refreshed, tree.id) == ids, content="true")
+  inspect(collect_subtree_ids(refreshed, right_id).length(), content="3")
+  inspect(is_descendant_of(refreshed, right_leaf_id, right_id), content="true")
   match refreshed.loaded_nodes.get(right_leaf_id) {
     Some(node) => inspect(node.label, content="5")
     None => fail("expected loaded node")
@@ -649,42 +639,6 @@ test "refresh builder limits UI-only selection invalidation to selected branch" 
 }
 
 ///|
-test "build_parent_map_from_tree matches eagerly-built parent_by_child" {
-  let (_, _, state) = tree_editor_test_state("(1 + 2) + (3 + 4)")
-  let tree = match state.tree {
-    Some(tree) => tree
-    None => fail("expected tree")
-  }
-  let lazy_map = build_parent_map_from_tree(Some(tree))
-  let root_children = tree_editor_test_loaded_children(tree)
-  let left_id = root_children[0].id
-  let right_id = root_children[1].id
-  let right_children = tree_editor_test_loaded_children(root_children[1])
-  let right_leaf_id = right_children[1].id
-  inspect(lazy_map.get(left_id) == Some(tree.id), content="true")
-  inspect(lazy_map.get(right_leaf_id) == Some(right_id), content="true")
-  inspect(lazy_map.get(tree.id) is None, content="true")
-}
-
-///|
-test "build_preorder_from_tree matches eagerly-built indexes" {
-  let (_, _, state) = tree_editor_test_state("(1 + 2) + (3 + 4)")
-  let tree = match state.tree {
-    Some(tree) => tree
-    None => fail("expected tree")
-  }
-  let lazy_preorder = build_preorder_from_tree(Some(tree))
-  let root_children = tree_editor_test_loaded_children(tree)
-  let right_id = root_children[1].id
-  inspect(lazy_preorder.ids.length(), content="7")
-  inspect(lazy_preorder.ids[0] == tree.id, content="true")
-  inspect(
-    lazy_preorder.range_by_root.get(right_id) == Some((4, 6)),
-    content="true",
-  )
-}
-
-///|
 test "TreeEditorState::refresh preserves unchanged sibling subtree through public API" {
   let (old_root, _) = @lambda_proj.parse_to_proj_node(
     tree_editor_test_source, "(1 + 2) + (3 + 4)",
@@ -716,17 +670,10 @@ test "TreeEditorState::refresh preserves unchanged sibling subtree through publi
     refreshed_right,
   )
 
-  inspect(
-    interactive_node_stamp(refreshed_left) == interactive_node_stamp(old_left),
-    content="true",
-  )
-  // Stamp uses shallow kind_tag + label (not deep T equality).
-  // Right subtree's kind_tag and label are unchanged (both "Bop" / "+"),
-  // so stamps match — deep child changes are caught by recursive child walk.
-  inspect(
-    interactive_node_stamp(refreshed_right) == interactive_node_stamp(old_right),
-    content="true",
-  )
+  // Unchanged left subtree is structurally shared (reused by reference).
+  inspect(physical_equal(refreshed_left, old_left), content="true")
+  // Modified right subtree is rebuilt because a descendant leaf changed.
+  inspect(physical_equal(refreshed_right, old_right), content="false")
   inspect(refreshed_right_children[1].label, content="5")
 }
 

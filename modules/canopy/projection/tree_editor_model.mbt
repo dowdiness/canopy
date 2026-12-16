@@ -47,16 +47,31 @@ pub impl[T : Renderable] Show for InteractiveTreeNode[T] with fn output(
 }
 
 ///|
-/// Create an interactive tree node from a ProjNode
+/// Create an interactive tree node from a ProjNode with default (unselected,
+/// uncollapsed) UI state.
 pub fn[T : Renderable] InteractiveTreeNode::from_term_node(
   node : ProjNode[T],
   source_map : SourceMap,
 ) -> InteractiveTreeNode[T] {
-  InteractiveTreeNode::from_term_node_with_state(
-    node,
-    source_map,
-    @immut/hashset.empty(),
-  )
+  let node_id = node.id()
+  let text_range = match source_map.get(node_id) {
+    Some(range) => range
+    None => Range::new(node.start, node.end)
+  }
+  let children = node.children.map(child => {
+    InteractiveTreeNode::from_term_node(child, source_map)
+  })
+  {
+    id: node_id,
+    kind: node.kind,
+    label: Renderable::label(node.kind),
+    children: Loaded(children),
+    selected: false,
+    editing: false,
+    collapsed: false,
+    drop_target: false,
+    text_range,
+  }
 }
 
 ///|
@@ -69,130 +84,10 @@ priv struct TreeUIState {
 }
 
 ///|
-/// Shallow stamp for deciding whether a previously loaded subtree can be reused.
-/// Shallow stamp — uses kind_tag + label instead of full T equality
-/// to keep stamp comparison O(1) rather than O(subtree).
-#derive(Eq)
-priv struct InteractiveNodeStamp {
-  id : NodeId
-  kind_tag : String
-  label : String
-  child_ids : Array[NodeId]
-  elided_descendant_count : Int32?
-  selected : Bool
-  editing : Bool
-  collapsed : Bool
-  drop_target : Bool
-  text_range : Range
-}
-
-///|
 /// Result of a refresh build, including whether the previous node was reused.
 priv struct RefreshedInteractiveNode[T] {
   node : InteractiveTreeNode[T]
   reused_previous : Bool
-}
-
-///|
-/// Lazy preorder index, built on demand.
-priv struct LazyPreorder {
-  ids : Array[NodeId]
-  range_by_root : Map[NodeId, (Int32, Int32)]
-}
-
-///|
-/// Build the shallow reuse stamp for an interactive node.
-fn[T : Renderable] interactive_node_stamp(
-  node : InteractiveTreeNode[T],
-) -> InteractiveNodeStamp {
-  let child_ids : Array[NodeId] = []
-  let elided_descendant_count = match node.children {
-    Loaded(children) => {
-      for child in children {
-        child_ids.push(child.id)
-      }
-      None
-    }
-    Elided(descendant_count) => Some(descendant_count)
-  }
-  {
-    id: node.id,
-    kind_tag: Renderable::kind_tag(node.kind),
-    label: node.label,
-    child_ids,
-    elided_descendant_count,
-    selected: node.selected,
-    editing: node.editing,
-    collapsed: node.collapsed,
-    drop_target: node.drop_target,
-    text_range: node.text_range,
-  }
-}
-
-///|
-/// Create an interactive tree node from a ProjNode with UI state applied.
-/// This is a rendering helper only; index-backed editor operations should use
-/// `TreeEditorState::from_projection(...)`.
-fn[T : Renderable] InteractiveTreeNode::from_term_node_with_state(
-  node : ProjNode[T],
-  source_map : SourceMap,
-  collapsed_nodes : @immut/hashset.HashSet[NodeId],
-) -> InteractiveTreeNode[T] {
-  let ui_state : TreeUIState = {
-    collapsed_nodes,
-    selection: @immut/hashset.empty(),
-    editing_node: None,
-    drop_target: None,
-  }
-  from_term_node_impl(node, source_map, ui_state)
-}
-
-///|
-/// Create an interactive tree node with UI state applied.
-fn[T : Renderable] from_term_node_impl(
-  node : ProjNode[T],
-  source_map : SourceMap,
-  ui_state : TreeUIState,
-) -> InteractiveTreeNode[T] {
-  let node_id = node.id()
-  let text_range = match source_map.get(node_id) {
-    Some(range) => range
-    None => Range::new(node.start, node.end)
-  }
-  let collapsed = ui_state.collapsed_nodes.contains(node_id)
-  let selected = ui_state.selection.contains(node_id)
-  let editing = match ui_state.editing_node {
-    Some(id) => id == node_id
-    None => false
-  }
-  let drop_target = match ui_state.drop_target {
-    Some(id) => id == node_id
-    None => false
-  }
-  let children = if collapsed {
-    let mut descendant_count = 0
-    for child in node.children {
-      descendant_count += count_projection_descendants(child)
-    }
-    Elided(descendant_count)
-  } else {
-    let loaded : Array[InteractiveTreeNode[T]] = []
-    for child in node.children {
-      loaded.push(from_term_node_impl(child, source_map, ui_state))
-    }
-    Loaded(loaded)
-  }
-  {
-    id: node_id,
-    kind: node.kind,
-    label: Renderable::label(node.kind),
-    children,
-    selected,
-    editing,
-    collapsed,
-    drop_target,
-    text_range,
-  }
 }
 
 ///|
@@ -204,15 +99,9 @@ fn[T] count_projection_descendants(node : ProjNode[T]) -> Int32 {
 }
 
 ///|
-/// Check if a node is a leaf (editable inline).
-/// A leaf has no structural children per the TreeNode trait.
-pub fn[T : TreeNode] is_leaf_node(kind : T) -> Bool {
-  T::children(kind).is_empty()
-}
-
-///|
-/// Editor state for the interactive tree
-pub struct TreeEditorState[T] {
+/// Editor state for the interactive tree (abstract type: internal indexes and
+/// UI state invariants are managed exclusively through its public methods).
+struct TreeEditorState[T] {
   /// The interactive tree representation
   tree : InteractiveTreeNode[T]?
   /// Currently selected nodes
@@ -230,12 +119,20 @@ pub struct TreeEditorState[T] {
   /// Set of collapsed node IDs (UI state separate from model, immutable)
   collapsed_nodes : @immut/hashset.HashSet[NodeId]
   /// Currently materialized interactive nodes by ID
-  priv loaded_nodes : Map[NodeId, InteractiveTreeNode[T]]
+  loaded_nodes : Map[NodeId, InteractiveTreeNode[T]]
 }
 
 ///|
-/// Look up a materialized interactive node by ID. O(1) via the loaded-node index.
-pub fn[T] TreeEditorState::get_loaded_node(
+/// Return the root of the materialized interactive tree, if present.
+pub fn[T] TreeEditorState::tree(
+  self : TreeEditorState[T],
+) -> InteractiveTreeNode[T]? {
+  self.tree
+}
+
+///|
+/// Look up a materialized interactive node by ID in O(1).
+pub fn[T] TreeEditorState::get(
   self : TreeEditorState[T],
   node_id : NodeId,
 ) -> InteractiveTreeNode[T]? {
@@ -243,17 +140,12 @@ pub fn[T] TreeEditorState::get_loaded_node(
 }
 
 ///|
-/// Check if a node ID is valid in the current tree state.
-///
-/// Introduced for drop-target validation (commit 81eee74, 2026-03-22:
-/// "add TreeEditorState::has_node for drop target validation"). The
-/// drop-target wiring is still pending — see `project_drag_drop_followups`
-/// memory and the §10 Editor Drag-and-Drop Follow-ups TODOs.
-pub fn[T] TreeEditorState::has_node(
+/// Return whether `node_id` is currently marked collapsed.
+pub fn[T] TreeEditorState::is_collapsed(
   self : TreeEditorState[T],
   node_id : NodeId,
 ) -> Bool {
-  self.loaded_nodes.get(node_id) is Some(_)
+  self.collapsed_nodes.contains(node_id)
 }
 
 ///|
@@ -288,9 +180,7 @@ pub fn[T : TreeNode + Renderable] TreeEditorState::from_projection(
   let loaded_nodes : Map[NodeId, InteractiveTreeNode[T]] = Map([])
   let tree = match proj {
     Some(ast) =>
-      Some(
-        refresh_node_minimal(ast, source_map, ui_state, Map([]), loaded_nodes).node,
-      )
+      Some(refresh_node(ast, source_map, ui_state, Map([]), loaded_nodes).node)
     None => None
   }
   {

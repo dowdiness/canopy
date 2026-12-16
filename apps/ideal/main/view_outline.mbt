@@ -45,7 +45,7 @@ fn outline_active_node_key(model : Model) -> String? {
     Some(s) => s
     None => return None
   }
-  let root = match model.outline_state.tree {
+  let root = match model.outline_state.tree() {
     Some(r) => r
     None => return None
   }
@@ -338,7 +338,7 @@ fn view_outline_tree(dispatch : Emit[Msg], model : Model) -> Html raise {
       Some(Activate) =>
         match get_selected_node_id(model) {
           Some(nid) => {
-            let op = if model.outline_state.collapsed_nodes.contains(nid) {
+            let op = if model.outline_state.is_collapsed(nid) {
               @lambda_edits.Expand(node_id=nid)
             } else {
               @lambda_edits.Collapse(node_id=nid)
@@ -375,7 +375,7 @@ fn view_outline_tree(dispatch : Emit[Msg], model : Model) -> Html raise {
   }
   // Build eval annotations map: NodeId → Array[EvalResult]
   let eval_annotations = build_outline_eval_annotations(model)
-  match model.outline_state.tree {
+  match model.outline_state.tree() {
     Some(root) =>
       div(
         class="tree-rows",
