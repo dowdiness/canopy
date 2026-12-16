@@ -4,23 +4,20 @@
 ///|
 /// Language-specific callbacks injected into the generic SyncEditor view pipeline.
 /// Closures capture language-specific state (e.g. eval memos) internally.
-pub struct LanguageCapabilities[T] {
-  priv get_annotations : (() -> Map[
-    @core.NodeId,
-    Array[@protocol.ViewAnnotation],
-  ])?
-  priv get_decorations : (() -> Array[@protocol.Decoration])?
-  priv get_diagnostics : (() -> (String, @loom_core.DiagnosticSet)?)?
-  priv to_view_node : ((
+struct LanguageCapabilities[T] {
+  get_annotations : (() -> Map[@core.NodeId, Array[@protocol.ViewAnnotation]])?
+  get_decorations : (() -> Array[@protocol.Decoration])?
+  get_diagnostics : (() -> (String, @loom_core.DiagnosticSet)?)?
+  to_view_node : ((
     @core.ProjNode[T],
     @core.SourceMap,
     Map[@core.NodeId, Array[@protocol.ViewAnnotation]],
     String?,
   ) -> @protocol.ViewNode)?
-  priv pretty_post_process : ((@pretty.Layout[@pretty.SyntaxCategory]) -> @pretty.Layout[
+  pretty_post_process : ((@pretty.Layout[@pretty.SyntaxCategory]) -> @pretty.Layout[
     @pretty.SyntaxCategory,
   ])?
-  priv phantom : T?
+  phantom : T?
 }
 
 ///|

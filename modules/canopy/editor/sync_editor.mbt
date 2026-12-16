@@ -181,10 +181,10 @@ priv struct ProjectionFreeEditor {
 }
 
 ///|
-pub struct SyncEditor[T] {
-  priv authority : AuthorityCore
-  priv projection : ProjectionState[T]
-  priv interaction : InteractionState
+struct SyncEditor[T] {
+  authority : AuthorityCore
+  projection : ProjectionState[T]
+  interaction : InteractionState
 }
 
 ///|
@@ -1299,14 +1299,7 @@ pub fn[T : @pretty.Pretty] compute_pretty_patches(
   state : ViewUpdateState,
   editor : SyncEditor[T],
 ) -> Array[@protocol.ViewPatch] raise Failure {
-  let patches : Array[@protocol.ViewPatch] = []
-  let current = editor.get_pretty_view()
-  match state.previous {
-    None => patches.push(@protocol.ViewPatch::FullTree(root=Some(current)))
-    Some(prev) => diff_view_nodes(prev, current, patches)
-  }
-  state.previous = Some(current)
-  patches
+  state.compute_patches(Some(editor.get_pretty_view()))
 }
 
 // ── History / construction identity ──────────────────────────────────────

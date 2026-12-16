@@ -34,12 +34,12 @@ fn PublishedDiagnostic::PublishedDiagnostic(
 
 ///|
 #derive(Debug)
-pub struct ViewUpdateState {
+struct ViewUpdateState {
   mut previous : @protocol.ViewNode?
   mut previous_decorations : Array[@protocol.Decoration]?
   mut had_errors : Bool
-  priv mut next_diagnostic_snapshot_id : Int32
-  priv mut diagnostic_snapshot : (
+  mut next_diagnostic_snapshot_id : Int32
+  mut diagnostic_snapshot : (
     Int32,
     @loom_core.SourceId,
     @text.Version,
@@ -59,19 +59,48 @@ pub fn ViewUpdateState::ViewUpdateState() -> ViewUpdateState {
 }
 
 ///|
-pub fn ViewUpdateState::set_previous(
+fn ViewUpdateState::diff_tree_into(
   self : ViewUpdateState,
-  value : @protocol.ViewNode?,
+  current : @protocol.ViewNode?,
+  patches : Array[@protocol.ViewPatch],
 ) -> Unit {
-  self.previous = value
+  match (self.previous, current) {
+    (None, None) => patches.push(@protocol.ViewPatch::FullTree(root=None))
+    (None, Some(curr)) =>
+      patches.push(@protocol.ViewPatch::FullTree(root=Some(curr)))
+    (Some(_), None) => patches.push(@protocol.ViewPatch::FullTree(root=None))
+    (Some(prev), Some(curr)) => diff_view_nodes(prev, curr, patches)
+  }
 }
 
 ///|
-pub fn ViewUpdateState::set_had_errors(
+fn ViewUpdateState::emit_diagnostics_into(
   self : ViewUpdateState,
-  value : Bool,
+  diagnostics : Array[@protocol.Diagnostic],
+  patches : Array[@protocol.ViewPatch],
 ) -> Unit {
-  self.had_errors = value
+  if !diagnostics.is_empty() {
+    patches.push(@protocol.ViewPatch::SetDiagnostics(diagnostics~))
+    self.had_errors = true
+  } else if self.had_errors {
+    patches.push(@protocol.ViewPatch::SetDiagnostics(diagnostics=[]))
+    self.had_errors = false
+  }
+}
+
+///|
+/// Diff `current` against the previously published view tree, update internal
+/// snapshot state, and emit `SetDiagnostics` when diagnostics appear or clear.
+pub fn ViewUpdateState::compute_patches(
+  self : ViewUpdateState,
+  current : @protocol.ViewNode?,
+  diagnostics~ : Array[@protocol.Diagnostic] = [],
+) -> Array[@protocol.ViewPatch] {
+  let patches : Array[@protocol.ViewPatch] = []
+  self.diff_tree_into(current, patches)
+  self.emit_diagnostics_into(diagnostics, patches)
+  self.previous = current
+  patches
 }
 
 ///|
@@ -396,13 +425,7 @@ pub fn[T : @loom_core.Renderable] compute_view_patches(
     Some(get_decos) => get_decos()
     None => []
   }
-  match (state.previous, current) {
-    (None, None) => patches.push(@protocol.ViewPatch::FullTree(root=None))
-    (None, Some(curr)) =>
-      patches.push(@protocol.ViewPatch::FullTree(root=Some(curr)))
-    (Some(_), None) => patches.push(@protocol.ViewPatch::FullTree(root=None))
-    (Some(prev), Some(curr)) => diff_view_nodes(prev, curr, patches)
-  }
+  state.diff_tree_into(current, patches)
   match state.previous_decorations {
     Some(prev) if prev == current_decorations => ()
     _ =>
@@ -426,13 +449,7 @@ pub fn[T : @loom_core.Renderable] compute_view_patches(
     semantic_snapshot,
   )
   let diagnostics = state.publish_diagnostics(editor, current_diagnostics)
-  if !diagnostics.is_empty() {
-    patches.push(@protocol.ViewPatch::SetDiagnostics(diagnostics~))
-    state.had_errors = true
-  } else if state.had_errors {
-    patches.push(@protocol.ViewPatch::SetDiagnostics(diagnostics=[]))
-    state.had_errors = false
-  }
+  state.emit_diagnostics_into(diagnostics, patches)
   state.previous = current
   patches
 }

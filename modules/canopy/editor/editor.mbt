@@ -5,7 +5,7 @@
 ///|
 /// Wraps a TextState and maintains cursor position
 #derive(Debug)
-pub struct Editor {
+struct Editor {
   doc : @text.TextState
   // Cursor positions use TextState's item-space coordinates: one Unicode
   // codepoint per position, rather than JavaScript UTF-16 code units.

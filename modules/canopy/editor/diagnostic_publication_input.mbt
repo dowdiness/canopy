@@ -2,9 +2,9 @@
 /// A covered source's stable parser identity paired with its CRDT causal
 /// document version. No source text or parser value crosses this boundary.
 #derive(Eq, @debug.Debug)
-pub struct DiagnosticPublicationSourceRevision {
-  priv source : @loom_core.SourceId
-  priv version : @text.Version
+struct DiagnosticPublicationSourceRevision {
+  source : @loom_core.SourceId
+  version : @text.Version
 }
 
 ///|
@@ -44,12 +44,12 @@ pub impl Show for DiagnosticPublicationInputError with fn output(self, logger) {
 
 ///|
 #derive(Eq, @debug.Debug)
-pub struct DiagnosticPublicationInputSnapshot {
-  priv producer : DiagnosticProducerId
-  priv generation : DiagnosticProducerGeneration
-  priv sources : Array[DiagnosticPublicationSourceRevision]
-  priv dependencies : Array[DiagnosticDependencyRevision]
-  priv configuration : DiagnosticConfigurationId
+struct DiagnosticPublicationInputSnapshot {
+  producer : DiagnosticProducerId
+  generation : DiagnosticProducerGeneration
+  sources : Array[DiagnosticPublicationSourceRevision]
+  dependencies : Array[DiagnosticDependencyRevision]
+  configuration : DiagnosticConfigurationId
 }
 
 ///|

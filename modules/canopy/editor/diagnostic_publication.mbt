@@ -2,8 +2,8 @@
 /// Host-only identity for a diagnostic producer. It is intentionally distinct
 /// from both source and display-channel identity.
 #derive(Eq, Hash, @debug.Debug)
-pub struct DiagnosticProducerId {
-  priv value : String
+struct DiagnosticProducerId {
+  value : String
 }
 
 ///|
@@ -30,8 +30,8 @@ fn DiagnosticSourceId::new(value : String) -> DiagnosticSourceId {
 
 ///|
 #derive(Eq, Hash, @debug.Debug)
-pub struct DiagnosticDependencyId {
-  priv value : String
+struct DiagnosticDependencyId {
+  value : String
 }
 
 ///|
@@ -50,8 +50,8 @@ pub fn DiagnosticDependencyId::to_string(
 
 ///|
 #derive(Eq, @debug.Debug)
-pub struct DiagnosticConfigurationId {
-  priv value : String
+struct DiagnosticConfigurationId {
+  value : String
 }
 
 ///|
@@ -70,8 +70,8 @@ pub fn DiagnosticConfigurationId::to_string(
 
 ///|
 #derive(Eq, @debug.Debug)
-pub struct DiagnosticProducerGeneration {
-  priv value : Int32
+struct DiagnosticProducerGeneration {
+  value : Int32
 }
 
 ///|
@@ -136,9 +136,9 @@ fn DiagnosticSourceRevision::new(
 
 ///|
 #derive(Eq, @debug.Debug)
-pub struct DiagnosticDependencyRevision {
-  priv dependency : DiagnosticDependencyId
-  priv identity : String
+struct DiagnosticDependencyRevision {
+  dependency : DiagnosticDependencyId
+  identity : String
 }
 
 ///|
