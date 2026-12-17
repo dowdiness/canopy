@@ -110,9 +110,3 @@ pub async fn Request::read_text(self : Request, max_bytes~ : Int32) -> String {
     Err(error) => raise error
   }
 }
-
-///|
-pub extend BodyError with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend BodyError with Eq::{equal, not_equal}

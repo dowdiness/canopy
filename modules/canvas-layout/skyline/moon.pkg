@@ -2,7 +2,6 @@ import {
   "dowdiness/skyline" @pack,
   "dowdiness/canopy-canvas-graph/graph_model",
   "dowdiness/canvas-spatial" @spatial,
-  "moonbitlang/core/debug",
   "moonbitlang/core/int",
 }
 

@@ -15,9 +15,6 @@ pub(all) suberror BodyError {
   InvalidBody
   InvalidLimit
 }
-pub fn BodyError::equal(Self, Self) -> Bool
-pub fn BodyError::not_equal(Self, Self) -> Bool
-pub fn BodyError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 #external

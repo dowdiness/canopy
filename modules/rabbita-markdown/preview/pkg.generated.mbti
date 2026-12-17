@@ -23,8 +23,6 @@ pub struct Input {
   // private fields
 }
 pub fn Input::Input(Int32, String) -> Self
-pub fn Input::equal(Self, Self) -> Bool
-pub fn Input::not_equal(Self, Self) -> Bool
 
 pub struct PreviewEngine {
   // private fields
@@ -49,8 +47,6 @@ pub fn PreviewGeometry::top_of(Self, Int32) -> Double
 pub struct State {
   // private fields
 }
-pub fn State::equal(Self, Self) -> Bool
-pub fn State::not_equal(Self, Self) -> Bool
 pub fn State::shows_blocks(Self) -> Bool
 pub fn State::view(Self, id? : String) -> @html.Html
 

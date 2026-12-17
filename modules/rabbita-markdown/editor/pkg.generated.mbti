@@ -27,8 +27,6 @@ pub struct EditorEvent {
 pub struct EditorState {
   // private fields
 }
-pub fn EditorState::equal(Self, Self) -> Bool
-pub fn EditorState::not_equal(Self, Self) -> Bool
 pub fn EditorState::preview_shows_blocks(Self) -> Bool
 
 pub struct InputEdit {
@@ -56,8 +54,6 @@ pub(all) enum Mode {
   Preview
   Split
 }
-pub fn Mode::equal(Self, Self) -> Bool
-pub fn Mode::not_equal(Self, Self) -> Bool
 
 // Type aliases
 

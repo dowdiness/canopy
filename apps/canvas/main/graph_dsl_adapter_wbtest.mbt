@@ -360,7 +360,7 @@ test "source-backed handle lowers GraphOperation through graph-dsl source" {
   )
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(handle, connect.to_json().stringify()),
+      apply_source_graph_operation(handle, Json(connect).stringify()),
     ),
     content="true",
   )
@@ -384,7 +384,7 @@ test "source-backed handle lowers GraphOperation through graph-dsl source" {
   let insert = GraphOperation(AddNode(added))
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(handle, insert.to_json().stringify()),
+      apply_source_graph_operation(handle, Json(insert).stringify()),
     ),
     content="true",
   )
@@ -413,7 +413,7 @@ test "source-backed RenameNode updates binding and references" {
   let rename = GraphOperation(RenameNode(osc_token, "lfo"))
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(handle, rename.to_json().stringify()),
+      apply_source_graph_operation(handle, Json(rename).stringify()),
     ),
     content="true",
   )
@@ -453,7 +453,7 @@ test "source-backed RenameNode preserves layout keyed by binding" {
   let rename = GraphOperation(RenameNode(handle_token(handle, "osc"), "lfo"))
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(handle, rename.to_json().stringify()),
+      apply_source_graph_operation(handle, Json(rename).stringify()),
     ),
     content="true",
   )
@@ -486,7 +486,7 @@ test "source-backed RenameNode carries selection to the new token" {
   let rename = GraphOperation(RenameNode(handle_token(handle, "osc"), "lfo"))
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(handle, rename.to_json().stringify()),
+      apply_source_graph_operation(handle, Json(rename).stringify()),
     ),
     content="true",
   )
@@ -508,7 +508,7 @@ test "source-backed SetNodeParam edits a numeric parameter token" {
   let set_param = GraphOperation(SetNodeParam(osc_token, "freq", "880"))
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(handle, set_param.to_json().stringify()),
+      apply_source_graph_operation(handle, Json(set_param).stringify()),
     ),
     content="true",
   )
@@ -539,10 +539,7 @@ test "source-backed SetNodeParam rejects non-numeric source text" {
   let set_param = GraphOperation(
     SetNodeParam(handle_token(handle, "osc"), "freq", "880Hz"),
   )
-  let result = apply_source_graph_operation(
-    handle,
-    set_param.to_json().stringify(),
-  )
+  let result = apply_source_graph_operation(handle, Json(set_param).stringify())
   inspect(operation_result_applied(result), content="false")
   inspect(get_source_graph_source(handle), content=source)
   inspect(get_source_graph_action_log(handle), content="[]")
@@ -557,7 +554,7 @@ test "source-backed DeleteNodes removes a safe binding line" {
   let delete = GraphOperation(DeleteNodes([meter_token]))
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(handle, delete.to_json().stringify()),
+      apply_source_graph_operation(handle, Json(delete).stringify()),
     ),
     content="true",
   )
@@ -582,10 +579,7 @@ test "source-backed DeleteNodes rejects survivor references" {
   let source = "osc = sine(freq: 440Hz)\nmeter = scope(input: osc)"
   let handle = create_source_graph(source)
   let delete = GraphOperation(DeleteNodes([handle_token(handle, "osc")]))
-  let result = apply_source_graph_operation(
-    handle,
-    delete.to_json().stringify(),
-  )
+  let result = apply_source_graph_operation(handle, Json(delete).stringify())
   inspect(operation_result_applied(result), content="false")
   match operation_result_message(result) {
     Some(message) =>
@@ -606,7 +600,7 @@ test "source-backed DeleteNodes allows deleting a referenced subgraph together" 
   )
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(handle, delete.to_json().stringify()),
+      apply_source_graph_operation(handle, Json(delete).stringify()),
     ),
     content="true",
   )
@@ -628,7 +622,7 @@ test "source-backed DeleteNodes clears transient selection after rewrite" {
   let delete = GraphOperation(DeleteNodes([handle_token(handle, "meter")]))
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(handle, delete.to_json().stringify()),
+      apply_source_graph_operation(handle, Json(delete).stringify()),
     ),
     content="true",
   )
@@ -654,7 +648,7 @@ test "source-backed DeleteNodes preserves selected survivor by stable token" {
   let delete = GraphOperation(DeleteNodes([handle_token(handle, "meter")]))
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(handle, delete.to_json().stringify()),
+      apply_source_graph_operation(handle, Json(delete).stringify()),
     ),
     content="true",
   )
@@ -853,7 +847,7 @@ test "source-backed DisconnectPorts removes only the target input reference" {
   )
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(handle, disconnect.to_json().stringify()),
+      apply_source_graph_operation(handle, Json(disconnect).stringify()),
     ),
     content="true",
   )
@@ -892,7 +886,7 @@ test "source-backed DisconnectPorts removes a trailing input reference" {
   )
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(handle, disconnect.to_json().stringify()),
+      apply_source_graph_operation(handle, Json(disconnect).stringify()),
     ),
     content="true",
   )
@@ -917,7 +911,7 @@ test "source-backed DisconnectPorts consumes a valid trailing comma" {
   )
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(handle, disconnect.to_json().stringify()),
+      apply_source_graph_operation(handle, Json(disconnect).stringify()),
     ),
     content="true",
   )
@@ -1007,10 +1001,7 @@ test "source-backed handle rejects local graph operations without mutating sourc
   let local_operation = GraphOperation(SetViewport(viewport))
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(
-        handle,
-        local_operation.to_json().stringify(),
-      ),
+      apply_source_graph_operation(handle, Json(local_operation).stringify()),
     ),
     content="false",
   )
@@ -1054,7 +1045,7 @@ test "source-backed handle rejects graph operations while source is invalid" {
   let connect = GraphOperation(ConnectPorts(osc, "out", meter, "input"))
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(handle, connect.to_json().stringify()),
+      apply_source_graph_operation(handle, Json(connect).stringify()),
     ),
     content="false",
   )
@@ -1171,7 +1162,7 @@ test "source-backed edge disconnection preserves ephemeral node selection" {
   let connect = GraphOperation(ConnectPorts(osc, "out", meter, "input"))
   inspect(
     operation_result_applied(
-      apply_source_graph_operation(handle, connect.to_json().stringify()),
+      apply_source_graph_operation(handle, Json(connect).stringify()),
     ),
     content="true",
   )
@@ -1210,9 +1201,7 @@ test "source-backed disconnect_edge uses its captured edge target" {
     operation_result_applied(
       apply_source_graph_operation(
         handle,
-        GraphOperation(ConnectPorts(osc, "out", meter, "input"))
-        .to_json()
-        .stringify(),
+        Json(GraphOperation(ConnectPorts(osc, "out", meter, "input"))).stringify(),
       ),
     ),
     content="true",

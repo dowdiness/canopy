@@ -36,6 +36,3 @@ fn first_focus(item_count : Int32) -> Int32? {
 fn Model::valid_index(self : Model, index : Int32) -> Bool {
   index >= 0 && index < self.item_count
 }
-
-///|
-pub extend Model with Eq::{equal, not_equal}

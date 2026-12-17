@@ -21,7 +21,6 @@ pub(all) struct PatternMatchFact {
 }
 pub fn PatternMatchFact::PatternMatchFact(snapshot~ : SourceSnapshot, from~ : Int32, to~ : Int32, pattern_id~ : String, captures~ : Map[String, (Int32, Int32)]) -> Self
 pub fn PatternMatchFact::is_current(Self, SourceSnapshot) -> Bool
-pub fn PatternMatchFact::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, Hash, @debug.Debug)
 pub(all) struct SourceSnapshot {
@@ -31,12 +30,7 @@ pub(all) struct SourceSnapshot {
   utf16_len : Int32
 }
 pub fn SourceSnapshot::SourceSnapshot(doc_id~ : String, version~ : Int32, source~ : String) -> Self
-pub fn SourceSnapshot::equal(Self, Self) -> Bool
-pub fn SourceSnapshot::hash(Self) -> Int32
-pub fn SourceSnapshot::hash_combine(Self, Hasher) -> Unit
 pub fn SourceSnapshot::matches(Self, Self) -> Bool
-pub fn SourceSnapshot::not_equal(Self, Self) -> Bool
-pub fn SourceSnapshot::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 
