@@ -109,9 +109,7 @@ test "README custom provider and ranker" {
       }
     },
   }
-  let store = @cognition.CognitionStore::new_with_provider_and_ranker(
-    provider, ranker,
-  )
+  let store = @cognition.CognitionStore::new(provider~, ranker~)
   let _ = store.set_input(FileText("src/beta.mbt"), Text("beta"))
   let _ = store.set_input(FileText("src/gamma.mbt"), Text("gamma"))
 

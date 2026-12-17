@@ -21,14 +21,14 @@ fn provider_boundary_context_item(
 
 ///|
 fn provider_boundary_options_for_test() -> @cognition.ProviderOptionProvenance {
-  @cognition.ProviderOptionProvenance::new(
-    task_kind="summarize",
-    provider_id="mock-provider",
-    model_id="mock-model",
-    option_identity=@cognition.RedactedOptionIdentity::new(
+  @cognition.ProviderOptionProvenance::{
+    task_kind: "summarize",
+    provider_id: "mock-provider",
+    model_id: "mock-model",
+    option_identity: @cognition.RedactedOptionIdentity::new(
       "temperature=<redacted>;max=128",
     ),
-  )
+  }
 }
 
 ///|
@@ -41,10 +41,10 @@ test "provider request descriptor carries pure provenance" {
     provider_boundary_context_item("src/a.mbt", revision, "alpha summary"),
   ]
   let source_revisions : Array[@cognition.ProviderSourceSnapshot] = [
-    @cognition.ProviderSourceSnapshot::new(
-      key=FileSummary("src/a.mbt"),
-      revision~,
-    ),
+    @cognition.ProviderSourceSnapshot::{
+      key: FileSummary("src/a.mbt"),
+      revision,
+    },
   ]
   let dependencies : Array[@cognition.CognitionKey] = [
     RepoSummary,
@@ -62,12 +62,10 @@ test "provider request descriptor carries pure provenance" {
   )
 
   context.push(provider_boundary_context_item("src/b.mbt", revision, "beta"))
-  source_revisions.push(
-    @cognition.ProviderSourceSnapshot::new(
-      key=FileSummary("src/b.mbt"),
-      revision~,
-    ),
-  )
+  source_revisions.push(@cognition.ProviderSourceSnapshot::{
+    key: FileSummary("src/b.mbt"),
+    revision,
+  })
   dependencies.push(FileSummary("src/b.mbt"))
 
   inspect(request.id() == request_id, content="true")
@@ -101,10 +99,10 @@ test "provider result descriptor copies result payloads and derives status" {
     provider_boundary_context_item("src/a.mbt", revision, "alpha summary"),
   ]
   let source_revisions : Array[@cognition.ProviderSourceSnapshot] = [
-    @cognition.ProviderSourceSnapshot::new(
-      key=FileSummary("src/a.mbt"),
-      revision~,
-    ),
+    @cognition.ProviderSourceSnapshot::{
+      key: FileSummary("src/a.mbt"),
+      revision,
+    },
   ]
 
   let result = @cognition.ProviderResultDescriptor::new(
@@ -119,12 +117,10 @@ test "provider result descriptor copies result payloads and derives status" {
   payload_items.push(
     provider_boundary_context_item("src/b.mbt", revision, "beta"),
   )
-  source_revisions.push(
-    @cognition.ProviderSourceSnapshot::new(
-      key=FileSummary("src/b.mbt"),
-      revision~,
-    ),
-  )
+  source_revisions.push(@cognition.ProviderSourceSnapshot::{
+    key: FileSummary("src/b.mbt"),
+    revision,
+  })
 
   inspect(result.request_id() == request_id, content="true")
   inspect(result.target() == PackedContext("explain alpha", 1), content="true")

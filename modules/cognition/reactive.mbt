@@ -1,6 +1,6 @@
 ///|
 /// Small incr-backed core for store-wide revision and dependency snapshots.
-struct CognitionReactive {
+priv struct CognitionReactive {
   revision : @incr.Input[Revision]
   dependency_tick : @incr.Input[Int32]
   dependency_edges_watch : @incr.Watch[Array[Dependency]]

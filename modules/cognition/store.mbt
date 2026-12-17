@@ -5,7 +5,7 @@ priv struct ContextPackSelection {
 
 ///|
 /// Mutable store for cognition values, revisions, dependencies, and dirtiness.
-pub(all) struct CognitionStore {
+pub struct CognitionStore {
   priv values : Map[CognitionKey, CognitionValue]
   priv workspace_files : Map[String, Bool]
   priv revisions : Map[CognitionKey, Revision]
@@ -22,26 +22,10 @@ pub(all) struct CognitionStore {
 }
 
 ///|
-pub fn CognitionStore::new() -> CognitionStore {
-  CognitionStore::new_with_provider(CognitionProvider::mock())
-}
-
-///|
-/// Create a cognition store with a deterministic summary provider.
-pub fn CognitionStore::new_with_provider(
-  provider : CognitionProvider,
-) -> CognitionStore {
-  CognitionStore::new_with_provider_and_ranker(
-    provider,
-    ContextRanker::path_match(),
-  )
-}
-
-///|
-/// Create a cognition store with deterministic summary and ranking policies.
-pub fn CognitionStore::new_with_provider_and_ranker(
-  provider : CognitionProvider,
-  ranker : ContextRanker,
+/// Create a cognition store with optional deterministic summary and ranking policies.
+pub fn CognitionStore::new(
+  provider~ : CognitionProvider = CognitionProvider::mock(),
+  ranker~ : ContextRanker = ContextRanker::path_match(),
 ) -> CognitionStore {
   let dependencies : Map[CognitionKey, Array[CognitionKey]] = Default::default()
   {
@@ -59,6 +43,11 @@ pub fn CognitionStore::new_with_provider_and_ranker(
     ranker,
     reactive: CognitionReactive::CognitionReactive(dependencies),
   }
+}
+
+///|
+pub impl Default for CognitionStore with fn default() {
+  CognitionStore::new()
 }
 
 ///|

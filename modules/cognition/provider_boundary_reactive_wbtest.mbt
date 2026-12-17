@@ -1,13 +1,13 @@
 ///|
 fn provider_reactive_options_for_test() -> ProviderOptionProvenance {
-  ProviderOptionProvenance::new(
-    task_kind="summarize",
-    provider_id="mock-provider",
-    model_id="mock-model",
-    option_identity=RedactedOptionIdentity::new(
+  ProviderOptionProvenance::{
+    task_kind: "summarize",
+    provider_id: "mock-provider",
+    model_id: "mock-model",
+    option_identity: RedactedOptionIdentity::new(
       "temperature=<redacted>;max=128",
     ),
-  )
+  }
 }
 
 ///|

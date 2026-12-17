@@ -51,6 +51,7 @@ pub(all) struct ContextRanker {
 
 ///|
 /// Options for deterministic context packing.
+#valtype
 #derive(Debug, Eq)
 pub(all) struct ContextPackOptions {
   max_items : Int32
@@ -60,6 +61,7 @@ pub(all) struct ContextPackOptions {
 
 ///|
 /// Deterministic telemetry for one context packing operation.
+#valtype
 #derive(Debug, Eq)
 pub(all) struct ContextPackStats {
   selected_items : Int32

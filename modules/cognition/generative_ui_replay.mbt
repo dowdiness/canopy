@@ -9,9 +9,9 @@ pub struct GenerativeUiReplaySource {
 
 ///|
 pub fn GenerativeUiReplaySource::GenerativeUiReplaySource(
-  events~ : Array[GenerativeUiInput],
+  events~ : ArrayView[GenerativeUiInput],
 ) -> GenerativeUiReplaySource {
-  { events: events.copy(), cursor: 0, }
+  { events: events.to_owned(), cursor: 0, }
 }
 
 ///|

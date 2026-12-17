@@ -4,7 +4,7 @@ test "custom provider controls file and repo summaries" {
     file_summary: fn(path, text) { "custom file \{path}: \{text.length()}" },
     repo_summary: fn(items) { "custom repo: " + items.join(" | ") },
   }
-  let store = @cognition.CognitionStore::new_with_provider(provider)
+  let store = @cognition.CognitionStore::new(provider~)
   let _ = store.set_input(FileText("a.mbt"), Text("one"))
 
   let _ = store.compute(FileSummary("a.mbt"))
@@ -35,7 +35,7 @@ test "provider is called only for recomputed artifacts" {
       "repo: " + items.join(",")
     },
   }
-  let store = @cognition.CognitionStore::new_with_provider(provider)
+  let store = @cognition.CognitionStore::new(provider~)
   let _ = store.set_input(FileText("a.mbt"), Text("one"))
   let _ = store.set_input(FileText("b.mbt"), Text("two"))
   let _ = store.compute(FileSummary("a.mbt"))
@@ -63,7 +63,7 @@ test "mutating captured provider input does not contaminate recomputation" {
       "repo: " + items.join(",")
     },
   }
-  let store = @cognition.CognitionStore::new_with_provider(provider)
+  let store = @cognition.CognitionStore::new(provider~)
   let _ = store.set_input(FileText("a.mbt"), Text("one"))
   let _ = store.compute(RepoSummary)
 

@@ -236,8 +236,6 @@ fn async_transition_json(
       }).stringify()
     @cognition.GenerativeUiTransition::Finalized =>
       Json::object({ "kind": Json::string("finalized") }).stringify()
-    @cognition.GenerativeUiTransition::ValidationStarted =>
-      Json::object({ "kind": Json::string("validation_started") }).stringify()
     @cognition.GenerativeUiTransition::DryRunStarted =>
       Json::object({ "kind": Json::string("dry_run_started") }).stringify()
     @cognition.GenerativeUiTransition::ApplyStarted =>
@@ -307,8 +305,6 @@ fn async_rejection_code(reason : @cognition.GenerativeUiRejection) -> String {
       "conflicting_duplicate"
     @cognition.GenerativeUiRejection::InputLimitExceeded(..) =>
       "input_limit_exceeded"
-    @cognition.GenerativeUiRejection::UnexpectedFinalPayload =>
-      "unexpected_final_payload"
     @cognition.GenerativeUiRejection::BaseRevisionMismatch(..) =>
       "base_revision_mismatch"
     @cognition.GenerativeUiRejection::InvalidCandidate(..) =>

@@ -29,6 +29,7 @@ pub const GENERATIVE_UI_MAX_STRING_LENGTH : Int32 = 8192
 
 ///|
 /// Untrusted string attribute attached to a raw component.
+#valtype
 #derive(Debug, Eq)
 pub struct GenerativeUiRawAttribute {
   priv name : String
@@ -141,10 +142,14 @@ pub struct GenerativeUiBindingCapabilities {
 ///|
 pub fn GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
   name~ : String,
-  fields~ : Array[String],
-  selection_keys~ : Array[String],
+  fields~ : ArrayView[String],
+  selection_keys~ : ArrayView[String],
 ) -> GenerativeUiBindingCapabilities {
-  { name, fields: fields.copy(), selection_keys: selection_keys.copy(), }
+  {
+    name,
+    fields: fields.to_owned(),
+    selection_keys: selection_keys.to_owned(),
+  }
 }
 
 ///|
@@ -175,14 +180,14 @@ pub struct GenerativeUiHostCapabilities {
 
 ///|
 pub fn GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
-  bindings~ : Array[GenerativeUiBindingCapabilities],
-  filter_operators~ : Array[GenerativeUiFilterOperator],
-  aggregations~ : Array[GenerativeUiAggregation],
+  bindings~ : ArrayView[GenerativeUiBindingCapabilities],
+  filter_operators~ : ArrayView[GenerativeUiFilterOperator],
+  aggregations~ : ArrayView[GenerativeUiAggregation],
 ) -> GenerativeUiHostCapabilities {
   {
-    bindings: bindings.copy(),
-    filter_operators: filter_operators.copy(),
-    aggregations: aggregations.copy(),
+    bindings: bindings.to_owned(),
+    filter_operators: filter_operators.to_owned(),
+    aggregations: aggregations.to_owned(),
   }
 }
 
@@ -213,8 +218,7 @@ pub(all) enum GenerativeUiCandidateNode {
 }
 
 ///|
-#derive(Eq)
-enum GenerativeUiCandidateContext {
+priv enum GenerativeUiCandidateContext {
   Container
   Table
 }
