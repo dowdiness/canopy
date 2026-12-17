@@ -1,5 +1,4 @@
 'use client';
-import { adaptMoonBitModule } from '@canopy/editor-adapter/moonbit-result';
 import './styles.css';
 import {
   ORDER_ROWS,
@@ -59,9 +58,12 @@ const surface = root.querySelector('.genui-surface')
 const snapshot = readSnapshot(restoredSnapshot)
 const listenerController = new window.AbortController()
 const liveRequestControllers = new Set()
-const testSessionHandles = new Set()
-const asyncDriverHandles = new Set()
-const asyncProviderHandles = new Set()
+const testSessions = new Map()
+const asyncDrivers = new Map()
+const asyncProviders = new Map()
+let nextTestSessionId = 1
+let nextAsyncDriverId = 1
+let nextAsyncProviderId = 1
 let disposed = false
 let ready = false
 let pendingFocusToken = null
@@ -113,7 +115,7 @@ let streamRunId = 0
 let previousNodeIds = new Set()
 let jsxModule = null
 let jsxModulePromise = null
-let jsxSessionHandle = null
+let jsxSession = null
 let jsxSessionRevision = null
 let committedJsxSource = null
 let committedJsxRevision = null
@@ -282,7 +284,7 @@ const restoredCaseIds = new Set([
 let selectedFeasibilityCaseId = restoredCaseIds.has(snapshot?.recordedCaseId)
   ? snapshot.recordedCaseId
   : 'orders-pending-attention'
-let feasibilitySessionHandle = null
+let feasibilitySession = null
 let feasibilitySessionRevision = null
 let feasibilityBusy = false
 let feasibilityLastSuccessfulResult = null
@@ -305,10 +307,10 @@ function setFeasibilityCase(caseId, clearCommitted = true) {
 }
 
 function resetFeasibilitySession() {
-  if (jsxModule && feasibilitySessionHandle !== null) {
-    jsxModule.jsx_session_dispose(feasibilitySessionHandle)
+  if (jsxModule && feasibilitySession !== null) {
+    jsxModule.disposeSession(feasibilitySession)
   }
-  feasibilitySessionHandle = null
+  feasibilitySession = null
   feasibilitySessionRevision = null
   feasibilityLastSuccessfulResult = null
   feasibilityPreview.innerHTML =
@@ -337,18 +339,18 @@ async function ensureJsxModule() {
     throw error
   }
   if (disposed) throw new Error('GenUI session was disposed before the JSX runtime loaded.')
-  jsxModule = adaptMoonBitModule(loaded)
+  jsxModule = loaded
 }
 
 async function ensureFeasibilitySession() {
   await ensureJsxModule()
   if (disposed) throw new Error('GenUI session is disposed.')
-  if (feasibilitySessionHandle !== null) return
-  const created = JSON.parse(jsxModule.jsx_session_new('<div>initial</div>', 'feasibility-preview'))
-  if (!created.success || created.handle === null) {
+  if (feasibilitySession !== null) return
+  const created = jsxModule.createSession('<div>initial</div>', 'feasibility-preview')
+  if (!created.success || created.session === null) {
     throw new Error(created.result?.error?.message || 'Could not create the dedicated feasibility session.')
   }
-  feasibilitySessionHandle = Number(created.handle)
+  feasibilitySession = created.session
   feasibilitySessionRevision = Number(created.result.revision)
 }
 
@@ -364,7 +366,7 @@ async function evaluateFeasibilityCandidate(candidateJson, input) {
     candidateJson,
     fixture: input,
     evaluateCandidate: (rawCandidate, capabilitiesJson, datasetJson) =>
-      jsxModule.__jsx_evaluate_feasibility_candidate_json(rawCandidate, capabilitiesJson, datasetJson),
+      jsxModule.evaluateFeasibilityCandidate(rawCandidate, capabilitiesJson, datasetJson),
     commitCandidate: null,
   })
 }
@@ -377,8 +379,8 @@ async function commitFeasibilityCandidate(candidateJson, input) {
     fixture: input,
     evaluateCandidate: null,
     commitCandidate: (rawCandidate, capabilitiesJson, datasetJson) =>
-      jsxModule.__jsx_commit_feasibility_candidate_json(
-        feasibilitySessionHandle,
+      jsxModule.commitFeasibilityCandidate(
+        feasibilitySession,
         feasibilitySessionRevision,
         rawCandidate,
         capabilitiesJson,
@@ -517,10 +519,10 @@ dataCsvSource.setAttribute('aria-pressed', String(dataSource === 'CSV fixture'))
 renderDataExplorer();
 
 function resetState() {
-  if (jsxModule && jsxSessionHandle !== null) {
-    jsxModule.jsx_session_dispose(jsxSessionHandle)
+  if (jsxModule && jsxSession !== null) {
+    jsxModule.disposeSession(jsxSession)
   }
-  jsxSessionHandle = null
+  jsxSession = null
   jsxSessionRevision = null
   committedJsxSource = null
   committedJsxRevision = null
@@ -536,10 +538,10 @@ function resetState() {
 
 async function replayCandidate(candidateJson, capabilitiesJson) {
   await ensureJsxModule()
-  if (jsxSessionHandle === null) {
-    const created = JSON.parse(jsxModule.jsx_session_new('<div>initial</div>', 'html-preview'))
-    if (!created.success || created.handle === null) return created.result
-    jsxSessionHandle = Number(created.handle)
+  if (jsxSession === null) {
+    const created = jsxModule.createSession('<div>initial</div>', 'html-preview')
+    if (!created.success || created.session === null) return created.result
+    jsxSession = created.session
     jsxSessionRevision = created.result.revision
   }
   return replayCandidateAtRevision(jsxSessionRevision, candidateJson, capabilitiesJson)
@@ -547,16 +549,14 @@ async function replayCandidate(candidateJson, capabilitiesJson) {
 
 async function replayCandidateAtRevision(baseRevision, candidateJson, capabilitiesJson) {
   await ensureJsxModule()
-  if (jsxSessionHandle === null) throw new Error('candidate session is not initialized')
+  if (jsxSession === null) throw new Error('candidate session is not initialized')
   const split = Math.max(1, Math.floor(candidateJson.length / 2))
-  const chunks = candidateJson.slice(0, split) + '\u0000' + candidateJson.slice(split)
-  const result = JSON.parse(
-    jsxModule.jsx_session_replay_candidate_json(
-      jsxSessionHandle,
-      baseRevision,
-      chunks,
-      capabilitiesJson,
-    ),
+  const chunks = [candidateJson.slice(0, split), candidateJson.slice(split)]
+  const result = jsxModule.replayCandidate(
+    jsxSession,
+    baseRevision,
+    chunks,
+    capabilitiesJson,
   )
   if (result.success) {
     jsxSessionRevision = result.revision
@@ -568,110 +568,145 @@ async function replayCandidateAtRevision(baseRevision, candidateJson, capabiliti
 }
 
 function requireJsxSession() {
-  if (!jsxModule || jsxSessionHandle === null) throw new Error('candidate session is not initialized');
+  if (!jsxModule || jsxSession === null) throw new Error('candidate session is not initialized');
 }
 
 function sessionNewForTest(rootId) {
   if (!jsxModule) throw new Error('JSX module is not initialized');
-  const created = JSON.parse(jsxModule.jsx_session_new('<div>initial</div>', rootId));
-  const result = {
+  const created = jsxModule.createSession('<div>initial</div>', rootId);
+  let handle = null;
+  if (created.success && created.session !== null) {
+    handle = nextTestSessionId++;
+    testSessions.set(handle, created.session);
+  }
+  return {
     success: created.success,
-    handle: Number(created.handle),
+    handle,
     revision: created.result?.revision ?? null,
   };
-  if (result.success && Number.isFinite(result.handle)) testSessionHandles.add(result.handle)
-  return result
 }
 
 function sessionDisposeForTest(handle) {
   if (!jsxModule) throw new Error('JSX module is not initialized');
-  jsxModule.jsx_session_dispose(handle);
-  testSessionHandles.delete(handle)
+  const session = testSessions.get(handle);
+  if (session) {
+    jsxModule.disposeSession(session);
+    testSessions.delete(handle);
+  }
 }
 
 function asyncDriverNewForSession(sessionHandle, baseRevision) {
   if (!jsxModule) throw new Error('JSX module is not initialized');
-  const result = JSON.parse(jsxModule.__jsx_async_driver_new(sessionHandle, baseRevision));
-  asyncDriverHandles.add(result.driver_handle)
-  return result
+  const session = testSessions.get(sessionHandle);
+  if (!session) throw new Error('unknown test session handle');
+  const created = jsxModule.createAsyncDriver(session, baseRevision);
+  const driverHandle = nextAsyncDriverId++;
+  asyncDrivers.set(driverHandle, created.driver);
+  return {
+    driver_handle: driverHandle,
+    generation_id: created.generation_id,
+    revision: created.revision,
+  };
 }
 
 function asyncDriverNew(baseRevision) {
   requireJsxSession();
-  const result = JSON.parse(jsxModule.__jsx_async_driver_new(jsxSessionHandle, baseRevision));
-  asyncDriverHandles.add(result.driver_handle)
-  return result
+  const created = jsxModule.createAsyncDriver(jsxSession, baseRevision);
+  const driverHandle = nextAsyncDriverId++;
+  asyncDrivers.set(driverHandle, created.driver);
+  return {
+    driver_handle: driverHandle,
+    generation_id: created.generation_id,
+    revision: created.revision,
+  };
 }
 
 function asyncDriverStart(driverHandle) {
-  return JSON.parse(jsxModule.__jsx_async_driver_start(driverHandle));
+  const driver = asyncDrivers.get(driverHandle);
+  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  return jsxModule.asyncDriverStart(driver);
 }
 
 function asyncDriverQueueChunk(driverHandle, generationId, baseRevision, sequence, payload) {
-  jsxModule.__jsx_async_driver_queue_chunk(driverHandle, generationId, baseRevision, sequence, payload);
+  const driver = asyncDrivers.get(driverHandle);
+  if (driver) jsxModule.asyncDriverQueueChunk(driver, generationId, baseRevision, sequence, payload);
 }
 
 function asyncDriverQueueFinal(driverHandle, generationId, baseRevision, sequence) {
-  jsxModule.__jsx_async_driver_queue_final(driverHandle, generationId, baseRevision, sequence);
+  const driver = asyncDrivers.get(driverHandle);
+  if (driver) jsxModule.asyncDriverQueueFinal(driver, generationId, baseRevision, sequence);
 }
 
 function asyncDriverQueueFailure(driverHandle, generationId, baseRevision, sequence, code, message) {
-  jsxModule.__jsx_async_driver_queue_failure(driverHandle, generationId, baseRevision, sequence, code, message);
+  const driver = asyncDrivers.get(driverHandle);
+  if (driver) jsxModule.asyncDriverQueueFailure(driver, generationId, baseRevision, sequence, code, message);
 }
 
 async function asyncDriverResolveNext(driverHandle) {
-  return JSON.parse(await jsxModule.__jsx_async_driver_resolve_next(driverHandle));
+  const driver = asyncDrivers.get(driverHandle);
+  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  return await jsxModule.asyncDriverResolveNext(driver);
 }
 
 async function asyncDriverWaitNext(driverHandle) {
-  return JSON.parse(await jsxModule.__jsx_async_driver_wait_next(driverHandle));
+  const driver = asyncDrivers.get(driverHandle);
+  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  return await jsxModule.asyncDriverWaitNext(driver);
 }
 
 function asyncDriverResolveCurrent(driverHandle) {
-  jsxModule.__jsx_async_driver_resolve_current(driverHandle);
+  const driver = asyncDrivers.get(driverHandle);
+  if (driver) jsxModule.asyncDriverResolveCurrent(driver);
 }
 
 function asyncDriverProviderNew(driverHandle, generationId, baseRevision, sequence) {
-  const result = JSON.parse(
-    jsxModule.__jsx_async_driver_provider_new(
-      driverHandle,
-      generationId,
-      baseRevision,
-      sequence,
-    ),
-  );
-  asyncProviderHandles.add(result.provider_handle)
-  return result
+  const driver = asyncDrivers.get(driverHandle);
+  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  const created = jsxModule.createAsyncProvider(driver, generationId, baseRevision, sequence);
+  if (!created.provider) return created;
+  const providerHandle = nextAsyncProviderId++;
+  asyncProviders.set(providerHandle, created.provider);
+  return { provider_handle: providerHandle };
 }
 
 async function asyncDriverProviderWait(providerHandle) {
+  const provider = asyncProviders.get(providerHandle);
+  if (!provider) return { kind: 'driver_error', reason: 'provider handle is unavailable' };
   try {
-    return JSON.parse(await jsxModule.__jsx_async_driver_provider_wait(providerHandle));
+    return await jsxModule.asyncProviderWait(provider);
   } finally {
-    asyncProviderHandles.delete(providerHandle)
+    asyncProviders.delete(providerHandle);
   }
 }
 
 function asyncDriverProviderReject(providerHandle, code, message) {
-  jsxModule.__jsx_async_driver_provider_reject(providerHandle, code, message);
-  asyncProviderHandles.delete(providerHandle)
+  const provider = asyncProviders.get(providerHandle);
+  if (provider) jsxModule.asyncProviderReject(provider, code, message);
+  asyncProviders.delete(providerHandle);
 }
 
 function asyncDriverProviderAbort(providerHandle) {
-  jsxModule.__jsx_async_driver_provider_abort(providerHandle);
-  asyncProviderHandles.delete(providerHandle)
+  const provider = asyncProviders.get(providerHandle);
+  if (provider) jsxModule.asyncProviderAbort(provider);
+  asyncProviders.delete(providerHandle);
 }
 
 function asyncDriverCancel(driverHandle) {
-  return JSON.parse(jsxModule.__jsx_async_driver_cancel(driverHandle));
+  const driver = asyncDrivers.get(driverHandle);
+  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  return jsxModule.asyncDriverCancel(driver);
 }
 
 function asyncDriverRestart(driverHandle, baseRevision) {
-  return JSON.parse(jsxModule.__jsx_async_driver_restart(driverHandle, baseRevision));
+  const driver = asyncDrivers.get(driverHandle);
+  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  return jsxModule.asyncDriverRestart(driver, baseRevision);
 }
 
 function asyncDriverCommit(driverHandle, capabilitiesJson) {
-  const result = JSON.parse(jsxModule.__jsx_async_driver_commit(driverHandle, capabilitiesJson));
+  const driver = asyncDrivers.get(driverHandle);
+  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  const result = jsxModule.asyncDriverCommit(driver, capabilitiesJson);
   if (result.success) {
     jsxSessionRevision = result.revision;
     committedJsxSource = null
@@ -682,12 +717,14 @@ function asyncDriverCommit(driverHandle, capabilitiesJson) {
 }
 
 function asyncDriverStats(driverHandle) {
-  return JSON.parse(jsxModule.__jsx_async_driver_stats(driverHandle));
+  const driver = asyncDrivers.get(driverHandle);
+  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  return jsxModule.asyncDriverStats(driver);
 }
 
 function asyncDriverDispose(driverHandle) {
-  jsxModule.__jsx_async_driver_dispose(driverHandle);
-  asyncDriverHandles.delete(driverHandle)
+  const driver = asyncDrivers.get(driverHandle);
+  if (driver) jsxModule.disposeAsyncDriver(driver);
 }
 
 let genuiTestApi = null
@@ -820,9 +857,9 @@ streamBtn.addEventListener('click', async function() {
     await ensureJsxModule()
     if (disposed || runId !== streamRunId) return
     const JsxMod = jsxModule
-    if (jsxSessionHandle !== null) {
-      JsxMod.jsx_session_dispose(jsxSessionHandle);
-      jsxSessionHandle = null;
+    if (jsxSession !== null) {
+      JsxMod.disposeSession(jsxSession);
+      jsxSession = null;
       jsxSessionRevision = null
     }
     statusBar.textContent = 'Streaming ' + prefixes.length + ' steps...';
@@ -837,14 +874,14 @@ streamBtn.addEventListener('click', async function() {
       // exactly that session, so parser/projection/DOM ownership stays local.
       let renderResult;
       if (si === 0) {
-        const created = JSON.parse(JsxMod.jsx_session_new(prefixes[si], 'html-preview'));
-        if (!created.success || created.handle === null) {
+        const created = JsxMod.createSession(prefixes[si], 'html-preview');
+        if (!created.success || created.session === null) {
           throw new Error(created.result?.error?.message || 'JSX session creation failed');
         }
-        jsxSessionHandle = Number(created.handle);
+        jsxSession = created.session;
         renderResult = created.result;
       } else {
-        renderResult = JSON.parse(JsxMod.jsx_session_render(jsxSessionHandle, prefixes[si]));
+        renderResult = JsxMod.renderSession(jsxSession, prefixes[si]);
       }
       if (!renderResult.success) {
         throw new Error(renderResult.error?.message || 'JSX session render failed');
@@ -855,8 +892,7 @@ streamBtn.addEventListener('click', async function() {
       htmlNodeCount.textContent = ids.length;
       
       // Tree view from batch parse
-      const batchResult = JsxMod.jsx_parse_to_json(prefixes[si]);
-      const batch = JSON.parse(batchResult);
+      const batch = JsxMod.parseJsx(prefixes[si]);
       if (batch.success && batch.root) {
         const currentIds = collectNodeIds(batch.root);
         treeOutput.innerHTML = renderTreeNode(batch.root, previousNodeIds);
@@ -903,11 +939,11 @@ async function restoreMainCommit() {
   const targetRevision = committedJsxRevision
   const prefixes = splitStreamPrefixes(committedJsxSource)
   htmlPreview.replaceChildren()
-  const created = JSON.parse(jsxModule.jsx_session_new(prefixes[0], 'html-preview'))
-  if (!created.success || created.handle === null) {
+  const created = jsxModule.createSession(prefixes[0], 'html-preview')
+  if (!created.success || created.session === null) {
     throw new Error(created.result?.error?.message || 'Could not restore the committed JSX session.')
   }
-  jsxSessionHandle = Number(created.handle)
+  jsxSession = created.session
   let result = created.result
   let prefixIndex = 1
   while (!disposed && Number(result.revision) < targetRevision) {
@@ -915,7 +951,7 @@ async function restoreMainCommit() {
       throw new Error(`Could not reach committed JSX revision ${targetRevision}.`)
     }
     const previousRevision = Number(result.revision)
-    result = JSON.parse(jsxModule.jsx_session_render(jsxSessionHandle, prefixes[prefixIndex]))
+    result = jsxModule.renderSession(jsxSession, prefixes[prefixIndex])
     if (!result.success) {
       throw new Error(result.error?.message || 'Could not restore the committed JSX revision.')
     }
@@ -1050,24 +1086,24 @@ return {
     for (const controller of liveRequestControllers) controller.abort()
     liveRequestControllers.clear()
     if (jsxModule) {
-      for (const providerHandle of asyncProviderHandles) {
-        try { jsxModule.__jsx_async_driver_provider_abort(providerHandle) } catch {}
+      for (const provider of asyncProviders.values()) {
+        try { jsxModule.asyncProviderAbort(provider) } catch {}
       }
-      for (const driverHandle of asyncDriverHandles) {
-        try { jsxModule.__jsx_async_driver_cancel(driverHandle) } catch {}
-        try { jsxModule.__jsx_async_driver_dispose(driverHandle) } catch {}
+      for (const driver of asyncDrivers.values()) {
+        try { jsxModule.asyncDriverCancel(driver) } catch {}
+        try { jsxModule.disposeAsyncDriver(driver) } catch {}
       }
-      for (const handle of testSessionHandles) {
-        try { jsxModule.jsx_session_dispose(handle) } catch {}
+      for (const session of testSessions.values()) {
+        try { jsxModule.disposeSession(session) } catch {}
       }
-      if (jsxSessionHandle !== null) jsxModule.jsx_session_dispose(jsxSessionHandle)
-      if (feasibilitySessionHandle !== null) jsxModule.jsx_session_dispose(feasibilitySessionHandle)
+      if (jsxSession !== null) jsxModule.disposeSession(jsxSession)
+      if (feasibilitySession !== null) jsxModule.disposeSession(feasibilitySession)
     }
-    asyncProviderHandles.clear()
-    asyncDriverHandles.clear()
-    testSessionHandles.clear()
-    jsxSessionHandle = null
-    feasibilitySessionHandle = null
+    asyncProviders.clear()
+    asyncDrivers.clear()
+    testSessions.clear()
+    jsxSession = null
+    feasibilitySession = null
     void restoration
     if (import.meta.env.DEV) {
       if (window.__canopyGenUiTest === genuiTestApi) {

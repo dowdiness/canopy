@@ -14,32 +14,24 @@ priv struct FeasibilityEvidence {
 }
 
 ///|
-fn FeasibilityEvidence::FeasibilityEvidence(
-  schema_version : Int32,
-  case_id : String,
-  source_format : String,
-  binding : String,
-  filter_field : String,
-  filter_operator : @genui.GenerativeUiFilterOperator,
-  filter_value : FeasibilityScalar,
-  projected_fields : Array[String],
-  matched_stable_keys : Array[String],
-  summary : FeasibilitySummary,
-  safe_output_sha256 : String,
-) -> FeasibilityEvidence {
-  {
-    schema_version,
-    case_id,
-    source_format,
-    binding,
-    filter_field,
-    filter_operator,
-    filter_value,
-    projected_fields: projected_fields.copy(),
-    matched_stable_keys: matched_stable_keys.copy(),
-    summary,
-    safe_output_sha256,
-  }
+impl ToJson for FeasibilityEvidence with fn to_json(self) {
+  Json::object({
+    "schema_version": Json(self.schema_version),
+    "case_id": Json::string(self.case_id),
+    "source_format": Json::string(self.source_format),
+    "binding": Json::string(self.binding),
+    "filter": Json::object({
+      "field": Json::string(self.filter_field),
+      "operator": Json::string(
+        feasibility_filter_operator_name(self.filter_operator),
+      ),
+      "value": ToJson::to_json(self.filter_value),
+    }),
+    "projected_fields": Json(self.projected_fields),
+    "matched_stable_keys": Json(self.matched_stable_keys),
+    "summary": ToJson::to_json(self.summary),
+    "safe_output_sha256": Json::string(self.safe_output_sha256),
+  })
 }
 
 ///|
@@ -54,38 +46,10 @@ priv struct FeasibilityRubricExpectation {
 }
 
 ///|
-fn FeasibilityRubricExpectation::FeasibilityRubricExpectation(
-  filter_field : String,
-  filter_operator : @genui.GenerativeUiFilterOperator,
-  required_projected_fields : Array[String],
-  matched_stable_keys : Array[String],
-  summary_field : String,
-  summary_aggregation : @genui.GenerativeUiAggregation,
-  summary_value : Double,
-) -> FeasibilityRubricExpectation {
-  {
-    filter_field,
-    filter_operator,
-    required_projected_fields,
-    matched_stable_keys,
-    summary_field,
-    summary_aggregation,
-    summary_value,
-  }
-}
-
-///|
+#derive(ToJson)
 priv struct FeasibilityRubricResult {
   passed : Bool
   reasons : Array[String]
-}
-
-///|
-fn FeasibilityRubricResult::FeasibilityRubricResult(
-  passed : Bool,
-  reasons : Array[String],
-) -> FeasibilityRubricResult {
-  { passed, reasons, }
 }
 
 ///|
@@ -94,41 +58,37 @@ fn feasibility_rubric_expectation(
 ) -> FeasibilityRubricExpectation? {
   match case_id {
     "orders-pending-attention" =>
-      Some(
-        FeasibilityRubricExpectation(
-          "status",
-          Equal,
-          ["id", "name", "amount"],
-          ["ord-1002", "ord-1006"],
-          "amount",
-          Sum,
-          2180.0,
-        ),
-      )
+      Some({
+        filter_field: "status",
+        filter_operator: Equal,
+        required_projected_fields: ["id", "name", "amount"],
+        matched_stable_keys: ["ord-1002", "ord-1006"],
+        summary_field: "amount",
+        summary_aggregation: Sum,
+        summary_value: 2180.0,
+      })
     "inventory-low-stock" =>
-      Some(
-        FeasibilityRubricExpectation(
-          "on_hand",
-          LessThan,
-          ["sku", "product", "on_hand"],
-          ["sku-001", "sku-002"],
-          "on_hand",
-          Sum,
-          11.0,
-        ),
-      )
+      Some({
+        filter_field: "on_hand",
+        filter_operator: LessThan,
+        required_projected_fields: ["sku", "product", "on_hand"],
+        matched_stable_keys: ["sku-001", "sku-002"],
+        summary_field: "on_hand",
+        summary_aggregation: Sum,
+        summary_value: 11.0,
+      })
     "incidents-critical-resolution" =>
-      Some(
-        FeasibilityRubricExpectation(
-          "severity",
-          Equal,
-          ["incident_id", "service", "resolution_minutes"],
-          ["inc-001", "inc-003"],
-          "resolution_minutes",
-          Average,
-          120.0,
-        ),
-      )
+      Some({
+        filter_field: "severity",
+        filter_operator: Equal,
+        required_projected_fields: [
+          "incident_id", "service", "resolution_minutes",
+        ],
+        matched_stable_keys: ["inc-001", "inc-003"],
+        summary_field: "resolution_minutes",
+        summary_aggregation: Average,
+        summary_value: 120.0,
+      })
     _ => None
   }
 }
@@ -142,7 +102,7 @@ fn score_feasibility_evidence(
     Some(expected) => expected
     None => {
       reasons.push("fixture has no frozen rubric")
-      return FeasibilityRubricResult(false, reasons)
+      return { passed: false, reasons, }
     }
   }
   if evidence.filter_field != expected.filter_field ||
@@ -165,5 +125,5 @@ fn score_feasibility_evidence(
     Numeric(value) if value == expected.summary_value => ()
     _ => reasons.push("summary value differs from the frozen rubric")
   }
-  FeasibilityRubricResult(reasons.is_empty(), reasons)
+  { passed: reasons.is_empty(), reasons, }
 }

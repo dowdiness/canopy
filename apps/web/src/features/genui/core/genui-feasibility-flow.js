@@ -10,10 +10,9 @@ export async function runFeasibilityCandidate({
   }
 
   const invoke = mode === 'evaluate' ? evaluateCandidate : commitCandidate
-  const response = await invoke(
+  return await invoke(
     candidateJson,
     fixture.capabilitiesJson,
     fixture.datasetJson,
   )
-  return typeof response === 'string' ? JSON.parse(response) : response
 }

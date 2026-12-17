@@ -92,7 +92,7 @@ test('detects each generated runtime fingerprint in a server/RSC bundle', () => 
     ['crdt-lambda', '@moonbit/crdt-lambda', 'try_destroy_editor'],
     ['crdt-json', '@moonbit/crdt-json', 'try_destroy_json_editor'],
     ['crdt-markdown', '@moonbit/crdt-markdown', 'try_destroy_markdown_editor'],
-    ['crdt-jsx', '@moonbit/crdt-jsx', 'jsx_session_new'],
+    ['crdt-jsx', '@moonbit/crdt-jsx', 'createSession'],
     ['graphviz', '@moonbit/graphviz', 'render_dot_to_svg'],
   ];
   const result = inspectWakuBundles({

@@ -1,8 +1,4 @@
-///| Apply DomPatch[] to real DOM elements via js_ffi Any.
-
-///|
-/// A legacy container/registry kept only for the compatibility API.
-let legacy_container_id : String = "html-preview"
+///| Apply typed DomPatch values directly to real DOM elements via js_ffi Any.
 
 ///|
 /// JavaScript exceptions are not represented as MoonBit `raise` effects by
@@ -27,10 +23,6 @@ fn new_element_registry() -> @js.Any {
 }
 
 ///|
-/// Compatibility registry for the old one-cycle API.
-let legacy_element_registry : @js.Any = new_element_registry()
-
-///|
 fn clear_element_registry(registry : @js.Any) -> Unit {
   ignore(
     registry.call("forEach", [
@@ -45,13 +37,6 @@ fn clear_element_registry(registry : @js.Any) -> Unit {
 }
 
 ///|
-/// Clear the legacy compatibility registry.
-#export_name("clear_registry")
-pub fn clear_registry() -> Unit {
-  clear_element_registry(legacy_element_registry)
-}
-
-///|
 /// Clear every node owned by one session. The caller must drop the registry
 /// after this call; the DOM nodes are removed before the JS Map is cleared.
 fn clear_session_registry(registry : @js.Any) -> Unit {
@@ -59,17 +44,17 @@ fn clear_session_registry(registry : @js.Any) -> Unit {
 }
 
 ///|
-/// Apply patches to a specific root and registry. All DOM state used by this
-/// function is supplied by the caller, so separate sessions cannot retrieve or
-/// release each other's nodes.
+/// Apply typed patches to a specific root and registry. All DOM state used by
+/// this function is supplied by the caller, so separate sessions cannot
+/// retrieve or release each other's nodes.
 fn apply_patches_with_registry(
-  patches_json : String,
+  patches : Array[@jsx_proj.DomPatch],
   root_id : String,
   registry : @js.Any,
 ) -> Result[Array[Int32], String] {
   let outcome = catch_js(
     @js.fn0(fn() {
-      @js.any(apply_patches_unchecked(patches_json, root_id, registry))
+      @js.any(apply_patches_unchecked(patches, root_id, registry))
     }),
   )
   if !outcome.get("ok").cast() {
@@ -81,7 +66,7 @@ fn apply_patches_with_registry(
 
 ///|
 fn apply_patches_unchecked(
-  patches_json : String,
+  patches : Array[@jsx_proj.DomPatch],
   root_id : String,
   registry : @js.Any,
 ) -> Result[Array[Int32], String] {
@@ -93,29 +78,17 @@ fn apply_patches_unchecked(
   if container.is_nullish() {
     return Err("root container is unavailable: " + root_id)
   }
-  let patches_arr : @js.Any = @js.parse(patches_json)
-  let len : Int32 = patches_arr.get("length").cast()
   let ids : Array[Int32] = []
   // Release first so projected insertion indexes are evaluated against the
   // post-removal sibling list.
-  for i in 0..<len {
-    let patch = patches_arr.at(i)
-    if patch.get("$tag").to_str() == "Release" {
-      let node_id : Int32 = patch.get("_0").at(0).cast()
+  for patch in patches {
+    if patch is Release(node_id) {
       release_element(registry, node_id)
     }
   }
-  for i in 0..<len {
-    let patch = patches_arr.at(i)
-    let tag : String = patch.get("$tag").to_str()
-    let args = patch.get("_0")
-    match tag {
-      "MakeElement" => {
-        let parent_id : Int32 = args.at(0).cast()
-        let node_id : Int32 = args.at(1).cast()
-        let tag_name : String = args.at(2).cast()
-        let attrs : @js.Any = args.at(3)
-        let index : Int32 = args.at(4).cast()
+  for patch in patches {
+    match patch {
+      MakeElement(parent_id, node_id, tag_name, attrs, index) => {
         let el = create_element(tag_name)
         // Stash before the first potentially-throwing DOM call. This makes a
         // partial application cleanable by the session's disposal path.
@@ -127,57 +100,35 @@ fn apply_patches_unchecked(
           ]),
         )
         apply_attrs(el, attrs)
-        let parent = if parent_id == -1 {
-          container
-        } else {
-          retrieve_element(registry, parent_id)
-        }
+        let parent = resolve_parent(container, registry, parent_id)
         if parent.is_nullish() {
           return Err("missing parent node: " + parent_id.to_string())
         }
         insert_child(parent, el, index)
         ids.push(node_id)
       }
-      "MakeText" => {
-        let parent_id : Int32 = args.at(0).cast()
-        let node_id : Int32 = args.at(1).cast()
-        let text : String = args.at(2).cast()
-        let index : Int32 = args.at(3).cast()
+      MakeText(parent_id, node_id, text, index) => {
         let el = document.call("createTextNode", [@js.any(text)])
         stash_element(registry, node_id, el)
-        let parent = if parent_id == -1 {
-          container
-        } else {
-          retrieve_element(registry, parent_id)
-        }
+        let parent = resolve_parent(container, registry, parent_id)
         if parent.is_nullish() {
           return Err("missing parent node: " + parent_id.to_string())
         }
         insert_child(parent, el, index)
         ids.push(node_id)
       }
-      "MakeExprSpan" => {
-        let parent_id : Int32 = args.at(0).cast()
-        let node_id : Int32 = args.at(1).cast()
-        let raw : String = args.at(2).cast()
-        let index : Int32 = args.at(3).cast()
+      MakeExprSpan(parent_id, node_id, raw, index) => {
         let el = create_element("span")
         stash_element(registry, node_id, el)
         el.set("textContent", @js.any("{" + raw + "}"))
-        let parent = if parent_id == -1 {
-          container
-        } else {
-          retrieve_element(registry, parent_id)
-        }
+        let parent = resolve_parent(container, registry, parent_id)
         if parent.is_nullish() {
           return Err("missing parent node: " + parent_id.to_string())
         }
         insert_child(parent, el, index)
         ids.push(node_id)
       }
-      "SetText" => {
-        let node_id : Int32 = args.at(0).cast()
-        let text : String = args.at(1).cast()
+      SetText(node_id, text) => {
         let el = retrieve_element(registry, node_id)
         if el.is_nullish() {
           return Err("missing node: " + node_id.to_string())
@@ -185,9 +136,7 @@ fn apply_patches_unchecked(
         el.set("textContent", @js.any(text))
         ids.push(node_id)
       }
-      "SetExpr" => {
-        let node_id : Int32 = args.at(0).cast()
-        let raw : String = args.at(1).cast()
+      SetExpr(node_id, raw) => {
         let el = retrieve_element(registry, node_id)
         if el.is_nullish() {
           return Err("missing node: " + node_id.to_string())
@@ -195,9 +144,7 @@ fn apply_patches_unchecked(
         el.set("textContent", @js.any("{" + raw + "}"))
         ids.push(node_id)
       }
-      "SetAttrs" => {
-        let node_id : Int32 = args.at(0).cast()
-        let attrs : @js.Any = args.at(1)
+      SetAttrs(node_id, attrs) => {
         let el = retrieve_element(registry, node_id)
         if el.is_nullish() {
           return Err("missing node: " + node_id.to_string())
@@ -205,32 +152,27 @@ fn apply_patches_unchecked(
         apply_attrs(el, attrs)
         ids.push(node_id)
       }
-      "Release" =>
+      Release(_) =>
         // Releases are applied in the pass above, before insertions.
         ()
-      _ => ()
     }
   }
   Ok(ids)
 }
 
-///|
-/// Apply patches using the legacy compatibility registry.
-pub fn apply_patches(patches_json : String) -> String {
-  match
-    apply_patches_with_registry(
-      patches_json, legacy_container_id, legacy_element_registry,
-    ) {
-    Ok(ids) => array_ids_to_json(ids)
-    Err(_) => "[]"
-  }
-}
-
 // ── Element registry helpers ────────────────────────────────────────────
 
 ///|
-fn array_ids_to_json(ids : Array[Int32]) -> String {
-  Json::array(ids.map(id => Json::number(id.to_double()))).stringify()
+fn resolve_parent(
+  container : @js.Any,
+  registry : @js.Any,
+  parent_id : Int32,
+) -> @js.Any {
+  if parent_id == -1 {
+    container
+  } else {
+    retrieve_element(registry, parent_id)
+  }
 }
 
 ///|
@@ -278,15 +220,16 @@ fn create_element(tag : String) -> @js.Any {
 }
 
 ///|
-fn apply_attrs(el : @js.Any, attrs : @js.Any) -> Unit {
-  let len : Int32 = attrs.get("length").cast()
+/// V1 applies string and bare attributes only. Opaque expression attributes
+/// stay out of the DOM because expression evaluation is outside this shell.
+fn apply_attrs(el : @js.Any, attrs : Array[@jsx_ast.JsxAttr]) -> Unit {
   let names : Array[String] = []
-  for i in 0..<len {
-    let attr = attrs.at(i)
-    let name : String = attr.get("name").cast()
-    if name != "data-node-id" &&
-      dom_attribute_value_kind(attr.get("value")) != "ignored" {
-      names.push(attr.get("name").cast())
+  for attr in attrs {
+    if attr.name != "data-node-id" {
+      match attr.value {
+        StringLit(_) | Bare => names.push(attr.name)
+        ExprSpan(..) => ()
+      }
     }
   }
   let existing_names = el.call("getAttributeNames", [])
@@ -297,35 +240,19 @@ fn apply_attrs(el : @js.Any, attrs : @js.Any) -> Unit {
       ignore(el.call("removeAttribute", [@js.any(name)]))
     }
   }
-  for i in 0..<len {
-    let attr = attrs.at(i)
-    let name : String = attr.get("name").cast()
-    let v = attr.get("value")
-    if name != "data-node-id" {
-      match dom_attribute_value_kind(v) {
-        "string" => {
-          let val : String = v.cast()
-          let decoded = @jsx_proj.normalize_dom_attribute_value(name, val)
-          ignore(el.call("setAttribute", [@js.any(name), @js.any(decoded)]))
+  for attr in attrs {
+    if attr.name != "data-node-id" {
+      match attr.value {
+        StringLit(val) => {
+          let decoded = @jsx_proj.normalize_dom_attribute_value(attr.name, val)
+          ignore(
+            el.call("setAttribute", [@js.any(attr.name), @js.any(decoded)]),
+          )
         }
-        "bare" => ignore(el.call("setAttribute", [@js.any(name), @js.any("")]))
-        _ => ()
+        Bare =>
+          ignore(el.call("setAttribute", [@js.any(attr.name), @js.any("")]))
+        ExprSpan(..) => ()
       }
     }
-  }
-}
-
-///|
-/// V1 applies string and bare attributes only. Opaque expression attributes
-/// stay out of the DOM because expression evaluation is outside this shell.
-fn dom_attribute_value_kind(value : @js.Any) -> String {
-  if value.is_nullish() {
-    "ignored"
-  } else if value.type_of() == "string" {
-    "string"
-  } else if value.get("type").to_str() == "bare" {
-    "bare"
-  } else {
-    "ignored"
   }
 }
