@@ -15,7 +15,7 @@ fn contract_source_graph(handle : Int32) -> SourceBackedGraph {
 
 ///|
 fn contract_state_node(state : CanvasState, id : NodeId) -> CanvasNode {
-  match @graph_model.find_node(state.nodes, id) {
+  match @graph_model.find_node(state.document.nodes, id) {
     Some(node) => node
     None => abort("missing canvas state node: " + id.to_string())
   }

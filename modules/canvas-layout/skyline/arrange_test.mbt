@@ -135,16 +135,16 @@ test "MoveNodes apply updates canvas positions from a layout plan" {
     edges: [],
     next_node_id: 3,
   }
-  let state = @graph_model.canvas_state_from_parts(
+  let state : @graph_model.CanvasState = {
+    viewport: @graph_model.default_viewport(),
     document,
-    @graph_model.default_viewport(),
-    Default::default(),
-    [],
-  )
+    interaction: Default::default(),
+    action_log: [],
+  }
   let plan = try! @skyline.arrange_with_skyline(nodes, region_width=40.0)
   let next = @graph_model.apply_action(state, plan.to_move_nodes())
-  let first = @graph_model.find_node(next.nodes, node_id(1)).unwrap()
-  let second = @graph_model.find_node(next.nodes, node_id(2)).unwrap()
+  let first = @graph_model.find_node(next.document.nodes, node_id(1)).unwrap()
+  let second = @graph_model.find_node(next.document.nodes, node_id(2)).unwrap()
   debug_inspect(first.position().x(), content="20")
   debug_inspect(first.position().y(), content="30")
   debug_inspect(second.position().x(), content="30")

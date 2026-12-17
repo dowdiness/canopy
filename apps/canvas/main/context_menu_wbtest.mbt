@@ -72,11 +72,11 @@ test "background menu stays catalog-only without a multi-selection" {
     prepared.items.iter().all(item => item.operation is RuntimeAdd(_)),
   )
   let runtime = test_context_runtime(handle)
-  let before = runtime.state_peek().nodes.length()
+  let before = runtime.state_peek().document.nodes.length()
   guard apply_menu_operation(prepared.items[0].operation) is RuntimeApplied else {
     fail("catalog operation must be executable")
   }
-  assert_eq(runtime.state_peek().nodes.length(), before + 1)
+  assert_eq(runtime.state_peek().document.nodes.length(), before + 1)
   assert_eq(runtime.action_log_snapshot().length(), 1)
 }
 
@@ -138,7 +138,7 @@ test "insertion preserves the world point captured before viewport changes" {
 test "expired edge preparation and execution are explicit failures" {
   let handle = create_canvas()
   let runtime = test_context_runtime(handle)
-  let edge = runtime.state_peek().edges[0].id
+  let edge = runtime.state_peek().document.edges[0].id
   let prepared = test_context_prepare(handle, Edge(edge))
   assert_true(runtime.disconnect_edge(edge))
   guard apply_menu_operation(prepared.items[0].operation)
@@ -217,7 +217,7 @@ async test "source rejection is visible and does not send a success notification
 async test "a rejected opening leaves the original menu action usable" {
   let handle = create_canvas()
   let runtime = test_context_runtime(handle)
-  let edge = runtime.state_peek().edges[0].id
+  let edge = runtime.state_peek().document.edges[0].id
   let initial = test_context_open(test_context_prepare(handle, Edge(edge)))
   let (rejected, _) = context_menu_update(
     test_context_binding(handle),
@@ -235,7 +235,9 @@ async test "a rejected opening leaves the original menu action usable" {
     @cmd.Emit(_ => @rabbita.none),
   )
   @rabbita_testing.run_cmd(activate)
-  assert_false(runtime.state_peek().edges.iter().any(item => item.id == edge))
+  assert_false(
+    runtime.state_peek().document.edges.iter().any(item => item.id == edge),
+  )
   assert_eq(runtime.action_log_snapshot().length(), 1)
 }
 
@@ -244,7 +246,7 @@ async test "rejected source disconnect clears selection without claiming an edit
   let handle = create_source_graph("osc = sine(freq: 440Hz)\nmeter = scope()")
   assert_true(source_graph_connect_sample_result(handle).applied)
   let graph = source_graph_by_handle(handle).unwrap()
-  let edge = source_graph_base_canvas_state(graph).edges[0].id
+  let edge = source_graph_base_canvas_state(graph).document.edges[0].id
   let prepared = test_context_prepare(handle, Edge(edge))
   set_source_graph_source(handle, "osc = sine(")
   let before = graph.source

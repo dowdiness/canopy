@@ -29,25 +29,27 @@ fn viewport_for_test(
 fn make_test_state() -> CanvasState {
   {
     viewport: viewport_for_test(0.0, 0.0, 1.0),
-    nodes: [
-      make_workflow_node(
-        NodeId("1"),
-        TimerTrigger,
-        try! WorldPoint::from_xy(x=100.0, y=100.0),
-      ),
-      make_workflow_node(
-        NodeId("2"),
-        HttpRequest,
-        try! WorldPoint::from_xy(x=420.0, y=100.0),
-      ),
-      make_workflow_node(
-        NodeId("3"),
-        DataFormatter,
-        try! WorldPoint::from_xy(x=760.0, y=100.0),
-      ),
-    ],
-    edges: [],
-    next_node_id: 4,
+    document: {
+      nodes: [
+        make_workflow_node(
+          NodeId("1"),
+          TimerTrigger,
+          try! WorldPoint::from_xy(x=100.0, y=100.0),
+        ),
+        make_workflow_node(
+          NodeId("2"),
+          HttpRequest,
+          try! WorldPoint::from_xy(x=420.0, y=100.0),
+        ),
+        make_workflow_node(
+          NodeId("3"),
+          DataFormatter,
+          try! WorldPoint::from_xy(x=760.0, y=100.0),
+        ),
+      ],
+      edges: [],
+      next_node_id: 4,
+    },
     interaction: Default::default(),
     action_log: [],
   }
@@ -57,7 +59,7 @@ fn make_test_state() -> CanvasState {
 test "pan_start records pointer and viewport snapshots" {
   let state = make_test_state()
   let s = update_pan_start(state, screen_point(150.0, 250.0))
-  guard! s.interaction.panning is Some(p)
+  guard! s.interaction.gesture is Panning(p, did_move~)
   inspect(p.start_pointer().x(), content="150")
   inspect(p.start_pointer().y(), content="250")
   let snapshot = try! p.viewport_at(p.start_pointer())
@@ -65,8 +67,8 @@ test "pan_start records pointer and viewport snapshots" {
   inspect(origin.x(), content="0")
   inspect(origin.y(), content="0")
   inspect(snapshot.scale().to_double(), content="1")
-  inspect(s.interaction.pointer_down, content="true")
-  inspect(s.interaction.did_move, content="false")
+  inspect(s.interaction.gesture.is_active(), content="true")
+  inspect(did_move, content="false")
 }
 
 ///|
@@ -78,7 +80,8 @@ test "pan_move translates viewport by delta from start" {
   inspect(origin.x(), content="60")
   inspect(origin.y(), content="40")
   inspect(s1.viewport.scale().to_double(), content="1")
-  inspect(s1.interaction.did_move, content="true")
+  guard! s1.interaction.gesture is Panning(_, did_move~)
+  inspect(did_move, content="true")
 }
 
 ///|
@@ -149,7 +152,8 @@ test "pan and drag reject non-finite input" {
     screen_point(1.0e308, 0.0),
   )
   assert_eq(overflowing_move.viewport, extreme_started.viewport)
-  assert_eq(overflowing_move.interaction.did_move, false)
+  guard! overflowing_move.interaction.gesture is Panning(_, did_move~)
+  assert_eq(did_move, false)
 }
 
 ///|
@@ -209,13 +213,13 @@ test "semantic scale keeps cursor world position fixed" {
 test "node_drag_start records offsets for the dragged node" {
   let state = make_test_state()
   let s = update_node_drag_start(state, NodeId("1"), world_point(110.0, 120.0))
-  guard! s.interaction.dragging is Some(d)
+  guard! s.interaction.gesture is Dragging(d, did_move~)
   assert_eq(d.initial_ids(), [NodeId("1")])
   let positions = try! d.positions_at(world_point(110.0, 120.0))
   inspect(positions[0].point.x(), content="100")
   inspect(positions[0].point.y(), content="100")
-  assert_true(s.interaction.pointer_down)
-  assert_eq(s.interaction.did_move, false)
+  assert_true(s.interaction.gesture.is_active())
+  assert_eq(did_move, false)
 }
 
 ///|
@@ -225,7 +229,7 @@ test "node_drag_start includes all selected nodes for multi-drag" {
     SelectNodes([NodeId("1"), NodeId("2")]),
   )
   let s = update_node_drag_start(state, NodeId("1"), world_point(110.0, 120.0))
-  guard! s.interaction.dragging is Some(d)
+  guard! s.interaction.gesture is Dragging(d, ..)
   assert_eq(d.initial_ids().length(), 2)
 }
 
@@ -233,23 +237,21 @@ test "node_drag_start includes all selected nodes for multi-drag" {
 test "node_drag_start is no-op for unknown node id" {
   let state = make_test_state()
   let s = update_node_drag_start(state, NodeId("99"), world_point(0.0, 0.0))
-  assert_true(s.interaction.dragging is None)
+  assert_true(s.interaction.gesture is Idle)
 }
 
 ///|
 test "pointer_up records a MoveNodes action after drag" {
   let state = make_test_state()
   let s0 = update_node_drag_start(state, NodeId("1"), world_point(110.0, 120.0))
-  let preview = try! drag_preview_from_move(
-    match s0.interaction.dragging {
-      Some(drag) => drag
-      None => fail("expected active drag")
-    },
-    world_point(200.0, 300.0),
-  )
+  let drag = match s0.interaction.gesture {
+    Dragging(drag, ..) => drag
+    _ => fail("expected active drag")
+  }
+  let preview = try! drag_preview_from_move(drag, world_point(200.0, 300.0))
   let s1 = {
     ..state_with_preview_nodes(s0, preview),
-    interaction: { ..s0.interaction, did_move: true, },
+    interaction: { ..s0.interaction, gesture: Dragging(drag, did_move=true), },
   }
   let s2 = update_pointer_up(s1, Some(NodeId("1")), None, false)
   assert_eq(s2.action_log.length(), 1)
@@ -271,9 +273,9 @@ test "invalid drag move is ignored before pointer up" {
     NodeId("1"),
     world_point(-1.0e308, 0.0),
   )
-  let drag = match started.interaction.dragging {
-    Some(drag) => drag
-    None => fail("expected active drag")
+  let drag = match started.interaction.gesture {
+    Dragging(drag, ..) => drag
+    _ => fail("expected active drag")
   }
   let rejected = try {
     ignore(drag_preview_from_move(drag, world_point(1.0e308, 200.0)))
@@ -283,8 +285,8 @@ test "invalid drag move is ignored before pointer up" {
   }
   assert_true(rejected)
   let released = update_pointer_up(started, Some(NodeId("1")), None, false)
-  assert_eq(released.nodes[0].position().x(), 100.0)
-  assert_eq(released.nodes[0].position().y(), 100.0)
+  assert_eq(released.document.nodes[0].position().x(), 100.0)
+  assert_eq(released.document.nodes[0].position().y(), 100.0)
   match released.action_log[0].action() {
     MoveNodes(_) => fail("invalid drag move must not commit")
     _ => ()
@@ -296,7 +298,10 @@ test "pointer_up on node without movement selects it" {
   let state = make_test_state()
   let s0 = update_node_drag_start(state, NodeId("1"), world_point(100.0, 100.0))
   let s1 = update_pointer_up(s0, Some(NodeId("1")), None, false)
-  @debug.debug_inspect(s1.interaction.selected, content="Some(NodeId(\"1\"))")
+  @debug.debug_inspect(
+    s1.interaction.primary_selected(),
+    content="Some(NodeId(\"1\"))",
+  )
   @debug.assert_eq(s1.interaction.selected_nodes, [NodeId("1")])
 }
 
@@ -316,7 +321,7 @@ test "pointer_up on background deselects" {
   let state = apply_action(make_test_state(), SelectNodes([NodeId("1")]))
   let s0 = update_pan_start(state, screen_point(0.0, 0.0))
   let s1 = update_pointer_up(s0, None, None, false)
-  inspect(s1.interaction.selected is None, content="true")
+  inspect(s1.interaction.primary_selected() is None, content="true")
   assert_eq(s1.interaction.selected_nodes.length(), 0)
 }
 
@@ -328,18 +333,18 @@ test "pointer_interrupt drops drag without committing positions" {
     NodeId("1"),
     world_point(110.0, 120.0),
   )
+  guard! started.interaction.gesture is Dragging(drag, ..)
   let interrupted = update_pointer_interrupt({
     ..started,
-    interaction: { ..started.interaction, did_move: true, },
+    interaction: {
+      ..started.interaction,
+      gesture: Dragging(drag, did_move=true),
+    },
   })
-  assert_eq(interrupted.nodes, state.nodes)
+  assert_eq(interrupted.document.nodes, state.document.nodes)
   assert_eq(interrupted.action_log, state.action_log)
   @debug.assert_eq(interrupted.interaction.selected_nodes, [NodeId("2")])
-  assert_true(interrupted.interaction.dragging is None)
-  assert_true(interrupted.interaction.panning is None)
-  assert_true(interrupted.interaction.connecting is None)
-  assert_eq(interrupted.interaction.pointer_down, false)
-  assert_eq(interrupted.interaction.did_move, false)
+  assert_true(interrupted.interaction.gesture is Idle)
 }
 
 ///|
@@ -354,9 +359,7 @@ test "pointer_interrupt preserves the current viewport and commits moved pan" {
     SetViewport(viewport) => assert_eq(viewport, moved.viewport)
     _ => fail("expected SetViewport action")
   }
-  assert_true(interrupted.interaction.panning is None)
-  assert_eq(interrupted.interaction.pointer_down, false)
-  assert_eq(interrupted.interaction.did_move, false)
+  assert_true(interrupted.interaction.gesture is Idle)
   let repeated = update_pointer_interrupt(interrupted)
   assert_eq(repeated.action_log.length(), 1)
 }
@@ -368,7 +371,7 @@ test "pointer_interrupt does not commit an unmoved pan" {
   let interrupted = update_pointer_interrupt(started)
   assert_eq(interrupted.viewport, state.viewport)
   assert_eq(interrupted.action_log.length(), 0)
-  assert_true(interrupted.interaction.panning is None)
+  assert_true(interrupted.interaction.gesture is Idle)
 }
 
 ///|
@@ -382,7 +385,7 @@ test "pointer_interrupt does not select a click target" {
   let interrupted = update_pointer_interrupt(started)
   @debug.assert_eq(interrupted.interaction.selected_nodes, [NodeId("2")])
   assert_eq(interrupted.action_log, state.action_log)
-  assert_true(interrupted.interaction.dragging is None)
+  assert_true(interrupted.interaction.gesture is Idle)
 }
 
 ///|
@@ -396,11 +399,9 @@ test "pointer_interrupt drops an in-flight connection" {
   )
   let moved = update_connect_move(started, world_point(333.0, 444.0))
   let interrupted = update_pointer_interrupt(moved)
-  assert_eq(interrupted.edges, state.edges)
+  assert_eq(interrupted.document.edges, state.document.edges)
   assert_eq(interrupted.action_log.length(), 0)
-  assert_true(interrupted.interaction.connecting is None)
-  assert_eq(interrupted.interaction.pointer_down, false)
-  assert_eq(interrupted.interaction.did_move, false)
+  assert_true(interrupted.interaction.gesture is Idle)
 }
 
 ///|
@@ -412,12 +413,12 @@ test "connect_start records source node, source port, and cursor world position"
     "tick",
     world_point(250.0, 80.0),
   )
-  guard! s.interaction.connecting is Some(c)
+  guard! s.interaction.gesture is Connecting(c, ..)
   assert_eq(c.from_node, NodeId("1"))
   inspect(c.from_port, content="tick")
   inspect(c.cursor().x(), content="250")
   inspect(c.cursor().y(), content="80")
-  assert_true(s.interaction.pointer_down)
+  assert_true(s.interaction.gesture.is_active())
 }
 
 ///|
@@ -430,10 +431,10 @@ test "connect_move updates cursor world position" {
     world_point(0.0, 0.0),
   )
   let s1 = update_connect_move(s0, world_point(333.0, 444.0))
-  guard! s1.interaction.connecting is Some(c)
+  guard! s1.interaction.gesture is Connecting(c, did_move~)
   inspect(c.cursor().x(), content="333")
   inspect(c.cursor().y(), content="444")
-  assert_true(s1.interaction.did_move)
+  assert_true(did_move)
 }
 
 ///|
@@ -472,19 +473,20 @@ test "connect_end commits compatible typed ports" {
     "tick",
     world_point(0.0, 0.0),
   )
-  let s1 = update_connect_end(s0, Some(NodeId("2")), Some("in"))
-  assert_eq(s1.edges.length(), 1)
-  assert_eq(s1.edges[0].source, NodeId("1"))
-  assert_eq(s1.edges[0].source_port, "tick")
-  assert_eq(s1.edges[0].target, NodeId("2"))
-  assert_eq(s1.edges[0].target_port, "in")
-  assert_true(s1.interaction.connecting is None)
+  let s1 = update_pointer_up(s0, Some(NodeId("2")), Some("in"), false)
+  assert_eq(s1.document.edges.length(), 1)
+  assert_eq(s1.document.edges[0].source, NodeId("1"))
+  assert_eq(s1.document.edges[0].source_port, "tick")
+  assert_eq(s1.document.edges[0].target, NodeId("2"))
+  assert_eq(s1.document.edges[0].target_port, "in")
+  assert_true(s1.interaction.gesture is Idle)
   assert_eq(s1.action_log.length(), 1)
 }
 
 ///|
 test "connect_end uses the explicit target port" {
-  let nodes = make_test_state().nodes.copy()
+  let base = make_test_state()
+  let nodes = base.document.nodes.copy()
   nodes.push(
     make_workflow_node(
       NodeId("4"),
@@ -499,17 +501,17 @@ test "connect_end uses the explicit target port" {
       try! WorldPoint::from_xy(x=0.0, y=0.0),
     ),
   )
-  let state : CanvasState = { ..make_test_state(), nodes, }
+  let state : CanvasState = { ..base, document: { ..base.document, nodes, }, }
   let s0 = update_connect_start(
     state,
     NodeId("4"),
     "out",
     world_point(0.0, 0.0),
   )
-  let s1 = update_connect_end(s0, Some(NodeId("5")), Some("rule"))
-  assert_eq(s1.edges.length(), 1)
-  assert_eq(s1.edges[0].source_port, "out")
-  assert_eq(s1.edges[0].target_port, "rule")
+  let s1 = update_pointer_up(s0, Some(NodeId("5")), Some("rule"), false)
+  assert_eq(s1.document.edges.length(), 1)
+  assert_eq(s1.document.edges[0].source_port, "out")
+  assert_eq(s1.document.edges[0].target_port, "rule")
 }
 
 ///|
@@ -521,9 +523,9 @@ test "connect_end rejects incompatible ports" {
     "tick",
     world_point(0.0, 0.0),
   )
-  let s1 = update_connect_end(s0, Some(NodeId("3")), Some("json"))
-  assert_eq(s1.edges.length(), 0)
-  assert_true(s1.interaction.connecting is None)
+  let s1 = update_pointer_up(s0, Some(NodeId("3")), Some("json"), false)
+  assert_eq(s1.document.edges.length(), 0)
+  assert_true(s1.interaction.gesture is Idle)
   // Rejected attempts are still logged for audit/collaboration streams.
   assert_eq(s1.action_log.length(), 1)
 }
@@ -531,41 +533,39 @@ test "connect_end rejects incompatible ports" {
 ///|
 test "connect_end does not create self-loops or duplicates" {
   let state = make_test_state()
-  let self_loop = update_connect_end(
+  let self_loop = update_pointer_up(
     update_connect_start(state, NodeId("2"), "json", world_point(0.0, 0.0)),
     Some(NodeId("2")),
     Some("in"),
+    false,
   )
-  assert_eq(self_loop.edges.length(), 0)
+  assert_eq(self_loop.document.edges.length(), 0)
 
+  let base = make_test_state()
   let with_edge : CanvasState = {
-    ..make_test_state(),
-    edges: [
-      {
-        id: EdgeId::from_edge(NodeId("1"), "tick", NodeId("2"), "in"),
-        source: NodeId("1"),
-        source_port: "tick",
-        target: NodeId("2"),
-        target_port: "in",
-      },
-    ],
+    ..base,
+    document: {
+      ..base.document,
+      edges: [Edge::from_endpoints(NodeId("1"), "tick", NodeId("2"), "in")],
+    },
   }
-  let duplicate = update_connect_end(
+  let duplicate = update_pointer_up(
     update_connect_start(with_edge, NodeId("1"), "tick", world_point(0.0, 0.0)),
     Some(NodeId("2")),
     Some("in"),
+    false,
   )
-  assert_eq(duplicate.edges.length(), 1)
+  assert_eq(duplicate.document.edges.length(), 1)
 }
 
 ///|
 test "workflow_add_node creates typed custom nodes through serializable action" {
   let state = make_test_state()
   let s = workflow_add_node(state, "custom", world_point(12.0, 34.0))
-  assert_eq(s.nodes.length(), 4)
-  assert_eq(s.next_node_id, 5)
+  assert_eq(s.document.nodes.length(), 4)
+  assert_eq(s.document.next_node_id, 5)
   assert_eq(s.action_log.length(), 1)
-  inspect(s.nodes[3].title, content="Custom step")
+  inspect(s.document.nodes[3].title, content="Custom step")
   match s.action_log[0].action() {
     WorkflowAction::AddNode(node) => assert_eq(node.id, NodeId("4"))
     _ => fail("expected AddNode action")

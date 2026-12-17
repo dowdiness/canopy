@@ -95,20 +95,18 @@ fn canvas_render(
   scope.derived(
     () => {
       let current_interaction = interaction.get()
-      let compatibility = match current_interaction.connecting {
+      let compatibility = match current_interaction.connecting() {
         None => []
         Some(_) =>
-          input_compatibility_for_render_state(
-            @graph_model.canvas_state_from_parts(
-              document.get(),
-              viewport.get(),
-              @graph_model.interaction_with_selection(
-                current_interaction,
-                selection.get(),
-              ),
-              actions.get(),
+          input_compatibility_for_render_state({
+            viewport: viewport.get(),
+            document: document.get(),
+            interaction: @graph_model.interaction_with_selection(
+              current_interaction,
+              selection.get(),
             ),
-          )
+            action_log: actions.get(),
+          })
       }
       policy.render_full_canvas(
         lowered.get_or_abort(),
@@ -135,10 +133,7 @@ fn CanvasRuntime::with_host_policy(policy : CanvasHostPolicy) -> CanvasRuntime {
   let rt = @incr.Runtime()
   let scope = @incr.Scope::new(rt)
   let initial = (policy.initial_state)()
-  let document = scope.input(
-    @graph_model.canvas_document_from_state(initial),
-    label="canvas.document",
-  )
+  let document = scope.input(initial.document, label="canvas.document")
   let actions = scope.input(
     initial.action_log.copy(),
     label="canvas.action_log",
@@ -200,7 +195,7 @@ fn CanvasRuntime::with_host_policy(policy : CanvasHostPolicy) -> CanvasRuntime {
   let inspector = inspector_scope.reachable_derived(
     () => {
       let current_selection = selection.get()
-      match current_selection.selected {
+      match current_selection.primary() {
         Some(id) =>
           policy.inspector_with_source(
             node_inspector.get_or_abort(node_id_to_string(id)),
@@ -313,10 +308,7 @@ fn CanvasRuntime::set_viewport(
 ///|
 fn CanvasRuntime::peek_selection(self : CanvasRuntime) -> SelectionState {
   let selection = self.cells.selection.peek()
-  {
-    selected: selection.selected,
-    selected_nodes: selection.selected_nodes.copy(),
-  }
+  { selected_nodes: selection.selected_nodes.copy(), }
 }
 
 ///|
@@ -324,10 +316,7 @@ fn CanvasRuntime::set_selection(
   self : CanvasRuntime,
   selection : SelectionState,
 ) -> Unit {
-  self.cells.selection.set({
-    selected: selection.selected,
-    selected_nodes: selection.selected_nodes.copy(),
-  })
+  self.cells.selection.set({ selected_nodes: selection.selected_nodes.copy(), })
 }
 
 ///|
@@ -395,12 +384,12 @@ fn CanvasRuntime::state_peek(self : CanvasRuntime) -> CanvasState {
     self.peek_interaction(),
     self.peek_selection(),
   )
-  @graph_model.canvas_state_from_parts(
-    self.peek_document(),
-    self.peek_viewport(),
+  {
+    viewport: self.peek_viewport(),
+    document: self.peek_document(),
     interaction,
-    self.action_log_snapshot(),
-  )
+    action_log: self.action_log_snapshot(),
+  }
 }
 
 ///|
@@ -408,7 +397,7 @@ fn CanvasRuntime::sync_commit_state(
   self : CanvasRuntime,
   state : CanvasState,
 ) -> Unit {
-  self.set_document(@graph_model.canvas_document_from_state(state))
+  self.set_document(state.document)
   self.set_viewport(state.viewport)
   self.set_drag_preview(Default::default())
   self.set_selection(@graph_model.selection_from_interaction(state.interaction))
@@ -439,7 +428,7 @@ fn CanvasRuntime::sync_document_action_state(
   self : CanvasRuntime,
   state : CanvasState,
 ) -> Unit {
-  self.set_document(@graph_model.canvas_document_from_state(state))
+  self.set_document(state.document)
   self.set_action_log(state.action_log)
 }
 
@@ -517,7 +506,10 @@ fn CanvasRuntime::sync_drag_preview_move(
   try {
     let preview = @graph_model.drag_preview_from_move(drag, world)
     self.set_drag_preview(preview)
-    self.set_interaction({ ..state.interaction, did_move: true, })
+    self.set_interaction({
+      ..state.interaction,
+      gesture: Dragging(drag, did_move=true),
+    })
   } catch {
     @spatial.CoordinateError::NonFinite => ()
   }
@@ -542,8 +534,8 @@ fn CanvasRuntime::state_with_active_drag_preview(
   self : CanvasRuntime,
   state : CanvasState,
 ) -> CanvasState {
-  match state.interaction.dragging {
-    Some(_) if state.interaction.did_move =>
+  match state.interaction.gesture {
+    Dragging(_, did_move=true) =>
       @graph_model.state_with_preview_nodes(state, self.peek_drag_preview())
     _ => state
   }
@@ -559,17 +551,11 @@ fn CanvasRuntime::pointer_move(
     @spatial.CoordinateError::NonFinite => return
   }
   let state = self.state_peek()
-  match state.interaction.connecting {
-    Some(_) => self.sync_connect_move(state, screen)
-    None =>
-      match state.interaction.dragging {
-        Some(drag) => self.sync_drag_preview_move(state, drag, screen)
-        None =>
-          match state.interaction.panning {
-            Some(_) => self.sync_pan_move(state, screen)
-            None => ()
-          }
-      }
+  match state.interaction.gesture {
+    Connecting(_, ..) => self.sync_connect_move(state, screen)
+    Dragging(drag, ..) => self.sync_drag_preview_move(state, drag, screen)
+    Panning(_, ..) => self.sync_pan_move(state, screen)
+    Idle => ()
   }
 }
 
@@ -614,7 +600,7 @@ fn CanvasRuntime::zoom(
   is_mac_like~ : Bool,
 ) -> Unit {
   let before = self.state_peek()
-  guard !before.interaction.pointer_down else { return }
+  guard !before.interaction.gesture.is_active() else { return }
   let screen = ScreenPoint::from_xy(x=cx, y=cy) catch {
     @spatial.CoordinateError::NonFinite => return
   }
@@ -685,9 +671,9 @@ fn CanvasRuntime::disconnect_edge(
   edge_id : EdgeId,
 ) -> Bool {
   let state = self.state_peek()
-  match state.edges.search_by(fn(edge) { edge.id == edge_id }) {
+  match state.document.edges.search_by(fn(edge) { edge.id == edge_id }) {
     Some(index) => {
-      let edge = state.edges[index]
+      let edge = state.document.edges[index]
       self.clear_selected_edge()
       self.sync_document_action_state(
         @graph_model.record_action(
@@ -715,7 +701,7 @@ fn input_port_compatibility_for_state(
   source : NodeId,
   source_port : String,
 ) -> Array[PortCompatibilityJson] {
-  state.nodes
+  state.document.nodes
   .iter()
   .flat_map(fn(node) {
     node.inputs
@@ -741,7 +727,7 @@ fn input_port_compatibility_for_state(
 fn input_compatibility_for_render_state(
   state : CanvasState,
 ) -> Array[PortCompatibilityJson] {
-  match state.interaction.connecting {
+  match state.interaction.connecting() {
     None => []
     Some(connecting) =>
       input_port_compatibility_for_state(

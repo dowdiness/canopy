@@ -5,6 +5,9 @@
 pub(all) struct CanvasDocument {
   nodes : Array[CanvasNode]
   edges : Array[Edge]
+  /// Monotonic counter used by the hand-built (non-source) canvas to mint fresh
+  /// node ids (`NodeId(next_node_id.to_string())`). Source-backed graphs ignore
+  /// it — their identity is the Loom tracker token.
   next_node_id : Int32
 }
 
@@ -22,22 +25,28 @@ pub impl Show for DragPreview with fn output(self, logger) {
 }
 
 ///|
+pub impl Default for DragPreview with fn default() -> DragPreview {
+  { positions: [], }
+}
+
+///|
 /// Selection is its own UI input so sparse inspector surfaces can depend on it
 /// without reading drag/viewport gesture state.
 #derive(Debug, Eq)
 pub(all) struct SelectionState {
-  selected : NodeId?
   selected_nodes : Array[NodeId]
+}
+
+///|
+pub fn SelectionState::primary(self : SelectionState) -> NodeId? {
+  self.selected_nodes.get(0)
 }
 
 ///|
 pub fn selection_from_interaction(
   interaction : InteractionState,
 ) -> SelectionState {
-  {
-    selected: interaction.selected,
-    selected_nodes: interaction.selected_nodes.copy(),
-  }
+  { selected_nodes: interaction.selected_nodes.copy(), }
 }
 
 ///|
@@ -45,16 +54,7 @@ pub fn interaction_with_selection(
   interaction : InteractionState,
   selection : SelectionState,
 ) -> InteractionState {
-  {
-    ..interaction,
-    selected: selection.selected,
-    selected_nodes: selection.selected_nodes.copy(),
-  }
-}
-
-///|
-pub impl Default for DragPreview with fn default() -> DragPreview {
-  { positions: [], }
+  { ..interaction, selected_nodes: selection.selected_nodes.copy(), }
 }
 
 ///|
@@ -66,48 +66,11 @@ pub fn default_viewport() -> Viewport {
 }
 
 ///|
-pub fn canvas_document_from_state(state : CanvasState) -> CanvasDocument {
-  {
-    nodes: state.nodes.copy(),
-    edges: state.edges.copy(),
-    next_node_id: state.next_node_id,
-  }
-}
-
-///|
-pub fn canvas_state_from_parts(
-  document : CanvasDocument,
-  viewport : Viewport,
-  interaction : InteractionState,
-  action_log : Array[GraphOperation],
-) -> CanvasState {
-  {
-    viewport,
-    nodes: document.nodes.copy(),
-    edges: document.edges.copy(),
-    next_node_id: document.next_node_id,
-    interaction: {
-      ..interaction,
-      selected_nodes: interaction.selected_nodes.copy(),
-    },
-    action_log: action_log.copy(),
-  }
-}
-
-///|
-fn preview_position_for(
-  preview : DragPreview,
-  node_id : NodeId,
-) -> NodePosition? {
-  find_position(preview.positions, node_id)
-}
-
-///|
 fn canvas_node_with_preview(
   node : CanvasNode,
   preview : DragPreview,
 ) -> CanvasNode {
-  match preview_position_for(preview, node.id) {
+  match find_position(preview.positions, node.id) {
     None => node
     Some(pos) => node.with_position(pos.point)
   }
@@ -120,6 +83,11 @@ pub fn state_with_preview_nodes(
 ) -> CanvasState {
   {
     ..state,
-    nodes: state.nodes.map(fn(node) { canvas_node_with_preview(node, preview) }),
+    document: {
+      ..state.document,
+      nodes: state.document.nodes.map(fn(node) {
+        canvas_node_with_preview(node, preview)
+      }),
+    },
   }
 }

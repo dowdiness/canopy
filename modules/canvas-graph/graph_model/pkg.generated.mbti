@@ -14,10 +14,6 @@ pub fn apply_operation(CanvasState, GraphOperation) -> CanvasState
 
 pub fn can_commit_edge(CanvasState, NodeId, String, NodeId, String) -> Bool
 
-pub fn canvas_document_from_state(CanvasState) -> CanvasDocument
-
-pub fn canvas_state_from_parts(CanvasDocument, @canvas-spatial.Viewport, InteractionState, Array[GraphOperation]) -> CanvasState
-
 pub fn default_viewport() -> @canvas-spatial.Viewport
 
 pub fn drag_preview_from_move(@canvas-spatial.Drag[NodeId], @canvas-spatial.WorldPoint) -> DragPreview raise @canvas-spatial.CoordinateError
@@ -95,9 +91,7 @@ pub impl Show for CanvasNode
 #derive(@debug.Debug)
 pub(all) struct CanvasState {
   viewport : @canvas-spatial.Viewport
-  nodes : Array[CanvasNode]
-  edges : Array[Edge]
-  next_node_id : Int32
+  document : CanvasDocument
   interaction : InteractionState
   action_log : Array[GraphOperation]
 }
@@ -154,14 +148,11 @@ pub impl @json.ToJson for GraphOperation
 
 #derive(Eq, @debug.Debug)
 pub(all) struct InteractionState {
-  dragging : @canvas-spatial.Drag[NodeId]?
-  panning : @canvas-spatial.Pan?
-  connecting : ConnectState?
-  selected : NodeId?
+  gesture : PointerGesture
   selected_nodes : Array[NodeId]
-  pointer_down : Bool
-  did_move : Bool
 }
+pub fn InteractionState::connecting(Self) -> ConnectState?
+pub fn InteractionState::primary_selected(Self) -> NodeId?
 pub impl Default for InteractionState
 pub impl Show for InteractionState
 
@@ -187,6 +178,16 @@ pub fn NodeSize::height(Self) -> Double
 pub fn NodeSize::width(Self) -> Double
 
 #derive(Eq, @debug.Debug)
+pub(all) enum PointerGesture {
+  Idle
+  Dragging(@canvas-spatial.Drag[NodeId], did_move~ : Bool)
+  Panning(@canvas-spatial.Pan, did_move~ : Bool)
+  Connecting(ConnectState, did_move~ : Bool)
+}
+pub fn PointerGesture::is_active(Self) -> Bool
+pub impl Show for PointerGesture
+
+#derive(Eq, @debug.Debug)
 pub struct PortDef {
   id : String
   label : String
@@ -210,9 +211,9 @@ pub impl Show for PortType
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SelectionState {
-  selected : NodeId?
   selected_nodes : Array[NodeId]
 }
+pub fn SelectionState::primary(Self) -> NodeId?
 
 #derive(Eq, @debug.Debug)
 pub(all) enum WorkflowAction {

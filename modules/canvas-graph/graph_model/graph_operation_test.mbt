@@ -47,20 +47,22 @@ fn viewport_operation_json(viewport : Json) -> Json {
 fn replay_base_state() -> @graph_model.CanvasState {
   {
     viewport: viewport_for_test(0.0, 0.0, 1.0),
-    nodes: [
-      @graph_model.make_workflow_node(
-        node_id(1),
-        @graph_model.WorkflowNodeKind::TimerTrigger,
-        try! @spatial.WorldPoint::from_xy(x=100.0, y=100.0),
-      ),
-      @graph_model.make_workflow_node(
-        node_id(2),
-        @graph_model.WorkflowNodeKind::HttpRequest,
-        try! @spatial.WorldPoint::from_xy(x=420.0, y=100.0),
-      ),
-    ],
-    edges: [],
-    next_node_id: 3,
+    document: {
+      nodes: [
+        @graph_model.make_workflow_node(
+          node_id(1),
+          @graph_model.WorkflowNodeKind::TimerTrigger,
+          try! @spatial.WorldPoint::from_xy(x=100.0, y=100.0),
+        ),
+        @graph_model.make_workflow_node(
+          node_id(2),
+          @graph_model.WorkflowNodeKind::HttpRequest,
+          try! @spatial.WorldPoint::from_xy(x=420.0, y=100.0),
+        ),
+      ],
+      edges: [],
+      next_node_id: 3,
+    },
     interaction: Default::default(),
     action_log: [],
   }
@@ -93,21 +95,23 @@ fn fan_in_base_state(allows_fan_in : Bool) -> @graph_model.CanvasState {
   )
   {
     viewport: viewport_for_test(0.0, 0.0, 1.0),
-    nodes: [
-      @graph_model.make_workflow_node(
-        node_id(1),
-        @graph_model.WorkflowNodeKind::TimerTrigger,
-        try! @spatial.WorldPoint::from_xy(x=100.0, y=100.0),
-      ),
-      @graph_model.make_workflow_node(
-        node_id(2),
-        @graph_model.WorkflowNodeKind::TimerTrigger,
-        try! @spatial.WorldPoint::from_xy(x=420.0, y=100.0),
-      ),
-      target,
-    ],
-    edges: [],
-    next_node_id: 4,
+    document: {
+      nodes: [
+        @graph_model.make_workflow_node(
+          node_id(1),
+          @graph_model.WorkflowNodeKind::TimerTrigger,
+          try! @spatial.WorldPoint::from_xy(x=100.0, y=100.0),
+        ),
+        @graph_model.make_workflow_node(
+          node_id(2),
+          @graph_model.WorkflowNodeKind::TimerTrigger,
+          try! @spatial.WorldPoint::from_xy(x=420.0, y=100.0),
+        ),
+        target,
+      ],
+      edges: [],
+      next_node_id: 4,
+    },
     interaction: Default::default(),
     action_log: [],
   }
@@ -218,8 +222,8 @@ test "RenameNode updates the canvas node title" {
     replay_base_state(),
     @graph_model.WorkflowAction::RenameNode(node_id(1), "Daily trigger"),
   )
-  inspect(renamed.nodes[0].title, content="Daily trigger")
-  inspect(renamed.nodes[1].title, content="HTTP request")
+  inspect(renamed.document.nodes[0].title, content="Daily trigger")
+  inspect(renamed.document.nodes[1].title, content="HTTP request")
 }
 
 ///|
@@ -258,11 +262,11 @@ test "operation log round-trips and replays into canvas graph state" {
   )
   @debug.assert_eq(decoded, operations)
   let replayed = @graph_model.replay_operations(replay_base_state(), decoded)
-  assert_eq(replayed.nodes.length(), 2)
-  assert_eq(replayed.edges.length(), 0)
-  assert_eq(replayed.nodes[1].id, node_id(3))
-  assert_eq(replayed.nodes[1].position().x(), 800.0)
-  assert_eq(replayed.nodes[1].position().y(), 140.0)
+  assert_eq(replayed.document.nodes.length(), 2)
+  assert_eq(replayed.document.edges.length(), 0)
+  assert_eq(replayed.document.nodes[1].id, node_id(3))
+  assert_eq(replayed.document.nodes[1].position().x(), 800.0)
+  assert_eq(replayed.document.nodes[1].position().y(), 140.0)
   assert_eq(replayed.action_log.length(), 4)
 }
 
@@ -448,11 +452,11 @@ test "DeleteNodes removes incident edges and deleted selection" {
     connected,
     @graph_model.WorkflowAction::DeleteNodes([node_id(1)]),
   )
-  assert_eq(deleted.nodes.length(), 1)
-  assert_eq(deleted.edges.length(), 0)
+  assert_eq(deleted.document.nodes.length(), 1)
+  assert_eq(deleted.document.edges.length(), 0)
   @debug.assert_eq(deleted.interaction.selected_nodes, [node_id(2)])
   @debug.debug_inspect(
-    deleted.interaction.selected,
+    deleted.interaction.primary_selected(),
     content="Some(NodeId(\"2\"))",
   )
 }
@@ -470,21 +474,18 @@ test "DisconnectPorts removes only the matching edge" {
   )
   let with_unrelated : @graph_model.CanvasState = {
     ..connected_once,
-    edges: [
-      ..connected_once.edges,
-      {
-        id: @graph_model.EdgeId::from_edge(
+    document: {
+      ..connected_once.document,
+      edges: [
+        ..connected_once.document.edges,
+        @graph_model.Edge::from_endpoints(
           node_id(2),
           "json",
           node_id(1),
           "tick",
         ),
-        source: node_id(2),
-        source_port: "json",
-        target: node_id(1),
-        target_port: "tick",
-      },
-    ],
+      ],
+    },
   }
   let disconnected = @graph_model.record_action(
     with_unrelated,
@@ -495,10 +496,10 @@ test "DisconnectPorts removes only the matching edge" {
       "in",
     ),
   )
-  assert_eq(disconnected.nodes.length(), 2)
-  assert_eq(disconnected.edges.length(), 1)
-  @debug.assert_eq(disconnected.edges[0].source, node_id(2))
-  @debug.assert_eq(disconnected.edges[0].target, node_id(1))
+  assert_eq(disconnected.document.nodes.length(), 2)
+  assert_eq(disconnected.document.edges.length(), 1)
+  @debug.assert_eq(disconnected.document.edges[0].source, node_id(2))
+  @debug.assert_eq(disconnected.document.edges[0].target, node_id(1))
   assert_eq(disconnected.action_log.length(), 2)
 }
 
@@ -513,7 +514,7 @@ test "default input ports reject a second distinct incoming edge" {
       "in",
     ),
   )
-  assert_eq(connected_once.edges.length(), 1)
+  assert_eq(connected_once.document.edges.length(), 1)
   inspect(
     @graph_model.can_commit_edge(
       connected_once,
@@ -533,7 +534,7 @@ test "default input ports reject a second distinct incoming edge" {
       "in",
     ),
   )
-  assert_eq(rejected.edges.length(), 1)
+  assert_eq(rejected.document.edges.length(), 1)
   assert_eq(rejected.action_log.length(), 2)
 }
 
@@ -577,7 +578,7 @@ test "explicit fan-in input ports accept distinct incoming edges" {
       "in",
     ),
   )
-  assert_eq(connected_twice.edges.length(), 2)
+  assert_eq(connected_twice.document.edges.length(), 2)
 }
 
 ///|

@@ -88,9 +88,7 @@ fn source_graph_by_handle(handle : Int32) -> SourceBackedGraph? {
 fn empty_source_canvas_state() -> CanvasState {
   {
     viewport: default_source_graph_viewport(),
-    nodes: [],
-    edges: [],
-    next_node_id: 1,
+    document: { nodes: [], edges: [], next_node_id: 1, },
     interaction: Default::default(),
     action_log: [],
   }
@@ -240,10 +238,10 @@ fn canvas_state_with_source_layout(
   layout : Array[SourceNodePosition],
 ) -> CanvasState {
   let nodes : Array[CanvasNode] = []
-  for node in state.nodes {
+  for node in state.document.nodes {
     nodes.push(canvas_node_with_source_layout(node, layout))
   }
-  { ..state, nodes, }
+  { ..state, document: { ..state.document, nodes, }, }
 }
 
 ///|
@@ -278,9 +276,7 @@ fn canvas_from_graph_doc(doc : @graph_dsl.GraphDoc) -> CanvasState {
       origin=try! ScreenPoint::from_xy(x=0.0, y=0.0),
       scale=try! @spatial.Scale::from_double(value=1.0),
     ),
-    nodes,
-    edges,
-    next_node_id: nodes.length() + 1,
+    document: { nodes, edges, next_node_id: nodes.length() + 1, },
     interaction: Default::default(),
     action_log: [],
   }
@@ -324,8 +320,8 @@ fn source_graph_base_canvas_state(graph : SourceBackedGraph) -> CanvasState {
 ///|
 fn source_graph_canvas_state(graph : SourceBackedGraph) -> CanvasState {
   let state = source_graph_base_canvas_state(graph)
-  match graph.interaction.dragging {
-    Some(_) if graph.interaction.did_move =>
+  match graph.interaction.gesture {
+    Dragging(_, did_move=true) =>
       @graph_model.state_with_preview_nodes(state, graph.drag_preview)
     _ => state
   }
@@ -692,23 +688,11 @@ fn SourceBackedGraph::prune_selection_to_doc(
   let selected_nodes = self.interaction.selected_nodes.filter(fn(id) {
     doc.find_node_by_id(id.to_string()) is Some(_)
   })
-  let selected = match selected_nodes {
-    [head, ..] => Some(head)
-    [] => None
-  }
   self.reconcile_selected_edge_from_state(
     canvas_state_with_source_layout(canvas_from_graph_doc(doc), self.layout),
   )
   self.drag_preview = Default::default()
-  self.interaction = {
-    dragging: None,
-    panning: None,
-    connecting: None,
-    selected,
-    selected_nodes,
-    pointer_down: false,
-    did_move: false,
-  }
+  self.interaction = { gesture: Idle, selected_nodes, }
 }
 
 ///|
@@ -721,7 +705,7 @@ fn SourceBackedGraph::reconcile_selected_edge_from_state(
   match self.selected_edge {
     None => ()
     Some(id) =>
-      if state.edges.search_by(fn(edge) { edge.id == id }) is None {
+      if state.document.edges.search_by(fn(edge) { edge.id == id }) is None {
         self.selected_edge = None
       }
   }
@@ -733,7 +717,8 @@ fn SourceBackedGraph::select_edge(
   edge : EdgeId,
 ) -> Unit {
   let state = source_graph_base_canvas_state(self)
-  if state.edges.search_by(fn(candidate) { candidate.id == edge }) is Some(_) {
+  if state.document.edges.search_by(fn(candidate) { candidate.id == edge })
+    is Some(_) {
     self.selected_edge = Some(edge)
   } else {
     self.selected_edge = None
@@ -752,9 +737,9 @@ fn SourceBackedGraph::disconnect_edge(
   edge_id : EdgeId,
 ) -> SourceGraphOperationResultJson raise Failure {
   let state = source_graph_base_canvas_state(self)
-  match state.edges.search_by(fn(edge) { edge.id == edge_id }) {
+  match state.document.edges.search_by(fn(edge) { edge.id == edge_id }) {
     Some(index) => {
-      let edge = state.edges[index]
+      let edge = state.document.edges[index]
       // Preserve the existing context-disconnect contract: selection is
       // ephemeral and clears even when source lowering is rejected.
       self.clear_selected_edge()
@@ -797,11 +782,7 @@ fn SourceBackedGraph::rename_selection_token(
       id
     }
   })
-  let selected = match self.interaction.selected {
-    Some(id) if id == old => Some(new)
-    other => other
-  }
-  self.interaction = { ..self.interaction, selected, selected_nodes, }
+  self.interaction = { ..self.interaction, selected_nodes, }
 }
 
 ///|
@@ -858,7 +839,7 @@ fn SourceBackedGraph::sync_layout_from_state(
   state : CanvasState,
 ) -> Unit {
   let layout : Array[SourceNodePosition] = []
-  for node in state.nodes {
+  for node in state.document.nodes {
     layout.push({ binding: node.title, position: node.position(), })
   }
   self.layout = layout
@@ -926,8 +907,8 @@ fn SourceBackedGraph::pointer_move(
     @spatial.CoordinateError::NonFinite => return
   }
   let state = source_graph_base_canvas_state(self)
-  match state.interaction.connecting {
-    Some(_) => {
+  match state.interaction.gesture {
+    Connecting(_, ..) => {
       let world = state.viewport.screen_to_world(screen) catch {
         @spatial.CoordinateError::NonFinite => return
       }
@@ -936,33 +917,30 @@ fn SourceBackedGraph::pointer_move(
         self.interaction = next.interaction
       }
     }
-    None =>
-      match state.interaction.dragging {
-        Some(drag) => {
-          let world = state.viewport.screen_to_world(screen) catch {
-            @spatial.CoordinateError::NonFinite => return
-          }
-          try {
-            let preview = @graph_model.drag_preview_from_move(drag, world)
-            self.drag_preview = preview
-            self.interaction = { ..state.interaction, did_move: true, }
-          } catch {
-            @spatial.CoordinateError::NonFinite => ()
-          }
-        }
-        None =>
-          match state.interaction.panning {
-            Some(_) => {
-              let next = @graph_model.update_pan_move(state, screen)
-              if next.viewport != state.viewport ||
-                next.interaction != state.interaction {
-                self.viewport = next.viewport
-                self.interaction = next.interaction
-              }
-            }
-            None => ()
-          }
+    Dragging(drag, ..) => {
+      let world = state.viewport.screen_to_world(screen) catch {
+        @spatial.CoordinateError::NonFinite => return
       }
+      try {
+        let preview = @graph_model.drag_preview_from_move(drag, world)
+        self.drag_preview = preview
+        self.interaction = {
+          ..state.interaction,
+          gesture: Dragging(drag, did_move=true),
+        }
+      } catch {
+        @spatial.CoordinateError::NonFinite => ()
+      }
+    }
+    Panning(_, ..) => {
+      let next = @graph_model.update_pan_move(state, screen)
+      if next.viewport != state.viewport ||
+        next.interaction != state.interaction {
+        self.viewport = next.viewport
+        self.interaction = next.interaction
+      }
+    }
+    Idle => ()
   }
 }
 
@@ -974,8 +952,8 @@ fn SourceBackedGraph::pointer_up(
   additive : Bool,
 ) -> Unit {
   let state = source_graph_base_canvas_state(self)
-  let commit_state = match state.interaction.dragging {
-    Some(_) if state.interaction.did_move =>
+  let commit_state = match state.interaction.gesture {
+    Dragging(_, did_move=true) =>
       @graph_model.state_with_preview_nodes(state, self.drag_preview)
     _ => state
   }
@@ -1052,7 +1030,7 @@ fn SourceBackedGraph::zoom(
   is_mac_like~ : Bool,
 ) -> Unit {
   let before = source_graph_base_canvas_state(self)
-  guard !before.interaction.pointer_down else { return }
+  guard !before.interaction.gesture.is_active() else { return }
   let screen = ScreenPoint::from_xy(x=cx, y=cy) catch {
     @spatial.CoordinateError::NonFinite => return
   }
@@ -1369,7 +1347,7 @@ fn source_render_state_string(
       )
       {
         ..rendered,
-        nodes: state.nodes.map(fn(node) {
+        nodes: state.document.nodes.map(fn(node) {
           source_node_to_json(node_index, node)
         }),
       }
