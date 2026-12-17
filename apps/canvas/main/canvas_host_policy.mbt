@@ -42,7 +42,7 @@ fn CanvasHostPolicy::CanvasHostPolicy(
 ///|
 fn workflow_canvas_host_policy() -> CanvasHostPolicy {
   CanvasHostPolicy::CanvasHostPolicy(
-    initial_state=() => CanvasState::default(),
+    initial_state=() => Default::default(),
     validate_document=validate_workflow_document,
     node_to_json~,
     inspector_node=workflow_inspector_node,
