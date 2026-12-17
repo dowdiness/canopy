@@ -68,12 +68,11 @@ fn proj_node_to_json(node : @canopy_core.ProjNode[@jsx_ast.JsxNode]) -> Json {
 ///|
 /// Parse JSX text and return the ProjNode tree as a plain JS object.
 #export_name("parseJsx")
-pub fn parse_jsx(text : String) -> @js.Any raise {
+pub fn parse_jsx(text : String) -> @js.Any {
   let (proj, errors) = @jsx_proj.parse_to_proj_node(
     allocate_jsx_source_id(),
     text,
   ) catch {
-    Failure::Failure(_) as failure => raise failure
     @loomcore.LexError(_) =>
       return json_to_js(
         Json::object({
@@ -81,7 +80,13 @@ pub fn parse_jsx(text : String) -> @js.Any raise {
           "error": Json::string("LexError"),
         }),
       )
-    error => raise error
+    error =>
+      return json_to_js(
+        Json::object({
+          "success": Json::boolean(false),
+          "error": Json::string(error.to_string()),
+        }),
+      )
   }
   json_to_js(
     Json::object({

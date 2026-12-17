@@ -250,21 +250,19 @@ fn async_new_pending(
 fn async_start_driver(
   session : JsxSession,
   base_revision : Int32,
-) -> (AsyncDriver, @genui.GenerativeUiTransition) {
+) -> AsyncDriver {
   let revision = @genui.GenerativeUiRevision::GenerativeUiRevision(
     base_revision,
   )
   let lifecycle = @genui.GenerativeUiLifecycle::GenerativeUiLifecycle()
-  let transition = lifecycle.dispatch(
-    @genui.GenerativeUiEvent::Start(base_revision=revision),
-  )
-  let generation_id = match transition {
+  let generation_id = match
+    lifecycle.dispatch(@genui.GenerativeUiEvent::Start(base_revision=revision)) {
     @genui.GenerativeUiTransition::Started(generation_id~) => generation_id
     _ => abort("async lifecycle did not start")
   }
   let generation_ids : Map[Int32, @genui.GenerativeUiGenerationId] = Map([])
   generation_ids[generation_id.to_int()] = generation_id
-  let driver : AsyncDriver = {
+  {
     session,
     lifecycle,
     generation_id,
@@ -278,7 +276,6 @@ fn async_start_driver(
     commit_count: 0,
     abort_observed: false,
   }
-  (driver, transition)
 }
 
 ///|
@@ -288,15 +285,10 @@ pub fn create_async_driver(
   session : JsxSession,
   base_revision : Int32,
 ) -> @js.Any {
-  let (driver, transition) = async_start_driver(session, base_revision)
-  let generation_id = match transition {
-    @genui.GenerativeUiTransition::Started(generation_id~) =>
-      generation_id.to_int()
-    _ => 0
-  }
+  let driver = async_start_driver(session, base_revision)
   let result = @js.object()
   result.set("driver", @js.any(driver))
-  result.set("generation_id", @js.any(generation_id))
+  result.set("generation_id", @js.any(driver.generation_id.to_int()))
   result.set("revision", @js.any(base_revision))
   result
 }
@@ -452,9 +444,9 @@ fn async_clear_current_if_same(
 }
 
 ///|
-#export_name("asyncDriverWaitNext")
-pub fn async_driver_wait_next(
+fn async_start_next_pending(
   driver : AsyncDriver,
+  auto_resolve~ : Bool,
 ) -> @js_async.Promise[@js.Any] {
   match driver.phase {
     Disposed =>
@@ -472,6 +464,10 @@ pub fn async_driver_wait_next(
         })
       }
       driver.phase = Active(current_pending=Some(pending))
+      if auto_resolve {
+        pending.status = Settled
+        async_transport_resolve(pending.deferred)
+      }
       @js_async.Promise::from_async(async fn() {
         defer async_clear_current_if_same(driver, pending)
         pending.promise.wait(abort_controller=pending.controller)
@@ -479,6 +475,14 @@ pub fn async_driver_wait_next(
       })
     }
   }
+}
+
+///|
+#export_name("asyncDriverWaitNext")
+pub fn async_driver_wait_next(
+  driver : AsyncDriver,
+) -> @js_async.Promise[@js.Any] {
+  async_start_next_pending(driver, auto_resolve=false)
 }
 
 ///|
@@ -502,31 +506,7 @@ pub fn async_driver_resolve_current(driver : AsyncDriver) -> Unit {
 pub fn async_driver_resolve_next(
   driver : AsyncDriver,
 ) -> @js_async.Promise[@js.Any] {
-  match driver.phase {
-    Disposed =>
-      @js_async.Promise::from_async(fn() {
-        async_driver_error_js("async driver is disposed")
-      })
-    Active(current_pending=Some(_)) =>
-      @js_async.Promise::from_async(fn() {
-        async_driver_error_js("async driver wait already pending")
-      })
-    Active(current_pending=None) => {
-      guard driver.pending.pop() is Some(pending) else {
-        return @js_async.Promise::from_async(fn() {
-          async_driver_error_js("async driver queue is empty")
-        })
-      }
-      driver.phase = Active(current_pending=Some(pending))
-      pending.status = Settled
-      async_transport_resolve(pending.deferred)
-      @js_async.Promise::from_async(async fn() {
-        defer async_clear_current_if_same(driver, pending)
-        pending.promise.wait(abort_controller=pending.controller)
-        async_dispatch_pending(driver, pending)
-      })
-    }
-  }
+  async_start_next_pending(driver, auto_resolve=true)
 }
 
 ///|

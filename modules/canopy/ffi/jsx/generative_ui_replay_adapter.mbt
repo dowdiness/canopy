@@ -40,7 +40,7 @@ priv struct DecodedBinding {
 pub fn replay_candidate(
   session : JsxSession,
   base_revision : Int32,
-  chunks : Array[String],
+  chunks : FixedArray[String],
   capabilities_json : String,
 ) -> @js.Any {
   let revision = @genui.GenerativeUiRevision::GenerativeUiRevision(

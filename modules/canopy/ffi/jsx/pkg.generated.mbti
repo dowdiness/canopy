@@ -51,11 +51,11 @@ pub fn dispose_session(JsxSession) -> Unit
 
 pub fn evaluate_feasibility_candidate(String, String, String) -> @js_ffi.Any
 
-pub fn parse_jsx(String) -> @js_ffi.Any raise
+pub fn parse_jsx(String) -> @js_ffi.Any
 
 pub fn render_session(JsxSession, String) -> @js_ffi.Any
 
-pub fn replay_candidate(JsxSession, Int32, Array[String], String) -> @js_ffi.Any
+pub fn replay_candidate(JsxSession, Int32, FixedArray[String], String) -> @js_ffi.Any
 
 // Errors
 

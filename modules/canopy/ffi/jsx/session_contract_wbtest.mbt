@@ -1207,7 +1207,10 @@ test "replay candidate adapter rejects excessive empty chunks before splitting" 
   install_session_test_document()
   let created = create_session("<div>initial</div>", "session-root-a")
   let handle = session_test_session(created)
-  let excessive_chunks = Array::make(@genui.GENERATIVE_UI_MAX_CHUNKS + 1, "")
+  let excessive_chunks = FixedArray::make(
+    @genui.GENERATIVE_UI_MAX_CHUNKS + 1,
+    "",
+  )
   let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
   let result = replay_candidate(handle, 1, excessive_chunks, capabilities)
   assert_false(result.get("success").cast())

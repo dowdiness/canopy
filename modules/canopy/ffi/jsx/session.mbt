@@ -201,11 +201,7 @@ fn commit_projection(
         clear_element_registry(session.registry)
       }
       match
-        apply_patches_with_registry(
-          @jsx_proj.dom_patches_to_json(patches),
-          session.root_id,
-          session.registry,
-        ) {
+        apply_patches_with_registry(patches, session.root_id, session.registry) {
         Ok(_) => {
           let (baseline, effect) = finish_render(plan, Success)
           session.baseline = baseline

@@ -617,35 +617,7 @@ fn feasibility_safe_node_to_raw(
 /// Canonical JSON serialization for `FeasibilitySafeNode` used to compute
 /// `safe_output_sha256`. Exact key order and compact formatting are preserved.
 fn feasibility_safe_node_json(node : FeasibilitySafeNode) -> String {
-  let builder = StringBuilder(capacity=128)
-  match node {
-    Stack(children) => {
-      builder.write_string("{\"type\":\"stack\",\"children\":[")
-      for index, child in children {
-        if index > 0 {
-          builder.write_char(',')
-        }
-        builder.write_string(feasibility_safe_node_json(child))
-      }
-      builder.write_string("]}")
-    }
-    Panel(children) => {
-      builder.write_string("{\"type\":\"panel\",\"children\":[")
-      for index, child in children {
-        if index > 0 {
-          builder.write_char(',')
-        }
-        builder.write_string(feasibility_safe_node_json(child))
-      }
-      builder.write_string("]}")
-    }
-    Text(value) =>
-      builder
-      ..write_string("{\"type\":\"text\",\"value\":")
-      ..write_string(Json::string(value).stringify())
-      .write_char('}')
-  }
-  builder.to_string()
+  ToJson::to_json(node).stringify()
 }
 
 ///|

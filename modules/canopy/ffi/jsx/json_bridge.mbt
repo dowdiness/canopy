@@ -1,11 +1,24 @@
 ///| Shared JS/JSON boundary types for the JSX FFI library.
 
 ///|
-/// Convert a MoonBit `Json` value into a plain JavaScript object/value.
-/// Using `JSON.parse(json.stringify())` guarantees exact JSON semantics with
-/// zero MoonBit internal runtime tags leaking into JavaScript callers.
+/// Convert a MoonBit `Json` value directly into a plain JavaScript value
+/// without an intermediate stringify/parse round-trip. `FixedArray` compiles
+/// directly to a native JS `Array`.
 fn json_to_js(json : Json) -> @js.Any {
-  @js.parse(json.stringify())
+  match json {
+    Json::Null => @js.null_()
+    Json::True => @js.any(true)
+    Json::False => @js.any(false)
+    Json::Number(value, ..) => @js.any(value)
+    Json::String(value) => @js.any(value)
+    Json::Array(items) =>
+      @js.any(FixedArray::makei(items.length(), i => json_to_js(items[i])))
+    Json::Object(fields) => {
+      let obj = @js.object()
+      fields.each((key, value) => obj.set(key, json_to_js(value)))
+      obj
+    }
+  }
 }
 
 ///|
@@ -18,7 +31,6 @@ priv struct JsxSessionError {
 
 ///|
 priv struct JsxSessionResult {
-  schema_version : Int32
   success : Bool
   revision : Int32
   mounted_ids : Array[String]
@@ -33,7 +45,7 @@ impl ToJson for JsxSessionResult with fn to_json(self) {
     None => Json::null()
   }
   Json::object({
-    "schema_version": Json(self.schema_version),
+    "schema_version": Json(1),
     "success": Json(self.success),
     "revision": Json(self.revision),
     "mounted_ids": Json(self.mounted_ids),
@@ -49,7 +61,6 @@ fn JsxSessionResult::ok(
   diagnostics : Array[String],
 ) -> JsxSessionResult {
   {
-    schema_version: 1,
     success: true,
     revision,
     mounted_ids: mounted_ids.map(id => id.to_string()),
@@ -67,7 +78,6 @@ fn JsxSessionResult::err(
   message : String,
 ) -> JsxSessionResult {
   {
-    schema_version: 1,
     success: false,
     revision,
     mounted_ids: mounted_ids.map(id => id.to_string()),
