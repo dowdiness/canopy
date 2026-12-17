@@ -37,10 +37,7 @@ pub(all) suberror ProviderError {
   BudgetExceeded
   StaleCompletion
 }
-pub fn ProviderError::equal(Self, Self) -> Bool
-pub fn ProviderError::not_equal(Self, Self) -> Bool
 pub fn ProviderError::retry_classification(Self) -> ProviderRetryClassification
-pub fn ProviderError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 #derive(Compare, Eq, Hash, @debug.Debug)
@@ -53,12 +50,7 @@ pub(all) enum CognitionKey {
   BudgetedContext(String, Int32, Int32)
   TruncatedContext(String, Int32, Int32)
 }
-pub fn CognitionKey::equal(Self, Self) -> Bool
-pub fn CognitionKey::hash(Self) -> Int32
-pub fn CognitionKey::hash_combine(Self, Hasher) -> Unit
 pub fn CognitionKey::label(Self) -> String
-pub fn CognitionKey::not_equal(Self, Self) -> Bool
-pub fn CognitionKey::to_repr(Self) -> @debug.Repr
 
 pub(all) struct CognitionProvider {
   file_summary : (String, String) -> String
@@ -108,9 +100,6 @@ pub(all) enum CognitionValue {
   ContextBundle(Array[String])
   ContextItems(Array[ContextItem])
 }
-pub fn CognitionValue::equal(Self, Self) -> Bool
-pub fn CognitionValue::not_equal(Self, Self) -> Bool
-pub fn CognitionValue::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ContextItem {
@@ -119,9 +108,6 @@ pub(all) struct ContextItem {
   payload : String
   reason : String
 }
-pub fn ContextItem::equal(Self, Self) -> Bool
-pub fn ContextItem::not_equal(Self, Self) -> Bool
-pub fn ContextItem::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ContextPackOptions {
@@ -129,10 +115,7 @@ pub(all) struct ContextPackOptions {
   max_chars : Int32?
   truncate_items : Bool
 }
-pub fn ContextPackOptions::equal(Self, Self) -> Bool
 pub fn ContextPackOptions::new(max_items~ : Int32, max_chars? : Int32, truncate_items? : Bool) -> Self
-pub fn ContextPackOptions::not_equal(Self, Self) -> Bool
-pub fn ContextPackOptions::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ContextPackStats {
@@ -141,9 +124,6 @@ pub(all) struct ContextPackStats {
   truncated_items : Int32
   payload_chars : Int32
 }
-pub fn ContextPackStats::equal(Self, Self) -> Bool
-pub fn ContextPackStats::not_equal(Self, Self) -> Bool
-pub fn ContextPackStats::to_repr(Self) -> @debug.Repr
 
 pub(all) struct ContextRanker {
   score_summary : (String, CognitionKey) -> Int32
@@ -156,9 +136,6 @@ pub(all) struct Dependency {
   from : CognitionKey
   input : CognitionKey
 }
-pub fn Dependency::equal(Self, Self) -> Bool
-pub fn Dependency::not_equal(Self, Self) -> Bool
-pub fn Dependency::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) enum GenerativeUiAggregation {
@@ -168,20 +145,12 @@ pub(all) enum GenerativeUiAggregation {
   Minimum
   Maximum
 }
-pub fn GenerativeUiAggregation::equal(Self, Self) -> Bool
-pub fn GenerativeUiAggregation::hash(Self) -> Int32
-pub fn GenerativeUiAggregation::hash_combine(Self, Hasher) -> Unit
-pub fn GenerativeUiAggregation::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiAggregation::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct GenerativeUiBindingCapabilities {
   // private fields
 }
 pub fn GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(name~ : String, fields~ : Array[String], selection_keys~ : Array[String]) -> Self
-pub fn GenerativeUiBindingCapabilities::equal(Self, Self) -> Bool
-pub fn GenerativeUiBindingCapabilities::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiBindingCapabilities::to_repr(Self) -> @debug.Repr
 
 pub struct GenerativeUiCandidate {
   // private fields
@@ -191,8 +160,6 @@ pub fn GenerativeUiCandidate::validate(raw~ : GenerativeUiRawNode, capabilities~
 
 #derive(Eq)
 type GenerativeUiCandidateContext
-pub fn GenerativeUiCandidateContext::equal(Self, Self) -> Bool
-pub fn GenerativeUiCandidateContext::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum GenerativeUiCandidateNode {
@@ -204,17 +171,9 @@ pub(all) enum GenerativeUiCandidateNode {
   Text(value~ : String)
   Summary(field~ : GenerativeUiField, aggregation~ : GenerativeUiAggregation)
 }
-pub fn GenerativeUiCandidateNode::equal(Self, Self) -> Bool
-pub fn GenerativeUiCandidateNode::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiCandidateNode::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct GenerativeUiDataBinding(String)
-pub fn GenerativeUiDataBinding::equal(Self, Self) -> Bool
-pub fn GenerativeUiDataBinding::hash(Self) -> Int32
-pub fn GenerativeUiDataBinding::hash_combine(Self, Hasher) -> Unit
-pub fn GenerativeUiDataBinding::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiDataBinding::to_repr(Self) -> @debug.Repr
 pub fn GenerativeUiDataBinding::to_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
@@ -222,11 +181,8 @@ pub struct GenerativeUiDiagnostic {
   // private fields
 }
 pub fn GenerativeUiDiagnostic::detail(Self) -> String
-pub fn GenerativeUiDiagnostic::equal(Self, Self) -> Bool
 pub fn GenerativeUiDiagnostic::kind(Self) -> GenerativeUiDiagnosticKind
-pub fn GenerativeUiDiagnostic::not_equal(Self, Self) -> Bool
 pub fn GenerativeUiDiagnostic::path(Self) -> String
-pub fn GenerativeUiDiagnostic::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) enum GenerativeUiDiagnosticKind {
@@ -244,11 +200,6 @@ pub(all) enum GenerativeUiDiagnosticKind {
   UnexpectedChildren
   LimitExceeded
 }
-pub fn GenerativeUiDiagnosticKind::equal(Self, Self) -> Bool
-pub fn GenerativeUiDiagnosticKind::hash(Self) -> Int32
-pub fn GenerativeUiDiagnosticKind::hash_combine(Self, Hasher) -> Unit
-pub fn GenerativeUiDiagnosticKind::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiDiagnosticKind::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum GenerativeUiEvent {
@@ -261,17 +212,9 @@ pub(all) enum GenerativeUiEvent {
   ApplySucceeded(generation_id~ : GenerativeUiGenerationId, revision~ : GenerativeUiRevision)
   ApplyFailed(generation_id~ : GenerativeUiGenerationId, message~ : String)
 }
-pub fn GenerativeUiEvent::equal(Self, Self) -> Bool
-pub fn GenerativeUiEvent::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiEvent::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct GenerativeUiField(String)
-pub fn GenerativeUiField::equal(Self, Self) -> Bool
-pub fn GenerativeUiField::hash(Self) -> Int32
-pub fn GenerativeUiField::hash_combine(Self, Hasher) -> Unit
-pub fn GenerativeUiField::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiField::to_repr(Self) -> @debug.Repr
 pub fn GenerativeUiField::to_string(Self) -> String
 
 #derive(Compare, Eq, Hash, @debug.Debug)
@@ -282,29 +225,16 @@ pub(all) enum GenerativeUiFilterOperator {
   GreaterThan
   LessThan
 }
-pub fn GenerativeUiFilterOperator::equal(Self, Self) -> Bool
-pub fn GenerativeUiFilterOperator::hash(Self) -> Int32
-pub fn GenerativeUiFilterOperator::hash_combine(Self, Hasher) -> Unit
-pub fn GenerativeUiFilterOperator::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiFilterOperator::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct GenerativeUiGenerationId(Int32)
-pub fn GenerativeUiGenerationId::equal(Self, Self) -> Bool
-pub fn GenerativeUiGenerationId::hash(Self) -> Int32
-pub fn GenerativeUiGenerationId::hash_combine(Self, Hasher) -> Unit
-pub fn GenerativeUiGenerationId::not_equal(Self, Self) -> Bool
 pub fn GenerativeUiGenerationId::to_int(Self) -> Int32
-pub fn GenerativeUiGenerationId::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct GenerativeUiHostCapabilities {
   // private fields
 }
 pub fn GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(bindings~ : Array[GenerativeUiBindingCapabilities], filter_operators~ : Array[GenerativeUiFilterOperator], aggregations~ : Array[GenerativeUiAggregation]) -> Self
-pub fn GenerativeUiHostCapabilities::equal(Self, Self) -> Bool
-pub fn GenerativeUiHostCapabilities::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiHostCapabilities::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum GenerativeUiIgnoreReason {
@@ -313,9 +243,6 @@ pub(all) enum GenerativeUiIgnoreReason {
   EventNotAcceptedInPhase
   CancellationTooLate
 }
-pub fn GenerativeUiIgnoreReason::equal(Self, Self) -> Bool
-pub fn GenerativeUiIgnoreReason::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiIgnoreReason::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct GenerativeUiInput {
@@ -323,10 +250,7 @@ pub struct GenerativeUiInput {
 }
 pub fn GenerativeUiInput::cancel(generation_id~ : GenerativeUiGenerationId, base_revision~ : GenerativeUiRevision, sequence~ : Int32) -> Self
 pub fn GenerativeUiInput::chunk(generation_id~ : GenerativeUiGenerationId, base_revision~ : GenerativeUiRevision, sequence~ : Int32, payload~ : String) -> Self
-pub fn GenerativeUiInput::equal(Self, Self) -> Bool
 pub fn GenerativeUiInput::finalize(generation_id~ : GenerativeUiGenerationId, base_revision~ : GenerativeUiRevision, sequence~ : Int32) -> Self
-pub fn GenerativeUiInput::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiInput::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum GenerativeUiInputKind {
@@ -334,9 +258,6 @@ pub(all) enum GenerativeUiInputKind {
   Final
   Cancel
 }
-pub fn GenerativeUiInputKind::equal(Self, Self) -> Bool
-pub fn GenerativeUiInputKind::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiInputKind::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum GenerativeUiInputLimit {
@@ -344,9 +265,6 @@ pub(all) enum GenerativeUiInputLimit {
   ChunkCount
   SourceLength
 }
-pub fn GenerativeUiInputLimit::equal(Self, Self) -> Bool
-pub fn GenerativeUiInputLimit::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiInputLimit::to_repr(Self) -> @debug.Repr
 
 pub struct GenerativeUiLifecycle {
   // private fields
@@ -374,18 +292,12 @@ pub(all) enum GenerativeUiPhase {
   Cancelled
   Failed
 }
-pub fn GenerativeUiPhase::equal(Self, Self) -> Bool
-pub fn GenerativeUiPhase::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiPhase::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct GenerativeUiRawAttribute {
   // private fields
 }
 pub fn GenerativeUiRawAttribute::GenerativeUiRawAttribute(name~ : String, value~ : String) -> Self
-pub fn GenerativeUiRawAttribute::equal(Self, Self) -> Bool
-pub fn GenerativeUiRawAttribute::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiRawAttribute::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum GenerativeUiRawNode {
@@ -394,9 +306,6 @@ pub(all) enum GenerativeUiRawNode {
   RawHtml(value~ : String)
   Expression(value~ : String)
 }
-pub fn GenerativeUiRawNode::equal(Self, Self) -> Bool
-pub fn GenerativeUiRawNode::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiRawNode::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum GenerativeUiRejection {
@@ -411,9 +320,6 @@ pub(all) enum GenerativeUiRejection {
   ApplyFailed(message~ : String)
   ApplyRevisionMismatch(expected~ : GenerativeUiRevision, received~ : GenerativeUiRevision)
 }
-pub fn GenerativeUiRejection::equal(Self, Self) -> Bool
-pub fn GenerativeUiRejection::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiRejection::to_repr(Self) -> @debug.Repr
 
 pub struct GenerativeUiReplaySource {
   // private fields
@@ -428,20 +334,10 @@ pub struct GenerativeUiRevision {
   // private fields
 }
 pub fn GenerativeUiRevision::GenerativeUiRevision(Int32) -> Self
-pub fn GenerativeUiRevision::equal(Self, Self) -> Bool
-pub fn GenerativeUiRevision::hash(Self) -> Int32
-pub fn GenerativeUiRevision::hash_combine(Self, Hasher) -> Unit
-pub fn GenerativeUiRevision::not_equal(Self, Self) -> Bool
 pub fn GenerativeUiRevision::to_int(Self) -> Int32
-pub fn GenerativeUiRevision::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct GenerativeUiSelectionKey(String)
-pub fn GenerativeUiSelectionKey::equal(Self, Self) -> Bool
-pub fn GenerativeUiSelectionKey::hash(Self) -> Int32
-pub fn GenerativeUiSelectionKey::hash_combine(Self, Hasher) -> Unit
-pub fn GenerativeUiSelectionKey::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiSelectionKey::to_repr(Self) -> @debug.Repr
 pub fn GenerativeUiSelectionKey::to_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
@@ -459,18 +355,10 @@ pub(all) enum GenerativeUiTransition {
   Failed(reason~ : GenerativeUiRejection)
   Ignored(reason~ : GenerativeUiIgnoreReason)
 }
-pub fn GenerativeUiTransition::equal(Self, Self) -> Bool
-pub fn GenerativeUiTransition::not_equal(Self, Self) -> Bool
-pub fn GenerativeUiTransition::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct ProviderDependencyFingerprint(String)
-pub fn ProviderDependencyFingerprint::equal(Self, Self) -> Bool
-pub fn ProviderDependencyFingerprint::hash(Self) -> Int32
-pub fn ProviderDependencyFingerprint::hash_combine(Self, Hasher) -> Unit
 pub fn ProviderDependencyFingerprint::new(String) -> Self
-pub fn ProviderDependencyFingerprint::not_equal(Self, Self) -> Bool
-pub fn ProviderDependencyFingerprint::to_repr(Self) -> @debug.Repr
 pub fn ProviderDependencyFingerprint::to_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
@@ -480,10 +368,7 @@ pub(all) struct ProviderOptionProvenance {
   model_id : String
   option_identity : RedactedOptionIdentity
 }
-pub fn ProviderOptionProvenance::equal(Self, Self) -> Bool
 pub fn ProviderOptionProvenance::new(task_kind~ : String, provider_id~ : String, model_id~ : String, option_identity~ : RedactedOptionIdentity) -> Self
-pub fn ProviderOptionProvenance::not_equal(Self, Self) -> Bool
-pub fn ProviderOptionProvenance::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct ProviderRequestDescriptor {
@@ -492,23 +377,15 @@ pub struct ProviderRequestDescriptor {
 pub fn ProviderRequestDescriptor::context(Self) -> Array[ContextItem]
 pub fn ProviderRequestDescriptor::dependencies(Self) -> Array[CognitionKey]
 pub fn ProviderRequestDescriptor::dependency_fingerprint(Self) -> ProviderDependencyFingerprint
-pub fn ProviderRequestDescriptor::equal(Self, Self) -> Bool
 pub fn ProviderRequestDescriptor::id(Self) -> ProviderRequestId
 pub fn ProviderRequestDescriptor::new(id~ : ProviderRequestId, target~ : CognitionKey, options~ : ProviderOptionProvenance, context~ : Array[ContextItem], source_revisions~ : Array[ProviderSourceSnapshot], dependencies~ : Array[CognitionKey], dependency_fingerprint~ : ProviderDependencyFingerprint) -> Self
-pub fn ProviderRequestDescriptor::not_equal(Self, Self) -> Bool
 pub fn ProviderRequestDescriptor::options(Self) -> ProviderOptionProvenance
 pub fn ProviderRequestDescriptor::source_revisions(Self) -> Array[ProviderSourceSnapshot]
 pub fn ProviderRequestDescriptor::target(Self) -> CognitionKey
-pub fn ProviderRequestDescriptor::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct ProviderRequestId(String)
-pub fn ProviderRequestId::equal(Self, Self) -> Bool
-pub fn ProviderRequestId::hash(Self) -> Int32
-pub fn ProviderRequestId::hash_combine(Self, Hasher) -> Unit
 pub fn ProviderRequestId::new(String) -> Self
-pub fn ProviderRequestId::not_equal(Self, Self) -> Bool
-pub fn ProviderRequestId::to_repr(Self) -> @debug.Repr
 pub fn ProviderRequestId::to_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
@@ -519,34 +396,25 @@ pub(all) enum ProviderRequestStatus {
   Failed(ProviderError)
 }
 pub fn ProviderRequestStatus::classification(Self) -> ProviderStatusClassification
-pub fn ProviderRequestStatus::equal(Self, Self) -> Bool
-pub fn ProviderRequestStatus::not_equal(Self, Self) -> Bool
-pub fn ProviderRequestStatus::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ProviderResult {
   Succeeded(CognitionValue)
   Failed(ProviderError)
 }
-pub fn ProviderResult::equal(Self, Self) -> Bool
-pub fn ProviderResult::not_equal(Self, Self) -> Bool
-pub fn ProviderResult::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct ProviderResultDescriptor {
   // private fields
 }
 pub fn ProviderResultDescriptor::dependency_fingerprint(Self) -> ProviderDependencyFingerprint
-pub fn ProviderResultDescriptor::equal(Self, Self) -> Bool
 pub fn ProviderResultDescriptor::new(request_id~ : ProviderRequestId, target~ : CognitionKey, options~ : ProviderOptionProvenance, source_revisions~ : Array[ProviderSourceSnapshot], dependency_fingerprint~ : ProviderDependencyFingerprint, result~ : ProviderResult) -> Self
-pub fn ProviderResultDescriptor::not_equal(Self, Self) -> Bool
 pub fn ProviderResultDescriptor::options(Self) -> ProviderOptionProvenance
 pub fn ProviderResultDescriptor::request_id(Self) -> ProviderRequestId
 pub fn ProviderResultDescriptor::result(Self) -> ProviderResult
 pub fn ProviderResultDescriptor::source_revisions(Self) -> Array[ProviderSourceSnapshot]
 pub fn ProviderResultDescriptor::status(Self) -> ProviderRequestStatus
 pub fn ProviderResultDescriptor::target(Self) -> CognitionKey
-pub fn ProviderResultDescriptor::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ProviderRetryClassification {
@@ -556,19 +424,13 @@ pub(all) enum ProviderRetryClassification {
   CallerInitiated
   GraphConsistency
 }
-pub fn ProviderRetryClassification::equal(Self, Self) -> Bool
-pub fn ProviderRetryClassification::not_equal(Self, Self) -> Bool
-pub fn ProviderRetryClassification::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ProviderSourceSnapshot {
   key : CognitionKey
   revision : Revision
 }
-pub fn ProviderSourceSnapshot::equal(Self, Self) -> Bool
 pub fn ProviderSourceSnapshot::new(key~ : CognitionKey, revision~ : Revision) -> Self
-pub fn ProviderSourceSnapshot::not_equal(Self, Self) -> Bool
-pub fn ProviderSourceSnapshot::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ProviderStatusClassification {
@@ -577,41 +439,25 @@ pub(all) enum ProviderStatusClassification {
   Succeeded
   Failed(ProviderRetryClassification)
 }
-pub fn ProviderStatusClassification::equal(Self, Self) -> Bool
-pub fn ProviderStatusClassification::not_equal(Self, Self) -> Bool
-pub fn ProviderStatusClassification::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct ProviderStatusDescriptor {
   // private fields
 }
 pub fn ProviderStatusDescriptor::classification(Self) -> ProviderStatusClassification
-pub fn ProviderStatusDescriptor::equal(Self, Self) -> Bool
 pub fn ProviderStatusDescriptor::new(request_id~ : ProviderRequestId, target~ : CognitionKey, status~ : ProviderRequestStatus) -> Self
-pub fn ProviderStatusDescriptor::not_equal(Self, Self) -> Bool
 pub fn ProviderStatusDescriptor::request_id(Self) -> ProviderRequestId
 pub fn ProviderStatusDescriptor::status(Self) -> ProviderRequestStatus
 pub fn ProviderStatusDescriptor::target(Self) -> CognitionKey
-pub fn ProviderStatusDescriptor::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct RedactedOptionIdentity(String)
-pub fn RedactedOptionIdentity::equal(Self, Self) -> Bool
-pub fn RedactedOptionIdentity::hash(Self) -> Int32
-pub fn RedactedOptionIdentity::hash_combine(Self, Hasher) -> Unit
 pub fn RedactedOptionIdentity::new(String) -> Self
-pub fn RedactedOptionIdentity::not_equal(Self, Self) -> Bool
-pub fn RedactedOptionIdentity::to_repr(Self) -> @debug.Repr
 pub fn RedactedOptionIdentity::to_string(Self) -> String
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct Revision(Int32)
-pub fn Revision::equal(Self, Self) -> Bool
-pub fn Revision::hash(Self) -> Int32
-pub fn Revision::hash_combine(Self, Hasher) -> Unit
-pub fn Revision::not_equal(Self, Self) -> Bool
 pub fn Revision::to_int(Self) -> Int32
-pub fn Revision::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

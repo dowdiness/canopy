@@ -14,9 +14,6 @@ pub fn annotate_symbolic(@markdown.Block) -> FixedArray[Confidence[Role]]
 pub(all) suberror InvalidConfidence {
   BadConfidence(Float)
 }
-pub fn InvalidConfidence::output(Self, &Logger) -> Unit
-pub fn InvalidConfidence::to_repr(Self) -> @debug.Repr
-pub fn InvalidConfidence::to_string(Self) -> String
 pub impl Show for InvalidConfidence
 
 // Types and methods
@@ -28,13 +25,8 @@ pub(all) enum Confidence[T] {
   Confirmed(T)
   Conflict
 }
-pub fn[T : Eq] Confidence::equal(Self[T], Self[T]) -> Bool
 pub fn[T] Confidence::guessed(Float, T) -> Self[T] raise InvalidConfidence
 pub fn[T : Eq] Confidence::join(Self[T], Self[T]) -> Self[T]
-pub fn[T : Eq] Confidence::not_equal(Self[T], Self[T]) -> Bool
-pub fn[T : @debug.Debug] Confidence::output(Self[T], &Logger) -> Unit
-pub fn[T : @debug.Debug] Confidence::to_repr(Self[T]) -> @debug.Repr
-pub fn[T : @debug.Debug] Confidence::to_string(Self[T]) -> String
 pub impl[T : @debug.Debug] Show for Confidence[T]
 
 #derive(Eq, @debug.Debug)
@@ -45,11 +37,6 @@ pub(all) enum Role {
   KeyPoints
   Unclassified
 }
-pub fn Role::equal(Self, Self) -> Bool
-pub fn Role::not_equal(Self, Self) -> Bool
-pub fn Role::output(Self, &Logger) -> Unit
-pub fn Role::to_repr(Self) -> @debug.Repr
-pub fn Role::to_string(Self) -> String
 pub impl Show for Role
 
 // Type aliases

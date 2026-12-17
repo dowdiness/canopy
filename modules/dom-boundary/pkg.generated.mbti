@@ -63,12 +63,7 @@ pub(all) suberror DomBoundaryError {
   ActionFailed(action~ : DomAction, target~ : DomTarget, detail~ : String)
   UnknownStatus(status~ : Int32, action~ : DomAction, target~ : DomTarget, detail~ : String)
 }
-pub fn DomBoundaryError::equal(Self, Self) -> Bool
 pub fn DomBoundaryError::message(Self) -> String
-pub fn DomBoundaryError::not_equal(Self, Self) -> Bool
-pub fn DomBoundaryError::output(Self, &Logger) -> Unit
-pub fn DomBoundaryError::to_repr(Self) -> @debug.Repr
-pub fn DomBoundaryError::to_string(Self) -> String
 pub impl Show for DomBoundaryError
 
 // Types and methods
@@ -93,9 +88,6 @@ pub(all) enum DomAction {
   ListenCustomEvent
   RemoveCustomEventListener
 }
-pub fn DomAction::equal(Self, Self) -> Bool
-pub fn DomAction::not_equal(Self, Self) -> Bool
-pub fn DomAction::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum DomTarget {
@@ -103,19 +95,13 @@ pub(all) enum DomTarget {
   Selector(String)
   EventSubscription
 }
-pub fn DomTarget::equal(Self, Self) -> Bool
-pub fn DomTarget::not_equal(Self, Self) -> Bool
-pub fn DomTarget::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct ElementMeasurement {
   // private fields
 }
-pub fn ElementMeasurement::equal(Self, Self) -> Bool
-pub fn ElementMeasurement::not_equal(Self, Self) -> Bool
 pub fn ElementMeasurement::offset_height(Self) -> Double
 pub fn ElementMeasurement::offset_width(Self) -> Double
-pub fn ElementMeasurement::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ScrollBehavior {
@@ -123,9 +109,6 @@ pub(all) enum ScrollBehavior {
   Instant
   Smooth
 }
-pub fn ScrollBehavior::equal(Self, Self) -> Bool
-pub fn ScrollBehavior::not_equal(Self, Self) -> Bool
-pub fn ScrollBehavior::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ScrollBlock {
@@ -134,9 +117,6 @@ pub(all) enum ScrollBlock {
   End
   Nearest
 }
-pub fn ScrollBlock::equal(Self, Self) -> Bool
-pub fn ScrollBlock::not_equal(Self, Self) -> Bool
-pub fn ScrollBlock::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct TextSelection {
@@ -145,10 +125,7 @@ pub struct TextSelection {
 pub fn TextSelection::TextSelection(Int32, Int32, TextSelectionDirection) -> Self
 pub fn TextSelection::direction(Self) -> TextSelectionDirection
 pub fn TextSelection::end(Self) -> Int32
-pub fn TextSelection::equal(Self, Self) -> Bool
-pub fn TextSelection::not_equal(Self, Self) -> Bool
 pub fn TextSelection::start(Self) -> Int32
-pub fn TextSelection::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TextSelectionDirection {
@@ -156,9 +133,6 @@ pub(all) enum TextSelectionDirection {
   Forward
   Backward
 }
-pub fn TextSelectionDirection::equal(Self, Self) -> Bool
-pub fn TextSelectionDirection::not_equal(Self, Self) -> Bool
-pub fn TextSelectionDirection::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

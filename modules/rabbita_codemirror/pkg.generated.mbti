@@ -47,10 +47,7 @@ pub struct ChangeDelta {
   to : Int32
   insert : String
 }
-pub fn ChangeDelta::equal(Self, Self) -> Bool
 pub fn ChangeDelta::new(Int32, Int32, String) -> Self
-pub fn ChangeDelta::not_equal(Self, Self) -> Bool
-pub fn ChangeDelta::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct ChangeEvent {
@@ -58,10 +55,7 @@ pub struct ChangeEvent {
   doc : String
   source_version : String
 }
-pub fn ChangeEvent::equal(Self, Self) -> Bool
 pub fn ChangeEvent::new(Array[ChangeDelta], String, source_version? : String) -> Self
-pub fn ChangeEvent::not_equal(Self, Self) -> Bool
-pub fn ChangeEvent::to_repr(Self) -> @debug.Repr
 
 pub struct SelRange {
   from : Int32

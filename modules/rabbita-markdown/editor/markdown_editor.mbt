@@ -21,9 +21,6 @@ pub struct EditorState {
 }
 
 ///|
-pub extend EditorState with Eq::{equal, not_equal}
-
-///|
 pub struct EditorEvent {
   priv preview : @preview.Event
 }
@@ -41,9 +38,6 @@ pub(all) enum Mode {
   Preview
   Split
 }
-
-///|
-pub extend Mode with Eq::{equal, not_equal}
 
 ///|
 pub fn MarkdownEditor::activate(

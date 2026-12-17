@@ -124,7 +124,7 @@ test "GraphOperation serializes as a versioned JSON operation" {
     ),
   )
   inspect(
-    operation.to_json().stringify(),
+    Json(operation).stringify(),
     content="{\"version\":2,\"type\":\"ConnectPorts\",\"source\":\"1\",\"source_port\":\"tick\",\"target\":\"2\",\"target_port\":\"in\"}",
   )
 }
@@ -140,7 +140,7 @@ test "MoveNodes preserves its flat JSON shape" {
     ]),
   )
   inspect(
-    operation.to_json().stringify(),
+    Json(operation).stringify(),
     content="{\"version\":2,\"type\":\"MoveNodes\",\"positions\":[{\"node_id\":\"1\",\"x\":180,\"y\":240}]}",
   )
 }
@@ -155,9 +155,7 @@ test "GraphOperation round-trips through JSON" {
       ),
     ]),
   )
-  let decoded : @graph_model.GraphOperation = @json.from_json(
-    operation.to_json(),
-  )
+  let decoded : @graph_model.GraphOperation = @json.from_json(Json(operation))
   @debug.assert_eq(decoded, operation)
 }
 
@@ -167,12 +165,10 @@ test "DeleteNodes serializes node ids" {
     @graph_model.WorkflowAction::DeleteNodes([node_id(1), node_id(2)]),
   )
   inspect(
-    operation.to_json().stringify(),
+    Json(operation).stringify(),
     content="{\"version\":2,\"type\":\"DeleteNodes\",\"nodes\":[\"1\",\"2\"]}",
   )
-  let decoded : @graph_model.GraphOperation = @json.from_json(
-    operation.to_json(),
-  )
+  let decoded : @graph_model.GraphOperation = @json.from_json(Json(operation))
   @debug.assert_eq(decoded, operation)
 }
 
@@ -187,12 +183,10 @@ test "DisconnectPorts serializes endpoint ports" {
     ),
   )
   inspect(
-    operation.to_json().stringify(),
+    Json(operation).stringify(),
     content="{\"version\":2,\"type\":\"DisconnectPorts\",\"source\":\"1\",\"source_port\":\"tick\",\"target\":\"2\",\"target_port\":\"in\"}",
   )
-  let decoded : @graph_model.GraphOperation = @json.from_json(
-    operation.to_json(),
-  )
+  let decoded : @graph_model.GraphOperation = @json.from_json(Json(operation))
   @debug.assert_eq(decoded, operation)
 }
 
@@ -202,18 +196,18 @@ test "source-backed edit actions serialize node and parameter payloads" {
     @graph_model.WorkflowAction::RenameNode(node_id(1), "oscillator"),
   )
   inspect(
-    rename.to_json().stringify(),
+    Json(rename).stringify(),
     content="{\"version\":2,\"type\":\"RenameNode\",\"node_id\":\"1\",\"name\":\"oscillator\"}",
   )
   let set_param = @graph_model.GraphOperation::GraphOperation(
     @graph_model.WorkflowAction::SetNodeParam(node_id(1), "freq", "880"),
   )
   inspect(
-    set_param.to_json().stringify(),
+    Json(set_param).stringify(),
     content="{\"version\":2,\"type\":\"SetNodeParam\",\"node_id\":\"1\",\"parameter\":\"freq\",\"value\":\"880\"}",
   )
   let decoded : Array[@graph_model.GraphOperation] = @json.from_json(
-    Json([rename.to_json(), set_param.to_json()]),
+    Json([rename, set_param]),
   )
   @debug.assert_eq(decoded, [rename, set_param])
 }
@@ -324,12 +318,10 @@ test "valid node geometry preserves its flat JSON shape" {
     @graph_model.WorkflowAction::AddNode(node),
   )
   inspect(
-    operation.to_json().stringify(),
+    Json(operation).stringify(),
     content="{\"version\":2,\"type\":\"AddNode\",\"node\":{\"id\":\"9\",\"x\":12,\"y\":-4,\"w\":250,\"h\":138,\"kind\":[\"Workflow\",[\"Custom\",\"Sized\"]],\"title\":\"Sized\",\"subtitle\":\"Custom workflow step\",\"inputs\":[{\"id\":\"in\",\"label\":\"any\",\"port_type\":\"Any\"}],\"outputs\":[{\"id\":\"out\",\"label\":\"any\",\"port_type\":\"Any\"}],\"configured\":false}}",
   )
-  let decoded : @graph_model.GraphOperation = @json.from_json(
-    operation.to_json(),
-  )
+  let decoded : @graph_model.GraphOperation = @json.from_json(Json(operation))
   @debug.assert_eq(decoded, operation)
 }
 
@@ -340,12 +332,10 @@ test "valid viewport operations preserve their JSON shape during replay" {
     @graph_model.WorkflowAction::SetViewport(viewport),
   )
   inspect(
-    operation.to_json().stringify(),
+    Json(operation).stringify(),
     content="{\"version\":2,\"type\":\"SetViewport\",\"viewport\":{\"x\":20,\"y\":-10,\"scale\":2.5}}",
   )
-  let decoded : @graph_model.GraphOperation = @json.from_json(
-    operation.to_json(),
-  )
+  let decoded : @graph_model.GraphOperation = @json.from_json(Json(operation))
   let replayed = @graph_model.replay_operations(replay_base_state(), [decoded])
   assert_eq(replayed.viewport, viewport)
   @debug.assert_eq(replayed.action_log, [operation])
@@ -367,9 +357,11 @@ test "invalid node geometry JSON is rejected before replay" {
   }
   let valid_operation = operation_json(
     match
-      @graph_model.GraphOperation::GraphOperation(
-        @graph_model.WorkflowAction::AddNode(node),
-      ).to_json() {
+      Json(
+        @graph_model.GraphOperation::GraphOperation(
+          @graph_model.WorkflowAction::AddNode(node),
+        ),
+      ) {
       Json::Object(fields) =>
         match fields.get("node") {
           Some(value) => value
@@ -597,7 +589,7 @@ test "PortDef JSON defaults fan-in capability to false" {
   }
   let decoded : @graph_model.PortDef = @json.from_json(json)
   inspect(decoded.allows_fan_in, content="false")
-  match decoded.to_json() {
+  match Json(decoded) {
     Json::Object(fields) => assert_true(fields.get("allows_fan_in") is None)
     _ => abort("expected PortDef object JSON")
   }
@@ -607,7 +599,7 @@ test "PortDef JSON defaults fan-in capability to false" {
     @graph_model.PortType::Flow,
     allows_fan_in=true,
   )
-  match fan_in.to_json() {
+  match Json(fan_in) {
     Json::Object(fields) =>
       match fields.get("allows_fan_in") {
         Some(Json::True) => ()
