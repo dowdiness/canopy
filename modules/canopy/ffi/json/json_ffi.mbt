@@ -260,7 +260,7 @@ pub fn json_compute_view_patches_json(handle : Int32) -> String raise Failure {
       }
       let state = json_registry.view_state(handle)
       let patches = state.compute_view_patches(h.editor)
-      Json::array(patches.map(fn(p) { ToJson::to_json(p) })).stringify()
+      ToJson::to_json(patches).stringify()
     }
     None => "[]"
   }

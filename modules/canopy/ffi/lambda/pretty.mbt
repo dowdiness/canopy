@@ -60,7 +60,7 @@ pub fn compute_pretty_patches_json(handle : Int32) -> String raise Failure {
         @editor.ViewUpdateState::ViewUpdateState()
       })
       let patches = state.compute_pretty_patches(h.editor)
-      Json::array(patches.map(fn(p) { ToJson::to_json(p) })).stringify()
+      ToJson::to_json(patches).stringify()
     }
     None => "[]"
   }

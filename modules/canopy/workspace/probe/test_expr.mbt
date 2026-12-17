@@ -78,14 +78,3 @@ pub impl ToJson for TestExpr with fn to_json(self) {
     Branch(tag, _) => Json::string(tag)
   }
 }
-
-///|
-pub extend TestExpr with @dowdiness/loom/core.Renderable::{
-  kind_tag,
-  label,
-  placeholder,
-  unparse,
-}
-
-///|
-pub extend TestExpr with @dowdiness/loom/core.TreeNode::{children, same_kind}

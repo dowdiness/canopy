@@ -285,5 +285,5 @@ pub fn markdown_compute_view_patches_json(
     None => None
   }
   let patches = state.compute_patches(current, diagnostics~)
-  Json::array(patches.map(fn(p) { ToJson::to_json(p) })).stringify()
+  ToJson::to_json(patches).stringify()
 }

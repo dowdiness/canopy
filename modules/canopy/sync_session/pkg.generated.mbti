@@ -22,10 +22,7 @@ pub struct InMemoryTransport {
   peer_id : String
   room : InMemoryRoom
 }
-pub fn InMemoryTransport::close(Self) -> Unit
 pub fn InMemoryTransport::new(String, InMemoryRoom) -> Self
-pub fn InMemoryTransport::on_receive(Self, (Bytes) -> Unit) -> Unit
-pub fn InMemoryTransport::send(Self, Bytes) -> Unit
 pub impl SyncTransport for InMemoryTransport
 
 type RecoveryContext

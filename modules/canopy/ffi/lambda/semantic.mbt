@@ -25,9 +25,7 @@ fn semantic_projection_json(
   guard ToJson::to_json(projection) is Json::Object(fields) else {
     abort("SemanticProjection must serialize to an object")
   }
-  fields["diagnostics"] = Json::array(
-    diagnostics.map(diagnostic => ToJson::to_json(diagnostic)),
-  )
+  fields["diagnostics"] = ToJson::to_json(diagnostics)
   Json::object(fields).stringify()
 }
 

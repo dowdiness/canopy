@@ -26,12 +26,6 @@ pub(all) enum TestExpr {
   Leaf(String)
   Branch(String, Array[TestExpr])
 }
-pub fn TestExpr::children(Self) -> Array[Self]
-pub fn TestExpr::kind_tag(Self) -> String
-pub fn TestExpr::label(Self) -> String
-pub fn TestExpr::placeholder(Self) -> String
-pub fn TestExpr::same_kind(Self, Self) -> Bool
-pub fn TestExpr::unparse(Self) -> String
 pub impl @core.Renderable for TestExpr
 pub impl @core.TreeNode for TestExpr
 pub impl Show for TestExpr
