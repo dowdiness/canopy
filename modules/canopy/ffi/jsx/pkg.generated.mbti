@@ -2,7 +2,7 @@
 package "dowdiness/canopy/ffi/jsx"
 
 import {
-  "dowdiness/cognition",
+  "dowdiness/cognition/generative_ui",
   "moonbitlang/async/js_async",
 }
 
@@ -55,7 +55,7 @@ pub fn jsx_parse_and_render(String, String) -> String raise
 
 pub fn jsx_parse_to_json(String) -> String raise
 
-pub fn jsx_session_commit_candidate(Int32, @cognition.GenerativeUiRevision, @cognition.GenerativeUiCandidate) -> String
+pub fn jsx_session_commit_candidate(Int32, @generative_ui.GenerativeUiRevision, @generative_ui.GenerativeUiCandidate) -> String
 
 pub fn jsx_session_dispose(Int32) -> Unit
 

@@ -1,4 +1,37 @@
 ///|
+priv enum StoreProviderPhase {
+  Pending
+  Completed(ProviderResultDescriptor)
+}
+
+///|
+/// Single source of truth for one planned provider request inside `CognitionStore`.
+priv struct StoreProviderEntry {
+  request : ProviderRequestDescriptor
+  phase : StoreProviderPhase
+}
+
+///|
+fn StoreProviderEntry::status(
+  self : StoreProviderEntry,
+) -> ProviderRequestStatus {
+  match self.phase {
+    Pending => ProviderRequestStatus::Pending
+    Completed(result) => result.status()
+  }
+}
+
+///|
+fn StoreProviderEntry::result(
+  self : StoreProviderEntry,
+) -> ProviderResultDescriptor? {
+  match self.phase {
+    Pending => None
+    Completed(result) => Some(result)
+  }
+}
+
+///|
 /// Plan graph-visible provider work for `target` with safe-to-store options.
 ///
 /// Planning is synchronous and deterministic. It records the request descriptor
@@ -11,49 +44,43 @@ pub fn CognitionStore::plan_provider_request(
 ) -> ProviderRequestDescriptor {
   let dependencies = self.provider_dependencies_for_target(target)
   let source_revisions = self.provider_source_snapshots_for(dependencies)
-  let request = self.reactive.plan_provider_request(
-    target~,
-    options~,
-    context=self.provider_context_for_target(target, dependencies),
-    source_revisions~,
-    dependencies~,
+  let dependency_fingerprint = provider_dependency_fingerprint_for_snapshots(
+    dependencies, source_revisions,
   )
-  let request_id = request.id()
-  match self.provider_requests.get(request_id) {
-    Some(request) => {
-      let current_status = self.provider_statuses
-        .get(request_id)
-        .unwrap_or(ProviderRequestStatus::Planned)
-      match current_status {
-        ProviderRequestStatus::Planned | ProviderRequestStatus::Pending =>
-          self.provider_statuses[request_id] = ProviderRequestStatus::Pending
-        ProviderRequestStatus::Failed(error) =>
-          match error.retry_classification() {
-            ProviderRetryClassification::RetryableLater(_) => {
-              self.provider_statuses[request_id] = ProviderRequestStatus::Pending
-              self.provider_results.remove(request_id)
-              self.reactive.clear_provider_events()
-            }
-            _ =>
-              match self.provider_results.get(request_id) {
-                Some(result) =>
-                  self.reactive.record_provider_completion(request, result)
-                None => ()
+  let request_id = provider_request_id_for(
+    target, options, dependency_fingerprint,
+  )
+  match self.provider_entries.get(request_id) {
+    Some(entry) => {
+      match entry.phase {
+        Pending => ()
+        Completed(result) =>
+          match result.status() {
+            ProviderRequestStatus::Failed(error) =>
+              match error.retry_classification() {
+                ProviderRetryClassification::RetryableLater(_) =>
+                  self.provider_entries[request_id] = {
+                    request: entry.request,
+                    phase: Pending,
+                  }
+                _ => ()
               }
-          }
-        ProviderRequestStatus::Succeeded =>
-          match self.provider_results.get(request_id) {
-            Some(result) =>
-              self.reactive.record_provider_completion(request, result)
-            None => ()
+            _ => ()
           }
       }
-      request
+      entry.request
     }
     None => {
-      self.reactive.clear_provider_events()
-      self.provider_requests[request_id] = request
-      self.provider_statuses[request_id] = ProviderRequestStatus::Pending
+      let request = ProviderRequestDescriptor::new(
+        id=request_id,
+        target~,
+        options~,
+        context=self.provider_context_for_target(target, dependencies),
+        source_revisions~,
+        dependencies~,
+        dependency_fingerprint~,
+      )
+      self.provider_entries[request_id] = { request, phase: Pending, }
       request
     }
   }
@@ -65,7 +92,7 @@ pub fn CognitionStore::get_provider_request(
   self : CognitionStore,
   request_id : ProviderRequestId,
 ) -> ProviderRequestDescriptor? {
-  self.provider_requests.get(request_id)
+  self.provider_entries.get(request_id).map(fn(entry) { entry.request })
 }
 
 ///|
@@ -74,21 +101,15 @@ pub fn CognitionStore::get_provider_status(
   self : CognitionStore,
   request_id : ProviderRequestId,
 ) -> ProviderStatusDescriptor? {
-  match
-    (
-      self.provider_requests.get(request_id),
-      self.provider_statuses.get(request_id),
-    ) {
-    (Some(request), Some(status)) =>
-      Some(
-        ProviderStatusDescriptor::new(
-          request_id~,
-          target=request.target(),
-          status~,
-        ),
-      )
-    _ => None
-  }
+  self.provider_entries
+  .get(request_id)
+  .map(fn(entry) {
+    ProviderStatusDescriptor::new(
+      request_id~,
+      target=entry.request.target(),
+      status=entry.status(),
+    )
+  })
 }
 
 ///|
@@ -97,7 +118,10 @@ pub fn CognitionStore::get_provider_result(
   self : CognitionStore,
   request_id : ProviderRequestId,
 ) -> ProviderResultDescriptor? {
-  self.provider_results.get(request_id)
+  match self.provider_entries.get(request_id) {
+    Some(entry) => entry.result()
+    None => None
+  }
 }
 
 ///|
@@ -106,41 +130,41 @@ pub fn CognitionStore::cancel_provider_request(
   self : CognitionStore,
   request_id : ProviderRequestId,
 ) -> ProviderStatusDescriptor? {
-  match self.provider_requests.get(request_id) {
-    Some(request) => {
-      let current_status = self.provider_statuses
-        .get(request_id)
-        .unwrap_or(ProviderRequestStatus::Planned)
-      if current_status == ProviderRequestStatus::Pending {
-        let status = ProviderRequestStatus::Failed(ProviderError::Cancelled)
-        self.provider_statuses[request_id] = status
-        let result = ProviderResultDescriptor::new(
-          request_id~,
-          target=request.target(),
-          options=request.options(),
-          source_revisions=request.source_revisions(),
-          dependency_fingerprint=request.dependency_fingerprint(),
-          result=ProviderResult::Failed(ProviderError::Cancelled),
-        )
-        self.provider_results[request_id] = result
-        self.reactive.record_provider_cancellation(request)
-        Some(
-          ProviderStatusDescriptor::new(
+  match self.provider_entries.get(request_id) {
+    Some(entry) =>
+      match entry.phase {
+        Pending => {
+          let request = entry.request
+          let status = ProviderRequestStatus::Failed(ProviderError::Cancelled)
+          let result = ProviderResultDescriptor::new(
             request_id~,
             target=request.target(),
-            status~,
-          ),
-        )
-      } else {
-        Some(
-          ProviderStatusDescriptor::new(
-            request_id~,
-            target=request.target(),
-            status=current_status,
-          ),
-        )
+            options=request.options(),
+            source_revisions=request.source_revisions(),
+            dependency_fingerprint=request.dependency_fingerprint(),
+            result=ProviderResult::Failed(ProviderError::Cancelled),
+          )
+          self.provider_entries[request_id] = {
+            request,
+            phase: Completed(result),
+          }
+          Some(
+            ProviderStatusDescriptor::new(
+              request_id~,
+              target=request.target(),
+              status~,
+            ),
+          )
+        }
+        Completed(_) =>
+          Some(
+            ProviderStatusDescriptor::new(
+              request_id~,
+              target=entry.request.target(),
+              status=entry.status(),
+            ),
+          )
       }
-    }
     None => None
   }
 }
@@ -156,7 +180,7 @@ pub fn CognitionStore::complete_provider_request(
   completion : ProviderResultDescriptor,
 ) -> ProviderStatusDescriptor {
   let request_id = completion.request_id()
-  match self.provider_requests.get(request_id) {
+  match self.provider_entries.get(request_id) {
     None =>
       ProviderStatusDescriptor::new(
         request_id~,
@@ -165,23 +189,20 @@ pub fn CognitionStore::complete_provider_request(
           ProviderError::InvalidRequest(message="unknown request id"),
         ),
       )
-    Some(request) => {
-      let current_status = self.provider_statuses
-        .get(request_id)
-        .unwrap_or(ProviderRequestStatus::Planned)
-      if current_status != ProviderRequestStatus::Pending {
-        ProviderStatusDescriptor::new(
-          request_id~,
-          target=request.target(),
-          status=current_status,
-        )
-      } else {
-        match self.provider_completion_rejection(request, completion) {
-          Some(error) => self.reject_provider_completion(request, error)
-          None => self.accept_provider_completion(request, completion)
-        }
+    Some(entry) =>
+      match entry.phase {
+        Completed(_) =>
+          ProviderStatusDescriptor::new(
+            request_id~,
+            target=entry.request.target(),
+            status=entry.status(),
+          )
+        Pending =>
+          match self.provider_completion_rejection(entry.request, completion) {
+            Some(error) => self.reject_provider_completion(entry.request, error)
+            None => self.accept_provider_completion(entry.request, completion)
+          }
       }
-    }
   }
 }
 
@@ -226,17 +247,11 @@ fn CognitionStore::accept_provider_completion(
   let request_id = request.id()
   let status = completion.status()
   match completion.result() {
-    ProviderResult::Succeeded(value) => {
+    ProviderResult::Succeeded(value) =>
       self.store_provider_value(request.target(), value, request.dependencies())
-      self.provider_results[request_id] = completion
-      self.provider_statuses[request_id] = status
-    }
-    ProviderResult::Failed(_) => {
-      self.provider_results[request_id] = completion
-      self.provider_statuses[request_id] = status
-    }
+    ProviderResult::Failed(_) => ()
   }
-  self.reactive.record_provider_completion(request, completion)
+  self.provider_entries[request_id] = { request, phase: Completed(completion), }
   ProviderStatusDescriptor::new(request_id~, target=request.target(), status~)
 }
 
@@ -256,9 +271,7 @@ fn CognitionStore::reject_provider_completion(
     dependency_fingerprint=request.dependency_fingerprint(),
     result=ProviderResult::Failed(error),
   )
-  self.provider_results[request_id] = result
-  self.provider_statuses[request_id] = status
-  self.reactive.record_provider_completion(request, result)
+  self.provider_entries[request_id] = { request, phase: Completed(result), }
   ProviderStatusDescriptor::new(request_id~, target=request.target(), status~)
 }
 

@@ -483,8 +483,8 @@ pub fn jsx_session_render(handle : Int32, source : String) -> String {
 #export_name("jsx_session_commit_candidate")
 pub fn jsx_session_commit_candidate(
   handle : Int32,
-  base_revision : @cognition.GenerativeUiRevision,
-  candidate : @cognition.GenerativeUiCandidate,
+  base_revision : @genui.GenerativeUiRevision,
+  candidate : @genui.GenerativeUiCandidate,
 ) -> String {
   match session_registry.get(handle) {
     Some(session) => {

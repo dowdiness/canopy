@@ -15,6 +15,7 @@ fn ScriptedProviderResponse::ScriptedProviderResponse(
 ///|
 priv struct ScriptedProviderDriver {
   store : CognitionStore
+  planning : ProviderPlanningGraph
   mut responses : Array[ScriptedProviderResponse]
   started : Array[ProviderRequestId]
   cancelled : Array[ProviderRequestId]
@@ -28,6 +29,7 @@ fn ScriptedProviderDriver::ScriptedProviderDriver(
 ) -> ScriptedProviderDriver {
   {
     store,
+    planning: ProviderPlanningGraph::new(),
     responses: [],
     started: [],
     cancelled: [],
@@ -61,6 +63,7 @@ fn ScriptedProviderDriver::set_fake_time_ms(
   now_ms : Int32,
 ) -> Unit {
   self.now_ms = now_ms
+  self.planning.set_time_ms(now_ms)
 }
 
 ///|
@@ -68,7 +71,7 @@ fn ScriptedProviderDriver::step(self : ScriptedProviderDriver) -> Bool {
   if self.shutdown {
     false
   } else {
-    match self.store.reactive.provider_next_driver_action_at(self.now_ms) {
+    match self.planning.next_driver_action_at(self.now_ms) {
       ProviderDriverAction::StartProviderRequest(request) =>
         self.complete_next_response(request)
       ProviderDriverAction::RetryProviderRequest(request) =>
@@ -77,7 +80,7 @@ fn ScriptedProviderDriver::step(self : ScriptedProviderDriver) -> Bool {
         if !self.cancelled.contains(request_id) {
           self.cancelled.push(request_id)
         }
-        self.store.reactive.acknowledge_provider_cancellation(request_id)
+        self.planning.acknowledge_cancellation(request_id)
         false
       }
       ProviderDriverAction::WaitProviderRetry(_, _) => false
@@ -91,7 +94,8 @@ fn ScriptedProviderDriver::retry_next_response(
   self : ScriptedProviderDriver,
   request : ProviderRequestDescriptor,
 ) -> Bool {
-  let replanned = self.store.plan_provider_request(
+  let replanned = self.planning.plan_from_store(
+    self.store,
     target=request.target(),
     options=request.options(),
   )
@@ -104,10 +108,11 @@ fn ScriptedProviderDriver::complete_next_response(
   request : ProviderRequestDescriptor,
 ) -> Bool {
   self.started.push(request.id())
-  self.store.reactive.acknowledge_provider_start(request.id())
+  self.planning.acknowledge_start(request.id())
   match self.take_response(request.id()) {
     Some(result) => {
-      let _ = self.store.complete_provider_request(
+      let _ = self.planning.complete_in_store(
+        self.store,
         provider_driver_completion_for_test(request, result),
       )
       true
@@ -178,7 +183,8 @@ test "scripted provider driver completes planned success without network" {
   let driver = ScriptedProviderDriver::ScriptedProviderDriver(store)
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
-  let request = store.plan_provider_request(
+  let request = driver.planning.plan_from_store(
+    store,
     target~,
     options=provider_driver_options_for_test(),
   )
@@ -199,8 +205,7 @@ test "scripted provider driver completes planned success without network" {
     None => fail("expected provider status")
   }
   inspect(
-    store.reactive.provider_next_driver_action() ==
-    ProviderDriverAction::NoDriverAction,
+    driver.planning.next_driver_action() == ProviderDriverAction::NoDriverAction,
     content="true",
   )
 }
@@ -211,7 +216,8 @@ test "scripted provider driver does not duplicate in-flight start without respon
   let driver = ScriptedProviderDriver::ScriptedProviderDriver(store)
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
-  let request = store.plan_provider_request(
+  let request = driver.planning.plan_from_store(
+    store,
     target~,
     options=provider_driver_options_for_test(),
   )
@@ -220,8 +226,7 @@ test "scripted provider driver does not duplicate in-flight start without respon
   inspect(driver.started.length(), content="1")
   inspect(driver.started[0] == request.id(), content="true")
   inspect(
-    store.reactive.provider_next_driver_action() ==
-    ProviderDriverAction::NoDriverAction,
+    driver.planning.next_driver_action() == ProviderDriverAction::NoDriverAction,
     content="true",
   )
   inspect(driver.step(), content="false")
@@ -234,7 +239,8 @@ test "scripted provider driver waits under fake time then retries" {
   let driver = ScriptedProviderDriver::ScriptedProviderDriver(store)
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
-  let request = store.plan_provider_request(
+  let request = driver.planning.plan_from_store(
+    store,
     target~,
     options=provider_driver_options_for_test(),
   )
@@ -247,7 +253,7 @@ test "scripted provider driver waits under fake time then retries" {
 
   inspect(driver.step(), content="true")
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    driver.planning.next_driver_action() ==
     ProviderDriverAction::WaitProviderRetry(request.id(), 150),
     content="true",
   )
@@ -256,7 +262,7 @@ test "scripted provider driver waits under fake time then retries" {
   inspect(driver.step(), content="false")
   driver.set_fake_time_ms(150)
   inspect(
-    store.reactive.provider_next_driver_action_at(150) ==
+    driver.planning.next_driver_action_at(150) ==
     ProviderDriverAction::RetryProviderRequest(request),
     content="true",
   )
@@ -282,7 +288,8 @@ test "scripted provider driver observes cancellation without completing" {
   let driver = ScriptedProviderDriver::ScriptedProviderDriver(store)
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
-  let request = store.plan_provider_request(
+  let request = driver.planning.plan_from_store(
+    store,
     target~,
     options=provider_driver_options_for_test(),
   )
@@ -291,7 +298,7 @@ test "scripted provider driver observes cancellation without completing" {
     ProviderResult::Succeeded(Summary("should not be stored")),
   )
 
-  let _ = store.cancel_provider_request(request.id())
+  let _ = driver.planning.cancel_in_store(store, request.id())
   inspect(driver.step(), content="false")
 
   inspect(driver.cancelled.contains(request.id()), content="true")
@@ -306,8 +313,7 @@ test "scripted provider driver observes cancellation without completing" {
     None => fail("expected provider status")
   }
   inspect(
-    store.reactive.provider_next_driver_action() ==
-    ProviderDriverAction::NoDriverAction,
+    driver.planning.next_driver_action() == ProviderDriverAction::NoDriverAction,
     content="true",
   )
 }
@@ -319,17 +325,19 @@ test "scripted provider driver cancels before starting later request" {
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let _ = store.set_input(FileText("src/b.mbt"), Text("beta"))
   let target_b = CognitionKey::FileSummary("src/b.mbt")
-  let request_a = store.plan_provider_request(
+  let request_a = driver.planning.plan_from_store(
+    store,
     target=FileSummary("src/a.mbt"),
     options=provider_driver_options_for_test(),
   )
-  let request_b = store.plan_provider_request(
+  let request_b = driver.planning.plan_from_store(
+    store,
     target=target_b,
     options=provider_driver_options_for_test(),
   )
   driver.enqueue(request_b, ProviderResult::Succeeded(Summary("scripted beta")))
 
-  let _ = store.cancel_provider_request(request_a.id())
+  let _ = driver.planning.cancel_in_store(store, request_a.id())
   inspect(driver.step(), content="false")
 
   inspect(driver.cancelled.contains(request_a.id()), content="true")
@@ -347,7 +355,8 @@ test "scripted provider driver shutdown leaves queued completion unapplied" {
   let driver = ScriptedProviderDriver::ScriptedProviderDriver(store)
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
-  let request = store.plan_provider_request(
+  let request = driver.planning.plan_from_store(
+    store,
     target~,
     options=provider_driver_options_for_test(),
   )

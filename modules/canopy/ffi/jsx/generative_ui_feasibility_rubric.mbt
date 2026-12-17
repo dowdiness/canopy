@@ -5,7 +5,7 @@ priv struct FeasibilityEvidence {
   source_format : String
   binding : String
   filter_field : String
-  filter_operator : @cognition.GenerativeUiFilterOperator
+  filter_operator : @genui.GenerativeUiFilterOperator
   filter_value : FeasibilityScalar
   projected_fields : Array[String]
   matched_stable_keys : Array[String]
@@ -20,7 +20,7 @@ fn FeasibilityEvidence::FeasibilityEvidence(
   source_format : String,
   binding : String,
   filter_field : String,
-  filter_operator : @cognition.GenerativeUiFilterOperator,
+  filter_operator : @genui.GenerativeUiFilterOperator,
   filter_value : FeasibilityScalar,
   projected_fields : Array[String],
   matched_stable_keys : Array[String],
@@ -45,22 +45,22 @@ fn FeasibilityEvidence::FeasibilityEvidence(
 ///|
 priv struct FeasibilityRubricExpectation {
   filter_field : String
-  filter_operator : @cognition.GenerativeUiFilterOperator
+  filter_operator : @genui.GenerativeUiFilterOperator
   required_projected_fields : Array[String]
   matched_stable_keys : Array[String]
   summary_field : String
-  summary_aggregation : @cognition.GenerativeUiAggregation
+  summary_aggregation : @genui.GenerativeUiAggregation
   summary_value : Double
 }
 
 ///|
 fn FeasibilityRubricExpectation::FeasibilityRubricExpectation(
   filter_field : String,
-  filter_operator : @cognition.GenerativeUiFilterOperator,
+  filter_operator : @genui.GenerativeUiFilterOperator,
   required_projected_fields : Array[String],
   matched_stable_keys : Array[String],
   summary_field : String,
-  summary_aggregation : @cognition.GenerativeUiAggregation,
+  summary_aggregation : @genui.GenerativeUiAggregation,
   summary_value : Double,
 ) -> FeasibilityRubricExpectation {
   {

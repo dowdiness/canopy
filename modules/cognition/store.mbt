@@ -13,12 +13,10 @@ pub struct CognitionStore {
   priv reverse_dependencies : Map[CognitionKey, Array[CognitionKey]]
   priv dirty : Map[CognitionKey, Bool]
   priv recompute_counts : Map[CognitionKey, Int32]
-  priv provider_requests : Map[ProviderRequestId, ProviderRequestDescriptor]
-  priv provider_statuses : Map[ProviderRequestId, ProviderRequestStatus]
-  priv provider_results : Map[ProviderRequestId, ProviderResultDescriptor]
+  priv provider_entries : Map[ProviderRequestId, StoreProviderEntry]
   priv provider : CognitionProvider
   priv ranker : ContextRanker
-  priv reactive : CognitionReactive
+  priv mut revision : Revision
 }
 
 ///|
@@ -27,21 +25,18 @@ pub fn CognitionStore::new(
   provider~ : CognitionProvider = CognitionProvider::mock(),
   ranker~ : ContextRanker = ContextRanker::path_match(),
 ) -> CognitionStore {
-  let dependencies : Map[CognitionKey, Array[CognitionKey]] = Default::default()
   {
     values: Default::default(),
     workspace_files: Default::default(),
     revisions: Default::default(),
-    dependencies,
+    dependencies: Default::default(),
     reverse_dependencies: Default::default(),
     dirty: Default::default(),
     recompute_counts: Default::default(),
-    provider_requests: Default::default(),
-    provider_statuses: Default::default(),
-    provider_results: Default::default(),
+    provider_entries: Default::default(),
     provider,
     ranker,
-    reactive: CognitionReactive::CognitionReactive(dependencies),
+    revision: Revision(0),
   }
 }
 
@@ -93,7 +88,7 @@ pub fn CognitionStore::remove_file(
     let _ = self.dirty_dependents(text_key)
     self.remove_artifact_state(text_key)
     self.remove_artifact_state(summary_key)
-    let _ = self.reactive.bump_revision()
+    let _ = self.next_revision()
     true
   }
 }
@@ -174,12 +169,26 @@ pub fn CognitionStore::dependents_of(
 pub fn CognitionStore::dependency_edges(
   self : CognitionStore,
 ) -> Array[Dependency] {
-  self.reactive.dependency_edges()
+  let edges : Array[Dependency] = []
+  for from, inputs in self.dependencies {
+    for input in inputs {
+      edges.push({ from, input, })
+    }
+  }
+  edges.sort_by(fn(a, b) {
+    let by_from = Compare::compare(a.from, b.from)
+    if by_from != 0 {
+      by_from
+    } else {
+      Compare::compare(a.input, b.input)
+    }
+  })
+  edges
 }
 
 ///|
 pub fn CognitionStore::current_revision(self : CognitionStore) -> Revision {
-  self.reactive.current_revision()
+  self.revision
 }
 
 ///|
@@ -343,12 +352,18 @@ fn CognitionStore::compute_if_missing_or_dirty(
 }
 
 ///|
+fn CognitionStore::next_revision(self : CognitionStore) -> Revision {
+  let next = Revision(self.revision.to_int() + 1)
+  self.revision = next
+  next
+}
+
+///|
 fn CognitionStore::bump_revision(
   self : CognitionStore,
   key : CognitionKey,
 ) -> Unit {
-  let revision = self.reactive.bump_revision()
-  self.revisions[key] = revision
+  self.revisions[key] = self.next_revision()
 }
 
 ///|
@@ -375,23 +390,14 @@ fn CognitionStore::remove_incoming_references(
       affected.push(from)
     }
   }
-  let mut changed = false
   for from in affected {
     match self.dependencies.get(from) {
-      Some(inputs) => {
+      Some(inputs) =>
         self.dependencies[from] = inputs.filter(fn(input) { input != key })
-        changed = true
-      }
       None => ()
     }
   }
-  if self.reverse_dependencies.contains(key) {
-    self.reverse_dependencies.remove(key)
-    changed = true
-  }
-  if changed {
-    self.reactive.bump_dependency_revision()
-  }
+  self.reverse_dependencies.remove(key)
 }
 
 ///|
@@ -415,7 +421,6 @@ fn CognitionStore::remove_dependency_record(
         }
       }
       self.dependencies.remove(key)
-      self.reactive.bump_dependency_revision()
     }
     None => ()
   }
@@ -500,7 +505,6 @@ fn CognitionStore::set_dependencies(
     }
     self.reverse_dependencies[input] = dependents
   }
-  self.reactive.bump_dependency_revision()
 }
 
 ///|
