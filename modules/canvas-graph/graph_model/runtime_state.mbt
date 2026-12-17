@@ -53,7 +53,7 @@ pub fn interaction_with_selection(
 }
 
 ///|
-pub fn idle_drag_preview() -> DragPreview {
+pub impl Default for DragPreview with fn default() -> DragPreview {
   { positions: [], }
 }
 
@@ -86,10 +86,10 @@ pub fn canvas_state_from_parts(
     nodes: document.nodes.copy(),
     edges: document.edges.copy(),
     next_node_id: document.next_node_id,
-    interaction: interaction_with_selection(
-      interaction,
-      selection_from_interaction(interaction),
-    ),
+    interaction: {
+      ..interaction,
+      selected_nodes: interaction.selected_nodes.copy(),
+    },
     action_log: action_log.copy(),
   }
 }

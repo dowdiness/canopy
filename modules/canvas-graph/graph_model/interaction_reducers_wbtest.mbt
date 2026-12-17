@@ -48,7 +48,7 @@ fn make_test_state() -> CanvasState {
     ],
     edges: [],
     next_node_id: 4,
-    interaction: empty_interaction(),
+    interaction: Default::default(),
     action_log: [],
   }
 }
@@ -251,7 +251,7 @@ test "pointer_up records a MoveNodes action after drag" {
     ..state_with_preview_nodes(s0, preview),
     interaction: { ..s0.interaction, did_move: true, },
   }
-  let s2 = update_pointer_up(s1, "1", "", false)
+  let s2 = update_pointer_up(s1, Some(NodeId("1")), None, false)
   assert_eq(s2.action_log.length(), 1)
   match s2.action_log[0].action() {
     WorkflowAction::MoveNodes(positions) => {
@@ -282,7 +282,7 @@ test "invalid drag move is ignored before pointer up" {
     @spatial.CoordinateError::NonFinite => true
   }
   assert_true(rejected)
-  let released = update_pointer_up(started, "1", "", false)
+  let released = update_pointer_up(started, Some(NodeId("1")), None, false)
   assert_eq(released.nodes[0].position().x(), 100.0)
   assert_eq(released.nodes[0].position().y(), 100.0)
   match released.action_log[0].action() {
@@ -295,7 +295,7 @@ test "invalid drag move is ignored before pointer up" {
 test "pointer_up on node without movement selects it" {
   let state = make_test_state()
   let s0 = update_node_drag_start(state, NodeId("1"), world_point(100.0, 100.0))
-  let s1 = update_pointer_up(s0, "1", "", false)
+  let s1 = update_pointer_up(s0, Some(NodeId("1")), None, false)
   @debug.debug_inspect(s1.interaction.selected, content="Some(NodeId(\"1\"))")
   @debug.assert_eq(s1.interaction.selected_nodes, [NodeId("1")])
 }
@@ -304,10 +304,10 @@ test "pointer_up on node without movement selects it" {
 test "additive click toggles multi-selection" {
   let state = apply_action(make_test_state(), SelectNodes([NodeId("1")]))
   let s0 = update_node_drag_start(state, NodeId("2"), world_point(420.0, 100.0))
-  let s1 = update_pointer_up(s0, "2", "", true)
+  let s1 = update_pointer_up(s0, Some(NodeId("2")), None, true)
   @debug.assert_eq(s1.interaction.selected_nodes, [NodeId("1"), NodeId("2")])
   let s2 = update_node_drag_start(s1, NodeId("1"), world_point(100.0, 100.0))
-  let s3 = update_pointer_up(s2, "1", "", true)
+  let s3 = update_pointer_up(s2, Some(NodeId("1")), None, true)
   @debug.assert_eq(s3.interaction.selected_nodes, [NodeId("2")])
 }
 
@@ -315,7 +315,7 @@ test "additive click toggles multi-selection" {
 test "pointer_up on background deselects" {
   let state = apply_action(make_test_state(), SelectNodes([NodeId("1")]))
   let s0 = update_pan_start(state, screen_point(0.0, 0.0))
-  let s1 = update_pointer_up(s0, "", "", false)
+  let s1 = update_pointer_up(s0, None, None, false)
   inspect(s1.interaction.selected is None, content="true")
   assert_eq(s1.interaction.selected_nodes.length(), 0)
 }

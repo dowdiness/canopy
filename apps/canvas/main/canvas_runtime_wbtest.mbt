@@ -24,7 +24,7 @@ fn make_test_state() -> CanvasState {
     ],
     edges: [],
     next_node_id: 4,
-    interaction: @graph_model.empty_interaction(),
+    interaction: Default::default(),
     action_log: [],
   }
 }

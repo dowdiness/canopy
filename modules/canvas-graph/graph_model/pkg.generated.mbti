@@ -22,13 +22,9 @@ pub fn default_viewport() -> @canvas-spatial.Viewport
 
 pub fn drag_preview_from_move(@canvas-spatial.Drag[NodeId], @canvas-spatial.WorldPoint) -> DragPreview raise @canvas-spatial.CoordinateError
 
-pub fn empty_interaction() -> InteractionState
+pub fn find_node(ArrayView[CanvasNode], NodeId) -> CanvasNode?
 
-pub fn find_node(Array[CanvasNode], NodeId) -> CanvasNode?
-
-pub fn find_position(Array[@canvas-spatial.ItemPosition[NodeId]], NodeId) -> @canvas-spatial.ItemPosition[NodeId]?
-
-pub fn idle_drag_preview() -> DragPreview
+pub fn find_position(ArrayView[@canvas-spatial.ItemPosition[NodeId]], NodeId) -> @canvas-spatial.ItemPosition[NodeId]?
 
 pub fn interaction_with_selection(InteractionState, SelectionState) -> InteractionState
 
@@ -36,11 +32,11 @@ pub fn make_workflow_node(NodeId, WorkflowNodeKind, @canvas-spatial.WorldPoint) 
 
 pub fn port(String, String, PortType, allows_fan_in? : Bool) -> PortDef
 
-pub fn port_type_by_id(Array[PortDef], String) -> PortType?
+pub fn port_type_by_id(ArrayView[PortDef], String) -> PortType?
 
 pub fn record_action(CanvasState, WorkflowAction) -> CanvasState
 
-pub fn replay_operations(CanvasState, Array[GraphOperation]) -> CanvasState
+pub fn replay_operations(CanvasState, ArrayView[GraphOperation]) -> CanvasState
 
 pub fn selection_from_interaction(InteractionState) -> SelectionState
 
@@ -56,7 +52,7 @@ pub fn update_pointer_down(CanvasState, NodeId?, @canvas-spatial.ScreenPoint) ->
 
 pub fn update_pointer_interrupt(CanvasState) -> CanvasState
 
-pub fn update_pointer_up(CanvasState, String, String, Bool) -> CanvasState
+pub fn update_pointer_up(CanvasState, NodeId?, String?, Bool) -> CanvasState
 
 pub fn update_viewport_scale_around(CanvasState, @canvas-spatial.Scale, @canvas-spatial.ScreenPoint) -> CanvasState
 
@@ -116,12 +112,14 @@ pub(all) struct ConnectState {
 }
 pub fn ConnectState::cursor(Self) -> @canvas-spatial.WorldPoint
 pub fn ConnectState::from_parts(from_node~ : NodeId, from_port~ : String, cursor~ : @canvas-spatial.WorldPoint) -> Self
+pub fn ConnectState::with_cursor(Self, @canvas-spatial.WorldPoint) -> Self
 pub impl Show for ConnectState
 
 #derive(Eq, @debug.Debug)
 pub(all) struct DragPreview {
   positions : Array[@canvas-spatial.ItemPosition[NodeId]]
 }
+pub impl Default for DragPreview
 pub impl Show for DragPreview
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
@@ -132,6 +130,7 @@ pub(all) struct Edge {
   target : NodeId
   target_port : String
 }
+pub fn Edge::from_endpoints(NodeId, String, NodeId, String) -> Self
 pub impl Show for Edge
 
 #derive(Eq, @debug.Debug)
@@ -163,6 +162,7 @@ pub(all) struct InteractionState {
   pointer_down : Bool
   did_move : Bool
 }
+pub impl Default for InteractionState
 pub impl Show for InteractionState
 
 #derive(Eq, @debug.Debug)

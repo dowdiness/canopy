@@ -138,7 +138,7 @@ test "MoveNodes apply updates canvas positions from a layout plan" {
   let state = @graph_model.canvas_state_from_parts(
     document,
     @graph_model.default_viewport(),
-    @graph_model.empty_interaction(),
+    Default::default(),
     [],
   )
   let plan = try! @skyline.arrange_with_skyline(nodes, region_width=40.0)

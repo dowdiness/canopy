@@ -70,7 +70,7 @@ impl @json.FromJson for ViewportCodec with fn from_json(json, path) {
 
 ///|
 fn viewport_to_json(viewport : @spatial.Viewport) -> Json {
-  ToJson::to_json(ViewportCodec(viewport))
+  Json(ViewportCodec(viewport))
 }
 
 ///|
@@ -158,9 +158,7 @@ fn canvas_node_from_wire(
         (path, "CanvasNode: position coordinates must be finite"),
       )
   }
-  let width = finite_wire_geometry_field(wire.w, path, "CanvasNode", "w")
-  let height = finite_wire_geometry_field(wire.h, path, "CanvasNode", "h")
-  let size = NodeSize::from_wh(width~, height~) catch {
+  let size = NodeSize::from_wh(width=wire.w, height=wire.h) catch {
     NodeSizeError::NonFiniteWidth =>
       raise @json.JsonDecodeError(
         (path.add_key("w"), "CanvasNode: 'w' must be finite"),
@@ -241,5 +239,5 @@ pub impl ToJson for WorkflowAction with fn to_json(self) {
     SetViewport(viewport) =>
       WorkflowActionJson::SetViewport(ViewportCodec(viewport))
   }
-  ToJson::to_json(encoded)
+  Json(encoded)
 }

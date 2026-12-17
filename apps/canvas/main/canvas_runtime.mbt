@@ -145,7 +145,7 @@ fn CanvasRuntime::with_host_policy(policy : CanvasHostPolicy) -> CanvasRuntime {
   )
   let hover = scope.input(None, label="canvas.hover")
   let drag_preview = scope.input(
-    @graph_model.idle_drag_preview(),
+    Default::default(),
     label="canvas.drag_preview",
   )
   let viewport = scope.input(initial.viewport, label="canvas.viewport")
@@ -410,7 +410,7 @@ fn CanvasRuntime::sync_commit_state(
 ) -> Unit {
   self.set_document(@graph_model.canvas_document_from_state(state))
   self.set_viewport(state.viewport)
-  self.set_drag_preview(@graph_model.idle_drag_preview())
+  self.set_drag_preview(Default::default())
   self.set_selection(@graph_model.selection_from_interaction(state.interaction))
   self.set_interaction(state.interaction)
   self.set_action_log(state.action_log)
@@ -458,7 +458,7 @@ fn CanvasRuntime::pointer_down(
     @spatial.CoordinateError::NonFinite => return false
   }
   if state.interaction != before.interaction {
-    self.set_drag_preview(@graph_model.idle_drag_preview())
+    self.set_drag_preview(Default::default())
     self.set_interaction(state.interaction)
     true
   } else {
@@ -580,11 +580,17 @@ fn CanvasRuntime::pointer_up(
   target_port_id : String,
   additive : Bool,
 ) -> Unit {
+  let target_node = if node_id == "" { None } else { Some(NodeId(node_id)) }
+  let target_port = if target_port_id == "" {
+    None
+  } else {
+    Some(target_port_id)
+  }
   self.sync_commit_state(
     @graph_model.update_pointer_up(
       self.state_with_active_drag_preview(self.state_peek()),
-      node_id,
-      target_port_id,
+      target_node,
+      target_port,
       additive,
     ),
   )

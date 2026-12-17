@@ -61,7 +61,7 @@ fn replay_base_state() -> @graph_model.CanvasState {
     ],
     edges: [],
     next_node_id: 3,
-    interaction: @graph_model.empty_interaction(),
+    interaction: Default::default(),
     action_log: [],
   }
 }
@@ -108,7 +108,7 @@ fn fan_in_base_state(allows_fan_in : Bool) -> @graph_model.CanvasState {
     ],
     edges: [],
     next_node_id: 4,
-    interaction: @graph_model.empty_interaction(),
+    interaction: Default::default(),
     action_log: [],
   }
 }

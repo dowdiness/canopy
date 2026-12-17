@@ -44,9 +44,9 @@ fn SourceBackedGraph::SourceBackedGraph(
     parser_failure: None,
     source,
     viewport: default_source_graph_viewport(),
-    interaction: @graph_model.empty_interaction(),
+    interaction: Default::default(),
     selected_edge: None,
-    drag_preview: @graph_model.idle_drag_preview(),
+    drag_preview: Default::default(),
     layout: [],
     action_log: [],
   }
@@ -91,7 +91,7 @@ fn empty_source_canvas_state() -> CanvasState {
     nodes: [],
     edges: [],
     next_node_id: 1,
-    interaction: @graph_model.empty_interaction(),
+    interaction: Default::default(),
     action_log: [],
   }
 }
@@ -281,7 +281,7 @@ fn canvas_from_graph_doc(doc : @graph_dsl.GraphDoc) -> CanvasState {
     nodes,
     edges,
     next_node_id: nodes.length() + 1,
-    interaction: @graph_model.empty_interaction(),
+    interaction: Default::default(),
     action_log: [],
   }
 }
@@ -699,7 +699,7 @@ fn SourceBackedGraph::prune_selection_to_doc(
   self.reconcile_selected_edge_from_state(
     canvas_state_with_source_layout(canvas_from_graph_doc(doc), self.layout),
   )
-  self.drag_preview = @graph_model.idle_drag_preview()
+  self.drag_preview = Default::default()
   self.interaction = {
     dragging: None,
     panning: None,
@@ -908,7 +908,7 @@ fn SourceBackedGraph::pointer_down(
     @spatial.CoordinateError::NonFinite => return false
   }
   if state.interaction != before.interaction {
-    self.drag_preview = @graph_model.idle_drag_preview()
+    self.drag_preview = Default::default()
     self.interaction = state.interaction
     true
   } else {
@@ -979,12 +979,18 @@ fn SourceBackedGraph::pointer_up(
       @graph_model.state_with_preview_nodes(state, self.drag_preview)
     _ => state
   }
+  let target_node = if node_id == "" { None } else { Some(NodeId(node_id)) }
+  let target_port = if target_port_id == "" {
+    None
+  } else {
+    Some(target_port_id)
+  }
   let next = @graph_model.update_pointer_up(
-    commit_state, node_id, target_port_id, additive,
+    commit_state, target_node, target_port, additive,
   )
   self.sync_layout_from_state(next)
   self.viewport = next.viewport
-  self.drag_preview = @graph_model.idle_drag_preview()
+  self.drag_preview = Default::default()
   self.interaction = next.interaction
   self.action_log = next.action_log.copy()
 }
@@ -995,7 +1001,7 @@ fn SourceBackedGraph::pointer_interrupt(self : SourceBackedGraph) -> Unit {
     source_graph_base_canvas_state(self),
   )
   self.viewport = next.viewport
-  self.drag_preview = @graph_model.idle_drag_preview()
+  self.drag_preview = Default::default()
   self.interaction = next.interaction
   self.action_log = next.action_log.copy()
 }
