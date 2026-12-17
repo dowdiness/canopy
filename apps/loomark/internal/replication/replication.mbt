@@ -466,33 +466,3 @@ pub fn State::settle_account(
   })
   (state, effects)
 }
-
-///|
-pub extend Effect with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend Effect with Eq::{equal, not_equal}
-
-///|
-pub extend DeliveryResult with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend DeliveryResult with Eq::{equal, not_equal}
-
-///|
-pub extend ExpiredRetry with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend ExpiredRetry with Eq::{equal, not_equal}
-
-///|
-pub extend SelectedReplica with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend SelectedReplica with Eq::{equal, not_equal}
-
-///|
-pub extend State with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend State with Eq::{equal, not_equal}

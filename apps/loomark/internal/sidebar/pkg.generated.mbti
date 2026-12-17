@@ -80,9 +80,6 @@ pub(all) enum SidebarCollapsible {
   SidebarIcon
   SidebarFixed
 }
-pub fn SidebarCollapsible::equal(Self, Self) -> Bool
-pub fn SidebarCollapsible::not_equal(Self, Self) -> Bool
-pub fn SidebarCollapsible::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SidebarMenuButtonSize {
@@ -90,18 +87,12 @@ pub(all) enum SidebarMenuButtonSize {
   SidebarMenuDefault
   SidebarMenuLg
 }
-pub fn SidebarMenuButtonSize::equal(Self, Self) -> Bool
-pub fn SidebarMenuButtonSize::not_equal(Self, Self) -> Bool
-pub fn SidebarMenuButtonSize::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SidebarMenuButtonVariant {
   SidebarMenuButtonDefault
   SidebarMenuButtonOutline
 }
-pub fn SidebarMenuButtonVariant::equal(Self, Self) -> Bool
-pub fn SidebarMenuButtonVariant::not_equal(Self, Self) -> Bool
-pub fn SidebarMenuButtonVariant::to_repr(Self) -> @debug.Repr
 
 pub enum SidebarMessage {
   ToggleSidebarCollapsed
@@ -137,9 +128,6 @@ pub(all) enum SidebarSide {
   SidebarLeft
   SidebarRight
 }
-pub fn SidebarSide::equal(Self, Self) -> Bool
-pub fn SidebarSide::not_equal(Self, Self) -> Bool
-pub fn SidebarSide::to_repr(Self) -> @debug.Repr
 
 #derive(Eq)
 pub struct SidebarState {
@@ -147,8 +135,6 @@ pub struct SidebarState {
   mobile_open : Bool
   desktop_width : Int32?
 }
-pub fn SidebarState::equal(Self, Self) -> Bool
-pub fn SidebarState::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SidebarVariant {
@@ -156,9 +142,6 @@ pub(all) enum SidebarVariant {
   SidebarFloating
   SidebarInset
 }
-pub fn SidebarVariant::equal(Self, Self) -> Bool
-pub fn SidebarVariant::not_equal(Self, Self) -> Bool
-pub fn SidebarVariant::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

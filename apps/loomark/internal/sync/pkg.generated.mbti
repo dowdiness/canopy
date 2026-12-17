@@ -13,25 +13,16 @@ import {
 pub(all) suberror InvalidSession {
   InvalidSession
 }
-pub fn InvalidSession::equal(Self, Self) -> Bool
-pub fn InvalidSession::not_equal(Self, Self) -> Bool
-pub fn InvalidSession::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror LookupBlocked {
   LookupBlocked
 }
-pub fn LookupBlocked::equal(Self, Self) -> Bool
-pub fn LookupBlocked::not_equal(Self, Self) -> Bool
-pub fn LookupBlocked::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror WorkError {
   StaleWork
 }
-pub fn WorkError::equal(Self, Self) -> Bool
-pub fn WorkError::not_equal(Self, Self) -> Bool
-pub fn WorkError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 pub(all) enum AccountResult {
@@ -45,9 +36,6 @@ pub enum AccountSelection {
   NoAccountSelected
   AccountSelected(@source_repository.AccountId)
 }
-pub fn AccountSelection::equal(Self, Self) -> Bool
-pub fn AccountSelection::not_equal(Self, Self) -> Bool
-pub fn AccountSelection::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Action {
@@ -57,9 +45,6 @@ pub(all) enum Action {
   OpenRemote(OpenAttempt)
   CreateRecovery(RecoveryAttempt)
 }
-pub fn Action::equal(Self, Self) -> Bool
-pub fn Action::not_equal(Self, Self) -> Bool
-pub fn Action::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub enum Activity {
@@ -68,9 +53,6 @@ pub enum Activity {
   Retryable(Retry)
   Blocked
 }
-pub fn Activity::equal(Self, Self) -> Bool
-pub fn Activity::not_equal(Self, Self) -> Bool
-pub fn Activity::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct DeliveryAttempt {
@@ -78,24 +60,15 @@ pub struct DeliveryAttempt {
 }
 pub fn DeliveryAttempt::account(Self) -> @source_repository.AccountId
 pub fn DeliveryAttempt::document_id(Self) -> @source_repository.DocumentId
-pub fn DeliveryAttempt::equal(Self, Self) -> Bool
-pub fn DeliveryAttempt::not_equal(Self, Self) -> Bool
-pub fn DeliveryAttempt::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct DiscoveryId(Int32)
-pub fn DiscoveryId::equal(Self, Self) -> Bool
-pub fn DiscoveryId::not_equal(Self, Self) -> Bool
-pub fn DiscoveryId::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct LogoutAttempt {
   // private fields
 }
-pub fn LogoutAttempt::equal(Self, Self) -> Bool
 pub fn LogoutAttempt::name(Self) -> String
-pub fn LogoutAttempt::not_equal(Self, Self) -> Bool
-pub fn LogoutAttempt::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Observation {
@@ -103,9 +76,6 @@ pub(all) enum Observation {
   Observed
   Unavailable
 }
-pub fn Observation::equal(Self, Self) -> Bool
-pub fn Observation::not_equal(Self, Self) -> Bool
-pub fn Observation::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct OpenAttempt {
@@ -113,9 +83,6 @@ pub struct OpenAttempt {
 }
 pub fn OpenAttempt::account(Self) -> @source_repository.AccountId
 pub fn OpenAttempt::document_id(Self) -> @source_repository.DocumentId
-pub fn OpenAttempt::equal(Self, Self) -> Bool
-pub fn OpenAttempt::not_equal(Self, Self) -> Bool
-pub fn OpenAttempt::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct OperationAttempt {
@@ -123,9 +90,6 @@ pub struct OperationAttempt {
 }
 pub fn OperationAttempt::account(Self) -> @source_repository.AccountId
 pub fn OperationAttempt::document_id(Self) -> @source_repository.DocumentId
-pub fn OperationAttempt::equal(Self, Self) -> Bool
-pub fn OperationAttempt::not_equal(Self, Self) -> Bool
-pub fn OperationAttempt::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct ReadAttempt {
@@ -133,9 +97,6 @@ pub struct ReadAttempt {
 }
 pub fn ReadAttempt::account(Self) -> @source_repository.AccountId
 pub fn ReadAttempt::document_id(Self) -> @source_repository.DocumentId
-pub fn ReadAttempt::equal(Self, Self) -> Bool
-pub fn ReadAttempt::not_equal(Self, Self) -> Bool
-pub fn ReadAttempt::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct RecoveryAttempt {
@@ -143,9 +104,6 @@ pub struct RecoveryAttempt {
 }
 pub fn RecoveryAttempt::account(Self) -> @source_repository.AccountId
 pub fn RecoveryAttempt::document_id(Self) -> @source_repository.DocumentId
-pub fn RecoveryAttempt::equal(Self, Self) -> Bool
-pub fn RecoveryAttempt::not_equal(Self, Self) -> Bool
-pub fn RecoveryAttempt::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct Retry {
@@ -153,9 +111,6 @@ pub struct Retry {
 }
 pub fn Retry::account(Self) -> @source_repository.AccountId
 pub fn Retry::document_id(Self) -> @source_repository.DocumentId
-pub fn Retry::equal(Self, Self) -> Bool
-pub fn Retry::not_equal(Self, Self) -> Bool
-pub fn Retry::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct Selection {
@@ -170,24 +125,15 @@ pub enum SelectionActivity {
   Working
   Retryable(SelectionRetry)
 }
-pub fn SelectionActivity::equal(Self, Self) -> Bool
-pub fn SelectionActivity::not_equal(Self, Self) -> Bool
-pub fn SelectionActivity::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct SelectionIntent(Int32)
-pub fn SelectionIntent::equal(Self, Self) -> Bool
-pub fn SelectionIntent::not_equal(Self, Self) -> Bool
-pub fn SelectionIntent::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub enum SelectionRetry {
   Initial(OpenAttempt)
   Refresh(SelectionIntent, Retry)
 }
-pub fn SelectionRetry::equal(Self, Self) -> Bool
-pub fn SelectionRetry::not_equal(Self, Self) -> Bool
-pub fn SelectionRetry::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SelectionStep {
@@ -195,9 +141,6 @@ pub(all) enum SelectionStep {
   Fetch(OpenAttempt)
   Persist(@source_repository.ReplicaWrite)
 }
-pub fn SelectionStep::equal(Self, Self) -> Bool
-pub fn SelectionStep::not_equal(Self, Self) -> Bool
-pub fn SelectionStep::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub enum Session {
@@ -208,9 +151,6 @@ pub enum Session {
   LogoutUnconfirmed(LogoutAttempt)
   SessionUnavailable
 }
-pub fn Session::equal(Self, Self) -> Bool
-pub fn Session::not_equal(Self, Self) -> Bool
-pub fn Session::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct State {
@@ -231,11 +171,9 @@ pub fn State::delete(Self, @source_repository.DocumentReplica, @source_repositor
 pub fn State::delivery_failed(Self, @source_repository.DocumentReplica, DeliveryAttempt) -> Self raise WorkError
 pub fn State::discovered(Self, @source_repository.AccountId, DiscoveryId, Array[@source_repository.RemoteEntry]?) -> (Self, Bool)
 pub fn State::discovering(Self) -> Bool
-pub fn State::equal(Self, Self) -> Bool
 pub fn State::forget_replica(Self, (@source_repository.AccountId, @source_repository.DocumentId)) -> Self
 pub fn State::has_selection(Self) -> Bool
 pub fn State::logged_out(Self, LogoutAttempt, Bool) -> (Self, AccountSelection?) raise WorkError
-pub fn State::not_equal(Self, Self) -> Bool
 pub fn State::observation(Self) -> Observation
 pub fn State::open_failed(Self, OpenAttempt) -> Self raise WorkError
 pub fn State::opened(Self, OpenAttempt, @source_repository.RemoteDocument) -> (Self, @source_repository.ReplicaWrite?) raise WorkError
@@ -258,7 +196,6 @@ pub fn State::select(Self, @source_repository.DocumentId) -> Self
 pub fn State::selection(Self) -> Selection?
 pub fn State::selection_activity(Self) -> SelectionActivity
 pub fn State::session(Self) -> Session
-pub fn State::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

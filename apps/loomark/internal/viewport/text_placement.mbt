@@ -11,9 +11,6 @@ pub(all) enum TextPlacement {
 }
 
 ///|
-pub extend TextPlacement with Eq::{equal, not_equal}
-
-///|
 priv enum Placing {
   Revealing
   Holding(AnchorHold)

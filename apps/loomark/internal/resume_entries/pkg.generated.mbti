@@ -17,9 +17,6 @@ pub(all) enum EntryKind {
   Decision
   NextStep
 }
-pub fn EntryKind::equal(Self, Self) -> Bool
-pub fn EntryKind::not_equal(Self, Self) -> Bool
-pub fn EntryKind::to_repr(Self) -> @debug.Repr
 
 pub struct ResumeDocument[K] {
   key : K
@@ -35,9 +32,6 @@ pub struct ResumeEntry {
   start : Int32
   end : Int32
 }
-pub fn ResumeEntry::equal(Self, Self) -> Bool
-pub fn ResumeEntry::not_equal(Self, Self) -> Bool
-pub fn ResumeEntry::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

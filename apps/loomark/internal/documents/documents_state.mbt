@@ -120,9 +120,6 @@ pub impl Show for Key with fn output(self, logger) {
 }
 
 ///|
-pub extend Key with Show::{output, to_string}
-
-///|
 /// The key whose text, as `Show` writes it, is `text`; `None` when no key
 /// reads that way.
 pub fn Key::parse(text : String) -> Key? {

@@ -22,9 +22,7 @@ pub fn[K : Eq + Hash + Show] view(@rabbita.Val[DocumentIndex[K]], on_delete~ : @
 type DocumentIndex[K]
 pub fn[K : Eq + Hash] DocumentIndex::DocumentIndex(ArrayView[Seed[K]], new_href~ : String) -> Self[K]
 pub fn[K] DocumentIndex::covered(Self[K]) -> Self[K]
-pub fn[K : Eq] DocumentIndex::equal(Self[K], Self[K]) -> Bool
 pub fn[K : Eq + Hash] DocumentIndex::listing(Self[K], ArrayView[Seed[K]]) -> Self[K]
-pub fn[K : Eq] DocumentIndex::not_equal(Self[K], Self[K]) -> Bool
 pub fn[K : Eq + Hash] DocumentIndex::removed(Self[K], ArrayView[Seed[K]], key~ : K, announcement~ : String) -> Self[K]
 pub fn[K : Eq + Hash] DocumentIndex::returned_from(Self[K], ArrayView[Seed[K]], key~ : K) -> Self[K]
 pub fn[K : Eq + Hash] DocumentIndex::shown(Self[K]) -> Self[K]
@@ -39,8 +37,6 @@ pub(all) enum OpeningStatus {
   Loading
   Retryable
 }
-pub fn OpeningStatus::equal(Self, Self) -> Bool
-pub fn OpeningStatus::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub(all) struct Seed[K] {
@@ -52,8 +48,6 @@ pub(all) struct Seed[K] {
   deletion : @recent_documents.DeletionAvailability
   opening : OpeningStatus
 }
-pub fn[K : Eq] Seed::equal(Self[K], Self[K]) -> Bool
-pub fn[K : Eq] Seed::not_equal(Self[K], Self[K]) -> Bool
 
 // Type aliases
 

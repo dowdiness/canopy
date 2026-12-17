@@ -28,53 +28,29 @@ pub(all) suberror DeletionUnavailable {
   AlreadyDeleting
   AlreadyDeleted
 }
-pub fn DeletionUnavailable::equal(Self, Self) -> Bool
-pub fn DeletionUnavailable::not_equal(Self, Self) -> Bool
-pub fn DeletionUnavailable::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror DocumentError {
   InvalidIdentity
 }
-pub fn DocumentError::equal(Self, Self) -> Bool
-pub fn DocumentError::not_equal(Self, Self) -> Bool
-pub fn DocumentError::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror InvalidAccountId
-pub fn InvalidAccountId::equal(Self, Self) -> Bool
-pub fn InvalidAccountId::not_equal(Self, Self) -> Bool
-pub fn InvalidAccountId::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror InvalidChangeTime
-pub fn InvalidChangeTime::equal(Self, Self) -> Bool
-pub fn InvalidChangeTime::not_equal(Self, Self) -> Bool
-pub fn InvalidChangeTime::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror InvalidOperationId
-pub fn InvalidOperationId::equal(Self, Self) -> Bool
-pub fn InvalidOperationId::not_equal(Self, Self) -> Bool
-pub fn InvalidOperationId::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror InvalidRecoveryId
-pub fn InvalidRecoveryId::equal(Self, Self) -> Bool
-pub fn InvalidRecoveryId::not_equal(Self, Self) -> Bool
-pub fn InvalidRecoveryId::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror InvalidReplica
-pub fn InvalidReplica::equal(Self, Self) -> Bool
-pub fn InvalidReplica::not_equal(Self, Self) -> Bool
-pub fn InvalidReplica::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror InvalidRevision
-pub fn InvalidRevision::equal(Self, Self) -> Bool
-pub fn InvalidRevision::not_equal(Self, Self) -> Bool
-pub fn InvalidRevision::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror ReceiptMismatch {
@@ -82,9 +58,6 @@ pub(all) suberror ReceiptMismatch {
   OperationMismatch
   RevisionMismatch
 }
-pub fn ReceiptMismatch::equal(Self, Self) -> Bool
-pub fn ReceiptMismatch::not_equal(Self, Self) -> Bool
-pub fn ReceiptMismatch::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror ReplicaApplyError {
@@ -92,55 +65,35 @@ pub(all) suberror ReplicaApplyError {
   StorageKeyConflict
   InvalidReplicaWrite
 }
-pub fn ReplicaApplyError::equal(Self, Self) -> Bool
-pub fn ReplicaApplyError::not_equal(Self, Self) -> Bool
-pub fn ReplicaApplyError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 #derive(Eq, Hash, @debug.Debug)
 pub struct AccountId(String)
-pub fn AccountId::equal(Self, Self) -> Bool
-pub fn AccountId::hash(Self) -> Int32
-pub fn AccountId::hash_combine(Self, Hasher) -> Unit
-pub fn AccountId::not_equal(Self, Self) -> Bool
 pub fn AccountId::parse(String) -> Self raise InvalidAccountId
-pub fn AccountId::to_repr(Self) -> @debug.Repr
 pub fn AccountId::value(Self) -> String
 pub impl Compare for AccountId
 
 #derive(Compare, Eq, @debug.Debug)
 pub struct ChangeTime(Double)
-pub fn ChangeTime::equal(Self, Self) -> Bool
-pub fn ChangeTime::not_equal(Self, Self) -> Bool
 pub fn ChangeTime::now() -> Self
 pub fn ChangeTime::parse(Double) -> Self raise InvalidChangeTime
-pub fn ChangeTime::to_repr(Self) -> @debug.Repr
 pub fn ChangeTime::value(Self) -> Double
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Content(String, ChangeTime)
 pub fn Content::changed_at(Self) -> ChangeTime
-pub fn Content::equal(Self, Self) -> Bool
-pub fn Content::not_equal(Self, Self) -> Bool
 pub fn Content::text(Self) -> String
-pub fn Content::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum CreateFailure {
   DocumentIdentityUnavailable
 }
-pub fn CreateFailure::equal(Self, Self) -> Bool
-pub fn CreateFailure::not_equal(Self, Self) -> Bool
-pub fn CreateFailure::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum CreateResult {
   Created(DocumentId, ChangeTime)
   CreateFailed(CreateFailure)
 }
-pub fn CreateResult::equal(Self, Self) -> Bool
-pub fn CreateResult::not_equal(Self, Self) -> Bool
-pub fn CreateResult::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum DeleteFailure {
@@ -149,18 +102,12 @@ pub(all) enum DeleteFailure {
   QuotaExceeded
   WriteFailed
 }
-pub fn DeleteFailure::equal(Self, Self) -> Bool
-pub fn DeleteFailure::not_equal(Self, Self) -> Bool
-pub fn DeleteFailure::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum DeleteResult {
   Deleted(DocumentId)
   DeleteFailed(DeleteFailure)
 }
-pub fn DeleteResult::equal(Self, Self) -> Bool
-pub fn DeleteResult::not_equal(Self, Self) -> Bool
-pub fn DeleteResult::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct DeletingReplica {
@@ -168,9 +115,6 @@ pub struct DeletingReplica {
   baseline : LiveBaseline
   phase : DeletionPhase
 }
-pub fn DeletingReplica::equal(Self, Self) -> Bool
-pub fn DeletingReplica::not_equal(Self, Self) -> Bool
-pub fn DeletingReplica::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub enum DeletionPhase {
@@ -178,9 +122,6 @@ pub enum DeletionPhase {
   ResolvingSave(PendingOperation)
   Sending(PendingOperation)
 }
-pub fn DeletionPhase::equal(Self, Self) -> Bool
-pub fn DeletionPhase::not_equal(Self, Self) -> Bool
-pub fn DeletionPhase::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum DeliveryReceipt {
@@ -194,24 +135,16 @@ pub struct Document(DocumentId, Content)
 pub fn Document::changed_at(Self) -> ChangeTime
 pub fn Document::content(Self) -> Content
 pub fn Document::create(DocumentId, String, ChangeTime) -> Self
-pub fn Document::equal(Self, Self) -> Bool
 pub fn Document::id(Self) -> DocumentId
 pub fn Document::index_key(Self) -> IndexKey
-pub fn Document::not_equal(Self, Self) -> Bool
 pub fn Document::text(Self) -> String
-pub fn Document::to_repr(Self) -> @debug.Repr
 pub fn Document::update(Self, String, ChangeTime) -> Self
 pub fn Document::with_content(Self, Content) -> Self
 pub fn Document::working(Self, String, ChangeTime, known~ : Array[Content]) -> Self
 
 #derive(Eq, Hash, @debug.Debug)
 pub struct DocumentId(String)
-pub fn DocumentId::equal(Self, Self) -> Bool
-pub fn DocumentId::hash(Self) -> Int32
-pub fn DocumentId::hash_combine(Self, Hasher) -> Unit
-pub fn DocumentId::not_equal(Self, Self) -> Bool
 pub fn DocumentId::parse(String) -> Self raise DocumentError
-pub fn DocumentId::to_repr(Self) -> @debug.Repr
 pub fn DocumentId::value(Self) -> String
 pub impl Compare for DocumentId
 
@@ -232,7 +165,6 @@ pub fn DocumentReplica::document(Self) -> Document?
 pub fn DocumentReplica::document_id(Self) -> DocumentId
 pub fn DocumentReplica::edit(Self, Document) -> EditPlan
 pub fn DocumentReplica::editing_base(Self, Self) -> Self
-pub fn DocumentReplica::equal(Self, Self) -> Bool
 pub fn DocumentReplica::fork(Self, DocumentId) -> ReplicaWrite raise InvalidRecoveryId
 pub fn DocumentReplica::generation(Self) -> Double
 pub fn DocumentReplica::identity(Self) -> (AccountId, DocumentId)
@@ -240,7 +172,6 @@ pub fn DocumentReplica::is_deleted(Self) -> Bool
 pub fn DocumentReplica::is_deleting(Self) -> Bool
 pub fn DocumentReplica::live(Self) -> LiveReplica?
 pub fn DocumentReplica::local_deletion(Self, Self, working~ : Document) -> LocalDeletion raise DeletionUnavailable
-pub fn DocumentReplica::not_equal(Self, Self) -> Bool
 pub fn DocumentReplica::observed_revision(Self) -> Double
 pub fn DocumentReplica::open(Self, SavedRevision) -> OpenStep
 pub fn DocumentReplica::promote_source(Self) -> ReplicaWrite
@@ -253,7 +184,6 @@ pub fn DocumentReplica::remote_knowledge(Self, RemoteHead?) -> RemoteKnowledge
 pub fn DocumentReplica::remote_update(Self) -> RemoteUpdate?
 pub fn DocumentReplica::request_deletion(Self) -> ReplicaWrite raise DeletionUnavailable
 pub fn DocumentReplica::store(Self) -> ReplicaWrite
-pub fn DocumentReplica::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub enum EditPlan {
@@ -261,22 +191,13 @@ pub enum EditPlan {
   Unavailable
   Persist(ReplicaWrite)
 }
-pub fn EditPlan::equal(Self, Self) -> Bool
-pub fn EditPlan::not_equal(Self, Self) -> Bool
-pub fn EditPlan::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct EditingDocumentHint(DocumentId)
-pub fn EditingDocumentHint::equal(Self, Self) -> Bool
-pub fn EditingDocumentHint::not_equal(Self, Self) -> Bool
 pub fn EditingDocumentHint::remember(Self) -> @cmd.Cmd
-pub fn EditingDocumentHint::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct IndexKey(ChangeTime, DocumentId)
-pub fn IndexKey::equal(Self, Self) -> Bool
-pub fn IndexKey::not_equal(Self, Self) -> Bool
-pub fn IndexKey::to_repr(Self) -> @debug.Repr
 pub impl Compare for IndexKey
 
 #derive(Eq, @debug.Debug)
@@ -284,9 +205,6 @@ pub enum LiveBaseline {
   Unpublished
   Saved(SavedRevision, Content)
 }
-pub fn LiveBaseline::equal(Self, Self) -> Bool
-pub fn LiveBaseline::not_equal(Self, Self) -> Bool
-pub fn LiveBaseline::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub enum LivePhase {
@@ -295,9 +213,6 @@ pub enum LivePhase {
   Available(RemoteDocument)
   Diverged(RemoteDocument)
 }
-pub fn LivePhase::equal(Self, Self) -> Bool
-pub fn LivePhase::not_equal(Self, Self) -> Bool
-pub fn LivePhase::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct LiveReplica {
@@ -305,10 +220,7 @@ pub struct LiveReplica {
   baseline : LiveBaseline
   phase : LivePhase
 }
-pub fn LiveReplica::equal(Self, Self) -> Bool
-pub fn LiveReplica::not_equal(Self, Self) -> Bool
 pub fn LiveReplica::relation(Self, Document, RemoteKnowledge) -> Relation
-pub fn LiveReplica::to_repr(Self) -> @debug.Repr
 pub fn LiveReplica::working(Self, String, ChangeTime) -> Document
 
 #derive(Eq, @debug.Debug)
@@ -325,18 +237,12 @@ pub(all) enum OpenFailure {
   StorageUnavailable
   ReadFailed
 }
-pub fn OpenFailure::equal(Self, Self) -> Bool
-pub fn OpenFailure::not_equal(Self, Self) -> Bool
-pub fn OpenFailure::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum OpenResult {
   Ready(SavedDocuments, Document?)
   OpenFailed(OpenFailure)
 }
-pub fn OpenResult::equal(Self, Self) -> Bool
-pub fn OpenResult::not_equal(Self, Self) -> Bool
-pub fn OpenResult::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum OpenStep {
@@ -345,9 +251,6 @@ pub(all) enum OpenStep {
   AwaitSync
   Unavailable
 }
-pub fn OpenStep::equal(Self, Self) -> Bool
-pub fn OpenStep::not_equal(Self, Self) -> Bool
-pub fn OpenStep::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct OperationDraft {
@@ -355,17 +258,11 @@ pub struct OperationDraft {
   content : PendingContent
 }
 pub fn OperationDraft::content(Self) -> PendingContent
-pub fn OperationDraft::equal(Self, Self) -> Bool
-pub fn OperationDraft::not_equal(Self, Self) -> Bool
 pub fn OperationDraft::start(Self, OperationId) -> ReplicaWrite
-pub fn OperationDraft::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct OperationId(String)
-pub fn OperationId::equal(Self, Self) -> Bool
-pub fn OperationId::not_equal(Self, Self) -> Bool
 pub fn OperationId::parse(String) -> Self raise InvalidOperationId
-pub fn OperationId::to_repr(Self) -> @debug.Repr
 pub fn OperationId::value(Self) -> String
 
 #derive(Eq, @debug.Debug)
@@ -373,9 +270,6 @@ pub(all) enum PendingContent {
   Save(Content)
   Delete
 }
-pub fn PendingContent::equal(Self, Self) -> Bool
-pub fn PendingContent::not_equal(Self, Self) -> Bool
-pub fn PendingContent::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct PendingOperation {
@@ -385,25 +279,16 @@ pub struct PendingOperation {
 }
 pub fn PendingOperation::base_revision(Self) -> Double
 pub fn PendingOperation::content(Self) -> PendingContent
-pub fn PendingOperation::equal(Self, Self) -> Bool
-pub fn PendingOperation::not_equal(Self, Self) -> Bool
 pub fn PendingOperation::operation_id(Self) -> OperationId
-pub fn PendingOperation::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub enum ReconcilePlan {
   Unchanged
   Persist(ReplicaWrite)
 }
-pub fn ReconcilePlan::equal(Self, Self) -> Bool
-pub fn ReconcilePlan::not_equal(Self, Self) -> Bool
-pub fn ReconcilePlan::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct RecoveryIdentity(DocumentId)
-pub fn RecoveryIdentity::equal(Self, Self) -> Bool
-pub fn RecoveryIdentity::not_equal(Self, Self) -> Bool
-pub fn RecoveryIdentity::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Relation {
@@ -415,9 +300,6 @@ pub(all) enum Relation {
   DeletedRemotely
   Unavailable
 }
-pub fn Relation::equal(Self, Self) -> Bool
-pub fn Relation::not_equal(Self, Self) -> Bool
-pub fn Relation::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RemoteDocument {
@@ -426,11 +308,8 @@ pub(all) enum RemoteDocument {
   Deleted(SavedRevision)
 }
 pub fn RemoteDocument::entry(Self, DocumentId) -> RemoteEntry?
-pub fn RemoteDocument::equal(Self, Self) -> Bool
 pub fn RemoteDocument::head(Self) -> RemoteHead?
-pub fn RemoteDocument::not_equal(Self, Self) -> Bool
 pub fn RemoteDocument::revision(Self) -> Double
-pub fn RemoteDocument::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RemoteEntry {
@@ -438,39 +317,27 @@ pub(all) enum RemoteEntry {
   Deleted(DocumentId, SavedRevision)
 }
 pub fn RemoteEntry::document_id(Self) -> DocumentId
-pub fn RemoteEntry::equal(Self, Self) -> Bool
 pub fn RemoteEntry::head(Self) -> RemoteHead
-pub fn RemoteEntry::not_equal(Self, Self) -> Bool
 pub fn RemoteEntry::revision(Self) -> SavedRevision
-pub fn RemoteEntry::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RemoteHead {
   Present(SavedRevision)
   Deleted(SavedRevision)
 }
-pub fn RemoteHead::equal(Self, Self) -> Bool
-pub fn RemoteHead::not_equal(Self, Self) -> Bool
 pub fn RemoteHead::supersedes(Self, Self) -> Bool
-pub fn RemoteHead::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct RemoteKnowledge(RemoteHead?)
-pub fn RemoteKnowledge::equal(Self, Self) -> Bool
 pub fn RemoteKnowledge::head(Self) -> RemoteHead?
-pub fn RemoteKnowledge::not_equal(Self, Self) -> Bool
-pub fn RemoteKnowledge::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct RemoteUpdate {
   // private fields
 }
 pub fn RemoteUpdate::accept(Self) -> ReplicaWrite
-pub fn RemoteUpdate::equal(Self, Self) -> Bool
 pub fn RemoteUpdate::head(Self) -> RemoteHead
-pub fn RemoteUpdate::not_equal(Self, Self) -> Bool
 pub fn RemoteUpdate::remote(Self) -> RemoteDocument
-pub fn RemoteUpdate::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ReplicaDirective {
@@ -480,9 +347,6 @@ pub(all) enum ReplicaDirective {
   UpdateAvailable(RemoteDocument)
   RecoveryRequired
 }
-pub fn ReplicaDirective::equal(Self, Self) -> Bool
-pub fn ReplicaDirective::not_equal(Self, Self) -> Bool
-pub fn ReplicaDirective::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ReplicaFailure {
@@ -491,9 +355,6 @@ pub(all) enum ReplicaFailure {
   QuotaExceeded
   WriteFailed
 }
-pub fn ReplicaFailure::equal(Self, Self) -> Bool
-pub fn ReplicaFailure::not_equal(Self, Self) -> Bool
-pub fn ReplicaFailure::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ReplicaState {
@@ -501,9 +362,6 @@ pub(all) enum ReplicaState {
   Deleting(DeletingReplica)
   Tombstone(SavedRevision)
 }
-pub fn ReplicaState::equal(Self, Self) -> Bool
-pub fn ReplicaState::not_equal(Self, Self) -> Bool
-pub fn ReplicaState::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub enum ReplicaWrite {
@@ -513,20 +371,14 @@ pub enum ReplicaWrite {
   PromoteSource(DocumentReplica)
 }
 pub fn ReplicaWrite::coalesce(Self, Self) -> Self
-pub fn ReplicaWrite::equal(Self, Self) -> Bool
-pub fn ReplicaWrite::not_equal(Self, Self) -> Bool
 pub fn ReplicaWrite::recovery(Self) -> Document?
 pub fn ReplicaWrite::replica(Self) -> DocumentReplica
-pub fn ReplicaWrite::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RepositoryChange {
   Stored(Document)
   Deleted(DocumentId)
 }
-pub fn RepositoryChange::equal(Self, Self) -> Bool
-pub fn RepositoryChange::not_equal(Self, Self) -> Bool
-pub fn RepositoryChange::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RepositoryIssue {
@@ -537,9 +389,6 @@ pub(all) enum RepositoryIssue {
   UnsupportedRecord(String)
   UnsupportedKey(Int32)
 }
-pub fn RepositoryIssue::equal(Self, Self) -> Bool
-pub fn RepositoryIssue::not_equal(Self, Self) -> Bool
-pub fn RepositoryIssue::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SaveFailure {
@@ -548,18 +397,12 @@ pub(all) enum SaveFailure {
   QuotaExceeded
   WriteFailed
 }
-pub fn SaveFailure::equal(Self, Self) -> Bool
-pub fn SaveFailure::not_equal(Self, Self) -> Bool
-pub fn SaveFailure::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SaveResult {
   Stored(Document)
   SaveFailed(SaveFailure)
 }
-pub fn SaveResult::equal(Self, Self) -> Bool
-pub fn SaveResult::not_equal(Self, Self) -> Bool
-pub fn SaveResult::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct SavedDocuments {
@@ -570,22 +413,16 @@ pub fn SavedDocuments::apply(Self, RepositoryChange) -> Self?
 pub fn SavedDocuments::apply_replica(Self, DocumentReplica) -> Self raise ReplicaApplyError
 pub fn SavedDocuments::apply_replica_write(Self, ReplicaWrite) -> Self raise ReplicaApplyError
 pub fn SavedDocuments::editing_document_hint(Self, DocumentId) -> EditingDocumentHint?
-pub fn SavedDocuments::equal(Self, Self) -> Bool
 pub fn SavedDocuments::find(Self, DocumentId) -> Document?
 pub fn SavedDocuments::from_documents(Array[Document]) -> Self?
 pub fn SavedDocuments::issues(Self) -> ArrayView[RepositoryIssue]
-pub fn SavedDocuments::not_equal(Self, Self) -> Bool
 pub fn SavedDocuments::replica(Self, AccountId, DocumentId) -> DocumentReplica?
 pub fn SavedDocuments::replicas(Self) -> Iter[DocumentReplica]
 pub fn SavedDocuments::replicas_for(Self, AccountId) -> @sorted_map.SortedMap[DocumentId, DocumentReplica]
-pub fn SavedDocuments::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct SavedRevision(Double)
-pub fn SavedRevision::equal(Self, Self) -> Bool
-pub fn SavedRevision::not_equal(Self, Self) -> Bool
 pub fn SavedRevision::parse(Double) -> Self raise InvalidRevision
-pub fn SavedRevision::to_repr(Self) -> @debug.Repr
 pub fn SavedRevision::value(Self) -> Double
 
 // Type aliases

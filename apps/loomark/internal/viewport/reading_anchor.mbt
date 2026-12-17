@@ -8,9 +8,6 @@ pub struct ReadingAnchor {
 }
 
 ///|
-pub extend ReadingAnchor with Eq::{equal, not_equal}
-
-///|
 /// The caret's line while it is readable, otherwise the text at the top of
 /// the readable area.
 fn[G : ReadingGeometry] reading_anchor(

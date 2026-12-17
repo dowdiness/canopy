@@ -96,9 +96,6 @@ struct DocumentIndex[K] {
 }
 
 ///|
-pub extend DocumentIndex with Eq::{equal, not_equal}
-
-///|
 enum Msg[K] {
   GridMeasured(Double)
   /// The grid width has not changed for `RESIZE_SETTLE_MS`.

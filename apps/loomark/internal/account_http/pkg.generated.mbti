@@ -21,10 +21,7 @@ pub fn sign_out(@cmd.Emit[LogoutResult]) -> @cmd.Cmd
 pub struct GoogleAuthorizationUrl {
   // private fields
 }
-pub fn GoogleAuthorizationUrl::equal(Self, Self) -> Bool
-pub fn GoogleAuthorizationUrl::not_equal(Self, Self) -> Bool
 pub fn GoogleAuthorizationUrl::parse(String) -> Self?
-pub fn GoogleAuthorizationUrl::to_repr(Self) -> @debug.Repr
 pub fn GoogleAuthorizationUrl::value(Self) -> String
 
 #derive(Eq, @debug.Debug)
@@ -32,9 +29,6 @@ pub(all) enum LogoutResult {
   SignedOut
   Unconfirmed
 }
-pub fn LogoutResult::equal(Self, Self) -> Bool
-pub fn LogoutResult::not_equal(Self, Self) -> Bool
-pub fn LogoutResult::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

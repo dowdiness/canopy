@@ -39,12 +39,6 @@ pub(all) enum OpeningStatus {
 }
 
 ///|
-pub extend OpeningStatus with Eq::{equal, not_equal}
-
-///|
-pub extend Seed with Eq::{equal, not_equal}
-
-///|
 /// What a card says about its document besides its text. Every notice is
 /// drawn over the card, so a card measures the same whatever it says.
 #derive(Eq, Hash)

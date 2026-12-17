@@ -481,18 +481,3 @@ pub fn[Id : Eq + Hash + Show] build(
   )
   { navigation, dialog, }
 }
-
-///|
-pub extend DeletionAvailability with Eq::{equal, not_equal}
-
-///|
-pub extend DeletionScope with Eq::{equal, not_equal}
-
-///|
-pub extend RowStatus with Eq::{equal, not_equal}
-
-///|
-pub extend Seed with Eq::{equal, not_equal}
-
-///|
-pub extend Selection with Eq::{equal, not_equal}

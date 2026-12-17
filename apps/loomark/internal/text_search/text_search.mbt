@@ -53,15 +53,3 @@ pub fn Query::occurrences(self : Query, text : String) -> Array[(Int32, Int32)] 
   }
   found
 }
-
-///|
-pub extend Query with Eq::{equal, not_equal}
-
-///|
-pub extend Searchable with Eq::{equal, not_equal}
-
-///|
-pub extend Searchable with Hash::{hash, hash_combine}
-
-///|
-pub extend Searchable with @moonbitlang/core/debug.Debug::{to_repr}

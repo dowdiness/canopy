@@ -7,7 +7,6 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbit-community/rabbita/url",
-  "moonbitlang/core/debug",
 }
 
 supported_targets = "js"
