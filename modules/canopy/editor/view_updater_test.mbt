@@ -413,7 +413,7 @@ test "proj_to_view_node converts a simple ProjNode tree" {
   // Should have a child
   assert_true(view_node.children.length() > 0)
   // JSON serialization should work
-  let json_str = ToJson::to_json(view_node).stringify()
+  let json_str = Json(view_node).stringify()
   assert_true(json_str.has_prefix("{"))
 }
 

@@ -106,7 +106,7 @@ pub impl ToJson for UserIntent with fn to_json(self) {
     }
     StructuralEdit(node_id~, op~, params~) => {
       m["type"] = Json("StructuralEdit")
-      m["node_id"] = ToJson::to_json(node_id)
+      m["node_id"] = Json(node_id)
       m["op"] = Json(op)
       let pm : Map[String, Json] = Map([])
       for k, v in params {
@@ -116,7 +116,7 @@ pub impl ToJson for UserIntent with fn to_json(self) {
     }
     SelectNode(node_id~) => {
       m["type"] = Json("SelectNode")
-      m["node_id"] = ToJson::to_json(node_id)
+      m["node_id"] = Json(node_id)
     }
     SetPmCursor(pm_tree_position~) => {
       m["type"] = Json("SetPmCursor")
@@ -130,7 +130,7 @@ pub impl ToJson for UserIntent with fn to_json(self) {
     Redo => m["type"] = Json("Redo")
     CommitEdit(node_id~, value~) => {
       m["type"] = Json("CommitEdit")
-      m["node_id"] = ToJson::to_json(node_id)
+      m["node_id"] = Json(node_id)
       m["value"] = Json(value)
     }
     ApplyDiagnosticFix(snapshot_id~, diagnostic_id~, fix_id~) => {

@@ -34,7 +34,7 @@ fn cm_mount_cmd(emit : Emit[Msg], model : Model) -> Cmd {
 ///|
 fn publish_proj_node_cmd(model : Model) -> Cmd raise {
   let snapshot = match model.editor.get_proj_node() {
-    Some(proj_node) => ToJson::to_json(proj_node).stringify()
+    Some(proj_node) => Json(proj_node).stringify()
     None => Json::null().stringify()
   }
   @rabbita_cmd.custom_cmd(
@@ -66,7 +66,7 @@ fn sync_after_local_model_change(model : Model, text : String) -> Cmd raise {
     @cm.set_doc(
       model.cm_id,
       text,
-      source_version=Hash::hash(model.editor.get_version()).to_string(),
+      source_version=hash(model.editor.get_version()).to_string(),
     ),
     publish_proj_node_cmd(model),
     @rabbita.effect(fn() { js_after_local_text_edit() }),
@@ -79,7 +79,7 @@ fn sync_after_external_crdt_change(model : Model) -> Cmd raise {
     @cm.set_doc(
       model.cm_id,
       model.editor.get_text(),
-      source_version=Hash::hash(model.editor.get_version()).to_string(),
+      source_version=hash(model.editor.get_version()).to_string(),
     ),
     publish_proj_node_cmd(model),
   ])

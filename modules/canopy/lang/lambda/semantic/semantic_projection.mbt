@@ -21,13 +21,13 @@ pub impl ToJson for SemanticProjection with fn to_json(self) {
   let annotation_entries : Array[Json] = []
   for node_id, anns in self.annotations {
     let m : Map[String, Json] = Map([])
-    m["node_id"] = ToJson::to_json(node_id)
-    m["annotations"] = ToJson::to_json(anns)
+    m["node_id"] = Json(node_id)
+    m["annotations"] = Json(anns)
     annotation_entries.push(Json::object(m))
   }
   let m : Map[String, Json] = Map([])
   m["annotations"] = Json::array(annotation_entries)
-  m["decorations"] = ToJson::to_json(self.decorations)
+  m["decorations"] = Json(self.decorations)
   Json::object(m)
 }
 

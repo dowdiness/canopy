@@ -31,7 +31,7 @@ pub impl Eq for ProjCursor with fn equal(self, other) {
 ///|
 /// Logical cursor hash matches `Eq` by hashing focused `NodeId` only.
 pub impl Hash for ProjCursor with fn hash_combine(self, hasher) {
-  Hash::hash_combine(self.id, hasher)
+  hasher.combine(self.id)
 }
 
 ///|

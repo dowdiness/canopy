@@ -3,7 +3,7 @@
 ///|
 test "UserIntent::TextEdit to_json" {
   let intent = @protocol.UserIntent::TextEdit(from=1, to=5, insert="a")
-  let s = ToJson::to_json(intent).stringify()
+  let s = Json(intent).stringify()
   inspect(
     s,
     content="{\"type\":\"TextEdit\",\"from\":1,\"to\":5,\"insert\":\"a\"}",
@@ -13,7 +13,7 @@ test "UserIntent::TextEdit to_json" {
 ///|
 test "UserIntent::TextEdit round-trip" {
   let intent = @protocol.UserIntent::TextEdit(from=1, to=5, insert="a")
-  let json = ToJson::to_json(intent)
+  let json = Json(intent)
   let decoded : @protocol.UserIntent = @json.from_json(json)
   assert_eq(intent, decoded)
 }
@@ -27,7 +27,7 @@ test "UserIntent::StructuralEdit to_json" {
     op="WrapInLambda",
     params~,
   )
-  let s = ToJson::to_json(intent).stringify()
+  let s = Json(intent).stringify()
   assert_true(s.contains("\"type\":\"StructuralEdit\""))
   assert_true(s.contains("\"node_id\":42"))
   assert_true(s.contains("\"op\":\"WrapInLambda\""))
@@ -43,7 +43,7 @@ test "UserIntent::StructuralEdit round-trip" {
     op="Delete",
     params~,
   )
-  let json = ToJson::to_json(intent)
+  let json = Json(intent)
   let decoded : @protocol.UserIntent = @json.from_json(json)
   assert_eq(intent, decoded)
 }
@@ -55,7 +55,7 @@ test "UserIntent::StructuralEdit round-trip with empty params" {
     op="Delete",
     params=Map([]),
   )
-  let json = ToJson::to_json(intent)
+  let json = Json(intent)
   let decoded : @protocol.UserIntent = @json.from_json(json)
   assert_eq(intent, decoded)
 }
@@ -65,7 +65,7 @@ test "UserIntent::SelectNode round-trip" {
   let intent = @protocol.UserIntent::SelectNode(
     node_id=@core.NodeId::from_int(99),
   )
-  let json = ToJson::to_json(intent)
+  let json = Json(intent)
   let decoded : @protocol.UserIntent = @json.from_json(json)
   assert_eq(intent, decoded)
 }
@@ -73,14 +73,14 @@ test "UserIntent::SelectNode round-trip" {
 ///|
 test "UserIntent::SetPmCursor to_json" {
   let intent = @protocol.UserIntent::SetPmCursor(pm_tree_position=42)
-  let s = ToJson::to_json(intent).stringify()
+  let s = Json(intent).stringify()
   inspect(s, content="{\"type\":\"SetPmCursor\",\"pm_tree_position\":42}")
 }
 
 ///|
 test "UserIntent::SetPmCursor round-trip" {
   let intent = @protocol.UserIntent::SetPmCursor(pm_tree_position=42)
-  let json = ToJson::to_json(intent)
+  let json = Json(intent)
   let decoded : @protocol.UserIntent = @json.from_json(json)
   assert_eq(intent, decoded)
 }
@@ -88,14 +88,14 @@ test "UserIntent::SetPmCursor round-trip" {
 ///|
 test "UserIntent::SetDocCursor to_json" {
   let intent = @protocol.UserIntent::SetDocCursor(doc_code_unit_offset=42)
-  let s = ToJson::to_json(intent).stringify()
+  let s = Json(intent).stringify()
   inspect(s, content="{\"type\":\"SetDocCursor\",\"doc_code_unit_offset\":42}")
 }
 
 ///|
 test "UserIntent::SetDocCursor round-trip" {
   let intent = @protocol.UserIntent::SetDocCursor(doc_code_unit_offset=42)
-  let json = ToJson::to_json(intent)
+  let json = Json(intent)
   let decoded : @protocol.UserIntent = @json.from_json(json)
   assert_eq(intent, decoded)
 }
@@ -103,14 +103,14 @@ test "UserIntent::SetDocCursor round-trip" {
 ///|
 test "UserIntent::Undo to_json" {
   let intent = @protocol.UserIntent::Undo
-  let s = ToJson::to_json(intent).stringify()
+  let s = Json(intent).stringify()
   inspect(s, content="{\"type\":\"Undo\"}")
 }
 
 ///|
 test "UserIntent::Undo round-trip" {
   let intent = @protocol.UserIntent::Undo
-  let json = ToJson::to_json(intent)
+  let json = Json(intent)
   let decoded : @protocol.UserIntent = @json.from_json(json)
   assert_eq(intent, decoded)
 }
@@ -118,7 +118,7 @@ test "UserIntent::Undo round-trip" {
 ///|
 test "UserIntent::Redo round-trip" {
   let intent = @protocol.UserIntent::Redo
-  let json = ToJson::to_json(intent)
+  let json = Json(intent)
   let decoded : @protocol.UserIntent = @json.from_json(json)
   assert_eq(intent, decoded)
 }
@@ -129,7 +129,7 @@ test "UserIntent::CommitEdit round-trip" {
     node_id=@core.NodeId::from_int(5),
     value="new_name",
   )
-  let json = ToJson::to_json(intent)
+  let json = Json(intent)
   let decoded : @protocol.UserIntent = @json.from_json(json)
   assert_eq(intent, decoded)
 }
@@ -142,10 +142,10 @@ test "UserIntent::ApplyDiagnosticFix round-trip" {
     fix_id=1,
   )
   inspect(
-    ToJson::to_json(intent).stringify(),
+    Json(intent).stringify(),
     content="{\"type\":\"ApplyDiagnosticFix\",\"snapshot_id\":7,\"diagnostic_id\":2,\"fix_id\":1}",
   )
-  let decoded : @protocol.UserIntent = @json.from_json(ToJson::to_json(intent))
+  let decoded : @protocol.UserIntent = @json.from_json(Json(intent))
   assert_eq(intent, decoded)
 }
 

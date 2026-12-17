@@ -184,7 +184,7 @@ test "token span: JSON includes token spans" {
   let proj = @lambda_proj.to_proj_node(syntax, counter)
   let sm = SourceMap::from_ast(proj)
   @lambda_proj.populate_token_spans(sm, syntax, proj)
-  let json_str = ToJson::to_json(sm).stringify()
+  let json_str = Json(sm).stringify()
   inspect(json_str.contains("token_spans"), content="true")
   inspect(json_str.contains("param"), content="true")
 }
