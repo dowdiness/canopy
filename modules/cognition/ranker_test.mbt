@@ -16,10 +16,7 @@ test "custom ranker controls packed context order and reasons" {
       }
     },
   }
-  let store = @cognition.CognitionStore::new_with_provider_and_ranker(
-    @cognition.CognitionProvider::mock(),
-    ranker,
-  )
+  let store = @cognition.CognitionStore::new(ranker~)
   let _ = store.set_input(FileText("src/beta.mbt"), Text("beta"))
   let _ = store.set_input(FileText("src/gamma.mbt"), Text("gamma"))
 

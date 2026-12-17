@@ -36,20 +36,12 @@ pub(all) enum GenerativeUiInputLimit {
 /// session's implementation details. An adapter may map it to either of
 /// those at a later boundary.
 #derive(Debug, Eq, Hash, Compare)
-pub struct GenerativeUiRevision {
-  priv value : Int32
-}
-
-///|
-pub fn GenerativeUiRevision::GenerativeUiRevision(
-  value : Int32,
-) -> GenerativeUiRevision {
-  { value, }
-}
+pub(all) struct GenerativeUiRevision(Int32)
 
 ///|
 pub fn GenerativeUiRevision::to_int(self : GenerativeUiRevision) -> Int32 {
-  self.value
+  let GenerativeUiRevision(value) = self
+  value
 }
 
 ///|
@@ -60,10 +52,9 @@ fn GenerativeUiRevision::next(
 }
 
 ///|
-/// The kind of input carried by a generation envelope.
 #derive(Debug, Eq)
-pub(all) enum GenerativeUiInputKind {
-  Chunk
+priv enum GenerativeUiInputBody {
+  Chunk(String)
   Final
   Cancel
 }
@@ -76,8 +67,7 @@ pub struct GenerativeUiInput {
   priv generation_id : GenerativeUiGenerationId
   priv base_revision : GenerativeUiRevision
   priv sequence : Int32
-  priv payload : String
-  priv kind : GenerativeUiInputKind
+  priv body : GenerativeUiInputBody
 }
 
 ///|
@@ -87,7 +77,7 @@ pub fn GenerativeUiInput::chunk(
   sequence~ : Int32,
   payload~ : String,
 ) -> GenerativeUiInput {
-  { generation_id, base_revision, sequence, payload, kind: Chunk, }
+  { generation_id, base_revision, sequence, body: Chunk(payload), }
 }
 
 ///|
@@ -96,7 +86,7 @@ pub fn GenerativeUiInput::finalize(
   base_revision~ : GenerativeUiRevision,
   sequence~ : Int32,
 ) -> GenerativeUiInput {
-  { generation_id, base_revision, sequence, payload: "", kind: Final, }
+  { generation_id, base_revision, sequence, body: Final, }
 }
 
 ///|
@@ -105,7 +95,7 @@ pub fn GenerativeUiInput::cancel(
   base_revision~ : GenerativeUiRevision,
   sequence~ : Int32,
 ) -> GenerativeUiInput {
-  { generation_id, base_revision, sequence, payload: "", kind: Cancel, }
+  { generation_id, base_revision, sequence, body: Cancel, }
 }
 
 ///|
@@ -132,7 +122,6 @@ pub(all) enum GenerativeUiRejection {
   SequenceGap(expected~ : Int32, received~ : Int32)
   ConflictingDuplicate(sequence~ : Int32)
   InputLimitExceeded(limit~ : GenerativeUiInputLimit)
-  UnexpectedFinalPayload
   BaseRevisionMismatch(
     expected~ : GenerativeUiRevision,
     received~ : GenerativeUiRevision,
@@ -164,7 +153,6 @@ pub(all) enum GenerativeUiTransition {
   ChunkAccepted(sequence~ : Int32)
   DuplicateChunk(sequence~ : Int32)
   Finalized
-  ValidationStarted
   DryRunStarted
   ApplyStarted
   Committed(revision~ : GenerativeUiRevision)
@@ -175,82 +163,167 @@ pub(all) enum GenerativeUiTransition {
 }
 
 ///|
+#derive(Debug, Eq)
+pub(all) enum GenerativeUiEvent {
+  Start(base_revision~ : GenerativeUiRevision)
+  Input(GenerativeUiInput)
+  CandidateValid(
+    generation_id~ : GenerativeUiGenerationId,
+    current_revision~ : GenerativeUiRevision,
+  )
+  CandidateInvalid(generation_id~ : GenerativeUiGenerationId, message~ : String)
+  DryRunSucceeded(generation_id~ : GenerativeUiGenerationId)
+  DryRunFailed(generation_id~ : GenerativeUiGenerationId, message~ : String)
+  ApplySucceeded(
+    generation_id~ : GenerativeUiGenerationId,
+    revision~ : GenerativeUiRevision,
+  )
+  ApplyFailed(generation_id~ : GenerativeUiGenerationId, message~ : String)
+}
+
+///|
+priv enum ActiveStage {
+  Receiving
+  Validating
+  DryRunning
+  Applying
+}
+
+///|
+priv struct ActiveGeneration {
+  generation_id : GenerativeUiGenerationId
+  base_revision : GenerativeUiRevision
+  chunks : Array[String]
+  mut source_length : Int32
+  mut stage : ActiveStage
+}
+
+///|
+priv enum TerminalOutcome {
+  Committed(GenerativeUiRevision)
+  Rejected(GenerativeUiRejection)
+  Cancelled
+  Failed(GenerativeUiRejection)
+}
+
+///|
+priv struct TerminalGeneration {
+  generation_id : GenerativeUiGenerationId
+  base_revision : GenerativeUiRevision
+  chunks : Array[String]
+  outcome : TerminalOutcome
+}
+
+///|
+priv enum LifecycleState {
+  Idle
+  Active(ActiveGeneration)
+  Terminal(TerminalGeneration)
+}
+
+///|
 /// Pure request/generation lifecycle state. It owns ordering and terminal
 /// semantics, but no transport, parser, renderer, or DOM state.
 pub struct GenerativeUiLifecycle {
-  priv mut phase : GenerativeUiPhase
   priv mut next_generation_id : Int32
-  priv mut generation_id : GenerativeUiGenerationId?
-  priv mut base_revision : GenerativeUiRevision?
-  priv mut next_sequence : Int32
-  priv mut source_length : Int32
-  priv chunks : Array[String]
-  priv mut rejection : GenerativeUiRejection?
-  priv mut committed_revision : GenerativeUiRevision?
+  priv mut state : LifecycleState
 }
 
 ///|
 pub fn GenerativeUiLifecycle::GenerativeUiLifecycle() -> GenerativeUiLifecycle {
-  {
-    phase: Idle,
-    next_generation_id: 1,
-    generation_id: None,
-    base_revision: None,
-    next_sequence: 0,
-    chunks: [],
-    source_length: 0,
-    rejection: None,
-    committed_revision: None,
-  }
+  { next_generation_id: 1, state: Idle, }
+}
+
+///|
+pub impl Default for GenerativeUiLifecycle with fn default() {
+  GenerativeUiLifecycle::GenerativeUiLifecycle()
 }
 
 ///|
 pub fn GenerativeUiLifecycle::phase(
   self : GenerativeUiLifecycle,
 ) -> GenerativeUiPhase {
-  self.phase
+  match self.state {
+    Idle => Idle
+    Active(gen) =>
+      match gen.stage {
+        Receiving => Receiving
+        Validating => Validating
+        DryRunning => DryRunning
+        Applying => Applying
+      }
+    Terminal(gen) =>
+      match gen.outcome {
+        Committed(_) => Committed
+        Rejected(_) => Rejected
+        Cancelled => Cancelled
+        Failed(_) => Failed
+      }
+  }
 }
 
 ///|
 pub fn GenerativeUiLifecycle::generation_id(
   self : GenerativeUiLifecycle,
 ) -> GenerativeUiGenerationId? {
-  self.generation_id
+  match self.state {
+    Idle => None
+    Active(gen) => Some(gen.generation_id)
+    Terminal(gen) => Some(gen.generation_id)
+  }
 }
 
 ///|
 pub fn GenerativeUiLifecycle::base_revision(
   self : GenerativeUiLifecycle,
 ) -> GenerativeUiRevision? {
-  self.base_revision
+  match self.state {
+    Idle => None
+    Active(gen) => Some(gen.base_revision)
+    Terminal(gen) => Some(gen.base_revision)
+  }
 }
 
 ///|
 pub fn GenerativeUiLifecycle::next_sequence(
   self : GenerativeUiLifecycle,
 ) -> Int32 {
-  self.next_sequence
+  match self.state {
+    Idle => 0
+    Active(gen) => gen.chunks.length()
+    Terminal(gen) => gen.chunks.length()
+  }
 }
 
 ///|
 pub fn GenerativeUiLifecycle::candidate_source(
   self : GenerativeUiLifecycle,
 ) -> String {
-  self.chunks.join("")
+  match self.state {
+    Idle => ""
+    Active(gen) => gen.chunks.join("")
+    Terminal(gen) => gen.chunks.join("")
+  }
 }
 
 ///|
 pub fn GenerativeUiLifecycle::rejection(
   self : GenerativeUiLifecycle,
 ) -> GenerativeUiRejection? {
-  self.rejection
+  match self.state {
+    Terminal({ outcome: Rejected(reason) | Failed(reason), .. }) => Some(reason)
+    _ => None
+  }
 }
 
 ///|
 pub fn GenerativeUiLifecycle::committed_revision(
   self : GenerativeUiLifecycle,
 ) -> GenerativeUiRevision? {
-  self.committed_revision
+  match self.state {
+    Terminal({ outcome: Committed(revision), .. }) => Some(revision)
+    _ => None
+  }
 }
 
 ///|
@@ -262,11 +335,10 @@ pub fn GenerativeUiLifecycle::restart(
   self : GenerativeUiLifecycle,
   base_revision : GenerativeUiRevision,
 ) -> GenerativeUiTransition {
-  if !self.is_terminal() {
-    return self.ignore_for_phase()
+  match self.state {
+    Terminal(_) => self.begin_generation(base_revision)
+    Idle | Active(_) => Ignored(reason=EventNotAcceptedInPhase)
   }
-  self.phase = Idle
-  self.start(base_revision)
 }
 
 ///|
@@ -294,22 +366,20 @@ pub fn GenerativeUiLifecycle::dispatch(
 }
 
 ///|
-#derive(Debug, Eq)
-pub(all) enum GenerativeUiEvent {
-  Start(base_revision~ : GenerativeUiRevision)
-  Input(GenerativeUiInput)
-  CandidateValid(
-    generation_id~ : GenerativeUiGenerationId,
-    current_revision~ : GenerativeUiRevision,
-  )
-  CandidateInvalid(generation_id~ : GenerativeUiGenerationId, message~ : String)
-  DryRunSucceeded(generation_id~ : GenerativeUiGenerationId)
-  DryRunFailed(generation_id~ : GenerativeUiGenerationId, message~ : String)
-  ApplySucceeded(
-    generation_id~ : GenerativeUiGenerationId,
-    revision~ : GenerativeUiRevision,
-  )
-  ApplyFailed(generation_id~ : GenerativeUiGenerationId, message~ : String)
+fn GenerativeUiLifecycle::begin_generation(
+  self : GenerativeUiLifecycle,
+  base_revision : GenerativeUiRevision,
+) -> GenerativeUiTransition {
+  let generation_id = GenerativeUiGenerationId(self.next_generation_id)
+  self.next_generation_id += 1
+  self.state = Active({
+    generation_id,
+    base_revision,
+    chunks: [],
+    source_length: 0,
+    stage: Receiving,
+  })
+  Started(generation_id~)
 }
 
 ///|
@@ -317,20 +387,45 @@ fn GenerativeUiLifecycle::start(
   self : GenerativeUiLifecycle,
   base_revision : GenerativeUiRevision,
 ) -> GenerativeUiTransition {
-  if self.phase != Idle {
-    return self.ignore_for_phase()
+  match self.state {
+    Idle => self.begin_generation(base_revision)
+    Active(_) => Ignored(reason=EventNotAcceptedInPhase)
+    Terminal(_) => Ignored(reason=TerminalState)
   }
-  let generation_id = GenerativeUiGenerationId(self.next_generation_id)
-  self.next_generation_id += 1
-  self.phase = Receiving
-  self.generation_id = Some(generation_id)
-  self.base_revision = Some(base_revision)
-  self.next_sequence = 0
-  self.source_length = 0
-  self.chunks.clear()
-  self.rejection = None
-  self.committed_revision = None
-  Started(generation_id~)
+}
+
+///|
+fn GenerativeUiLifecycle::finish(
+  self : GenerativeUiLifecycle,
+  gen : ActiveGeneration,
+  outcome : TerminalOutcome,
+) -> Unit {
+  self.state = Terminal({
+    generation_id: gen.generation_id,
+    base_revision: gen.base_revision,
+    chunks: gen.chunks,
+    outcome,
+  })
+}
+
+///|
+fn GenerativeUiLifecycle::reject(
+  self : GenerativeUiLifecycle,
+  gen : ActiveGeneration,
+  reason : GenerativeUiRejection,
+) -> GenerativeUiTransition {
+  self.finish(gen, Rejected(reason))
+  Rejected(reason~)
+}
+
+///|
+fn GenerativeUiLifecycle::fail(
+  self : GenerativeUiLifecycle,
+  gen : ActiveGeneration,
+  reason : GenerativeUiRejection,
+) -> GenerativeUiTransition {
+  self.finish(gen, Failed(reason))
+  Failed(reason~)
 }
 
 ///|
@@ -338,105 +433,87 @@ fn GenerativeUiLifecycle::accept_input(
   self : GenerativeUiLifecycle,
   input : GenerativeUiInput,
 ) -> GenerativeUiTransition {
-  if self.phase == Applying && input.kind == Cancel {
-    return Ignored(reason=CancellationTooLate)
-  }
-  if self.phase == Committed ||
-    self.phase == Rejected ||
-    self.phase == Cancelled ||
-    self.phase == Failed {
-    return Ignored(reason=TerminalState)
-  }
-  match (self.generation_id, self.base_revision) {
-    (Some(expected_generation), Some(expected_revision)) => {
-      if input.generation_id != expected_generation ||
-        input.base_revision != expected_revision {
+  match self.state {
+    Active({ stage: Applying, .. }) if input.body is Cancel =>
+      Ignored(reason=CancellationTooLate)
+    Terminal(_) => Ignored(reason=TerminalState)
+    Idle => Ignored(reason=EventNotAcceptedInPhase)
+    Active(gen) => {
+      if input.generation_id != gen.generation_id ||
+        input.base_revision != gen.base_revision {
         return Ignored(reason=StaleGeneration)
       }
-      match input.kind {
-        Cancel => self.cancel_generation()
-        Chunk => self.accept_chunk(input.sequence, input.payload)
-        Final => self.accept_final(input.sequence, input.payload)
+      match input.body {
+        Cancel => {
+          self.finish(gen, Cancelled)
+          Cancelled
+        }
+        Chunk(payload) => self.accept_chunk(gen, input.sequence, payload)
+        Final => self.accept_final(gen, input.sequence)
       }
     }
-    _ => Ignored(reason=EventNotAcceptedInPhase)
   }
 }
 
 ///|
 fn GenerativeUiLifecycle::accept_chunk(
   self : GenerativeUiLifecycle,
+  gen : ActiveGeneration,
   sequence : Int32,
   payload : String,
 ) -> GenerativeUiTransition {
-  if self.phase != Receiving {
+  guard gen.stage is Receiving else {
     return Ignored(reason=EventNotAcceptedInPhase)
   }
   if sequence < 0 {
-    return self.reject(InvalidSequence(sequence~))
+    return self.reject(gen, InvalidSequence(sequence~))
   }
-  if sequence < self.next_sequence {
-    match self.chunks.get(sequence) {
+  let next_sequence = gen.chunks.length()
+  if sequence < next_sequence {
+    match gen.chunks.get(sequence) {
       Some(previous) if previous == payload => return DuplicateChunk(sequence~)
-      _ => return self.reject(ConflictingDuplicate(sequence~))
+      _ => return self.reject(gen, ConflictingDuplicate(sequence~))
     }
   }
-  if sequence > self.next_sequence {
+  if sequence > next_sequence {
     return self.reject(
-      SequenceGap(expected=self.next_sequence, received=sequence),
+      gen,
+      SequenceGap(expected=next_sequence, received=sequence),
     )
   }
-  guard self.next_sequence < GENERATIVE_UI_MAX_CHUNKS else {
-    return self.reject(InputLimitExceeded(limit=ChunkCount))
+  guard next_sequence < GENERATIVE_UI_MAX_CHUNKS else {
+    return self.reject(gen, InputLimitExceeded(limit=ChunkCount))
   }
   let payload_length = payload.length()
   guard payload_length <= GENERATIVE_UI_MAX_CHUNK_LENGTH else {
-    return self.reject(InputLimitExceeded(limit=ChunkLength))
+    return self.reject(gen, InputLimitExceeded(limit=ChunkLength))
   }
-  guard payload_length <= GENERATIVE_UI_MAX_SOURCE_LENGTH - self.source_length else {
-    return self.reject(InputLimitExceeded(limit=SourceLength))
+  guard payload_length <= GENERATIVE_UI_MAX_SOURCE_LENGTH - gen.source_length else {
+    return self.reject(gen, InputLimitExceeded(limit=SourceLength))
   }
-  self.chunks.push(payload)
-  self.next_sequence += 1
-  self.source_length += payload_length
+  gen.chunks.push(payload)
+  gen.source_length += payload_length
   ChunkAccepted(sequence~)
 }
 
 ///|
 fn GenerativeUiLifecycle::accept_final(
   self : GenerativeUiLifecycle,
+  gen : ActiveGeneration,
   sequence : Int32,
-  payload : String,
 ) -> GenerativeUiTransition {
-  if self.phase != Receiving {
+  guard gen.stage is Receiving else {
     return Ignored(reason=EventNotAcceptedInPhase)
   }
-  if !payload.is_empty() {
-    return self.reject(UnexpectedFinalPayload)
-  }
-  if sequence != self.next_sequence {
+  let next_sequence = gen.chunks.length()
+  if sequence != next_sequence {
     return self.reject(
-      SequenceGap(expected=self.next_sequence, received=sequence),
+      gen,
+      SequenceGap(expected=next_sequence, received=sequence),
     )
   }
-  self.phase = Validating
+  gen.stage = Validating
   Finalized
-}
-
-///|
-fn GenerativeUiLifecycle::cancel_generation(
-  self : GenerativeUiLifecycle,
-) -> GenerativeUiTransition {
-  if self.phase == Applying {
-    return Ignored(reason=CancellationTooLate)
-  }
-  if self.phase != Receiving &&
-    self.phase != Validating &&
-    self.phase != DryRunning {
-    return Ignored(reason=EventNotAcceptedInPhase)
-  }
-  self.phase = Cancelled
-  Cancelled
 }
 
 ///|
@@ -445,23 +522,26 @@ fn GenerativeUiLifecycle::accept_valid_candidate(
   generation_id : GenerativeUiGenerationId,
   current_revision : GenerativeUiRevision,
 ) -> GenerativeUiTransition {
-  if self.phase != Validating {
-    return self.ignore_for_phase()
+  match self.state {
+    Active(gen) if gen.stage is Validating => {
+      if generation_id != gen.generation_id {
+        return Ignored(reason=StaleGeneration)
+      }
+      if current_revision != gen.base_revision {
+        return self.reject(
+          gen,
+          BaseRevisionMismatch(
+            expected=gen.base_revision,
+            received=current_revision,
+          ),
+        )
+      }
+      gen.stage = DryRunning
+      DryRunStarted
+    }
+    Terminal(_) => Ignored(reason=TerminalState)
+    Idle | Active(_) => Ignored(reason=EventNotAcceptedInPhase)
   }
-  if !self.is_current_generation(generation_id) {
-    return Ignored(reason=StaleGeneration)
-  }
-  let expected_revision = self.base_revision.unwrap()
-  if current_revision != expected_revision {
-    return self.reject(
-      BaseRevisionMismatch(
-        expected=expected_revision,
-        received=current_revision,
-      ),
-    )
-  }
-  self.phase = DryRunning
-  DryRunStarted
 }
 
 ///|
@@ -470,13 +550,16 @@ fn GenerativeUiLifecycle::reject_candidate(
   generation_id : GenerativeUiGenerationId,
   message : String,
 ) -> GenerativeUiTransition {
-  if self.phase != Validating {
-    return self.ignore_for_phase()
+  match self.state {
+    Active(gen) if gen.stage is Validating => {
+      if generation_id != gen.generation_id {
+        return Ignored(reason=StaleGeneration)
+      }
+      self.reject(gen, InvalidCandidate(message~))
+    }
+    Terminal(_) => Ignored(reason=TerminalState)
+    Idle | Active(_) => Ignored(reason=EventNotAcceptedInPhase)
   }
-  if !self.is_current_generation(generation_id) {
-    return Ignored(reason=StaleGeneration)
-  }
-  self.reject(InvalidCandidate(message~))
 }
 
 ///|
@@ -484,14 +567,17 @@ fn GenerativeUiLifecycle::accept_dry_run(
   self : GenerativeUiLifecycle,
   generation_id : GenerativeUiGenerationId,
 ) -> GenerativeUiTransition {
-  if self.phase != DryRunning {
-    return self.ignore_for_phase()
+  match self.state {
+    Active(gen) if gen.stage is DryRunning => {
+      if generation_id != gen.generation_id {
+        return Ignored(reason=StaleGeneration)
+      }
+      gen.stage = Applying
+      ApplyStarted
+    }
+    Terminal(_) => Ignored(reason=TerminalState)
+    Idle | Active(_) => Ignored(reason=EventNotAcceptedInPhase)
   }
-  if !self.is_current_generation(generation_id) {
-    return Ignored(reason=StaleGeneration)
-  }
-  self.phase = Applying
-  ApplyStarted
 }
 
 ///|
@@ -500,13 +586,16 @@ fn GenerativeUiLifecycle::reject_dry_run(
   generation_id : GenerativeUiGenerationId,
   message : String,
 ) -> GenerativeUiTransition {
-  if self.phase != DryRunning {
-    return self.ignore_for_phase()
+  match self.state {
+    Active(gen) if gen.stage is DryRunning => {
+      if generation_id != gen.generation_id {
+        return Ignored(reason=StaleGeneration)
+      }
+      self.reject(gen, DryRunFailed(message~))
+    }
+    Terminal(_) => Ignored(reason=TerminalState)
+    Idle | Active(_) => Ignored(reason=EventNotAcceptedInPhase)
   }
-  if !self.is_current_generation(generation_id) {
-    return Ignored(reason=StaleGeneration)
-  }
-  self.reject(DryRunFailed(message~))
 }
 
 ///|
@@ -515,19 +604,27 @@ fn GenerativeUiLifecycle::accept_apply(
   generation_id : GenerativeUiGenerationId,
   committed_revision : GenerativeUiRevision,
 ) -> GenerativeUiTransition {
-  if self.phase != Applying {
-    return self.ignore_for_phase()
+  match self.state {
+    Active(gen) if gen.stage is Applying => {
+      if generation_id != gen.generation_id {
+        return Ignored(reason=StaleGeneration)
+      }
+      let expected_revision = gen.base_revision.next()
+      if committed_revision != expected_revision {
+        return self.fail(
+          gen,
+          ApplyRevisionMismatch(
+            expected=expected_revision,
+            received=committed_revision,
+          ),
+        )
+      }
+      self.finish(gen, Committed(committed_revision))
+      Committed(revision=committed_revision)
+    }
+    Terminal(_) => Ignored(reason=TerminalState)
+    Idle | Active(_) => Ignored(reason=EventNotAcceptedInPhase)
   }
-  if !self.is_current_generation(generation_id) {
-    return Ignored(reason=StaleGeneration)
-  }
-  let expected_revision = self.base_revision.unwrap().next()
-  if committed_revision != expected_revision {
-    return self.fail_apply_revision(expected_revision, committed_revision)
-  }
-  self.phase = Committed
-  self.committed_revision = Some(committed_revision)
-  Committed(revision=committed_revision)
 }
 
 ///|
@@ -536,65 +633,14 @@ fn GenerativeUiLifecycle::fail_apply(
   generation_id : GenerativeUiGenerationId,
   message : String,
 ) -> GenerativeUiTransition {
-  if self.phase != Applying {
-    return self.ignore_for_phase()
+  match self.state {
+    Active(gen) if gen.stage is Applying => {
+      if generation_id != gen.generation_id {
+        return Ignored(reason=StaleGeneration)
+      }
+      self.fail(gen, ApplyFailed(message~))
+    }
+    Terminal(_) => Ignored(reason=TerminalState)
+    Idle | Active(_) => Ignored(reason=EventNotAcceptedInPhase)
   }
-  if !self.is_current_generation(generation_id) {
-    return Ignored(reason=StaleGeneration)
-  }
-  self.rejection = Some(ApplyFailed(message~))
-  self.phase = Failed
-  Failed(reason=ApplyFailed(message~))
-}
-
-///|
-fn GenerativeUiLifecycle::fail_apply_revision(
-  self : GenerativeUiLifecycle,
-  expected : GenerativeUiRevision,
-  received : GenerativeUiRevision,
-) -> GenerativeUiTransition {
-  let reason = ApplyRevisionMismatch(expected~, received~)
-  self.rejection = Some(reason)
-  self.phase = Failed
-  Failed(reason~)
-}
-
-///|
-fn GenerativeUiLifecycle::reject(
-  self : GenerativeUiLifecycle,
-  reason : GenerativeUiRejection,
-) -> GenerativeUiTransition {
-  self.rejection = Some(reason)
-  self.phase = Rejected
-  Rejected(reason~)
-}
-
-///|
-fn GenerativeUiLifecycle::ignore_for_phase(
-  self : GenerativeUiLifecycle,
-) -> GenerativeUiTransition {
-  if self.phase == Committed ||
-    self.phase == Rejected ||
-    self.phase == Cancelled ||
-    self.phase == Failed {
-    Ignored(reason=TerminalState)
-  } else {
-    Ignored(reason=EventNotAcceptedInPhase)
-  }
-}
-
-///|
-fn GenerativeUiLifecycle::is_terminal(self : GenerativeUiLifecycle) -> Bool {
-  self.phase == Committed ||
-  self.phase == Rejected ||
-  self.phase == Cancelled ||
-  self.phase == Failed
-}
-
-///|
-fn GenerativeUiLifecycle::is_current_generation(
-  self : GenerativeUiLifecycle,
-  generation_id : GenerativeUiGenerationId,
-) -> Bool {
-  self.generation_id == Some(generation_id)
 }

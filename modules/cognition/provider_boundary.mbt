@@ -70,30 +70,13 @@ pub(all) struct ProviderOptionProvenance {
 }
 
 ///|
-pub fn ProviderOptionProvenance::new(
-  task_kind~ : String,
-  provider_id~ : String,
-  model_id~ : String,
-  option_identity~ : RedactedOptionIdentity,
-) -> ProviderOptionProvenance {
-  { task_kind, provider_id, model_id, option_identity, }
-}
-
-///|
 /// Revision observed for one graph source while planning or completing a
 /// provider-boundary request.
+#valtype
 #derive(Debug, Eq)
 pub(all) struct ProviderSourceSnapshot {
   key : CognitionKey
   revision : Revision
-}
-
-///|
-pub fn ProviderSourceSnapshot::new(
-  key~ : CognitionKey,
-  revision~ : Revision,
-) -> ProviderSourceSnapshot {
-  { key, revision, }
 }
 
 ///|
@@ -228,18 +211,18 @@ pub fn ProviderRequestDescriptor::new(
   id~ : ProviderRequestId,
   target~ : CognitionKey,
   options~ : ProviderOptionProvenance,
-  context~ : Array[ContextItem],
-  source_revisions~ : Array[ProviderSourceSnapshot],
-  dependencies~ : Array[CognitionKey],
+  context~ : ArrayView[ContextItem],
+  source_revisions~ : ArrayView[ProviderSourceSnapshot],
+  dependencies~ : ArrayView[CognitionKey],
   dependency_fingerprint~ : ProviderDependencyFingerprint,
 ) -> ProviderRequestDescriptor {
   {
     id,
     target,
     options,
-    context: context.copy(),
-    source_revisions: source_revisions.copy(),
-    dependencies: dependencies.copy(),
+    context: context.to_owned(),
+    source_revisions: source_revisions.to_owned(),
+    dependencies: dependencies.to_owned(),
     dependency_fingerprint,
   }
 }
@@ -313,7 +296,7 @@ pub fn ProviderResultDescriptor::new(
   request_id~ : ProviderRequestId,
   target~ : CognitionKey,
   options~ : ProviderOptionProvenance,
-  source_revisions~ : Array[ProviderSourceSnapshot],
+  source_revisions~ : ArrayView[ProviderSourceSnapshot],
   dependency_fingerprint~ : ProviderDependencyFingerprint,
   result~ : ProviderResult,
 ) -> ProviderResultDescriptor {
@@ -321,7 +304,7 @@ pub fn ProviderResultDescriptor::new(
     request_id,
     target,
     options,
-    source_revisions: source_revisions.copy(),
+    source_revisions: source_revisions.to_owned(),
     dependency_fingerprint,
     result: result.copy_result(),
   }

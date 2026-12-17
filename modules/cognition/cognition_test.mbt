@@ -386,10 +386,7 @@ test "pack_context_with_stats reuses computed context items" {
       "reason call \{reason_calls.val}"
     },
   }
-  let store = @cognition.CognitionStore::new_with_provider_and_ranker(
-    @cognition.CognitionProvider::mock(),
-    ranker,
-  )
+  let store = @cognition.CognitionStore::new(ranker~)
   let _ = store.set_input(FileText("a.mbt"), Text("one"))
   let key = @cognition.CognitionKey::PackedContext("what changed?", 2)
 
@@ -436,7 +433,7 @@ test "pack_context truncates without splitting unicode characters" {
     file_summary: fn(path, _text) { "\{path}: 😀" },
     repo_summary: fn(items) { items.join("\n") },
   }
-  let store = @cognition.CognitionStore::new_with_provider(provider)
+  let store = @cognition.CognitionStore::new(provider~)
   let _ = store.set_input(FileText("emoji.mbt"), Text("ignored"))
 
   let (items, stats) = store.pack_context_with_stats(
@@ -460,7 +457,7 @@ test "pack_context does not emit empty truncated items" {
     file_summary: fn(path, _text) { "\{path}: data" },
     repo_summary: fn(_items) { "12345" },
   }
-  let store = @cognition.CognitionStore::new_with_provider(provider)
+  let store = @cognition.CognitionStore::new(provider~)
   let _ = store.set_input(FileText("a.mbt"), Text("ignored"))
 
   let (items, stats) = store.pack_context_with_stats(
@@ -485,10 +482,7 @@ test "pack_context stats do not infer truncation from ranker reason text" {
     score_summary: fn(_query, _key) { 0 },
     reason_summary: fn(_query, _key) { "contains ; truncated marker" },
   }
-  let store = @cognition.CognitionStore::new_with_provider_and_ranker(
-    @cognition.CognitionProvider::mock(),
-    ranker,
-  )
+  let store = @cognition.CognitionStore::new(ranker~)
   let _ = store.set_input(FileText("a.mbt"), Text("one"))
 
   let (_items, stats) = store.pack_context_with_stats(

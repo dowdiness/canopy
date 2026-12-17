@@ -58,9 +58,7 @@ pub(all) struct CognitionProvider {
 }
 pub fn CognitionProvider::mock() -> Self
 
-type CognitionReactive
-
-pub(all) struct CognitionStore {
+pub struct CognitionStore {
   // private fields
 }
 pub fn CognitionStore::cancel_provider_request(Self, ProviderRequestId) -> ProviderStatusDescriptor?
@@ -80,9 +78,7 @@ pub fn CognitionStore::get_value(Self, CognitionKey) -> CognitionValue?
 pub fn CognitionStore::is_dirty(Self, CognitionKey) -> Bool
 pub fn CognitionStore::known_files(Self) -> Array[String]
 pub fn CognitionStore::mark_dirty(Self, CognitionKey) -> Unit
-pub fn CognitionStore::new() -> Self
-pub fn CognitionStore::new_with_provider(CognitionProvider) -> Self
-pub fn CognitionStore::new_with_provider_and_ranker(CognitionProvider, ContextRanker) -> Self
+pub fn CognitionStore::new(provider? : CognitionProvider, ranker? : ContextRanker) -> Self
 pub fn CognitionStore::pack_context(Self, String, Int32) -> Array[ContextItem]
 pub fn CognitionStore::pack_context_with_budget(Self, String, Int32, Int32) -> Array[ContextItem]
 pub fn CognitionStore::pack_context_with_options(Self, String, ContextPackOptions) -> Array[ContextItem]
@@ -92,6 +88,7 @@ pub fn CognitionStore::recompute_count(Self, CognitionKey) -> Int32
 pub fn CognitionStore::recompute_dirty(Self) -> Array[CognitionKey]
 pub fn CognitionStore::remove_file(Self, String) -> Bool
 pub fn CognitionStore::set_input(Self, CognitionKey, CognitionValue) -> Bool
+pub impl Default for CognitionStore
 
 #derive(Eq, @debug.Debug)
 pub(all) enum CognitionValue {
@@ -150,16 +147,13 @@ pub(all) enum GenerativeUiAggregation {
 pub struct GenerativeUiBindingCapabilities {
   // private fields
 }
-pub fn GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(name~ : String, fields~ : Array[String], selection_keys~ : Array[String]) -> Self
+pub fn GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(name~ : String, fields~ : ArrayView[String], selection_keys~ : ArrayView[String]) -> Self
 
 pub struct GenerativeUiCandidate {
   // private fields
 }
 pub fn GenerativeUiCandidate::root(Self) -> GenerativeUiCandidateNode
 pub fn GenerativeUiCandidate::validate(raw~ : GenerativeUiRawNode, capabilities~ : GenerativeUiHostCapabilities) -> Result[Self, Array[GenerativeUiDiagnostic]]
-
-#derive(Eq)
-type GenerativeUiCandidateContext
 
 #derive(Eq, @debug.Debug)
 pub(all) enum GenerativeUiCandidateNode {
@@ -234,7 +228,7 @@ pub fn GenerativeUiGenerationId::to_int(Self) -> Int32
 pub struct GenerativeUiHostCapabilities {
   // private fields
 }
-pub fn GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(bindings~ : Array[GenerativeUiBindingCapabilities], filter_operators~ : Array[GenerativeUiFilterOperator], aggregations~ : Array[GenerativeUiAggregation]) -> Self
+pub fn GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(bindings~ : ArrayView[GenerativeUiBindingCapabilities], filter_operators~ : ArrayView[GenerativeUiFilterOperator], aggregations~ : ArrayView[GenerativeUiAggregation]) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum GenerativeUiIgnoreReason {
@@ -251,13 +245,6 @@ pub struct GenerativeUiInput {
 pub fn GenerativeUiInput::cancel(generation_id~ : GenerativeUiGenerationId, base_revision~ : GenerativeUiRevision, sequence~ : Int32) -> Self
 pub fn GenerativeUiInput::chunk(generation_id~ : GenerativeUiGenerationId, base_revision~ : GenerativeUiRevision, sequence~ : Int32, payload~ : String) -> Self
 pub fn GenerativeUiInput::finalize(generation_id~ : GenerativeUiGenerationId, base_revision~ : GenerativeUiRevision, sequence~ : Int32) -> Self
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GenerativeUiInputKind {
-  Chunk
-  Final
-  Cancel
-}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum GenerativeUiInputLimit {
@@ -279,6 +266,7 @@ pub fn GenerativeUiLifecycle::next_sequence(Self) -> Int32
 pub fn GenerativeUiLifecycle::phase(Self) -> GenerativeUiPhase
 pub fn GenerativeUiLifecycle::rejection(Self) -> GenerativeUiRejection?
 pub fn GenerativeUiLifecycle::restart(Self, GenerativeUiRevision) -> GenerativeUiTransition
+pub impl Default for GenerativeUiLifecycle
 
 #derive(Eq, @debug.Debug)
 pub(all) enum GenerativeUiPhase {
@@ -313,7 +301,6 @@ pub(all) enum GenerativeUiRejection {
   SequenceGap(expected~ : Int32, received~ : Int32)
   ConflictingDuplicate(sequence~ : Int32)
   InputLimitExceeded(limit~ : GenerativeUiInputLimit)
-  UnexpectedFinalPayload
   BaseRevisionMismatch(expected~ : GenerativeUiRevision, received~ : GenerativeUiRevision)
   InvalidCandidate(message~ : String)
   DryRunFailed(message~ : String)
@@ -324,16 +311,13 @@ pub(all) enum GenerativeUiRejection {
 pub struct GenerativeUiReplaySource {
   // private fields
 }
-pub fn GenerativeUiReplaySource::GenerativeUiReplaySource(events~ : Array[GenerativeUiInput]) -> Self
+pub fn GenerativeUiReplaySource::GenerativeUiReplaySource(events~ : ArrayView[GenerativeUiInput]) -> Self
 pub fn GenerativeUiReplaySource::is_exhausted(Self) -> Bool
 pub fn GenerativeUiReplaySource::next(Self) -> GenerativeUiInput?
 pub fn GenerativeUiReplaySource::reset(Self) -> Unit
 
 #derive(Compare, Eq, Hash, @debug.Debug)
-pub struct GenerativeUiRevision {
-  // private fields
-}
-pub fn GenerativeUiRevision::GenerativeUiRevision(Int32) -> Self
+pub(all) struct GenerativeUiRevision(Int32)
 pub fn GenerativeUiRevision::to_int(Self) -> Int32
 
 #derive(Compare, Eq, Hash, @debug.Debug)
@@ -346,7 +330,6 @@ pub(all) enum GenerativeUiTransition {
   ChunkAccepted(sequence~ : Int32)
   DuplicateChunk(sequence~ : Int32)
   Finalized
-  ValidationStarted
   DryRunStarted
   ApplyStarted
   Committed(revision~ : GenerativeUiRevision)
@@ -368,7 +351,6 @@ pub(all) struct ProviderOptionProvenance {
   model_id : String
   option_identity : RedactedOptionIdentity
 }
-pub fn ProviderOptionProvenance::new(task_kind~ : String, provider_id~ : String, model_id~ : String, option_identity~ : RedactedOptionIdentity) -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct ProviderRequestDescriptor {
@@ -378,7 +360,7 @@ pub fn ProviderRequestDescriptor::context(Self) -> Array[ContextItem]
 pub fn ProviderRequestDescriptor::dependencies(Self) -> Array[CognitionKey]
 pub fn ProviderRequestDescriptor::dependency_fingerprint(Self) -> ProviderDependencyFingerprint
 pub fn ProviderRequestDescriptor::id(Self) -> ProviderRequestId
-pub fn ProviderRequestDescriptor::new(id~ : ProviderRequestId, target~ : CognitionKey, options~ : ProviderOptionProvenance, context~ : Array[ContextItem], source_revisions~ : Array[ProviderSourceSnapshot], dependencies~ : Array[CognitionKey], dependency_fingerprint~ : ProviderDependencyFingerprint) -> Self
+pub fn ProviderRequestDescriptor::new(id~ : ProviderRequestId, target~ : CognitionKey, options~ : ProviderOptionProvenance, context~ : ArrayView[ContextItem], source_revisions~ : ArrayView[ProviderSourceSnapshot], dependencies~ : ArrayView[CognitionKey], dependency_fingerprint~ : ProviderDependencyFingerprint) -> Self
 pub fn ProviderRequestDescriptor::options(Self) -> ProviderOptionProvenance
 pub fn ProviderRequestDescriptor::source_revisions(Self) -> Array[ProviderSourceSnapshot]
 pub fn ProviderRequestDescriptor::target(Self) -> CognitionKey
@@ -408,7 +390,7 @@ pub struct ProviderResultDescriptor {
   // private fields
 }
 pub fn ProviderResultDescriptor::dependency_fingerprint(Self) -> ProviderDependencyFingerprint
-pub fn ProviderResultDescriptor::new(request_id~ : ProviderRequestId, target~ : CognitionKey, options~ : ProviderOptionProvenance, source_revisions~ : Array[ProviderSourceSnapshot], dependency_fingerprint~ : ProviderDependencyFingerprint, result~ : ProviderResult) -> Self
+pub fn ProviderResultDescriptor::new(request_id~ : ProviderRequestId, target~ : CognitionKey, options~ : ProviderOptionProvenance, source_revisions~ : ArrayView[ProviderSourceSnapshot], dependency_fingerprint~ : ProviderDependencyFingerprint, result~ : ProviderResult) -> Self
 pub fn ProviderResultDescriptor::options(Self) -> ProviderOptionProvenance
 pub fn ProviderResultDescriptor::request_id(Self) -> ProviderRequestId
 pub fn ProviderResultDescriptor::result(Self) -> ProviderResult
@@ -430,7 +412,6 @@ pub(all) struct ProviderSourceSnapshot {
   key : CognitionKey
   revision : Revision
 }
-pub fn ProviderSourceSnapshot::new(key~ : CognitionKey, revision~ : Revision) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ProviderStatusClassification {

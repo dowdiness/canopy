@@ -405,12 +405,10 @@ fn CognitionStore::provider_source_snapshots_for(
 ) -> Array[ProviderSourceSnapshot] {
   let snapshots : Array[ProviderSourceSnapshot] = []
   for key in normalize_provider_dependencies(dependencies) {
-    snapshots.push(
-      ProviderSourceSnapshot::new(
-        key~,
-        revision=self.revisions.get(key).unwrap_or(Revision(0)),
-      ),
-    )
+    snapshots.push({
+      key,
+      revision: self.revisions.get(key).unwrap_or(Revision(0)),
+    })
   }
   snapshots
 }

@@ -87,7 +87,7 @@ test "provider request planning populates context from planned inputs" {
       "repo: " + items.join(",")
     },
   }
-  let store = @cognition.CognitionStore::new_with_provider(provider)
+  let store = @cognition.CognitionStore::new(provider~)
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let _ = store.set_input(FileText("src/b.mbt"), Text("beta"))
   let target = @cognition.CognitionKey::PackedContext("alpha", 2)
@@ -132,18 +132,18 @@ test "provider request planning populates context from planned inputs" {
 ///|
 test "provider request ids are collision-safe for embedded separators" {
   let store = @cognition.CognitionStore::new()
-  let first_options = @cognition.ProviderOptionProvenance::new(
-    task_kind="task",
-    provider_id="mock-provider",
-    model_id="mock-model",
-    option_identity=@cognition.RedactedOptionIdentity::new("same-options"),
-  )
-  let second_options = @cognition.ProviderOptionProvenance::new(
-    task_kind="shift)\ntask",
-    provider_id="mock-provider",
-    model_id="mock-model",
-    option_identity=@cognition.RedactedOptionIdentity::new("same-options"),
-  )
+  let first_options = @cognition.ProviderOptionProvenance::{
+    task_kind: "task",
+    provider_id: "mock-provider",
+    model_id: "mock-model",
+    option_identity: @cognition.RedactedOptionIdentity::new("same-options"),
+  }
+  let second_options = @cognition.ProviderOptionProvenance::{
+    task_kind: "shift)\ntask",
+    provider_id: "mock-provider",
+    model_id: "mock-model",
+    option_identity: @cognition.RedactedOptionIdentity::new("same-options"),
+  }
 
   let first = store.plan_provider_request(
     target=FileText("a)\nshift"),
@@ -305,7 +305,7 @@ test "provider request planning does not recompute dirty file summary target" {
     },
     repo_summary: fn(items) { "repo: " + items.join(",") },
   }
-  let store = @cognition.CognitionStore::new_with_provider(provider)
+  let store = @cognition.CognitionStore::new(provider~)
   let target = @cognition.CognitionKey::FileSummary("src/a.mbt")
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let _ = store.compute(target)
@@ -723,10 +723,7 @@ test "provider completion rejects stale budgeted context after ranker selection 
       }
     },
   }
-  let store = @cognition.CognitionStore::new_with_provider_and_ranker(
-    @cognition.CognitionProvider::mock(),
-    ranker,
-  )
+  let store = @cognition.CognitionStore::new(ranker~)
   let _ = store.set_input(FileText("src/alpha.mbt"), Text("alpha"))
   let _ = store.set_input(FileText("src/beta.mbt"), Text("beta"))
   let target = @cognition.CognitionKey::BudgetedContext("focus", 3, 40)
@@ -858,14 +855,14 @@ test "provider completion validates option provenance" {
     target=FileSummary("src/a.mbt"),
     options=provider_boundary_options_for_test(),
   )
-  let bad_options = @cognition.ProviderOptionProvenance::new(
-    task_kind="summarize",
-    provider_id="mock-provider",
-    model_id="other-model",
-    option_identity=@cognition.RedactedOptionIdentity::new(
+  let bad_options = @cognition.ProviderOptionProvenance::{
+    task_kind: "summarize",
+    provider_id: "mock-provider",
+    model_id: "other-model",
+    option_identity: @cognition.RedactedOptionIdentity::new(
       "temperature=<redacted>;max=128",
     ),
-  )
+  }
   let completion = @cognition.ProviderResultDescriptor::new(
     request_id=request.id(),
     target=request.target(),
