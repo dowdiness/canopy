@@ -154,13 +154,13 @@ test "graph-dsl projection maps into the canvas graph view model" {
     ),
   )
   let canvas = canvas_from_graph_doc(doc)
-  match canvas.nodes {
+  match canvas.document.nodes {
     [osc, filter] => {
       inspect(osc.title, content="osc")
       inspect(osc.subtitle, content="sine")
       inspect(filter.title, content="filter")
       inspect(filter.subtitle, content="lowpass")
-      match canvas.edges {
+      match canvas.document.edges {
         [edge] => {
           @debug.assert_eq(edge.source, osc.id)
           @debug.assert_eq(edge.target, filter.id)
@@ -202,12 +202,13 @@ test "source-backed render snapshot owns input compatibility" {
     Some(graph) =>
       graph.interaction = {
         ..graph.interaction,
-        connecting: Some(
+        gesture: Connecting(
           ConnectState::from_parts(
             from_node=osc,
             from_port="out",
             cursor=try! @spatial.WorldPoint::from_xy(x=0.0, y=0.0),
           ),
+          did_move=false,
         ),
       }
     None => abort("expected source graph")
@@ -232,12 +233,13 @@ test "source-backed render snapshot omits compatibility for invalid source" {
     Some(graph) =>
       graph.interaction = {
         ..graph.interaction,
-        connecting: Some(
+        gesture: Connecting(
           ConnectState::from_parts(
             from_node=osc,
             from_port="out",
             cursor=try! @spatial.WorldPoint::from_xy(x=0.0, y=0.0),
           ),
+          did_move=false,
         ),
       }
     None => abort("expected source graph")
@@ -288,7 +290,7 @@ test "SetParam lowers to an exact source edit and preserves graph ids" {
   @debug.assert_eq(graph_node_id(after, "osc"), osc_id)
   @debug.assert_eq(graph_node_id(after, "filter"), filter_id)
   let canvas = canvas_from_graph_doc(after)
-  @debug.assert_eq(canvas.edges.length(), 1)
+  @debug.assert_eq(canvas.document.edges.length(), 1)
   attachment.dispose()
 }
 
@@ -310,7 +312,7 @@ test "ConnectPorts and AddNode lower through source and reparse to canvas graph"
     ),
   )
   let connected_canvas = canvas_from_graph_doc(connected)
-  match connected_canvas.edges {
+  match connected_canvas.document.edges {
     [edge] => {
       @debug.assert_eq(
         edge.source,
@@ -338,7 +340,7 @@ test "ConnectPorts and AddNode lower through source and reparse to canvas graph"
     ),
   )
   let inserted_canvas = canvas_from_graph_doc(inserted)
-  match inserted_canvas.nodes {
+  match inserted_canvas.document.nodes {
     [_, _, reverb] => {
       inspect(reverb.title, content="reverb")
       inspect(reverb.subtitle, content="plate")
@@ -813,15 +815,7 @@ test "source-backed set_source reorder churns multi-selection (residual)" {
   let reverb = handle_token(handle, "reverb")
   match source_graph_by_handle(handle) {
     Some(graph) =>
-      graph.interaction = {
-        dragging: None,
-        panning: None,
-        connecting: None,
-        selected: Some(osc),
-        selected_nodes: [osc, reverb],
-        pointer_down: false,
-        did_move: false,
-      }
+      graph.interaction = { gesture: Idle, selected_nodes: [osc, reverb], }
     None => abort("expected source graph handle")
   }
   // Atomic set_source reorder churns both selected tokens; prune drops them.
@@ -1135,8 +1129,8 @@ test "invalid source keeps last-good canvas graph available" {
   let parser_blocked = ok_last_good(attachment.last_good())
   @debug.assert_eq(parser_blocked, good)
   @debug.assert_eq(
-    canvas_from_graph_doc(parser_blocked).nodes.length(),
-    good_canvas.nodes.length(),
+    canvas_from_graph_doc(parser_blocked).document.nodes.length(),
+    good_canvas.document.nodes.length(),
   )
 
   attachment.set_source("osc = sine(input: missing)")
@@ -1144,8 +1138,8 @@ test "invalid source keeps last-good canvas graph available" {
   let projection_blocked = ok_last_good(attachment.last_good())
   @debug.assert_eq(projection_blocked, good)
   @debug.assert_eq(
-    canvas_from_graph_doc(projection_blocked).edges.length(),
-    good_canvas.edges.length(),
+    canvas_from_graph_doc(projection_blocked).document.edges.length(),
+    good_canvas.document.edges.length(),
   )
   attachment.dispose()
 }
@@ -1166,12 +1160,8 @@ test "source-backed edge disconnection preserves ephemeral node selection" {
     ),
     content="true",
   )
-  let edge = source_graph_base_canvas_state(graph).edges[0]
-  graph.interaction = {
-    ..graph.interaction,
-    selected: Some(osc),
-    selected_nodes: [osc],
-  }
+  let edge = source_graph_base_canvas_state(graph).document.edges[0]
+  graph.interaction = { ..graph.interaction, selected_nodes: [osc], }
   graph.select_edge(edge.id)
   assert_true(
     get_source_graph_render_state(handle).contains(
@@ -1206,10 +1196,10 @@ test "source-backed disconnect_edge uses its captured edge target" {
     ),
     content="true",
   )
-  let edge = source_graph_base_canvas_state(graph).edges[0]
+  let edge = source_graph_base_canvas_state(graph).document.edges[0]
   let result = graph.disconnect_edge(edge.id)
   assert_true(result.applied)
-  assert_eq(source_graph_base_canvas_state(graph).edges.length(), 0)
+  assert_eq(source_graph_base_canvas_state(graph).document.edges.length(), 0)
   assert_eq(graph.action_log.length(), 2)
 
   let stale = graph.disconnect_edge(edge.id)

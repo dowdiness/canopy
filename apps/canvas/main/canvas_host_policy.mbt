@@ -170,7 +170,7 @@ fn CanvasHostPolicy::render_full_canvas(
   action_count : Int32,
   input_compatibility : Array[PortCompatibilityJson],
 ) -> CanvasFullRenderJson {
-  let selected : String? = match selection.selected {
+  let selected : String? = match selection.primary() {
     None => None
     Some(id) => Some(node_id_to_string(id))
   }
@@ -191,7 +191,10 @@ fn CanvasHostPolicy::render_full_canvas(
       Some(id) => Some(id.to_string())
     },
     selected_nodes,
-    connecting: connecting_to_json_with_path(interaction.connecting, node_index),
+    connecting: connecting_to_json_with_path(
+      interaction.connecting(),
+      node_index,
+    ),
     input_compatibility,
     validation: lowered.validation.copy(),
     action_count,
@@ -227,17 +230,17 @@ fn CanvasHostPolicy::render_state_json(
   selected_edge : EdgeId?,
   input_compatibility : Array[PortCompatibilityJson],
 ) -> RenderStateJson {
-  let selected : String? = match state.interaction.selected {
+  let selected : String? = match state.interaction.primary_selected() {
     None => None
     Some(id) => Some(node_id_to_string(id))
   }
   let selected_nodes = state.interaction.selected_nodes.map(node_id_to_string)
-  let rendered_nodes = state.nodes.map(self.node_to_json)
+  let rendered_nodes = state.document.nodes.map(self.node_to_json)
   let node_index = edge_render_node_index(rendered_nodes)
   {
     viewport: state.viewport,
     nodes: rendered_nodes.copy(),
-    edges: project_edge_renders(node_index, state.edges, selected_edge).map(
+    edges: project_edge_renders(node_index, state.document.edges, selected_edge).map(
       edge_render_to_json,
     ),
     selected,
@@ -247,7 +250,7 @@ fn CanvasHostPolicy::render_state_json(
     },
     selected_nodes,
     connecting: connecting_to_json_with_path(
-      state.interaction.connecting,
+      state.interaction.connecting(),
       node_index,
     ),
     input_compatibility,

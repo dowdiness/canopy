@@ -12,6 +12,7 @@ pub using @graph_model {
   type NodeId,
   type NodeKind,
   type NodePosition,
+  type PointerGesture,
   type PortDef,
   type PortType,
   type WorkflowAction,

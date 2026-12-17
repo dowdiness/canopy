@@ -131,7 +131,7 @@ pub impl ToJson for PortDef with fn to_json(self) {
   let fields : Map[String, Json] = Map([])
   fields["id"] = Json(self.id)
   fields["label"] = Json(self.label)
-  fields["port_type"] = ToJson::to_json(self.port_type)
+  fields["port_type"] = Json(self.port_type)
   if self.allows_fan_in {
     fields["allows_fan_in"] = Json(true)
   }
@@ -217,6 +217,7 @@ pub(all) suberror NodeSizeError {
 }
 
 ///|
+#valtype
 #derive(Debug, Eq)
 pub struct NodeSize {
   priv width : Double
@@ -418,7 +419,7 @@ pub impl ToJson for GraphOperation with fn to_json(self) {
   match self.action {
     AddNode(node) => {
       fields["type"] = Json("AddNode")
-      fields["node"] = ToJson::to_json(canvas_node_to_wire(node))
+      fields["node"] = Json(canvas_node_to_wire(node))
     }
     MoveNodes(positions) => {
       fields["type"] = Json("MoveNodes")
@@ -426,16 +427,16 @@ pub impl ToJson for GraphOperation with fn to_json(self) {
     }
     ConnectPorts(source, source_port, target, target_port) => {
       fields["type"] = Json("ConnectPorts")
-      fields["source"] = ToJson::to_json(source)
+      fields["source"] = Json(source)
       fields["source_port"] = Json(source_port)
-      fields["target"] = ToJson::to_json(target)
+      fields["target"] = Json(target)
       fields["target_port"] = Json(target_port)
     }
     DisconnectPorts(source, source_port, target, target_port) => {
       fields["type"] = Json("DisconnectPorts")
-      fields["source"] = ToJson::to_json(source)
+      fields["source"] = Json(source)
       fields["source_port"] = Json(source_port)
-      fields["target"] = ToJson::to_json(target)
+      fields["target"] = Json(target)
       fields["target_port"] = Json(target_port)
     }
     DeleteNodes(nodes) => {
@@ -444,12 +445,12 @@ pub impl ToJson for GraphOperation with fn to_json(self) {
     }
     RenameNode(node_id, name) => {
       fields["type"] = Json("RenameNode")
-      fields["node_id"] = ToJson::to_json(node_id)
+      fields["node_id"] = Json(node_id)
       fields["name"] = Json(name)
     }
     SetNodeParam(node_id, parameter, value) => {
       fields["type"] = Json("SetNodeParam")
-      fields["node_id"] = ToJson::to_json(node_id)
+      fields["node_id"] = Json(node_id)
       fields["parameter"] = Json(parameter)
       fields["value"] = Json(value)
     }
@@ -595,6 +596,22 @@ pub(all) struct Edge {
 }
 
 ///|
+pub fn Edge::from_endpoints(
+  source : NodeId,
+  source_port : String,
+  target : NodeId,
+  target_port : String,
+) -> Edge {
+  {
+    id: EdgeId::from_edge(source, source_port, target, target_port),
+    source,
+    source_port,
+    target,
+    target_port,
+  }
+}
+
+///|
 pub impl Show for Edge with fn output(self, logger) {
   logger.write_string(@debug.to_string(self))
 }
@@ -624,22 +641,61 @@ pub fn ConnectState::cursor(self : ConnectState) -> WorldPoint {
 }
 
 ///|
+pub fn ConnectState::with_cursor(
+  self : ConnectState,
+  cursor : WorldPoint,
+) -> ConnectState {
+  { ..self, cursor, }
+}
+
+///|
 pub impl Show for ConnectState with fn output(self, logger) {
+  logger.write_string(@debug.to_string(self))
+}
+
+///|
+/// Mutually exclusive active pointer gesture. Encoding gestures as a sum type
+/// makes overlapping gestures or orphaned `did_move` / `pointer_down` flags
+/// unrepresentable.
+#derive(Debug, Eq)
+pub(all) enum PointerGesture {
+  Idle
+  Dragging(@spatial.Drag[NodeId], did_move~ : Bool)
+  Panning(@spatial.Pan, did_move~ : Bool)
+  Connecting(ConnectState, did_move~ : Bool)
+}
+
+///|
+pub fn PointerGesture::is_active(self : PointerGesture) -> Bool {
+  match self {
+    Idle => false
+    Dragging(_, ..) | Panning(_, ..) | Connecting(_, ..) => true
+  }
+}
+
+///|
+pub impl Show for PointerGesture with fn output(self, logger) {
   logger.write_string(@debug.to_string(self))
 }
 
 ///|
 #derive(Debug, Eq)
 pub(all) struct InteractionState {
-  dragging : @spatial.Drag[NodeId]?
-  panning : @spatial.Pan?
-  connecting : ConnectState?
-  selected : NodeId?
+  gesture : PointerGesture
   selected_nodes : Array[NodeId]
-  /// True from pointerdown until pointerup.
-  pointer_down : Bool
-  /// True once pointermove fires during the current pointer session.
-  did_move : Bool
+}
+
+///|
+pub fn InteractionState::primary_selected(self : InteractionState) -> NodeId? {
+  self.selected_nodes.get(0)
+}
+
+///|
+pub fn InteractionState::connecting(self : InteractionState) -> ConnectState? {
+  match self.gesture {
+    Connecting(conn, ..) => Some(conn)
+    _ => None
+  }
 }
 
 ///|
@@ -651,12 +707,7 @@ pub impl Show for InteractionState with fn output(self, logger) {
 #derive(Debug)
 pub(all) struct CanvasState {
   viewport : Viewport
-  nodes : Array[CanvasNode]
-  edges : Array[Edge]
-  /// Monotonic counter used by the hand-built (non-source) canvas to mint fresh
-  /// node ids (`NodeId(next_node_id.to_string())`). Source-backed graphs ignore
-  /// it — their identity is the Loom tracker token.
-  next_node_id : Int32
+  document : CanvasDocument
   interaction : InteractionState
   action_log : Array[GraphOperation]
 }
@@ -771,20 +822,12 @@ pub fn make_workflow_node(
 }
 
 ///|
-pub fn empty_interaction() -> InteractionState {
-  {
-    dragging: None,
-    panning: None,
-    connecting: None,
-    selected: None,
-    selected_nodes: [],
-    pointer_down: false,
-    did_move: false,
-  }
+pub impl Default for InteractionState with fn default() -> InteractionState {
+  { gesture: Idle, selected_nodes: [], }
 }
 
 ///|
-pub fn find_node(nodes : Array[CanvasNode], id : NodeId) -> CanvasNode? {
+pub fn find_node(nodes : ArrayView[CanvasNode], id : NodeId) -> CanvasNode? {
   for node in nodes {
     if node.id == id {
       return Some(node)
@@ -795,7 +838,7 @@ pub fn find_node(nodes : Array[CanvasNode], id : NodeId) -> CanvasNode? {
 
 ///|
 pub fn find_position(
-  positions : Array[NodePosition],
+  positions : ArrayView[NodePosition],
   id : NodeId,
 ) -> NodePosition? {
   for pos in positions {
@@ -807,13 +850,8 @@ pub fn find_position(
 }
 
 ///|
-fn node_id_in_array(nodes : Array[NodeId], id : NodeId) -> Bool {
-  nodes.iter().any(fn(n) { n == id })
-}
-
-///|
 fn edge_exists(
-  edges : Array[Edge],
+  edges : ArrayView[Edge],
   source : NodeId,
   source_port : String,
   target : NodeId,
@@ -821,12 +859,7 @@ fn edge_exists(
 ) -> Bool {
   edges
   .iter()
-  .any(fn(e) {
-    e.source == source &&
-    e.source_port == source_port &&
-    e.target == target &&
-    e.target_port == target_port
-  })
+  .any(fn(e) { edge_matches_ports(e, source, source_port, target, target_port) })
 }
 
 ///|
@@ -835,16 +868,13 @@ fn port_type_compatible(source : PortType, target : PortType) -> Bool {
 }
 
 ///|
-fn port_by_id(ports : Array[PortDef], id : String) -> PortDef? {
+fn port_by_id(ports : ArrayView[PortDef], id : String) -> PortDef? {
   ports.iter().find_first(fn(port) { port.id == id })
 }
 
 ///|
-pub fn port_type_by_id(ports : Array[PortDef], id : String) -> PortType? {
-  match port_by_id(ports, id) {
-    Some(port) => Some(port.port_type)
-    None => None
-  }
+pub fn port_type_by_id(ports : ArrayView[PortDef], id : String) -> PortType? {
+  port_by_id(ports, id).map(fn(port) { port.port_type })
 }
 
 ///|
@@ -869,10 +899,14 @@ pub fn can_commit_edge(
   target_port : String,
 ) -> Bool {
   if source == target ||
-    edge_exists(state.edges, source, source_port, target, target_port) {
+    edge_exists(state.document.edges, source, source_port, target, target_port) {
     false
   } else {
-    match (find_node(state.nodes, source), find_node(state.nodes, target)) {
+    match
+      (
+        find_node(state.document.nodes, source),
+        find_node(state.document.nodes, target),
+      ) {
       (Some(source_node), Some(target_node)) =>
         match
           (
@@ -882,7 +916,7 @@ pub fn can_commit_edge(
           (Some(source_def), Some(target_def)) =>
             port_type_compatible(source_def.port_type, target_def.port_type) &&
             target_port_has_capacity(
-              state.edges,
+              state.document.edges,
               target,
               target_port,
               target_def,
@@ -902,21 +936,15 @@ fn append_edge(
   target : NodeId,
   target_port : String,
 ) -> CanvasState {
-  let edge : Edge = {
-    id: EdgeId::from_edge(source, source_port, target, target_port),
-    source,
-    source_port,
-    target,
-    target_port,
-  }
-  let edges = state.edges.copy()
+  let edge = Edge::from_endpoints(source, source_port, target, target_port)
+  let edges = state.document.edges.copy()
   edges.push(edge)
-  { ..state, edges, }
+  { ..state, document: { ..state.document, edges, }, }
 }
 
 ///|
 fn edge_incident_to_nodes(edge : Edge, nodes : Array[NodeId]) -> Bool {
-  node_id_in_array(nodes, edge.source) || node_id_in_array(nodes, edge.target)
+  nodes.contains(edge.source) || nodes.contains(edge.target)
 }
 
 ///|
@@ -941,10 +969,10 @@ fn disconnect_ports_from_state(
   target : NodeId,
   target_port : String,
 ) -> CanvasState {
-  let edges = state.edges.filter(fn(edge) {
+  let edges = state.document.edges.filter(fn(edge) {
     !edge_matches_ports(edge, source, source_port, target, target_port)
   })
-  { ..state, edges, }
+  { ..state, document: { ..state.document, edges, }, }
 }
 
 ///|
@@ -955,41 +983,22 @@ fn delete_nodes_from_state(
   if deleted.length() == 0 {
     return state
   }
-  let nodes = state.nodes.filter(fn(node) {
-    !node_id_in_array(deleted, node.id)
+  let nodes = state.document.nodes.filter(fn(node) {
+    !deleted.contains(node.id)
   })
-  let edges = state.edges.filter(fn(edge) {
+  let edges = state.document.edges.filter(fn(edge) {
     !edge_incident_to_nodes(edge, deleted)
   })
   let selected_nodes = state.interaction.selected_nodes.filter(fn(node) {
-    !node_id_in_array(deleted, node)
+    !deleted.contains(node)
   })
-  let selected = if selected_nodes.length() == 0 {
-    None
-  } else {
-    Some(selected_nodes[0])
-  }
-  let interaction : InteractionState = {
-    dragging: None,
-    panning: None,
-    connecting: None,
-    selected,
-    selected_nodes,
-    pointer_down: false,
-    did_move: false,
-  }
-  { ..state, nodes, edges, interaction, }
+  let interaction : InteractionState = { gesture: Idle, selected_nodes, }
+  { ..state, document: { ..state.document, nodes, edges, }, interaction, }
 }
 
 ///|
 fn set_selection(state : CanvasState, nodes : Array[NodeId]) -> CanvasState {
-  let selected = if nodes.length() == 0 { None } else { Some(nodes[0]) }
-  let new_interaction : InteractionState = {
-    ..state.interaction,
-    selected,
-    selected_nodes: nodes,
-  }
-  { ..state, interaction: new_interaction, }
+  { ..state, interaction: { ..state.interaction, selected_nodes: nodes, }, }
 }
 
 ///|
@@ -999,18 +1008,25 @@ pub fn apply_action(
 ) -> CanvasState {
   match action {
     AddNode(node) => {
-      let nodes = state.nodes.copy()
+      let nodes = state.document.nodes.copy()
       nodes.push(node)
-      { ..state, nodes, next_node_id: state.next_node_id + 1, }
+      {
+        ..state,
+        document: {
+          ..state.document,
+          nodes,
+          next_node_id: state.document.next_node_id + 1,
+        },
+      }
     }
     MoveNodes(positions) => {
-      let nodes = state.nodes.map(fn(node) {
+      let nodes = state.document.nodes.map(fn(node) {
         match find_position(positions, node.id) {
           None => node
           Some(pos) => node.with_position(pos.point)
         }
       })
-      { ..state, nodes, }
+      { ..state, document: { ..state.document, nodes, }, }
     }
     ConnectPorts(source, source_port, target, target_port) =>
       if can_commit_edge(state, source, source_port, target, target_port) {
@@ -1024,14 +1040,14 @@ pub fn apply_action(
       )
     DeleteNodes(nodes) => delete_nodes_from_state(state, nodes)
     RenameNode(node_id, name) => {
-      let nodes = state.nodes.map(fn(node) {
+      let nodes = state.document.nodes.map(fn(node) {
         if node.id == node_id {
           { ..node, title: name, }
         } else {
           node
         }
       })
-      { ..state, nodes, }
+      { ..state, document: { ..state.document, nodes, }, }
     }
     SetNodeParam(_, _, _) => state
     SelectNodes(nodes) => set_selection(state, nodes)
@@ -1068,7 +1084,7 @@ pub fn record_action(
 ///|
 pub fn replay_operations(
   initial : CanvasState,
-  operations : Array[GraphOperation],
+  operations : ArrayView[GraphOperation],
 ) -> CanvasState {
   let mut state = initial
   for operation in operations {
@@ -1115,36 +1131,17 @@ pub impl Default for CanvasState with fn default() -> CanvasState {
     ),
   ]
   {
-    viewport: Viewport::from_scale(
-      origin=try! ScreenPoint::from_xy(x=760.0, y=330.0),
-      scale=try! @spatial.Scale::from_double(value=0.75),
-    ),
-    nodes,
-    edges: [
-      {
-        id: EdgeId::from_edge(NodeId("1"), "tick", NodeId("2"), "in"),
-        source: NodeId("1"),
-        source_port: "tick",
-        target: NodeId("2"),
-        target_port: "in",
-      },
-      {
-        id: EdgeId::from_edge(NodeId("2"), "json", NodeId("3"), "json"),
-        source: NodeId("2"),
-        source_port: "json",
-        target: NodeId("3"),
-        target_port: "json",
-      },
-      {
-        id: EdgeId::from_edge(NodeId("3"), "text", NodeId("4"), "text"),
-        source: NodeId("3"),
-        source_port: "text",
-        target: NodeId("4"),
-        target_port: "text",
-      },
-    ],
-    next_node_id: 7,
-    interaction: empty_interaction(),
+    viewport: default_viewport(),
+    document: {
+      nodes,
+      edges: [
+        Edge::from_endpoints(NodeId("1"), "tick", NodeId("2"), "in"),
+        Edge::from_endpoints(NodeId("2"), "json", NodeId("3"), "json"),
+        Edge::from_endpoints(NodeId("3"), "text", NodeId("4"), "text"),
+      ],
+      next_node_id: 7,
+    },
+    interaction: Default::default(),
     action_log: [],
   }
 }

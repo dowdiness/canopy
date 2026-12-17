@@ -5,33 +5,36 @@ fn make_test_state() -> CanvasState {
       origin=try! ScreenPoint::from_xy(x=0.0, y=0.0),
       scale=try! @spatial.Scale::from_double(value=1.0),
     ),
-    nodes: [
-      @graph_model.make_workflow_node(
-        NodeId("1"),
-        TimerTrigger,
-        try! @spatial.WorldPoint::from_xy(x=100.0, y=100.0),
-      ),
-      @graph_model.make_workflow_node(
-        NodeId("2"),
-        HttpRequest,
-        try! @spatial.WorldPoint::from_xy(x=420.0, y=100.0),
-      ),
-      @graph_model.make_workflow_node(
-        NodeId("3"),
-        DataFormatter,
-        try! @spatial.WorldPoint::from_xy(x=760.0, y=100.0),
-      ),
-    ],
-    edges: [],
-    next_node_id: 4,
-    interaction: @graph_model.empty_interaction(),
+    document: {
+      nodes: [
+        @graph_model.make_workflow_node(
+          NodeId("1"),
+          TimerTrigger,
+          try! @spatial.WorldPoint::from_xy(x=100.0, y=100.0),
+        ),
+        @graph_model.make_workflow_node(
+          NodeId("2"),
+          HttpRequest,
+          try! @spatial.WorldPoint::from_xy(x=420.0, y=100.0),
+        ),
+        @graph_model.make_workflow_node(
+          NodeId("3"),
+          DataFormatter,
+          try! @spatial.WorldPoint::from_xy(x=760.0, y=100.0),
+        ),
+      ],
+      edges: [],
+      next_node_id: 4,
+    },
+    interaction: Default::default(),
     action_log: [],
   }
 }
 
 ///|
 test "validate_workflow reports missing typed input ports independently" {
-  let nodes = make_test_state().nodes.copy()
+  let base = make_test_state()
+  let nodes = base.document.nodes.copy()
   nodes.push(
     @graph_model.make_workflow_node(
       NodeId("4"),
@@ -39,8 +42,8 @@ test "validate_workflow reports missing typed input ports independently" {
       try! @spatial.WorldPoint::from_xy(x=0.0, y=0.0),
     ),
   )
-  let state : CanvasState = {
-    ..make_test_state(),
+  let document : CanvasDocument = {
+    ..base.document,
     nodes,
     edges: [
       {
@@ -52,9 +55,7 @@ test "validate_workflow reports missing typed input ports independently" {
       },
     ],
   }
-  let messages = validate_workflow_document(
-    @graph_model.canvas_document_from_state(state),
-  )
+  let messages = validate_workflow_document(document)
   assert_true(
     messages
     .iter()
@@ -80,12 +81,13 @@ test "render snapshot owns input compatibility for the active connection" {
   let state = runtime.state_peek()
   runtime.set_interaction({
     ..state.interaction,
-    connecting: Some(
+    gesture: Connecting(
       ConnectState::from_parts(
         from_node=NodeId("2"),
         from_port="json",
         cursor=try! @spatial.WorldPoint::from_xy(x=0.0, y=0.0),
       ),
+      did_move=false,
     ),
   })
   let rendered = runtime.render_state()
@@ -120,13 +122,13 @@ fn compatibility_for(
 test "runtime ignores non-finite drag moves before commit" {
   let runtime = CanvasRuntime::CanvasRuntime()
   let initial = runtime.state_peek()
-  let node = initial.nodes[0]
+  let node = initial.document.nodes[0]
   let screen = initial.viewport.world_to_screen(node.position())
   ignore(runtime.pointer_down(Some(node.id), screen.x(), screen.y()))
   runtime.pointer_move(1.0 / 0.0, screen.y())
   runtime.pointer_up(node.id.to_string(), "", false)
   let next = runtime.state_peek()
-  assert_eq(next.nodes[0].position(), node.position())
+  assert_eq(next.document.nodes[0].position(), node.position())
   assert_false(
     next.action_log.iter().any(operation => operation.action() is MoveNodes(_)),
   )
@@ -192,11 +194,8 @@ test "runtime delete_nodes removes selected nodes and incident edges" {
 test "runtime edge disconnection preserves ephemeral node selection" {
   let runtime = CanvasRuntime::CanvasRuntime()
   let initial = runtime.state_peek()
-  let edge = initial.edges[0]
-  runtime.set_selection({
-    selected: Some(NodeId("1")),
-    selected_nodes: [NodeId("1")],
-  })
+  let edge = initial.document.edges[0]
+  runtime.set_selection({ selected_nodes: [NodeId("1")], })
   runtime.select_edge(edge.id)
   assert_eq(runtime.render_state().selected_edge, Some(edge.id.to_string()))
   assert_eq(runtime.action_log_snapshot().length(), 0)

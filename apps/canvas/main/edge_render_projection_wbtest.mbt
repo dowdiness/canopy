@@ -243,7 +243,7 @@ test "workflow and source-backed render paths serialize the shared edge projecti
     None => abort("expected source graph")
   }
   let state = source_graph_base_canvas_state(graph)
-  assert_true(state.edges.length() > 0)
+  assert_true(state.document.edges.length() > 0)
   let workflow_render = render_state_json(state, [], graph.selected_edge)
   let edge = workflow_render.edges[0]
   let source_render = source_render_state_string(graph, state, [])

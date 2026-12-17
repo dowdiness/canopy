@@ -108,9 +108,9 @@ fn find_edge_endpoints(
   state : CanvasState,
   edge_id : EdgeId,
 ) -> (NodeId, String, NodeId, String)? {
-  match state.edges.search_by(fn(edge) { edge.id == edge_id }) {
+  match state.document.edges.search_by(fn(edge) { edge.id == edge_id }) {
     Some(index) => {
-      let edge = state.edges[index]
+      let edge = state.document.edges[index]
       Some((edge.source, edge.source_port, edge.target, edge.target_port))
     }
     None => None
@@ -260,7 +260,7 @@ fn arrange_nodes(
   }
   let nodes : Array[CanvasNode] = []
   for id in ids {
-    match @graph_model.find_node(state.nodes, id) {
+    match @graph_model.find_node(state.document.nodes, id) {
       Some(node) => nodes.push(node)
       None => return Err(TargetExpired)
     }

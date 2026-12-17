@@ -29,8 +29,10 @@ test "keyboard deletion retains the admitted nodes when selection changes" {
     captured,
   )
   let state = runtime.state_peek()
-  assert_true(@graph_model.find_node(state.nodes, NodeId("2")) is None)
-  assert_true(@graph_model.find_node(state.nodes, NodeId("3")) is Some(_))
+  assert_true(@graph_model.find_node(state.document.nodes, NodeId("2")) is None)
+  assert_true(
+    @graph_model.find_node(state.document.nodes, NodeId("3")) is Some(_),
+  )
   assert_eq(runtime.action_log_snapshot().length(), actions_before + 1)
 }
 
@@ -41,7 +43,7 @@ test "keyboard deletion captures edges ahead of nodes and ignores empty selectio
   )
   defer destroy_source_graph(handle)
   let graph = source_graph_by_handle(handle).unwrap()
-  let edge = source_graph_base_canvas_state(graph).edges[0].id
+  let edge = source_graph_base_canvas_state(graph).document.edges[0].id
   let node = handle_token(handle, "osc")
   graph.interaction = { ..graph.interaction, selected_nodes: [node], }
   graph.select_edge(edge)
