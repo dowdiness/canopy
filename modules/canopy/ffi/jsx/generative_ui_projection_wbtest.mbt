@@ -6,26 +6,26 @@ fn special_texts() -> Array[String] {
 }
 
 ///|
-fn projection_test_capabilities() -> @cognition.GenerativeUiHostCapabilities {
-  @cognition.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
+fn projection_test_capabilities() -> @genui.GenerativeUiHostCapabilities {
+  @genui.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
     bindings=[
-      @cognition.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
+      @genui.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
         name="orders",
         fields=["name", "amount"],
         selection_keys=["id"],
       ),
     ],
-    filter_operators=[@cognition.GenerativeUiFilterOperator::Contains],
-    aggregations=[@cognition.GenerativeUiAggregation::Count],
+    filter_operators=[@genui.GenerativeUiFilterOperator::Contains],
+    aggregations=[@genui.GenerativeUiAggregation::Count],
   )
 }
 
 ///|
 fn projection_test_candidate(
-  raw : @cognition.GenerativeUiRawNode,
-) -> @cognition.GenerativeUiCandidate {
+  raw : @genui.GenerativeUiRawNode,
+) -> @genui.GenerativeUiCandidate {
   match
-    @cognition.GenerativeUiCandidate::validate(
+    @genui.GenerativeUiCandidate::validate(
       raw~,
       capabilities=projection_test_capabilities(),
     ) {
@@ -35,71 +35,71 @@ fn projection_test_candidate(
 }
 
 ///|
-fn special_text_candidate() -> @cognition.GenerativeUiCandidate {
+fn special_text_candidate() -> @genui.GenerativeUiCandidate {
   projection_test_candidate(
-    @cognition.GenerativeUiRawNode::Component(
+    @genui.GenerativeUiRawNode::Component(
       name="stack",
       attributes=[],
       children=special_texts().map(value => {
-        @cognition.GenerativeUiRawNode::Text(value~)
+        @genui.GenerativeUiRawNode::Text(value~)
       }),
     ),
   )
 }
 
 ///|
-fn metadata_candidate() -> @cognition.GenerativeUiCandidate {
+fn metadata_candidate() -> @genui.GenerativeUiCandidate {
   projection_test_candidate(
-    @cognition.GenerativeUiRawNode::Component(name="stack", attributes=[], children=[
-      @cognition.GenerativeUiRawNode::Component(
+    @genui.GenerativeUiRawNode::Component(name="stack", attributes=[], children=[
+      @genui.GenerativeUiRawNode::Component(
         name="table",
         attributes=[
-          @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+          @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
             name="data",
             value="orders",
           ),
-          @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+          @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
             name="selection",
             value="id",
           ),
         ],
         children=[
-          @cognition.GenerativeUiRawNode::Component(
+          @genui.GenerativeUiRawNode::Component(
             name="column",
             attributes=[
-              @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+              @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
                 name="field",
                 value="name",
               ),
-              @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+              @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
                 name="label",
                 value="&amp;lt; &amp;amp; \"世界\"",
               ),
             ],
             children=[],
           ),
-          @cognition.GenerativeUiRawNode::Component(
+          @genui.GenerativeUiRawNode::Component(
             name="filter",
             attributes=[
-              @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+              @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
                 name="field",
                 value="name",
               ),
-              @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+              @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
                 name="operator",
                 value="contains",
               ),
             ],
             children=[],
           ),
-          @cognition.GenerativeUiRawNode::Component(
+          @genui.GenerativeUiRawNode::Component(
             name="summary",
             attributes=[
-              @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+              @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
                 name="field",
                 value="amount",
               ),
-              @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+              @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
                 name="aggregation",
                 value="count",
               ),
@@ -163,19 +163,19 @@ fn projection_ids_are_valid(
 }
 
 ///|
-fn raw_texts(node : @cognition.GenerativeUiRawNode) -> Array[String] {
+fn raw_texts(node : @genui.GenerativeUiRawNode) -> Array[String] {
   match node {
-    @cognition.GenerativeUiRawNode::Component(children~, ..) =>
+    @genui.GenerativeUiRawNode::Component(children~, ..) =>
       node_children_texts(children)
-    @cognition.GenerativeUiRawNode::Text(value~) => [value]
-    @cognition.GenerativeUiRawNode::RawHtml(..)
-    | @cognition.GenerativeUiRawNode::Expression(..) => []
+    @genui.GenerativeUiRawNode::Text(value~) => [value]
+    @genui.GenerativeUiRawNode::RawHtml(..)
+    | @genui.GenerativeUiRawNode::Expression(..) => []
   }
 }
 
 ///|
 fn node_children_texts(
-  children : Array[@cognition.GenerativeUiRawNode],
+  children : Array[@genui.GenerativeUiRawNode],
 ) -> Array[String] {
   children.map(raw_texts).flatten()
 }
@@ -183,7 +183,7 @@ fn node_children_texts(
 ///|
 #derive(Debug)
 struct ProjectionCandidateCase {
-  raw : @cognition.GenerativeUiRawNode
+  raw : @genui.GenerativeUiRawNode
 }
 
 ///|
@@ -202,19 +202,19 @@ impl @shrink.Shrink for ProjectionCandidateCase
 fn generate_projection_raw_node(
   rs : @splitmix.RandomState,
   depth : Int32,
-) -> @cognition.GenerativeUiRawNode {
+) -> @genui.GenerativeUiRawNode {
   let token = rs.split().next_positive_int() % special_texts().length()
   let text = special_texts()[token]
   if depth <= 1 || rs.split().next_positive_int() % 3 == 0 {
-    @cognition.GenerativeUiRawNode::Text(value=text)
+    @genui.GenerativeUiRawNode::Text(value=text)
   } else {
     let child_count = rs.split().next_positive_int() % 4
-    let children : Array[@cognition.GenerativeUiRawNode] = [
+    let children : Array[@genui.GenerativeUiRawNode] = [
       for _ in 0..<child_count => {
         generate_projection_raw_node(rs.split(), depth - 1)
       }
     ]
-    @cognition.GenerativeUiRawNode::Component(
+    @genui.GenerativeUiRawNode::Component(
       name=if token % 2 == 0 { "stack" } else { "panel" },
       attributes=[],
       children~,

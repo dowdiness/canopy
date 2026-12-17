@@ -13,9 +13,7 @@ pub struct CognitionStore {
   priv reverse_dependencies : Map[CognitionKey, Array[CognitionKey]]
   priv dirty : Map[CognitionKey, Bool]
   priv recompute_counts : Map[CognitionKey, Int32]
-  priv provider_requests : Map[ProviderRequestId, ProviderRequestDescriptor]
-  priv provider_statuses : Map[ProviderRequestId, ProviderRequestStatus]
-  priv provider_results : Map[ProviderRequestId, ProviderResultDescriptor]
+  priv provider_entries : Map[ProviderRequestId, StoreProviderEntry]
   priv provider : CognitionProvider
   priv ranker : ContextRanker
   priv reactive : CognitionReactive
@@ -36,9 +34,7 @@ pub fn CognitionStore::new(
     reverse_dependencies: Default::default(),
     dirty: Default::default(),
     recompute_counts: Default::default(),
-    provider_requests: Default::default(),
-    provider_statuses: Default::default(),
-    provider_results: Default::default(),
+    provider_entries: Default::default(),
     provider,
     ranker,
     reactive: CognitionReactive::CognitionReactive(dependencies),

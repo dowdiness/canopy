@@ -14,7 +14,7 @@ fn FeasibilityPreparationError::FeasibilityPreparationError(
 
 ///|
 priv struct PreparedFeasibilityCandidate {
-  candidate : @cognition.GenerativeUiCandidate
+  candidate : @genui.GenerativeUiCandidate
   safe_output_json : String
   safe_output_sha256 : String
   evidence_json : String
@@ -23,7 +23,7 @@ priv struct PreparedFeasibilityCandidate {
 
 ///|
 fn PreparedFeasibilityCandidate::PreparedFeasibilityCandidate(
-  candidate : @cognition.GenerativeUiCandidate,
+  candidate : @genui.GenerativeUiCandidate,
   safe_output_json : String,
   safe_output_sha256 : String,
   evidence_json : String,
@@ -44,7 +44,7 @@ fn feasibility_string_array_json(values : Array[String]) -> String {
 
 ///|
 fn feasibility_filter_operator_name(
-  operator : @cognition.GenerativeUiFilterOperator,
+  operator : @genui.GenerativeUiFilterOperator,
 ) -> String {
   match operator {
     Equal => "equals"
@@ -73,8 +73,8 @@ fn feasibility_capabilities_match_dataset(
 
 ///|
 fn feasibility_candidate_filter(
-  candidate : @cognition.GenerativeUiCandidate,
-) -> (String, @cognition.GenerativeUiFilterOperator)? {
+  candidate : @genui.GenerativeUiCandidate,
+) -> (String, @genui.GenerativeUiFilterOperator)? {
   guard candidate.root() is Stack(children~) else { return None }
   guard children.length() == 2 else { return None }
   guard children[1] is Table(children=table_children, ..) else { return None }
@@ -283,15 +283,13 @@ fn feasibility_commit_session(
       return render_result_json(false, 0, [], [], Some(error))
     }
   }
-  let revision = @cognition.GenerativeUiRevision::GenerativeUiRevision(
+  let revision = @genui.GenerativeUiRevision::GenerativeUiRevision(
     base_revision,
   )
-  let lifecycle = @cognition.GenerativeUiLifecycle::GenerativeUiLifecycle()
+  let lifecycle = @genui.GenerativeUiLifecycle::GenerativeUiLifecycle()
   let generation_id = match
-    lifecycle.dispatch(
-      @cognition.GenerativeUiEvent::Start(base_revision=revision),
-    ) {
-    @cognition.GenerativeUiTransition::Started(generation_id~) => generation_id
+    lifecycle.dispatch(@genui.GenerativeUiEvent::Start(base_revision=revision)) {
+    @genui.GenerativeUiTransition::Started(generation_id~) => generation_id
     _ =>
       return render_result_json(
         false,
@@ -302,15 +300,15 @@ fn feasibility_commit_session(
       )
   }
   let finalized = lifecycle.dispatch(
-    @cognition.GenerativeUiEvent::Input(
-      @cognition.GenerativeUiInput::finalize(
+    @genui.GenerativeUiEvent::Input(
+      @genui.GenerativeUiInput::finalize(
         generation_id~,
         base_revision=revision,
         sequence=0,
       ),
     ),
   )
-  guard finalized is @cognition.GenerativeUiTransition::Finalized else {
+  guard finalized is @genui.GenerativeUiTransition::Finalized else {
     return render_result_json(
       false,
       base_revision,

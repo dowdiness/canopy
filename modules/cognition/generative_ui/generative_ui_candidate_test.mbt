@@ -2,75 +2,78 @@
 fn candidate_test_attribute(
   name : String,
   value : String,
-) -> @cognition.GenerativeUiRawAttribute {
-  @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(name~, value~)
+) -> @generative_ui.GenerativeUiRawAttribute {
+  @generative_ui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+    name~,
+    value~,
+  )
 }
 
 ///|
-fn candidate_test_capabilities() -> @cognition.GenerativeUiHostCapabilities {
-  @cognition.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
+fn candidate_test_capabilities() -> @generative_ui.GenerativeUiHostCapabilities {
+  @generative_ui.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
     bindings=[
-      @cognition.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
+      @generative_ui.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
         name="orders",
         fields=["status", "amount"],
         selection_keys=["order_id"],
       ),
     ],
     filter_operators=[
-      @cognition.GenerativeUiFilterOperator::Equal,
-      @cognition.GenerativeUiFilterOperator::Contains,
+      @generative_ui.GenerativeUiFilterOperator::Equal,
+      @generative_ui.GenerativeUiFilterOperator::Contains,
     ],
     aggregations=[
-      @cognition.GenerativeUiAggregation::Count,
-      @cognition.GenerativeUiAggregation::Sum,
+      @generative_ui.GenerativeUiAggregation::Count,
+      @generative_ui.GenerativeUiAggregation::Sum,
     ],
   )
 }
 
 ///|
-fn candidate_test_scoped_capabilities() -> @cognition.GenerativeUiHostCapabilities {
-  @cognition.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
+fn candidate_test_scoped_capabilities() -> @generative_ui.GenerativeUiHostCapabilities {
+  @generative_ui.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
     bindings=[
-      @cognition.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
+      @generative_ui.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
         name="orders",
         fields=["status", "amount"],
         selection_keys=["order_id"],
       ),
-      @cognition.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
+      @generative_ui.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
         name="users",
         fields=["name"],
         selection_keys=["user_id"],
       ),
     ],
     filter_operators=[
-      @cognition.GenerativeUiFilterOperator::Equal,
-      @cognition.GenerativeUiFilterOperator::Contains,
+      @generative_ui.GenerativeUiFilterOperator::Equal,
+      @generative_ui.GenerativeUiFilterOperator::Contains,
     ],
     aggregations=[
-      @cognition.GenerativeUiAggregation::Count,
-      @cognition.GenerativeUiAggregation::Sum,
+      @generative_ui.GenerativeUiAggregation::Count,
+      @generative_ui.GenerativeUiAggregation::Sum,
     ],
   )
 }
 
 ///|
 fn candidate_diagnostics_contain(
-  diagnostics : Array[@cognition.GenerativeUiDiagnostic],
-  expected : @cognition.GenerativeUiDiagnosticKind,
+  diagnostics : Array[@generative_ui.GenerativeUiDiagnostic],
+  expected : @generative_ui.GenerativeUiDiagnosticKind,
 ) -> Bool {
   diagnostics.iter().any(fn(diagnostic) { diagnostic.kind() == expected })
 }
 
 ///|
 test "candidate validation builds an allowlisted declarative tree" {
-  let raw = @cognition.GenerativeUiRawNode::Component(
+  let raw = @generative_ui.GenerativeUiRawNode::Component(
     name="table",
     attributes=[
       candidate_test_attribute("data", "orders"),
       candidate_test_attribute("selection", "order_id"),
     ],
     children=[
-      @cognition.GenerativeUiRawNode::Component(
+      @generative_ui.GenerativeUiRawNode::Component(
         name="column",
         attributes=[
           candidate_test_attribute("field", "status"),
@@ -78,7 +81,7 @@ test "candidate validation builds an allowlisted declarative tree" {
         ],
         children=[],
       ),
-      @cognition.GenerativeUiRawNode::Component(
+      @generative_ui.GenerativeUiRawNode::Component(
         name="filter",
         attributes=[
           candidate_test_attribute("field", "status"),
@@ -86,7 +89,7 @@ test "candidate validation builds an allowlisted declarative tree" {
         ],
         children=[],
       ),
-      @cognition.GenerativeUiRawNode::Component(
+      @generative_ui.GenerativeUiRawNode::Component(
         name="summary",
         attributes=[
           candidate_test_attribute("field", "amount"),
@@ -97,13 +100,13 @@ test "candidate validation builds an allowlisted declarative tree" {
     ],
   )
   match
-    @cognition.GenerativeUiCandidate::validate(
+    @generative_ui.GenerativeUiCandidate::validate(
       raw~,
       capabilities=candidate_test_capabilities(),
     ) {
     Ok(candidate) => {
       match candidate.root() {
-        @cognition.GenerativeUiCandidateNode::Table(
+        @generative_ui.GenerativeUiCandidateNode::Table(
           binding~,
           selection_key~,
           children~,
@@ -119,7 +122,7 @@ test "candidate validation builds an allowlisted declarative tree" {
       }
       let exposed = candidate.root()
       match exposed {
-        @cognition.GenerativeUiCandidateNode::Table(
+        @generative_ui.GenerativeUiCandidateNode::Table(
           binding~,
           selection_key~,
           children~,
@@ -127,13 +130,13 @@ test "candidate validation builds an allowlisted declarative tree" {
           let _ = binding
           let _ = selection_key
           children.push(
-            @cognition.GenerativeUiCandidateNode::Text(value="mutated"),
+            @generative_ui.GenerativeUiCandidateNode::Text(value="mutated"),
           )
         }
         _ => fail("expected table candidate copy")
       }
       match candidate.root() {
-        @cognition.GenerativeUiCandidateNode::Table(
+        @generative_ui.GenerativeUiCandidateNode::Table(
           binding~,
           selection_key~,
           children~,
@@ -153,8 +156,8 @@ test "candidate validation builds an allowlisted declarative tree" {
 test "candidate validation rejects raw html and arbitrary expressions" {
   let capabilities = candidate_test_capabilities()
   match
-    @cognition.GenerativeUiCandidate::validate(
-      raw=@cognition.GenerativeUiRawNode::RawHtml(
+    @generative_ui.GenerativeUiCandidate::validate(
+      raw=@generative_ui.GenerativeUiRawNode::RawHtml(
         value="<script>alert(1)</script>",
       ),
       capabilities~,
@@ -164,14 +167,16 @@ test "candidate validation rejects raw html and arbitrary expressions" {
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::RawHtml,
+          @generative_ui.GenerativeUiDiagnosticKind::RawHtml,
         ),
         content="true",
       )
   }
   match
-    @cognition.GenerativeUiCandidate::validate(
-      raw=@cognition.GenerativeUiRawNode::Expression(value="host.runAction()"),
+    @generative_ui.GenerativeUiCandidate::validate(
+      raw=@generative_ui.GenerativeUiRawNode::Expression(
+        value="host.runAction()",
+      ),
       capabilities~,
     ) {
     Ok(_) => fail("arbitrary expressions must be rejected")
@@ -179,7 +184,7 @@ test "candidate validation rejects raw html and arbitrary expressions" {
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::ArbitraryExpression,
+          @generative_ui.GenerativeUiDiagnosticKind::ArbitraryExpression,
         ),
         content="true",
       )
@@ -190,8 +195,8 @@ test "candidate validation rejects raw html and arbitrary expressions" {
 test "candidate validation enforces component and capability allowlists" {
   let capabilities = candidate_test_capabilities()
   match
-    @cognition.GenerativeUiCandidate::validate(
-      raw=@cognition.GenerativeUiRawNode::Component(
+    @generative_ui.GenerativeUiCandidate::validate(
+      raw=@generative_ui.GenerativeUiRawNode::Component(
         name="script",
         attributes=[],
         children=[],
@@ -203,20 +208,20 @@ test "candidate validation enforces component and capability allowlists" {
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::UnknownComponent,
+          @generative_ui.GenerativeUiDiagnosticKind::UnknownComponent,
         ),
         content="true",
       )
   }
 
-  let disallowed = @cognition.GenerativeUiRawNode::Component(
+  let disallowed = @generative_ui.GenerativeUiRawNode::Component(
     name="table",
     attributes=[
       candidate_test_attribute("data", "users"),
       candidate_test_attribute("selection", "user_id"),
     ],
     children=[
-      @cognition.GenerativeUiRawNode::Component(
+      @generative_ui.GenerativeUiRawNode::Component(
         name="filter",
         attributes=[
           candidate_test_attribute("field", "status"),
@@ -224,7 +229,7 @@ test "candidate validation enforces component and capability allowlists" {
         ],
         children=[],
       ),
-      @cognition.GenerativeUiRawNode::Component(
+      @generative_ui.GenerativeUiRawNode::Component(
         name="summary",
         attributes=[
           candidate_test_attribute("field", "amount"),
@@ -235,34 +240,37 @@ test "candidate validation enforces component and capability allowlists" {
     ],
   )
   match
-    @cognition.GenerativeUiCandidate::validate(raw=disallowed, capabilities~) {
+    @generative_ui.GenerativeUiCandidate::validate(
+      raw=disallowed,
+      capabilities~,
+    ) {
     Ok(_) => fail("disallowed host capabilities must be rejected")
     Err(diagnostics) => {
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::DisallowedBinding,
+          @generative_ui.GenerativeUiDiagnosticKind::DisallowedBinding,
         ),
         content="true",
       )
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::DisallowedSelectionKey,
+          @generative_ui.GenerativeUiDiagnosticKind::DisallowedSelectionKey,
         ),
         content="true",
       )
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::DisallowedFilterOperator,
+          @generative_ui.GenerativeUiDiagnosticKind::DisallowedFilterOperator,
         ),
         content="true",
       )
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::DisallowedAggregation,
+          @generative_ui.GenerativeUiDiagnosticKind::DisallowedAggregation,
         ),
         content="true",
       )
@@ -272,14 +280,14 @@ test "candidate validation enforces component and capability allowlists" {
 
 ///|
 test "candidate validation scopes fields and selection keys to a binding" {
-  let raw = @cognition.GenerativeUiRawNode::Component(
+  let raw = @generative_ui.GenerativeUiRawNode::Component(
     name="table",
     attributes=[
       candidate_test_attribute("data", "orders"),
       candidate_test_attribute("selection", "user_id"),
     ],
     children=[
-      @cognition.GenerativeUiRawNode::Component(
+      @generative_ui.GenerativeUiRawNode::Component(
         name="column",
         attributes=[candidate_test_attribute("field", "name")],
         children=[],
@@ -287,7 +295,7 @@ test "candidate validation scopes fields and selection keys to a binding" {
     ],
   )
   match
-    @cognition.GenerativeUiCandidate::validate(
+    @generative_ui.GenerativeUiCandidate::validate(
       raw~,
       capabilities=candidate_test_scoped_capabilities(),
     ) {
@@ -296,14 +304,14 @@ test "candidate validation scopes fields and selection keys to a binding" {
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::DisallowedBinding,
+          @generative_ui.GenerativeUiDiagnosticKind::DisallowedBinding,
         ),
         content="true",
       )
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::DisallowedSelectionKey,
+          @generative_ui.GenerativeUiDiagnosticKind::DisallowedSelectionKey,
         ),
         content="true",
       )
@@ -314,7 +322,7 @@ test "candidate validation scopes fields and selection keys to a binding" {
 ///|
 test "candidate validation rejects unknown attributes and invalid shapes" {
   let capabilities = candidate_test_capabilities()
-  let text_with_unknown_attribute = @cognition.GenerativeUiRawNode::Component(
+  let text_with_unknown_attribute = @generative_ui.GenerativeUiRawNode::Component(
     name="text",
     attributes=[
       candidate_test_attribute("value", "hello"),
@@ -323,7 +331,7 @@ test "candidate validation rejects unknown attributes and invalid shapes" {
     children=[],
   )
   match
-    @cognition.GenerativeUiCandidate::validate(
+    @generative_ui.GenerativeUiCandidate::validate(
       raw=text_with_unknown_attribute,
       capabilities~,
     ) {
@@ -332,15 +340,15 @@ test "candidate validation rejects unknown attributes and invalid shapes" {
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::UnknownAttribute,
+          @generative_ui.GenerativeUiDiagnosticKind::UnknownAttribute,
         ),
         content="true",
       )
   }
 
   match
-    @cognition.GenerativeUiCandidate::validate(
-      raw=@cognition.GenerativeUiRawNode::Component(
+    @generative_ui.GenerativeUiCandidate::validate(
+      raw=@generative_ui.GenerativeUiRawNode::Component(
         name="text",
         attributes=[],
         children=[],
@@ -352,37 +360,40 @@ test "candidate validation rejects unknown attributes and invalid shapes" {
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::MissingAttribute,
+          @generative_ui.GenerativeUiDiagnosticKind::MissingAttribute,
         ),
         content="true",
       )
   }
 
-  let orphan_column = @cognition.GenerativeUiRawNode::Component(
+  let orphan_column = @generative_ui.GenerativeUiRawNode::Component(
     name="column",
     attributes=[candidate_test_attribute("field", "status")],
     children=[],
   )
   match
-    @cognition.GenerativeUiCandidate::validate(raw=orphan_column, capabilities~) {
+    @generative_ui.GenerativeUiCandidate::validate(
+      raw=orphan_column,
+      capabilities~,
+    ) {
     Ok(_) => fail("column must require a table parent")
     Err(diagnostics) =>
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::InvalidChild,
+          @generative_ui.GenerativeUiDiagnosticKind::InvalidChild,
         ),
         content="true",
       )
   }
 
-  let nested_orphan_column = @cognition.GenerativeUiRawNode::Component(
+  let nested_orphan_column = @generative_ui.GenerativeUiRawNode::Component(
     name="stack",
     attributes=[],
     children=[orphan_column],
   )
   match
-    @cognition.GenerativeUiCandidate::validate(
+    @generative_ui.GenerativeUiCandidate::validate(
       raw=nested_orphan_column,
       capabilities~,
     ) {
@@ -391,25 +402,30 @@ test "candidate validation rejects unknown attributes and invalid shapes" {
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::InvalidChild,
+          @generative_ui.GenerativeUiDiagnosticKind::InvalidChild,
         ),
         content="true",
       )
   }
 
-  let invalid_child = @cognition.GenerativeUiRawNode::Component(
+  let invalid_child = @generative_ui.GenerativeUiRawNode::Component(
     name="table",
     attributes=[candidate_test_attribute("data", "orders")],
-    children=[@cognition.GenerativeUiRawNode::Text(value="not a table child")],
+    children=[
+      @generative_ui.GenerativeUiRawNode::Text(value="not a table child"),
+    ],
   )
   match
-    @cognition.GenerativeUiCandidate::validate(raw=invalid_child, capabilities~) {
+    @generative_ui.GenerativeUiCandidate::validate(
+      raw=invalid_child,
+      capabilities~,
+    ) {
     Ok(_) => fail("invalid table children must be rejected")
     Err(diagnostics) =>
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::InvalidChild,
+          @generative_ui.GenerativeUiDiagnosticKind::InvalidChild,
         ),
         content="true",
       )
@@ -419,11 +435,11 @@ test "candidate validation rejects unknown attributes and invalid shapes" {
 ///|
 test "candidate validation rejects duplicate attributes before lookup" {
   let capabilities = candidate_test_capabilities()
-  let cases : Array[(String, String, @cognition.GenerativeUiRawNode)] = [
+  let cases : Array[(String, String, @generative_ui.GenerativeUiRawNode)] = [
     (
       "data",
       "root",
-      @cognition.GenerativeUiRawNode::Component(
+      @generative_ui.GenerativeUiRawNode::Component(
         name="table",
         attributes=[
           candidate_test_attribute("data", "orders"),
@@ -435,7 +451,7 @@ test "candidate validation rejects duplicate attributes before lookup" {
     (
       "selection",
       "root",
-      @cognition.GenerativeUiRawNode::Component(
+      @generative_ui.GenerativeUiRawNode::Component(
         name="table",
         attributes=[
           candidate_test_attribute("data", "orders"),
@@ -448,11 +464,11 @@ test "candidate validation rejects duplicate attributes before lookup" {
     (
       "field",
       "root.children[0]",
-      @cognition.GenerativeUiRawNode::Component(
+      @generative_ui.GenerativeUiRawNode::Component(
         name="table",
         attributes=[candidate_test_attribute("data", "orders")],
         children=[
-          @cognition.GenerativeUiRawNode::Component(
+          @generative_ui.GenerativeUiRawNode::Component(
             name="column",
             attributes=[
               candidate_test_attribute("field", "status"),
@@ -466,11 +482,11 @@ test "candidate validation rejects duplicate attributes before lookup" {
     (
       "operator",
       "root.children[0]",
-      @cognition.GenerativeUiRawNode::Component(
+      @generative_ui.GenerativeUiRawNode::Component(
         name="table",
         attributes=[candidate_test_attribute("data", "orders")],
         children=[
-          @cognition.GenerativeUiRawNode::Component(
+          @generative_ui.GenerativeUiRawNode::Component(
             name="filter",
             attributes=[
               candidate_test_attribute("field", "status"),
@@ -485,11 +501,11 @@ test "candidate validation rejects duplicate attributes before lookup" {
     (
       "aggregation",
       "root.children[0]",
-      @cognition.GenerativeUiRawNode::Component(
+      @generative_ui.GenerativeUiRawNode::Component(
         name="table",
         attributes=[candidate_test_attribute("data", "orders")],
         children=[
-          @cognition.GenerativeUiRawNode::Component(
+          @generative_ui.GenerativeUiRawNode::Component(
             name="summary",
             attributes=[
               candidate_test_attribute("field", "amount"),
@@ -504,11 +520,11 @@ test "candidate validation rejects duplicate attributes before lookup" {
     (
       "label",
       "root.children[0]",
-      @cognition.GenerativeUiRawNode::Component(
+      @generative_ui.GenerativeUiRawNode::Component(
         name="table",
         attributes=[candidate_test_attribute("data", "orders")],
         children=[
-          @cognition.GenerativeUiRawNode::Component(
+          @generative_ui.GenerativeUiRawNode::Component(
             name="column",
             attributes=[
               candidate_test_attribute("field", "status"),
@@ -523,7 +539,7 @@ test "candidate validation rejects duplicate attributes before lookup" {
     (
       "value",
       "root",
-      @cognition.GenerativeUiRawNode::Component(
+      @generative_ui.GenerativeUiRawNode::Component(
         name="text",
         attributes=[
           candidate_test_attribute("value", "hello"),
@@ -535,14 +551,14 @@ test "candidate validation rejects duplicate attributes before lookup" {
   ]
   for case in cases {
     let (name, path, raw) = case
-    match @cognition.GenerativeUiCandidate::validate(raw~, capabilities~) {
+    match @generative_ui.GenerativeUiCandidate::validate(raw~, capabilities~) {
       Ok(_) => fail("duplicate \{name} must be rejected")
       Err(diagnostics) => {
         guard diagnostics
           .iter()
           .any(diagnostic => {
             diagnostic.kind() ==
-            @cognition.GenerativeUiDiagnosticKind::InvalidAttributeValue &&
+            @generative_ui.GenerativeUiDiagnosticKind::InvalidAttributeValue &&
             diagnostic.path() == path &&
             diagnostic.detail() == "attribute appears more than once: \{name}"
           }) else {
@@ -556,38 +572,38 @@ test "candidate validation rejects duplicate attributes before lookup" {
 ///|
 test "candidate validation enforces resource limits" {
   let capabilities = candidate_test_capabilities()
-  let mut too_deep = @cognition.GenerativeUiRawNode::Text(value="leaf")
+  let mut too_deep = @generative_ui.GenerativeUiRawNode::Text(value="leaf")
   for _ in 0..<40 {
-    too_deep = @cognition.GenerativeUiRawNode::Component(
+    too_deep = @generative_ui.GenerativeUiRawNode::Component(
       name="stack",
       attributes=[],
       children=[too_deep],
     )
   }
   match
-    @cognition.GenerativeUiCandidate::validate(raw=too_deep, capabilities~) {
+    @generative_ui.GenerativeUiCandidate::validate(raw=too_deep, capabilities~) {
     Ok(_) => fail("deep candidates must be rejected")
     Err(diagnostics) =>
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::LimitExceeded,
+          @generative_ui.GenerativeUiDiagnosticKind::LimitExceeded,
         ),
         content="true",
       )
   }
 
-  let too_many_attributes : Array[@cognition.GenerativeUiRawAttribute] = Array::make(
+  let too_many_attributes : Array[@generative_ui.GenerativeUiRawAttribute] = Array::make(
     33,
     candidate_test_attribute("x", "y"),
   )
-  let wide_component = @cognition.GenerativeUiRawNode::Component(
+  let wide_component = @generative_ui.GenerativeUiRawNode::Component(
     name="stack",
     attributes=too_many_attributes,
     children=[],
   )
   match
-    @cognition.GenerativeUiCandidate::validate(
+    @generative_ui.GenerativeUiCandidate::validate(
       raw=wide_component,
       capabilities~,
     ) {
@@ -596,23 +612,23 @@ test "candidate validation enforces resource limits" {
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::LimitExceeded,
+          @generative_ui.GenerativeUiDiagnosticKind::LimitExceeded,
         ),
         content="true",
       )
   }
 
-  let too_many_children : Array[@cognition.GenerativeUiRawNode] = Array::make(
+  let too_many_children : Array[@generative_ui.GenerativeUiRawNode] = Array::make(
     1025,
-    @cognition.GenerativeUiRawNode::Text(value="x"),
+    @generative_ui.GenerativeUiRawNode::Text(value="x"),
   )
-  let wide_candidate = @cognition.GenerativeUiRawNode::Component(
+  let wide_candidate = @generative_ui.GenerativeUiRawNode::Component(
     name="stack",
     attributes=[],
     children=too_many_children,
   )
   match
-    @cognition.GenerativeUiCandidate::validate(
+    @generative_ui.GenerativeUiCandidate::validate(
       raw=wide_candidate,
       capabilities~,
     ) {
@@ -621,23 +637,23 @@ test "candidate validation enforces resource limits" {
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::LimitExceeded,
+          @generative_ui.GenerativeUiDiagnosticKind::LimitExceeded,
         ),
         content="true",
       )
   }
 
-  let long_text = @cognition.GenerativeUiRawNode::Text(
+  let long_text = @generative_ui.GenerativeUiRawNode::Text(
     value=String::repeat("x", 8193),
   )
   match
-    @cognition.GenerativeUiCandidate::validate(raw=long_text, capabilities~) {
+    @generative_ui.GenerativeUiCandidate::validate(raw=long_text, capabilities~) {
     Ok(_) => fail("long candidate strings must be rejected")
     Err(diagnostics) =>
       inspect(
         candidate_diagnostics_contain(
           diagnostics,
-          @cognition.GenerativeUiDiagnosticKind::LimitExceeded,
+          @generative_ui.GenerativeUiDiagnosticKind::LimitExceeded,
         ),
         content="true",
       )

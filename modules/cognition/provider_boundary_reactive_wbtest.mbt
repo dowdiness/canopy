@@ -28,19 +28,21 @@ fn provider_reactive_completion_for_test(
 ///|
 test "provider planning cells derive descriptor status fingerprint and start action" {
   let store = CognitionStore::new()
+  let graph = ProviderPlanningGraph::new()
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
-  let request = store.plan_provider_request(
+  let request = graph.plan_from_store(
+    store,
     target~,
     options=provider_reactive_options_for_test(),
   )
 
-  match store.reactive.provider_dependency_fingerprint() {
+  match graph.dependency_fingerprint() {
     Some(fingerprint) =>
       inspect(fingerprint == request.dependency_fingerprint(), content="true")
     None => fail("expected dependency fingerprint")
   }
-  match store.reactive.provider_status() {
+  match graph.status() {
     Some(status) => {
       inspect(status.request_id() == request.id(), content="true")
       inspect(status.target() == target, content="true")
@@ -48,12 +50,9 @@ test "provider planning cells derive descriptor status fingerprint and start act
     }
     None => fail("expected provider status")
   }
+  inspect(graph.retry_classification() is None, content="true")
   inspect(
-    store.reactive.provider_retry_classification() is None,
-    content="true",
-  )
-  inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::StartProviderRequest(request),
     content="true",
   )
@@ -62,21 +61,22 @@ test "provider planning cells derive descriptor status fingerprint and start act
 ///|
 test "provider planning start acknowledgement suppresses duplicate starts" {
   let store = CognitionStore::new()
+  let graph = ProviderPlanningGraph::new()
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
-  let request = store.plan_provider_request(
+  let request = graph.plan_from_store(
+    store,
     target~,
     options=provider_reactive_options_for_test(),
   )
 
-  store.reactive.acknowledge_provider_start(request.id())
+  graph.acknowledge_start(request.id())
 
   inspect(
-    store.reactive.provider_next_driver_action() ==
-    ProviderDriverAction::NoDriverAction,
+    graph.next_driver_action() == ProviderDriverAction::NoDriverAction,
     content="true",
   )
-  match store.reactive.provider_status() {
+  match graph.status() {
     Some(status) =>
       inspect(status.status() == ProviderRequestStatus::Pending, content="true")
     None => fail("expected pending status while request is in flight")
@@ -86,23 +86,25 @@ test "provider planning start acknowledgement suppresses duplicate starts" {
 ///|
 test "provider planning preserves start acknowledgement on pending replan" {
   let store = CognitionStore::new()
+  let graph = ProviderPlanningGraph::new()
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
-  let request = store.plan_provider_request(
+  let request = graph.plan_from_store(
+    store,
     target~,
     options=provider_reactive_options_for_test(),
   )
-  store.reactive.acknowledge_provider_start(request.id())
+  graph.acknowledge_start(request.id())
 
-  let repeated = store.plan_provider_request(
+  let repeated = graph.plan_from_store(
+    store,
     target~,
     options=provider_reactive_options_for_test(),
   )
 
   inspect(repeated.id() == request.id(), content="true")
   inspect(
-    store.reactive.provider_next_driver_action() ==
-    ProviderDriverAction::NoDriverAction,
+    graph.next_driver_action() == ProviderDriverAction::NoDriverAction,
     content="true",
   )
 }
@@ -110,14 +112,16 @@ test "provider planning preserves start acknowledgement on pending replan" {
 ///|
 test "provider planning cells derive cancellation status and action" {
   let store = CognitionStore::new()
+  let graph = ProviderPlanningGraph::new()
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
-  let request = store.plan_provider_request(
+  let request = graph.plan_from_store(
+    store,
     target~,
     options=provider_reactive_options_for_test(),
   )
 
-  match store.cancel_provider_request(request.id()) {
+  match graph.cancel_in_store(store, request.id()) {
     Some(status) =>
       inspect(
         status.status() ==
@@ -127,7 +131,7 @@ test "provider planning cells derive cancellation status and action" {
     None => fail("expected cancellation status")
   }
 
-  match store.reactive.provider_status() {
+  match graph.status() {
     Some(status) =>
       inspect(
         status.status() ==
@@ -137,12 +141,12 @@ test "provider planning cells derive cancellation status and action" {
     None => fail("expected reactive cancellation status")
   }
   inspect(
-    store.reactive.provider_retry_classification() ==
+    graph.retry_classification() ==
     Some(ProviderRetryClassification::CallerInitiated),
     content="true",
   )
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::CancelProviderRequest(request.id()),
     content="true",
   )
@@ -151,15 +155,18 @@ test "provider planning cells derive cancellation status and action" {
 ///|
 test "provider planning cells use fake time for retry action" {
   let store = CognitionStore::new()
+  let graph = ProviderPlanningGraph::new()
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
-  let request = store.plan_provider_request(
+  let request = graph.plan_from_store(
+    store,
     target~,
     options=provider_reactive_options_for_test(),
   )
-  store.reactive.provider_planning.set_fake_time_ms(100)
+  graph.set_fake_time_ms(100)
 
-  let status = store.complete_provider_request(
+  let status = graph.complete_in_store(
+    store,
     provider_reactive_completion_for_test(
       request,
       ProviderResult::Failed(
@@ -176,32 +183,31 @@ test "provider planning cells use fake time for retry action" {
     content="true",
   )
   inspect(
-    store.reactive.provider_retry_classification() ==
+    graph.retry_classification() ==
     Some(ProviderRetryClassification::RetryableLater(retry_after_ms=Some(250))),
     content="true",
   )
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::WaitProviderRetry(request.id(), 350),
     content="true",
   )
 
-  store.reactive.provider_planning.set_fake_time_ms(349)
+  graph.set_fake_time_ms(349)
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::WaitProviderRetry(request.id(), 350),
     content="true",
   )
-  store.reactive.provider_planning.set_fake_time_ms(350)
+  graph.set_fake_time_ms(350)
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::RetryProviderRequest(request),
     content="true",
   )
-  store.reactive.acknowledge_provider_start(request.id())
+  graph.acknowledge_start(request.id())
   inspect(
-    store.reactive.provider_next_driver_action() ==
-    ProviderDriverAction::NoDriverAction,
+    graph.next_driver_action() == ProviderDriverAction::NoDriverAction,
     content="true",
   )
 }
@@ -209,35 +215,40 @@ test "provider planning cells use fake time for retry action" {
 ///|
 test "provider planning preserves terminal status when replanning completed request" {
   let store = CognitionStore::new()
+  let graph = ProviderPlanningGraph::new()
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let _ = store.set_input(FileText("src/b.mbt"), Text("beta"))
-  let request_a = store.plan_provider_request(
+  let request_a = graph.plan_from_store(
+    store,
     target=FileSummary("src/a.mbt"),
     options=provider_reactive_options_for_test(),
   )
-  let _ = store.complete_provider_request(
+  let _ = graph.complete_in_store(
+    store,
     provider_reactive_completion_for_test(
       request_a,
       ProviderResult::Succeeded(Summary("alpha done")),
     ),
   )
-  let request_b = store.plan_provider_request(
+  let request_b = graph.plan_from_store(
+    store,
     target=FileSummary("src/b.mbt"),
     options=provider_reactive_options_for_test(),
   )
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::StartProviderRequest(request_b),
     content="true",
   )
 
-  let repeated_a = store.plan_provider_request(
+  let repeated_a = graph.plan_from_store(
+    store,
     target=FileSummary("src/a.mbt"),
     options=provider_reactive_options_for_test(),
   )
 
   inspect(repeated_a.id() == request_a.id(), content="true")
-  match store.reactive.provider_status() {
+  match graph.status() {
     Some(status) => {
       inspect(status.request_id() == request_a.id(), content="true")
       inspect(
@@ -248,7 +259,7 @@ test "provider planning preserves terminal status when replanning completed requ
     None => fail("expected terminal provider status")
   }
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::StartProviderRequest(request_b),
     content="true",
   )
@@ -257,19 +268,22 @@ test "provider planning preserves terminal status when replanning completed requ
 ///|
 test "provider planning selects oldest pending request" {
   let store = CognitionStore::new()
+  let graph = ProviderPlanningGraph::new()
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let _ = store.set_input(FileText("src/b.mbt"), Text("beta"))
-  let request_a = store.plan_provider_request(
+  let request_a = graph.plan_from_store(
+    store,
     target=FileSummary("src/a.mbt"),
     options=provider_reactive_options_for_test(),
   )
-  let _ = store.plan_provider_request(
+  let _ = graph.plan_from_store(
+    store,
     target=FileSummary("src/b.mbt"),
     options=provider_reactive_options_for_test(),
   )
 
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::StartProviderRequest(request_a),
     content="true",
   )
@@ -278,22 +292,25 @@ test "provider planning selects oldest pending request" {
 ///|
 test "provider planning starts current pending request before stale pending start" {
   let store = CognitionStore::new()
+  let graph = ProviderPlanningGraph::new()
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
-  let stale_request = store.plan_provider_request(
+  let stale_request = graph.plan_from_store(
+    store,
     target~,
     options=provider_reactive_options_for_test(),
   )
 
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha changed"))
-  let current_request = store.plan_provider_request(
+  let current_request = graph.plan_from_store(
+    store,
     target~,
     options=provider_reactive_options_for_test(),
   )
   inspect(current_request.id() != stale_request.id(), content="true")
 
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::StartProviderRequest(current_request),
     content="true",
   )
@@ -302,14 +319,17 @@ test "provider planning starts current pending request before stale pending star
 ///|
 test "provider planning starts current pending request before stale ready retry" {
   let store = CognitionStore::new()
+  let graph = ProviderPlanningGraph::new()
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
-  let stale_request = store.plan_provider_request(
+  let stale_request = graph.plan_from_store(
+    store,
     target~,
     options=provider_reactive_options_for_test(),
   )
-  store.reactive.provider_planning.set_fake_time_ms(100)
-  let _ = store.complete_provider_request(
+  graph.set_fake_time_ms(100)
+  let _ = graph.complete_in_store(
+    store,
     provider_reactive_completion_for_test(
       stale_request,
       ProviderResult::Failed(
@@ -319,15 +339,16 @@ test "provider planning starts current pending request before stale ready retry"
   )
 
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha changed"))
-  let current_request = store.plan_provider_request(
+  let current_request = graph.plan_from_store(
+    store,
     target~,
     options=provider_reactive_options_for_test(),
   )
   inspect(current_request.id() != stale_request.id(), content="true")
 
-  store.reactive.provider_planning.set_fake_time_ms(150)
+  graph.set_fake_time_ms(150)
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::StartProviderRequest(current_request),
     content="true",
   )
@@ -336,18 +357,22 @@ test "provider planning starts current pending request before stale ready retry"
 ///|
 test "provider planning waits for earliest retryable request" {
   let store = CognitionStore::new()
+  let graph = ProviderPlanningGraph::new()
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let _ = store.set_input(FileText("src/b.mbt"), Text("beta"))
-  let request_a = store.plan_provider_request(
+  let request_a = graph.plan_from_store(
+    store,
     target=FileSummary("src/a.mbt"),
     options=provider_reactive_options_for_test(),
   )
-  let request_b = store.plan_provider_request(
+  let request_b = graph.plan_from_store(
+    store,
     target=FileSummary("src/b.mbt"),
     options=provider_reactive_options_for_test(),
   )
-  store.reactive.provider_planning.set_fake_time_ms(0)
-  let _ = store.complete_provider_request(
+  graph.set_fake_time_ms(0)
+  let _ = graph.complete_in_store(
+    store,
     provider_reactive_completion_for_test(
       request_a,
       ProviderResult::Failed(
@@ -355,7 +380,8 @@ test "provider planning waits for earliest retryable request" {
       ),
     ),
   )
-  let _ = store.complete_provider_request(
+  let _ = graph.complete_in_store(
+    store,
     provider_reactive_completion_for_test(
       request_b,
       ProviderResult::Failed(
@@ -365,7 +391,7 @@ test "provider planning waits for earliest retryable request" {
   )
 
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::WaitProviderRetry(request_b.id(), 100),
     content="true",
   )
@@ -374,25 +400,29 @@ test "provider planning waits for earliest retryable request" {
 ///|
 test "provider planning ignores late completion for non-current request" {
   let store = CognitionStore::new()
+  let graph = ProviderPlanningGraph::new()
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let _ = store.set_input(FileText("src/b.mbt"), Text("beta"))
-  let request_a = store.plan_provider_request(
+  let request_a = graph.plan_from_store(
+    store,
     target=FileSummary("src/a.mbt"),
     options=provider_reactive_options_for_test(),
   )
-  let request_b = store.plan_provider_request(
+  let request_b = graph.plan_from_store(
+    store,
     target=FileSummary("src/b.mbt"),
     options=provider_reactive_options_for_test(),
   )
 
-  let _ = store.complete_provider_request(
+  let _ = graph.complete_in_store(
+    store,
     provider_reactive_completion_for_test(
       request_a,
       ProviderResult::Succeeded(Summary("late alpha")),
     ),
   )
 
-  match store.reactive.provider_status() {
+  match graph.status() {
     Some(status) => {
       inspect(status.request_id() == request_b.id(), content="true")
       inspect(status.status() == ProviderRequestStatus::Pending, content="true")
@@ -400,7 +430,7 @@ test "provider planning ignores late completion for non-current request" {
     None => fail("expected current provider status")
   }
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::StartProviderRequest(request_b),
     content="true",
   )
@@ -409,20 +439,23 @@ test "provider planning ignores late completion for non-current request" {
 ///|
 test "provider planning prioritizes cancellation for non-current request" {
   let store = CognitionStore::new()
+  let graph = ProviderPlanningGraph::new()
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let _ = store.set_input(FileText("src/b.mbt"), Text("beta"))
-  let request_a = store.plan_provider_request(
+  let request_a = graph.plan_from_store(
+    store,
     target=FileSummary("src/a.mbt"),
     options=provider_reactive_options_for_test(),
   )
-  let request_b = store.plan_provider_request(
+  let request_b = graph.plan_from_store(
+    store,
     target=FileSummary("src/b.mbt"),
     options=provider_reactive_options_for_test(),
   )
 
-  let _ = store.cancel_provider_request(request_a.id())
+  let _ = graph.cancel_in_store(store, request_a.id())
 
-  match store.reactive.provider_status() {
+  match graph.status() {
     Some(status) => {
       inspect(status.request_id() == request_b.id(), content="true")
       inspect(status.status() == ProviderRequestStatus::Pending, content="true")
@@ -430,13 +463,13 @@ test "provider planning prioritizes cancellation for non-current request" {
     None => fail("expected current provider status")
   }
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::CancelProviderRequest(request_a.id()),
     content="true",
   )
-  store.reactive.acknowledge_provider_cancellation(request_a.id())
+  graph.acknowledge_cancellation(request_a.id())
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::StartProviderRequest(request_b),
     content="true",
   )
@@ -445,20 +478,19 @@ test "provider planning prioritizes cancellation for non-current request" {
 ///|
 test "provider planning watches keep pending request cells alive across gc" {
   let store = CognitionStore::new()
+  let graph = ProviderPlanningGraph::new()
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
-  let request = store.plan_provider_request(
+  let request = graph.plan_from_store(
+    store,
     target~,
     options=provider_reactive_options_for_test(),
   )
 
-  inspect(
-    store.reactive.provider_planning.watched_cells_are_rooted(),
-    content="true",
-  )
-  store.reactive.provider_planning.runtime.gc()
+  inspect(graph.watched_cells_are_rooted(), content="true")
+  graph.runtime.gc()
 
-  match store.reactive.provider_status() {
+  match graph.status() {
     Some(status) => {
       inspect(status.request_id() == request.id(), content="true")
       inspect(status.status() == ProviderRequestStatus::Pending, content="true")
@@ -466,11 +498,11 @@ test "provider planning watches keep pending request cells alive across gc" {
     None => fail("expected provider status after gc")
   }
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::StartProviderRequest(request),
     content="true",
   )
-  match store.reactive.provider_dependency_fingerprint() {
+  match graph.dependency_fingerprint() {
     Some(fingerprint) =>
       inspect(fingerprint == request.dependency_fingerprint(), content="true")
     None => fail("expected dependency fingerprint after gc")
@@ -480,21 +512,20 @@ test "provider planning watches keep pending request cells alive across gc" {
 ///|
 test "provider planning watches keep cancellation cells alive across gc" {
   let store = CognitionStore::new()
+  let graph = ProviderPlanningGraph::new()
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
-  let request = store.plan_provider_request(
+  let request = graph.plan_from_store(
+    store,
     target~,
     options=provider_reactive_options_for_test(),
   )
-  let _ = store.cancel_provider_request(request.id())
+  let _ = graph.cancel_in_store(store, request.id())
 
-  inspect(
-    store.reactive.provider_planning.watched_cells_are_rooted(),
-    content="true",
-  )
-  store.reactive.provider_planning.runtime.gc()
+  inspect(graph.watched_cells_are_rooted(), content="true")
+  graph.runtime.gc()
 
-  match store.reactive.provider_status() {
+  match graph.status() {
     Some(status) =>
       inspect(
         status.status() ==
@@ -504,12 +535,12 @@ test "provider planning watches keep cancellation cells alive across gc" {
     None => fail("expected cancellation status after gc")
   }
   inspect(
-    store.reactive.provider_retry_classification() ==
+    graph.retry_classification() ==
     Some(ProviderRetryClassification::CallerInitiated),
     content="true",
   )
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::CancelProviderRequest(request.id()),
     content="true",
   )
@@ -518,14 +549,17 @@ test "provider planning watches keep cancellation cells alive across gc" {
 ///|
 test "provider planning watches keep retry status cells alive across gc" {
   let store = CognitionStore::new()
+  let graph = ProviderPlanningGraph::new()
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
-  let request = store.plan_provider_request(
+  let request = graph.plan_from_store(
+    store,
     target~,
     options=provider_reactive_options_for_test(),
   )
-  store.reactive.provider_planning.set_fake_time_ms(25)
-  let _ = store.complete_provider_request(
+  graph.set_fake_time_ms(25)
+  let _ = graph.complete_in_store(
+    store,
     provider_reactive_completion_for_test(
       request,
       ProviderResult::Failed(
@@ -534,13 +568,10 @@ test "provider planning watches keep retry status cells alive across gc" {
     ),
   )
 
-  inspect(
-    store.reactive.provider_planning.watched_cells_are_rooted(),
-    content="true",
-  )
-  store.reactive.provider_planning.runtime.gc()
+  inspect(graph.watched_cells_are_rooted(), content="true")
+  graph.runtime.gc()
 
-  match store.reactive.provider_status() {
+  match graph.status() {
     Some(status) =>
       inspect(
         status.status() ==
@@ -552,12 +583,12 @@ test "provider planning watches keep retry status cells alive across gc" {
     None => fail("expected retry status after gc")
   }
   inspect(
-    store.reactive.provider_retry_classification() ==
+    graph.retry_classification() ==
     Some(ProviderRetryClassification::RetryableLater(retry_after_ms=Some(75))),
     content="true",
   )
   inspect(
-    store.reactive.provider_next_driver_action() ==
+    graph.next_driver_action() ==
     ProviderDriverAction::WaitProviderRetry(request.id(), 100),
     content="true",
   )

@@ -1,7 +1,7 @@
 ///|
 fn inspect_transition(
-  actual : @cognition.GenerativeUiTransition,
-  expected : @cognition.GenerativeUiTransition,
+  actual : @generative_ui.GenerativeUiTransition,
+  expected : @generative_ui.GenerativeUiTransition,
 ) -> Unit raise {
   inspect(actual == expected, content="true")
 }
@@ -10,12 +10,12 @@ fn inspect_transition(
 fn generative_ui_start_for_test(
   base_revision : Int32,
 ) -> (
-  @cognition.GenerativeUiLifecycle,
-  @cognition.GenerativeUiGenerationId,
-  @cognition.GenerativeUiRevision,
+  @generative_ui.GenerativeUiLifecycle,
+  @generative_ui.GenerativeUiGenerationId,
+  @generative_ui.GenerativeUiRevision,
 ) {
-  let lifecycle = @cognition.GenerativeUiLifecycle::GenerativeUiLifecycle()
-  let revision = @cognition.GenerativeUiRevision::GenerativeUiRevision(
+  let lifecycle = @generative_ui.GenerativeUiLifecycle::GenerativeUiLifecycle()
+  let revision = @generative_ui.GenerativeUiRevision::GenerativeUiRevision(
     base_revision,
   )
   let transition = lifecycle.dispatch(Start(base_revision=revision))
@@ -27,13 +27,13 @@ fn generative_ui_start_for_test(
 
 ///|
 fn generative_ui_chunk(
-  generation_id : @cognition.GenerativeUiGenerationId,
-  base_revision : @cognition.GenerativeUiRevision,
+  generation_id : @generative_ui.GenerativeUiGenerationId,
+  base_revision : @generative_ui.GenerativeUiRevision,
   sequence : Int32,
   payload : String,
-) -> @cognition.GenerativeUiEvent {
+) -> @generative_ui.GenerativeUiEvent {
   Input(
-    @cognition.GenerativeUiInput::chunk(
+    @generative_ui.GenerativeUiInput::chunk(
       generation_id~,
       base_revision~,
       sequence~,
@@ -44,12 +44,12 @@ fn generative_ui_chunk(
 
 ///|
 fn generative_ui_finalize(
-  generation_id : @cognition.GenerativeUiGenerationId,
-  base_revision : @cognition.GenerativeUiRevision,
+  generation_id : @generative_ui.GenerativeUiGenerationId,
+  base_revision : @generative_ui.GenerativeUiRevision,
   sequence : Int32,
-) -> @cognition.GenerativeUiEvent {
+) -> @generative_ui.GenerativeUiEvent {
   Input(
-    @cognition.GenerativeUiInput::finalize(
+    @generative_ui.GenerativeUiInput::finalize(
       generation_id~,
       base_revision~,
       sequence~,
@@ -59,12 +59,12 @@ fn generative_ui_finalize(
 
 ///|
 fn generative_ui_cancel(
-  generation_id : @cognition.GenerativeUiGenerationId,
-  base_revision : @cognition.GenerativeUiRevision,
+  generation_id : @generative_ui.GenerativeUiGenerationId,
+  base_revision : @generative_ui.GenerativeUiRevision,
   sequence : Int32,
-) -> @cognition.GenerativeUiEvent {
+) -> @generative_ui.GenerativeUiEvent {
   Input(
-    @cognition.GenerativeUiInput::cancel(
+    @generative_ui.GenerativeUiInput::cancel(
       generation_id~,
       base_revision~,
       sequence~,
@@ -148,14 +148,16 @@ test "generative ui final freezes input and rejects later chunks" {
 test "generative ui rejects stale candidates without advancing revision" {
   let (lifecycle, generation_id, revision) = generative_ui_start_for_test(4)
   let _ = lifecycle.dispatch(generative_ui_finalize(generation_id, revision, 0))
-  let stale_revision = @cognition.GenerativeUiRevision::GenerativeUiRevision(5)
+  let stale_revision = @generative_ui.GenerativeUiRevision::GenerativeUiRevision(
+    5,
+  )
   inspect_transition(
     lifecycle.dispatch(
       CandidateValid(generation_id~, current_revision=stale_revision),
     ),
     Rejected(
       reason=BaseRevisionMismatch(
-        expected=@cognition.GenerativeUiRevision::GenerativeUiRevision(4),
+        expected=@generative_ui.GenerativeUiRevision::GenerativeUiRevision(4),
         received=stale_revision,
       ),
     ),
@@ -184,11 +186,11 @@ test "generative ui validates, dry-runs, and commits exactly once" {
     lifecycle.dispatch(
       ApplySucceeded(
         generation_id~,
-        revision=@cognition.GenerativeUiRevision::GenerativeUiRevision(10),
+        revision=@generative_ui.GenerativeUiRevision::GenerativeUiRevision(10),
       ),
     ),
     Committed(
-      revision=@cognition.GenerativeUiRevision::GenerativeUiRevision(10),
+      revision=@generative_ui.GenerativeUiRevision::GenerativeUiRevision(10),
     ),
   )
   inspect(lifecycle.phase() == Committed, content="true")
@@ -200,7 +202,7 @@ test "generative ui validates, dry-runs, and commits exactly once" {
     lifecycle.dispatch(
       ApplySucceeded(
         generation_id~,
-        revision=@cognition.GenerativeUiRevision::GenerativeUiRevision(10),
+        revision=@generative_ui.GenerativeUiRevision::GenerativeUiRevision(10),
       ),
     ),
     Ignored(reason=TerminalState),
@@ -280,10 +282,12 @@ test "generative ui cancellation wins before applying and is too late during app
     applying.dispatch(
       ApplySucceeded(
         generation_id=applying_id,
-        revision=@cognition.GenerativeUiRevision::GenerativeUiRevision(4),
+        revision=@generative_ui.GenerativeUiRevision::GenerativeUiRevision(4),
       ),
     ),
-    Committed(revision=@cognition.GenerativeUiRevision::GenerativeUiRevision(4)),
+    Committed(
+      revision=@generative_ui.GenerativeUiRevision::GenerativeUiRevision(4),
+    ),
   )
 }
 
@@ -345,13 +349,13 @@ test "generative ui cancellation, invalid candidates, dry-run failures, and appl
     mismatch.dispatch(
       ApplySucceeded(
         generation_id=mismatch_id,
-        revision=@cognition.GenerativeUiRevision::GenerativeUiRevision(99),
+        revision=@generative_ui.GenerativeUiRevision::GenerativeUiRevision(99),
       ),
     ),
     Failed(
       reason=ApplyRevisionMismatch(
-        expected=@cognition.GenerativeUiRevision::GenerativeUiRevision(4),
-        received=@cognition.GenerativeUiRevision::GenerativeUiRevision(99),
+        expected=@generative_ui.GenerativeUiRevision::GenerativeUiRevision(4),
+        received=@generative_ui.GenerativeUiRevision::GenerativeUiRevision(99),
       ),
     ),
   )
@@ -393,7 +397,7 @@ test "generative ui ignores stale generations and terminal late events" {
     lifecycle.dispatch(
       ApplySucceeded(
         generation_id~,
-        revision=@cognition.GenerativeUiRevision::GenerativeUiRevision(1),
+        revision=@generative_ui.GenerativeUiRevision::GenerativeUiRevision(1),
       ),
     ),
     Ignored(reason=StaleGeneration),
@@ -401,7 +405,7 @@ test "generative ui ignores stale generations and terminal late events" {
   let _ = lifecycle.dispatch(
     ApplySucceeded(
       generation_id=restarted_id,
-      revision=@cognition.GenerativeUiRevision::GenerativeUiRevision(1),
+      revision=@generative_ui.GenerativeUiRevision::GenerativeUiRevision(1),
     ),
   )
   inspect_transition(
@@ -422,7 +426,7 @@ test "generative ui resumption requires a newly selected committed revision" {
   let _ = first.dispatch(
     ApplySucceeded(
       generation_id=first_id,
-      revision=@cognition.GenerativeUiRevision::GenerativeUiRevision(11),
+      revision=@generative_ui.GenerativeUiRevision::GenerativeUiRevision(11),
     ),
   )
   let committed_revision = first.committed_revision().unwrap()
@@ -444,7 +448,7 @@ test "generative ui rejects an oversized chunk without mutating input state" {
   let (lifecycle, generation_id, revision) = generative_ui_start_for_test(0)
   let oversized = String::repeat(
     "x",
-    @cognition.GENERATIVE_UI_MAX_CHUNK_LENGTH + 1,
+    @generative_ui.GENERATIVE_UI_MAX_CHUNK_LENGTH + 1,
   )
   inspect_transition(
     lifecycle.dispatch(
@@ -472,9 +476,9 @@ test "generative ui rejects an overflow-adjacent sequence without mutation" {
 ///|
 test "generative ui rejects aggregate input growth at the limit" {
   let (lifecycle, generation_id, revision) = generative_ui_start_for_test(0)
-  let chunk = String::repeat("x", @cognition.GENERATIVE_UI_MAX_CHUNK_LENGTH)
-  let chunk_count = @cognition.GENERATIVE_UI_MAX_SOURCE_LENGTH /
-    @cognition.GENERATIVE_UI_MAX_CHUNK_LENGTH
+  let chunk = String::repeat("x", @generative_ui.GENERATIVE_UI_MAX_CHUNK_LENGTH)
+  let chunk_count = @generative_ui.GENERATIVE_UI_MAX_SOURCE_LENGTH /
+    @generative_ui.GENERATIVE_UI_MAX_CHUNK_LENGTH
   for sequence in 0..<chunk_count {
     inspect_transition(
       lifecycle.dispatch(
@@ -492,14 +496,14 @@ test "generative ui rejects aggregate input growth at the limit" {
   inspect(lifecycle.next_sequence(), content=chunk_count.to_string())
   inspect(
     lifecycle.candidate_source().length(),
-    content=@cognition.GENERATIVE_UI_MAX_SOURCE_LENGTH.to_string(),
+    content=@generative_ui.GENERATIVE_UI_MAX_SOURCE_LENGTH.to_string(),
   )
 }
 
 ///|
 test "generative ui rejects chunk count overflow without mutating state" {
   let (lifecycle, generation_id, revision) = generative_ui_start_for_test(0)
-  for sequence in 0..<@cognition.GENERATIVE_UI_MAX_CHUNKS {
+  for sequence in 0..<@generative_ui.GENERATIVE_UI_MAX_CHUNKS {
     inspect_transition(
       lifecycle.dispatch(
         generative_ui_chunk(generation_id, revision, sequence, "x"),
@@ -512,7 +516,7 @@ test "generative ui rejects chunk count overflow without mutating state" {
       generative_ui_chunk(
         generation_id,
         revision,
-        @cognition.GENERATIVE_UI_MAX_CHUNKS,
+        @generative_ui.GENERATIVE_UI_MAX_CHUNKS,
         "x",
       ),
     ),
@@ -520,20 +524,20 @@ test "generative ui rejects chunk count overflow without mutating state" {
   )
   inspect(
     lifecycle.next_sequence(),
-    content=@cognition.GENERATIVE_UI_MAX_CHUNKS.to_string(),
+    content=@generative_ui.GENERATIVE_UI_MAX_CHUNKS.to_string(),
   )
   inspect(
     lifecycle.candidate_source().length(),
-    content=@cognition.GENERATIVE_UI_MAX_CHUNKS.to_string(),
+    content=@generative_ui.GENERATIVE_UI_MAX_CHUNKS.to_string(),
   )
 }
 
 ///|
 test "generative ui preserves duplicate and stale precedence over input limits" {
   let (lifecycle, generation_id, revision) = generative_ui_start_for_test(0)
-  let chunk = String::repeat("x", @cognition.GENERATIVE_UI_MAX_CHUNK_LENGTH)
-  let chunk_count = @cognition.GENERATIVE_UI_MAX_SOURCE_LENGTH /
-    @cognition.GENERATIVE_UI_MAX_CHUNK_LENGTH
+  let chunk = String::repeat("x", @generative_ui.GENERATIVE_UI_MAX_CHUNK_LENGTH)
+  let chunk_count = @generative_ui.GENERATIVE_UI_MAX_SOURCE_LENGTH /
+    @generative_ui.GENERATIVE_UI_MAX_CHUNK_LENGTH
   for sequence in 0..<chunk_count {
     let _ = lifecycle.dispatch(
       generative_ui_chunk(generation_id, revision, sequence, chunk),
@@ -556,11 +560,14 @@ test "generative ui preserves duplicate and stale precedence over input limits" 
     generative_ui_cancel(stale_generation, stale_revision, 0),
   )
   let _ = stale_lifecycle.restart(stale_revision)
-  let stale = @cognition.GenerativeUiInput::chunk(
+  let stale = @generative_ui.GenerativeUiInput::chunk(
     generation_id=stale_generation,
     base_revision=stale_revision,
     sequence=0x7FFFFFFF,
-    payload=String::repeat("x", @cognition.GENERATIVE_UI_MAX_CHUNK_LENGTH + 1),
+    payload=String::repeat(
+      "x",
+      @generative_ui.GENERATIVE_UI_MAX_CHUNK_LENGTH + 1,
+    ),
   )
   inspect_transition(
     stale_lifecycle.dispatch(Input(stale)),

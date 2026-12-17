@@ -135,7 +135,7 @@ pub fn jsx_session_replay_candidate_json(
   chunks_input : String,
   capabilities_json : String,
 ) -> String {
-  let revision = @cognition.GenerativeUiRevision::GenerativeUiRevision(
+  let revision = @genui.GenerativeUiRevision::GenerativeUiRevision(
     base_revision,
   )
   let session = match session_registry.get(handle) {
@@ -163,12 +163,10 @@ pub fn jsx_session_replay_candidate_json(
       ),
     )
   }
-  let lifecycle = @cognition.GenerativeUiLifecycle::GenerativeUiLifecycle()
+  let lifecycle = @genui.GenerativeUiLifecycle::GenerativeUiLifecycle()
   let generation_id = match
-    lifecycle.dispatch(
-      @cognition.GenerativeUiEvent::Start(base_revision=revision),
-    ) {
-    @cognition.GenerativeUiTransition::Started(generation_id~) => generation_id
+    lifecycle.dispatch(@genui.GenerativeUiEvent::Start(base_revision=revision)) {
+    @genui.GenerativeUiTransition::Started(generation_id~) => generation_id
     _ =>
       return render_result_json(
         false,
@@ -179,8 +177,7 @@ pub fn jsx_session_replay_candidate_json(
       )
   }
   guard chunks_input.length() <=
-    @cognition.GENERATIVE_UI_MAX_SOURCE_LENGTH +
-    @cognition.GENERATIVE_UI_MAX_CHUNKS else {
+    @genui.GENERATIVE_UI_MAX_SOURCE_LENGTH + @genui.GENERATIVE_UI_MAX_CHUNKS else {
     return render_result_json(
       false,
       base_revision,
@@ -196,7 +193,7 @@ pub fn jsx_session_replay_candidate_json(
       count
     }
   })
-  guard chunk_count <= @cognition.GENERATIVE_UI_MAX_CHUNKS else {
+  guard chunk_count <= @genui.GENERATIVE_UI_MAX_CHUNKS else {
     return render_result_json(
       false,
       base_revision,
@@ -208,9 +205,9 @@ pub fn jsx_session_replay_candidate_json(
   let chunks : Array[String] = [
     for part in chunks_input.split("\u0000") => part.to_owned()
   ]
-  let events : Array[@cognition.GenerativeUiInput] = [
+  let events : Array[@genui.GenerativeUiInput] = [
     for sequence, payload in chunks => {
-      @cognition.GenerativeUiInput::chunk(
+      @genui.GenerativeUiInput::chunk(
         generation_id~,
         base_revision=revision,
         sequence~,
@@ -219,21 +216,21 @@ pub fn jsx_session_replay_candidate_json(
     }
   ]
   events.push(
-    @cognition.GenerativeUiInput::finalize(
+    @genui.GenerativeUiInput::finalize(
       generation_id~,
       base_revision=revision,
       sequence=chunks.length(),
     ),
   )
-  let source = @cognition.GenerativeUiReplaySource::GenerativeUiReplaySource(
+  let source = @genui.GenerativeUiReplaySource::GenerativeUiReplaySource(
     events~,
   )
   let mut saw_final = false
   while source.next() is Some(input) {
-    match lifecycle.dispatch(@cognition.GenerativeUiEvent::Input(input)) {
-      @cognition.GenerativeUiTransition::ChunkAccepted(_) => ()
-      @cognition.GenerativeUiTransition::DuplicateChunk(_) => ()
-      @cognition.GenerativeUiTransition::Finalized => saw_final = true
+    match lifecycle.dispatch(@genui.GenerativeUiEvent::Input(input)) {
+      @genui.GenerativeUiTransition::ChunkAccepted(_) => ()
+      @genui.GenerativeUiTransition::DuplicateChunk(_) => ()
+      @genui.GenerativeUiTransition::Finalized => saw_final = true
       transition =>
         return render_result_json(
           false,
@@ -264,7 +261,7 @@ pub fn jsx_session_replay_candidate_json(
 fn decode_validated_candidate(
   candidate_source : String,
   capabilities_json : String,
-) -> Result[@cognition.GenerativeUiCandidate, (String, String, Array[String])] {
+) -> Result[@genui.GenerativeUiCandidate, (String, String, Array[String])] {
   let raw = match decode_candidate_json(candidate_source) {
     Ok(value) => value
     Err(message) => return Err(("CandidateDecodeError", message, []))
@@ -273,7 +270,7 @@ fn decode_validated_candidate(
     Ok(value) => value
     Err(message) => return Err(("CapabilityDecodeError", message, []))
   }
-  match @cognition.GenerativeUiCandidate::validate(raw~, capabilities~) {
+  match @genui.GenerativeUiCandidate::validate(raw~, capabilities~) {
     Ok(candidate) => Ok(candidate)
     Err(diagnostics) => {
       let messages = diagnostics.map(diagnostic => {
@@ -291,9 +288,9 @@ fn decode_validated_candidate(
 fn commit_candidate_with_lifecycle(
   session : JsxSession,
   handle : Int32,
-  revision : @cognition.GenerativeUiRevision,
-  lifecycle : @cognition.GenerativeUiLifecycle,
-  generation_id : @cognition.GenerativeUiGenerationId,
+  revision : @genui.GenerativeUiRevision,
+  lifecycle : @genui.GenerativeUiLifecycle,
+  generation_id : @genui.GenerativeUiGenerationId,
   capabilities_json : String,
 ) -> String {
   match
@@ -309,7 +306,7 @@ fn commit_candidate_with_lifecycle(
         diagnostics.join("; ")
       }
       let _ = lifecycle.dispatch(
-        @cognition.GenerativeUiEvent::CandidateInvalid(
+        @genui.GenerativeUiEvent::CandidateInvalid(
           generation_id~,
           message=invalid_message,
         ),
@@ -329,25 +326,25 @@ fn commit_candidate_with_lifecycle(
 fn commit_validated_candidate_transaction(
   session : JsxSession,
   handle : Int32,
-  revision : @cognition.GenerativeUiRevision,
-  lifecycle : @cognition.GenerativeUiLifecycle,
-  generation_id : @cognition.GenerativeUiGenerationId,
-  candidate : @cognition.GenerativeUiCandidate,
+  revision : @genui.GenerativeUiRevision,
+  lifecycle : @genui.GenerativeUiLifecycle,
+  generation_id : @genui.GenerativeUiGenerationId,
+  candidate : @genui.GenerativeUiCandidate,
 ) -> String {
   let current_revision = session.baseline.revision
-  let current_revision_value = @cognition.GenerativeUiRevision::GenerativeUiRevision(
+  let current_revision_value = @genui.GenerativeUiRevision::GenerativeUiRevision(
     current_revision,
   )
   match
     lifecycle.dispatch(
-      @cognition.GenerativeUiEvent::CandidateValid(
+      @genui.GenerativeUiEvent::CandidateValid(
         generation_id~,
         current_revision=current_revision_value,
       ),
     ) {
-    @cognition.GenerativeUiTransition::DryRunStarted => ()
-    @cognition.GenerativeUiTransition::Rejected(
-      reason=@cognition.GenerativeUiRejection::BaseRevisionMismatch(..),
+    @genui.GenerativeUiTransition::DryRunStarted => ()
+    @genui.GenerativeUiTransition::Rejected(
+      reason=@genui.GenerativeUiRejection::BaseRevisionMismatch(..),
     ) =>
       return render_result_json(
         false,
@@ -391,12 +388,12 @@ fn commit_validated_candidate_transaction(
   let _ = session_result.diagnostics
   if session_result.success {
     let _ = lifecycle.dispatch(
-      @cognition.GenerativeUiEvent::DryRunSucceeded(generation_id~),
+      @genui.GenerativeUiEvent::DryRunSucceeded(generation_id~),
     )
     let _ = lifecycle.dispatch(
-      @cognition.GenerativeUiEvent::ApplySucceeded(
+      @genui.GenerativeUiEvent::ApplySucceeded(
         generation_id~,
-        revision=@cognition.GenerativeUiRevision::GenerativeUiRevision(
+        revision=@genui.GenerativeUiRevision::GenerativeUiRevision(
           session_result.revision,
         ),
       ),
@@ -409,7 +406,7 @@ fn commit_validated_candidate_transaction(
     match error_code {
       "DryRunError" => {
         let _ = lifecycle.dispatch(
-          @cognition.GenerativeUiEvent::DryRunFailed(
+          @genui.GenerativeUiEvent::DryRunFailed(
             generation_id~,
             message=error_message,
           ),
@@ -417,10 +414,10 @@ fn commit_validated_candidate_transaction(
       }
       "DomApplyError" => {
         let _ = lifecycle.dispatch(
-          @cognition.GenerativeUiEvent::DryRunSucceeded(generation_id~),
+          @genui.GenerativeUiEvent::DryRunSucceeded(generation_id~),
         )
         let _ = lifecycle.dispatch(
-          @cognition.GenerativeUiEvent::ApplyFailed(
+          @genui.GenerativeUiEvent::ApplyFailed(
             generation_id~,
             message=error_message,
           ),
@@ -438,22 +435,22 @@ fn commit_validated_candidate_transaction(
 
 ///|
 fn replay_transition_message(
-  transition : @cognition.GenerativeUiTransition,
+  transition : @genui.GenerativeUiTransition,
 ) -> String {
   match transition {
-    @cognition.GenerativeUiTransition::Rejected(
-      reason=@cognition.GenerativeUiRejection::InputLimitExceeded(limit~),
+    @genui.GenerativeUiTransition::Rejected(
+      reason=@genui.GenerativeUiRejection::InputLimitExceeded(limit~),
     ) =>
       match limit {
-        @cognition.GenerativeUiInputLimit::ChunkLength =>
+        @genui.GenerativeUiInputLimit::ChunkLength =>
           "chunk length exceeds the generation limit"
-        @cognition.GenerativeUiInputLimit::ChunkCount =>
+        @genui.GenerativeUiInputLimit::ChunkCount =>
           "chunk count exceeds the generation limit"
-        @cognition.GenerativeUiInputLimit::SourceLength =>
+        @genui.GenerativeUiInputLimit::SourceLength =>
           "candidate source exceeds the generation limit"
       }
-    @cognition.GenerativeUiTransition::Ignored(
-      reason=@cognition.GenerativeUiIgnoreReason::StaleGeneration,
+    @genui.GenerativeUiTransition::Ignored(
+      reason=@genui.GenerativeUiIgnoreReason::StaleGeneration,
     ) => "stale generation input"
     _ => "generation input was not accepted"
   }
@@ -462,7 +459,7 @@ fn replay_transition_message(
 ///|
 fn decode_candidate_json(
   source : String,
-) -> Result[@cognition.GenerativeUiRawNode, String] {
+) -> Result[@genui.GenerativeUiRawNode, String] {
   let json = @json.parse(source) catch {
     _ => return Err("candidate JSON is invalid")
   }
@@ -482,10 +479,10 @@ fn validate_raw_node_limits(
   depth : Int32,
   nodes : Int32,
 ) -> Result[Int32, String] {
-  guard depth <= @cognition.GENERATIVE_UI_MAX_DEPTH else {
+  guard depth <= @genui.GENERATIVE_UI_MAX_DEPTH else {
     return Err("candidate nesting exceeds the validation limit")
   }
-  guard nodes < @cognition.GENERATIVE_UI_MAX_NODES else {
+  guard nodes < @genui.GENERATIVE_UI_MAX_NODES else {
     return Err("candidate node count exceeds the validation limit")
   }
   let next_nodes = nodes + 1
@@ -521,7 +518,7 @@ fn validate_raw_node_limits(
         Some(Json::Array(values)) => values
         _ => return Err("component attributes are missing or invalid")
       }
-      guard attributes.length() <= @cognition.GENERATIVE_UI_MAX_ATTRIBUTES else {
+      guard attributes.length() <= @genui.GENERATIVE_UI_MAX_ATTRIBUTES else {
         return Err("component attribute count exceeds the validation limit")
       }
       let children = match fields.get("children") {
@@ -544,33 +541,33 @@ fn validate_raw_node_limits(
 ///|
 fn lower_raw_node(
   payload : RawNodeJson,
-) -> Result[@cognition.GenerativeUiRawNode, String] {
+) -> Result[@genui.GenerativeUiRawNode, String] {
   match payload.node_type {
     "text" =>
       match payload.value {
-        Some(value) => Ok(@cognition.GenerativeUiRawNode::Text(value~))
+        Some(value) => Ok(@genui.GenerativeUiRawNode::Text(value~))
         None => Err("text node value is missing or invalid")
       }
     "raw_html" =>
       match payload.value {
-        Some(value) => Ok(@cognition.GenerativeUiRawNode::RawHtml(value~))
+        Some(value) => Ok(@genui.GenerativeUiRawNode::RawHtml(value~))
         None => Err("raw_html node value is missing or invalid")
       }
     "expression" =>
       match payload.value {
-        Some(value) => Ok(@cognition.GenerativeUiRawNode::Expression(value~))
+        Some(value) => Ok(@genui.GenerativeUiRawNode::Expression(value~))
         None => Err("expression node value is missing or invalid")
       }
     "component" =>
       match (payload.name, payload.attributes, payload.children) {
         (Some(name), Some(attributes), Some(children)) => {
           let lowered_attributes = attributes.map(attr => {
-            @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+            @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
               name=attr.name,
               value=attr.value,
             )
           })
-          let lowered_children : Array[@cognition.GenerativeUiRawNode] = []
+          let lowered_children : Array[@genui.GenerativeUiRawNode] = []
           for child in children {
             match lower_raw_node(child) {
               Ok(value) => lowered_children.push(value)
@@ -578,7 +575,7 @@ fn lower_raw_node(
             }
           }
           Ok(
-            @cognition.GenerativeUiRawNode::Component(
+            @genui.GenerativeUiRawNode::Component(
               name~,
               attributes=lowered_attributes,
               children=lowered_children,
@@ -604,7 +601,7 @@ fn validate_capability_string_array(
     guard value is Json::String(text) else {
       return Err(label + " must contain strings")
     }
-    guard text.length() <= @cognition.GENERATIVE_UI_MAX_STRING_LENGTH else {
+    guard text.length() <= @genui.GENERATIVE_UI_MAX_STRING_LENGTH else {
       return Err(label + " contains an oversized string")
     }
   }
@@ -620,7 +617,7 @@ fn validate_capability_binding(json : Json) -> Result[Unit, String] {
     Some(Json::String(value)) => value
     _ => return Err("capability binding name is missing or invalid")
   }
-  guard name.length() <= @cognition.GENERATIVE_UI_MAX_STRING_LENGTH else {
+  guard name.length() <= @genui.GENERATIVE_UI_MAX_STRING_LENGTH else {
     return Err("capability binding name is oversized")
   }
   let binding_fields = match fields.get("fields") {
@@ -702,7 +699,7 @@ fn validate_capability_limits(json : Json) -> Result[Unit, String] {
 ///|
 fn decode_capabilities_json(
   source : String,
-) -> Result[@cognition.GenerativeUiHostCapabilities, String] {
+) -> Result[@genui.GenerativeUiHostCapabilities, String] {
   guard source.length() <= GENUI_MAX_CAPABILITIES_LENGTH else {
     return Err("capabilities JSON exceeds the generation limit")
   }
@@ -717,7 +714,7 @@ fn decode_capabilities_json(
     _ => return Err("capabilities JSON has an invalid shape")
   }
   let bindings = payload.bindings.map(binding => {
-    @cognition.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
+    @genui.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
       name=binding.name,
       fields=binding.fields,
       selection_keys=binding.selection_keys,
@@ -728,7 +725,7 @@ fn decode_capabilities_json(
   match (filter_operators, aggregations) {
     (Ok(filter_operators), Ok(aggregations)) =>
       Ok(
-        @cognition.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
+        @genui.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
           bindings~,
           filter_operators~,
           aggregations~,
@@ -742,15 +739,15 @@ fn decode_capabilities_json(
 ///|
 fn decode_filter_operators(
   values : Array[String],
-) -> Result[Array[@cognition.GenerativeUiFilterOperator], String] {
-  let result : Array[@cognition.GenerativeUiFilterOperator] = []
+) -> Result[Array[@genui.GenerativeUiFilterOperator], String] {
+  let result : Array[@genui.GenerativeUiFilterOperator] = []
   for value in values {
     match value {
-      "eq" => result.push(@cognition.GenerativeUiFilterOperator::Equal)
-      "neq" => result.push(@cognition.GenerativeUiFilterOperator::NotEqual)
-      "contains" => result.push(@cognition.GenerativeUiFilterOperator::Contains)
-      "gt" => result.push(@cognition.GenerativeUiFilterOperator::GreaterThan)
-      "lt" => result.push(@cognition.GenerativeUiFilterOperator::LessThan)
+      "eq" => result.push(@genui.GenerativeUiFilterOperator::Equal)
+      "neq" => result.push(@genui.GenerativeUiFilterOperator::NotEqual)
+      "contains" => result.push(@genui.GenerativeUiFilterOperator::Contains)
+      "gt" => result.push(@genui.GenerativeUiFilterOperator::GreaterThan)
+      "lt" => result.push(@genui.GenerativeUiFilterOperator::LessThan)
       _ => return Err("unknown filter operator: " + value)
     }
   }
@@ -760,15 +757,15 @@ fn decode_filter_operators(
 ///|
 fn decode_aggregations(
   values : Array[String],
-) -> Result[Array[@cognition.GenerativeUiAggregation], String] {
-  let result : Array[@cognition.GenerativeUiAggregation] = []
+) -> Result[Array[@genui.GenerativeUiAggregation], String] {
+  let result : Array[@genui.GenerativeUiAggregation] = []
   for value in values {
     match value {
-      "count" => result.push(@cognition.GenerativeUiAggregation::Count)
-      "sum" => result.push(@cognition.GenerativeUiAggregation::Sum)
-      "average" => result.push(@cognition.GenerativeUiAggregation::Average)
-      "min" => result.push(@cognition.GenerativeUiAggregation::Minimum)
-      "max" => result.push(@cognition.GenerativeUiAggregation::Maximum)
+      "count" => result.push(@genui.GenerativeUiAggregation::Count)
+      "sum" => result.push(@genui.GenerativeUiAggregation::Sum)
+      "average" => result.push(@genui.GenerativeUiAggregation::Average)
+      "min" => result.push(@genui.GenerativeUiAggregation::Minimum)
+      "max" => result.push(@genui.GenerativeUiAggregation::Maximum)
       _ => return Err("unknown aggregation: " + value)
     }
   }

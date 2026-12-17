@@ -342,92 +342,88 @@ test "DOM failure keeps the committed revision and next success repairs dirty st
 }
 
 ///|
-fn session_test_candidate() -> @cognition.GenerativeUiCandidate {
-  let capabilities = @cognition.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
+fn session_test_candidate() -> @genui.GenerativeUiCandidate {
+  let capabilities = @genui.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
     bindings=[
-      @cognition.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
+      @genui.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
         name="orders",
         fields=["name", "amount"],
         selection_keys=["id"],
       ),
     ],
-    filter_operators=[@cognition.GenerativeUiFilterOperator::Contains],
-    aggregations=[@cognition.GenerativeUiAggregation::Count],
+    filter_operators=[@genui.GenerativeUiFilterOperator::Contains],
+    aggregations=[@genui.GenerativeUiAggregation::Count],
   )
-  let raw = @cognition.GenerativeUiRawNode::Component(
-    name="stack",
-    attributes=[],
-    children=[
-      @cognition.GenerativeUiRawNode::Component(
-        name="text",
-        attributes=[
-          @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
-            name="value",
-            value="Orders",
-          ),
-        ],
-        children=[],
-      ),
-      @cognition.GenerativeUiRawNode::Component(
-        name="table",
-        attributes=[
-          @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
-            name="data",
-            value="orders",
-          ),
-          @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
-            name="selection",
-            value="id",
-          ),
-        ],
-        children=[
-          @cognition.GenerativeUiRawNode::Component(
-            name="column",
-            attributes=[
-              @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
-                name="field",
-                value="name",
-              ),
-              @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
-                name="label",
-                value="Name",
-              ),
-            ],
-            children=[],
-          ),
-          @cognition.GenerativeUiRawNode::Component(
-            name="filter",
-            attributes=[
-              @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
-                name="field",
-                value="name",
-              ),
-              @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
-                name="operator",
-                value="contains",
-              ),
-            ],
-            children=[],
-          ),
-          @cognition.GenerativeUiRawNode::Component(
-            name="summary",
-            attributes=[
-              @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
-                name="field",
-                value="amount",
-              ),
-              @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
-                name="aggregation",
-                value="count",
-              ),
-            ],
-            children=[],
-          ),
-        ],
-      ),
-    ],
-  )
-  match @cognition.GenerativeUiCandidate::validate(raw~, capabilities~) {
+  let raw = @genui.GenerativeUiRawNode::Component(name="stack", attributes=[], children=[
+    @genui.GenerativeUiRawNode::Component(
+      name="text",
+      attributes=[
+        @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+          name="value",
+          value="Orders",
+        ),
+      ],
+      children=[],
+    ),
+    @genui.GenerativeUiRawNode::Component(
+      name="table",
+      attributes=[
+        @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+          name="data",
+          value="orders",
+        ),
+        @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+          name="selection",
+          value="id",
+        ),
+      ],
+      children=[
+        @genui.GenerativeUiRawNode::Component(
+          name="column",
+          attributes=[
+            @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+              name="field",
+              value="name",
+            ),
+            @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+              name="label",
+              value="Name",
+            ),
+          ],
+          children=[],
+        ),
+        @genui.GenerativeUiRawNode::Component(
+          name="filter",
+          attributes=[
+            @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+              name="field",
+              value="name",
+            ),
+            @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+              name="operator",
+              value="contains",
+            ),
+          ],
+          children=[],
+        ),
+        @genui.GenerativeUiRawNode::Component(
+          name="summary",
+          attributes=[
+            @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+              name="field",
+              value="amount",
+            ),
+            @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+              name="aggregation",
+              value="count",
+            ),
+          ],
+          children=[],
+        ),
+      ],
+    ),
+  ])
+  match @genui.GenerativeUiCandidate::validate(raw~, capabilities~) {
     Ok(candidate) => candidate
     Err(_) => abort("candidate fixture must validate")
   }
@@ -436,20 +432,20 @@ fn session_test_candidate() -> @cognition.GenerativeUiCandidate {
 ///|
 fn session_test_text_candidate(
   values : Array[String],
-) -> @cognition.GenerativeUiCandidate {
-  let capabilities = @cognition.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
+) -> @genui.GenerativeUiCandidate {
+  let capabilities = @genui.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
     bindings=[],
     filter_operators=[],
     aggregations=[],
   )
-  let raw = @cognition.GenerativeUiRawNode::Component(
+  let raw = @genui.GenerativeUiRawNode::Component(
     name="stack",
     attributes=[],
     children=values.map(value => {
-      @cognition.GenerativeUiRawNode::Component(
+      @genui.GenerativeUiRawNode::Component(
         name="text",
         attributes=[
-          @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+          @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
             name="value",
             value~,
           ),
@@ -458,7 +454,7 @@ fn session_test_text_candidate(
       )
     }),
   )
-  match @cognition.GenerativeUiCandidate::validate(raw~, capabilities~) {
+  match @genui.GenerativeUiCandidate::validate(raw~, capabilities~) {
     Ok(candidate) => candidate
     Err(_) => abort("text candidate fixture must validate")
   }
@@ -466,24 +462,24 @@ fn session_test_text_candidate(
 
 ///|
 fn session_test_validating_lifecycle(
-  base_revision : @cognition.GenerativeUiRevision,
-) -> (@cognition.GenerativeUiLifecycle, @cognition.GenerativeUiGenerationId) {
-  let lifecycle = @cognition.GenerativeUiLifecycle::GenerativeUiLifecycle()
+  base_revision : @genui.GenerativeUiRevision,
+) -> (@genui.GenerativeUiLifecycle, @genui.GenerativeUiGenerationId) {
+  let lifecycle = @genui.GenerativeUiLifecycle::GenerativeUiLifecycle()
   let generation_id = match
-    lifecycle.dispatch(@cognition.GenerativeUiEvent::Start(base_revision~)) {
-    @cognition.GenerativeUiTransition::Started(generation_id~) => generation_id
+    lifecycle.dispatch(@genui.GenerativeUiEvent::Start(base_revision~)) {
+    @genui.GenerativeUiTransition::Started(generation_id~) => generation_id
     _ => abort("lifecycle fixture must start")
   }
   let finalized = lifecycle.dispatch(
-    @cognition.GenerativeUiEvent::Input(
-      @cognition.GenerativeUiInput::finalize(
+    @genui.GenerativeUiEvent::Input(
+      @genui.GenerativeUiInput::finalize(
         generation_id~,
         base_revision~,
         sequence=0,
       ),
     ),
   )
-  guard finalized is @cognition.GenerativeUiTransition::Finalized else {
+  guard finalized is @genui.GenerativeUiTransition::Finalized else {
     abort("lifecycle fixture must finalize")
   }
   (lifecycle, generation_id)
@@ -637,7 +633,7 @@ test "validated candidate commits only after the session dry run" {
   let result = @js.parse(
     jsx_session_commit_candidate(
       handle,
-      @cognition.GenerativeUiRevision::GenerativeUiRevision(1),
+      @genui.GenerativeUiRevision::GenerativeUiRevision(1),
       session_test_candidate(),
     ),
   )
@@ -675,7 +671,7 @@ test "candidate replacement preserves shifted sibling order" {
   let first = @js.parse(
     jsx_session_commit_candidate(
       handle,
-      @cognition.GenerativeUiRevision::GenerativeUiRevision(1),
+      @genui.GenerativeUiRevision::GenerativeUiRevision(1),
       session_test_text_candidate(["a", "b"]),
     ),
   )
@@ -687,7 +683,7 @@ test "candidate replacement preserves shifted sibling order" {
   let shifted = @js.parse(
     jsx_session_commit_candidate(
       handle,
-      @cognition.GenerativeUiRevision::GenerativeUiRevision(2),
+      @genui.GenerativeUiRevision::GenerativeUiRevision(2),
       session_test_text_candidate(["x", "a", "b"]),
     ),
   )
@@ -710,9 +706,9 @@ test "candidate metadata reaches DOM with exact entity-like values" {
   )
   let handle = session_test_handle(created)
   let metadata = "&amp;lt; &amp;amp; \"quoted\" 雪"
-  let capabilities = @cognition.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
+  let capabilities = @genui.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
     bindings=[
-      @cognition.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
+      @genui.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
         name="orders",
         fields=["name"],
         selection_keys=[],
@@ -721,23 +717,23 @@ test "candidate metadata reaches DOM with exact entity-like values" {
     filter_operators=[],
     aggregations=[],
   )
-  let raw = @cognition.GenerativeUiRawNode::Component(
+  let raw = @genui.GenerativeUiRawNode::Component(
     name="table",
     attributes=[
-      @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+      @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
         name="data",
         value="orders",
       ),
     ],
     children=[
-      @cognition.GenerativeUiRawNode::Component(
+      @genui.GenerativeUiRawNode::Component(
         name="column",
         attributes=[
-          @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+          @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
             name="field",
             value="name",
           ),
-          @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+          @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
             name="label",
             value=metadata,
           ),
@@ -747,14 +743,14 @@ test "candidate metadata reaches DOM with exact entity-like values" {
     ],
   )
   let candidate = match
-    @cognition.GenerativeUiCandidate::validate(raw~, capabilities~) {
+    @genui.GenerativeUiCandidate::validate(raw~, capabilities~) {
     Ok(value) => value
     Err(_) => abort("metadata candidate fixture must validate")
   }
   let committed = @js.parse(
     jsx_session_commit_candidate(
       handle,
-      @cognition.GenerativeUiRevision::GenerativeUiRevision(1),
+      @genui.GenerativeUiRevision::GenerativeUiRevision(1),
       candidate,
     ),
   )
@@ -803,7 +799,7 @@ test "source projection failure after candidate restores and recovers" {
   let candidate = @js.parse(
     jsx_session_commit_candidate(
       handle,
-      @cognition.GenerativeUiRevision::GenerativeUiRevision(1),
+      @genui.GenerativeUiRevision::GenerativeUiRevision(1),
       session_test_text_candidate(["candidate"]),
     ),
   )
@@ -864,7 +860,7 @@ test "candidate base revision is checked before parser or DOM work" {
   let stale = @js.parse(
     jsx_session_commit_candidate(
       handle,
-      @cognition.GenerativeUiRevision::GenerativeUiRevision(0),
+      @genui.GenerativeUiRevision::GenerativeUiRevision(0),
       session_test_candidate(),
     ),
   )
@@ -877,15 +873,15 @@ test "candidate base revision is checked before parser or DOM work" {
 
 ///|
 test "candidate projection preserves JSX syntax in text" {
-  let capabilities = @cognition.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
+  let capabilities = @genui.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
     bindings=[],
     filter_operators=[],
     aggregations=[],
   )
-  let raw = @cognition.GenerativeUiRawNode::Component(
+  let raw = @genui.GenerativeUiRawNode::Component(
     name="text",
     attributes=[
-      @cognition.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
+      @genui.GenerativeUiRawAttribute::GenerativeUiRawAttribute(
         name="value",
         value="unsafe <tag>",
       ),
@@ -893,7 +889,7 @@ test "candidate projection preserves JSX syntax in text" {
     children=[],
   )
   let candidate = match
-    @cognition.GenerativeUiCandidate::validate(raw~, capabilities~) {
+    @genui.GenerativeUiCandidate::validate(raw~, capabilities~) {
     Ok(value) => value
     Err(_) => fail("candidate fixture must validate")
   }
@@ -1163,7 +1159,7 @@ test "validated replay transaction accepts an opaque candidate without JSON deco
   )
   let handle = session_test_handle(created)
   let session = session_registry.get(handle).unwrap()
-  let revision = @cognition.GenerativeUiRevision::GenerativeUiRevision(1)
+  let revision = @genui.GenerativeUiRevision::GenerativeUiRevision(1)
   let (lifecycle, generation_id) = session_test_validating_lifecycle(revision)
   let result = @js.parse(
     commit_validated_candidate_transaction(
@@ -1178,10 +1174,10 @@ test "validated replay transaction accepts an opaque candidate without JSON deco
   assert_true(result.get("success").cast())
   assert_eq(result.get("revision").cast(), 2)
   assert_eq(session_test_nested_texts("session-root-a"), "safe")
-  assert_true(lifecycle.phase() == @cognition.GenerativeUiPhase::Committed)
+  assert_true(lifecycle.phase() == @genui.GenerativeUiPhase::Committed)
   assert_true(
     lifecycle.committed_revision() ==
-    Some(@cognition.GenerativeUiRevision::GenerativeUiRevision(2)),
+    Some(@genui.GenerativeUiRevision::GenerativeUiRevision(2)),
   )
   jsx_session_dispose(handle)
 }
@@ -1195,7 +1191,7 @@ test "validated replay transaction ignores corrupted prior dry-run state" {
   let handle = session_test_handle(created)
   let session = session_registry.get(handle).unwrap()
   session.dry_run_model = @jsx_proj.DryRunModel::empty()
-  let revision = @cognition.GenerativeUiRevision::GenerativeUiRevision(1)
+  let revision = @genui.GenerativeUiRevision::GenerativeUiRevision(1)
   let (lifecycle, generation_id) = session_test_validating_lifecycle(revision)
   let result = @js.parse(
     commit_validated_candidate_transaction(
@@ -1214,7 +1210,7 @@ test "validated replay transaction ignores corrupted prior dry-run state" {
     result.get("mounted_ids").get("length").cast() ==
     session_registry.get(handle).unwrap().mounted_ids.length(),
   )
-  assert_true(lifecycle.phase() == @cognition.GenerativeUiPhase::Committed)
+  assert_true(lifecycle.phase() == @genui.GenerativeUiPhase::Committed)
   jsx_session_dispose(handle)
 }
 
@@ -1227,7 +1223,7 @@ test "validated replay transaction preserves stale fields" {
   let stale_handle = session_test_handle(stale_created)
   let stale_session = session_registry.get(stale_handle).unwrap()
   let committed_ids = stale_created.get("result").get("mounted_ids")
-  let stale_revision = @cognition.GenerativeUiRevision::GenerativeUiRevision(0)
+  let stale_revision = @genui.GenerativeUiRevision::GenerativeUiRevision(0)
   let (stale_lifecycle, stale_generation_id) = session_test_validating_lifecycle(
     stale_revision,
   )
@@ -1255,7 +1251,7 @@ test "validated replay transaction preserves stale fields" {
     stale_result.get("error").get("message").to_str(),
     "candidate base revision is stale",
   )
-  assert_true(stale_lifecycle.phase() == @cognition.GenerativeUiPhase::Rejected)
+  assert_true(stale_lifecycle.phase() == @genui.GenerativeUiPhase::Rejected)
   assert_eq(session_test_nested_texts("session-root-a"), "initial")
   jsx_session_dispose(stale_handle)
 }
@@ -1308,7 +1304,7 @@ test "replay candidate adapter rejects excessive empty chunks before splitting" 
   let handle = session_test_handle(created)
   let excessive_chunks = String::repeat(
     "\u{0000}",
-    @cognition.GENERATIVE_UI_MAX_CHUNKS,
+    @genui.GENERATIVE_UI_MAX_CHUNKS,
   )
   let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
   let result = @js.parse(
@@ -1351,7 +1347,7 @@ test "replay candidate adapter rejects too-deep JSON before typed recursion" {
     jsx_session_new("<div>initial</div>", "session-root-a"),
   )
   let handle = session_test_handle(created)
-  let depth = @cognition.GENERATIVE_UI_MAX_DEPTH + 1
+  let depth = @genui.GENERATIVE_UI_MAX_DEPTH + 1
   let prefix = String::repeat(
     "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[",
     depth,
@@ -1376,7 +1372,7 @@ test "replay candidate adapter rejects children attached to a leaf" {
     jsx_session_new("<div>initial</div>", "session-root-a"),
   )
   let handle = session_test_handle(created)
-  let depth = @cognition.GENERATIVE_UI_MAX_DEPTH + 1
+  let depth = @genui.GENERATIVE_UI_MAX_DEPTH + 1
   let prefix = String::repeat(
     "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[",
     depth,
@@ -1427,7 +1423,7 @@ test "replay candidate adapter bounds leaf attributes" {
   let attribute = "{\"name\":\"field\",\"value\":\"x\"}"
   let attributes = String::repeat(
       attribute + ",",
-      @cognition.GENERATIVE_UI_MAX_ATTRIBUTES,
+      @genui.GENERATIVE_UI_MAX_ATTRIBUTES,
     ) +
     attribute
   let candidate = "{\"type\":\"text\",\"value\":\"leaf\",\"attributes\":[" +
@@ -1532,7 +1528,7 @@ test "replay candidate adapter bounds capability arrays and strings" {
     "\"sum\""
   let long_name = String::repeat(
     "x",
-    @cognition.GENERATIVE_UI_MAX_STRING_LENGTH + 1,
+    @genui.GENERATIVE_UI_MAX_STRING_LENGTH + 1,
   )
   let binding_with_long_name = "{\"name\":\"" +
     long_name +

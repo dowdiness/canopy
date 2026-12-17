@@ -1,5 +1,5 @@
 import {
-  "dowdiness/cognition",
+  "dowdiness/cognition/generative_ui" @genui,
   "dowdiness/canopy/core" @canopy_core,
   "dowdiness/js_ffi" @js,
   "dowdiness/incr",

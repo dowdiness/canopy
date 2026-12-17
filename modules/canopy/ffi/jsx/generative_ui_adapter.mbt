@@ -12,7 +12,7 @@
 /// Candidate text stays typed as `JsxNode::Text`; it is never reparsed as JSX
 /// source. Synthetic node IDs use the private descending candidate namespace.
 fn candidate_to_projection(
-  candidate : @cognition.GenerativeUiCandidate,
+  candidate : @genui.GenerativeUiCandidate,
 ) -> @canopy_core.ProjNode[@jsx_ast.JsxNode] {
   let counter = Ref(-2)
   let (root_ast, root_projection) = candidate_node_to_projection(
@@ -30,7 +30,7 @@ fn candidate_to_projection(
 
 ///|
 fn candidate_node_to_projection(
-  node : @cognition.GenerativeUiCandidateNode,
+  node : @genui.GenerativeUiCandidateNode,
   counter : Ref[Int32],
 ) -> (@jsx_ast.JsxNode, @canopy_core.ProjNode[@jsx_ast.JsxNode]) {
   match node {
@@ -98,7 +98,7 @@ fn candidate_node_to_projection(
 fn candidate_container_to_projection(
   tag : String,
   attrs : Array[(String, String)],
-  children : Array[@cognition.GenerativeUiCandidateNode],
+  children : Array[@genui.GenerativeUiCandidateNode],
   counter : Ref[Int32],
 ) -> (@jsx_ast.JsxNode, @canopy_core.ProjNode[@jsx_ast.JsxNode]) {
   let node_id = next_candidate_node_id(counter)
@@ -176,9 +176,7 @@ fn escape_attribute(value : String) -> String {
 }
 
 ///|
-fn filter_operator_name(
-  operator : @cognition.GenerativeUiFilterOperator,
-) -> String {
+fn filter_operator_name(operator : @genui.GenerativeUiFilterOperator) -> String {
   match operator {
     Equal => "eq"
     NotEqual => "neq"
@@ -189,7 +187,7 @@ fn filter_operator_name(
 }
 
 ///|
-fn aggregation_name(aggregation : @cognition.GenerativeUiAggregation) -> String {
+fn aggregation_name(aggregation : @genui.GenerativeUiAggregation) -> String {
   match aggregation {
     Count => "count"
     Sum => "sum"

@@ -282,14 +282,14 @@ priv enum FeasibilitySummaryValue {
 ///|
 priv struct FeasibilitySummary {
   field : String
-  aggregation : @cognition.GenerativeUiAggregation
+  aggregation : @genui.GenerativeUiAggregation
   value : FeasibilitySummaryValue
 }
 
 ///|
 fn FeasibilitySummary::FeasibilitySummary(
   field : String,
-  aggregation : @cognition.GenerativeUiAggregation,
+  aggregation : @genui.GenerativeUiAggregation,
   value : FeasibilitySummaryValue,
 ) -> FeasibilitySummary {
   { field, aggregation, value, }
@@ -305,7 +305,7 @@ priv enum FeasibilitySafeNode {
 
 ///|
 priv struct MaterializedFeasibilityCandidate {
-  candidate : @cognition.GenerativeUiCandidate
+  candidate : @genui.GenerativeUiCandidate
   safe_output_json : String
   safe_output_sha256 : String
   matched_stable_keys : Array[String]
@@ -315,7 +315,7 @@ priv struct MaterializedFeasibilityCandidate {
 
 ///|
 fn MaterializedFeasibilityCandidate::MaterializedFeasibilityCandidate(
-  candidate : @cognition.GenerativeUiCandidate,
+  candidate : @genui.GenerativeUiCandidate,
   safe_output_json : String,
   safe_output_sha256 : String,
   matched_stable_keys : Array[String],
@@ -384,7 +384,7 @@ fn feasibility_scalar_equal(
 fn feasibility_filter_matches(
   row : FeasibilityDatasetRow,
   field : String,
-  operator : @cognition.GenerativeUiFilterOperator,
+  operator : @genui.GenerativeUiFilterOperator,
   task_value : FeasibilityScalar,
 ) -> Bool {
   match feasibility_row_value(row, field) {
@@ -417,7 +417,7 @@ fn feasibility_filter_matches(
 fn feasibility_summary_value(
   rows : Array[FeasibilityDatasetRow],
   field : String,
-  aggregation : @cognition.GenerativeUiAggregation,
+  aggregation : @genui.GenerativeUiAggregation,
 ) -> Result[FeasibilitySummaryValue, String] {
   guard aggregation != Count else {
     return Ok(Numeric(rows.length().to_double()))
@@ -452,7 +452,7 @@ fn feasibility_summary_value(
 
 ///|
 fn feasibility_aggregation_name(
-  aggregation : @cognition.GenerativeUiAggregation,
+  aggregation : @genui.GenerativeUiAggregation,
 ) -> String {
   match aggregation {
     Count => "count"
@@ -478,9 +478,9 @@ fn feasibility_summary_text(summary : FeasibilitySummary) -> String {
 
 ///|
 fn feasibility_materialize_table(
-  binding : @cognition.GenerativeUiDataBinding,
-  selection_key : @cognition.GenerativeUiSelectionKey?,
-  children : Array[@cognition.GenerativeUiCandidateNode],
+  binding : @genui.GenerativeUiDataBinding,
+  selection_key : @genui.GenerativeUiSelectionKey?,
+  children : Array[@genui.GenerativeUiCandidateNode],
   dataset : FeasibilityDataset,
 ) -> Result[
   (Array[FeasibilitySafeNode], Array[String], Array[String], FeasibilitySummary),
@@ -504,24 +504,23 @@ fn feasibility_materialize_table(
   let column_fields : Set[String] = Set([])
   for index in 0..<column_count {
     guard children[index]
-      is @cognition.GenerativeUiCandidateNode::Column(field~, ..) else {
+      is @genui.GenerativeUiCandidateNode::Column(field~, ..) else {
       return Err("candidate table columns must precede the filter and summary")
     }
     guard column_fields.insert_and_check(field.to_string()) else {
       return Err("candidate table contains a duplicate column field")
     }
   }
-  guard children[column_count]
-    is @cognition.GenerativeUiCandidateNode::Filter(_) else {
+  guard children[column_count] is @genui.GenerativeUiCandidateNode::Filter(_) else {
     return Err("candidate table filter must follow its columns")
   }
   guard children[column_count + 1]
-    is @cognition.GenerativeUiCandidateNode::Summary(_) else {
+    is @genui.GenerativeUiCandidateNode::Summary(_) else {
     return Err("candidate table summary must follow its filter")
   }
   let columns : Array[(String, String)] = [
     for child in children if child
-    is @cognition.GenerativeUiCandidateNode::Column(field~, label~) => {
+    is @genui.GenerativeUiCandidateNode::Column(field~, label~) => {
       (
         field.to_string(),
         match label {
@@ -531,15 +530,15 @@ fn feasibility_materialize_table(
       )
     }
   ]
-  let filters : Array[(String, @cognition.GenerativeUiFilterOperator)] = [
+  let filters : Array[(String, @genui.GenerativeUiFilterOperator)] = [
     for child in children if child
-    is @cognition.GenerativeUiCandidateNode::Filter(field~, operator~) => {
+    is @genui.GenerativeUiCandidateNode::Filter(field~, operator~) => {
       (field.to_string(), operator)
     }
   ]
-  let summaries : Array[(String, @cognition.GenerativeUiAggregation)] = [
+  let summaries : Array[(String, @genui.GenerativeUiAggregation)] = [
     for child in children if child
-    is @cognition.GenerativeUiCandidateNode::Summary(field~, aggregation~) => {
+    is @genui.GenerativeUiCandidateNode::Summary(field~, aggregation~) => {
       (field.to_string(), aggregation)
     }
   ]
@@ -590,7 +589,7 @@ fn feasibility_materialize_table(
 
 ///|
 fn feasibility_materialize_node(
-  node : @cognition.GenerativeUiCandidateNode,
+  node : @genui.GenerativeUiCandidateNode,
   dataset : FeasibilityDataset,
 ) -> Result[
   (
@@ -647,24 +646,24 @@ fn feasibility_materialize_node(
 ///|
 fn feasibility_safe_node_to_raw(
   node : FeasibilitySafeNode,
-) -> @cognition.GenerativeUiRawNode {
+) -> @genui.GenerativeUiRawNode {
   match node {
     Stack(children) =>
-      @cognition.GenerativeUiRawNode::Component(
+      @genui.GenerativeUiRawNode::Component(
         name="stack",
         attributes=[],
         children=children.map(feasibility_safe_node_to_raw),
       )
     Panel(children) =>
-      @cognition.GenerativeUiRawNode::Component(
+      @genui.GenerativeUiRawNode::Component(
         name="panel",
         attributes=[],
         children=children.map(feasibility_safe_node_to_raw),
       )
     Text(value) =>
-      @cognition.GenerativeUiRawNode::Component(
+      @genui.GenerativeUiRawNode::Component(
         name="text",
-        attributes=[@cognition.GenerativeUiRawAttribute(name="value", value~)],
+        attributes=[@genui.GenerativeUiRawAttribute(name="value", value~)],
         children=[],
       )
   }
@@ -705,19 +704,18 @@ fn feasibility_safe_node_json(node : FeasibilitySafeNode) -> String {
 
 ///|
 fn materialize_feasibility_candidate(
-  candidate : @cognition.GenerativeUiCandidate,
+  candidate : @genui.GenerativeUiCandidate,
   dataset : FeasibilityDataset,
 ) -> Result[MaterializedFeasibilityCandidate, String] {
   let root = candidate.root()
-  guard root is @cognition.GenerativeUiCandidateNode::Stack(children~) &&
+  guard root is @genui.GenerativeUiCandidateNode::Stack(children~) &&
     children.length() == 2 else {
     return Err("candidate root must be a Stack with one title and one table")
   }
-  guard children[0] is @cognition.GenerativeUiCandidateNode::Text(_) else {
+  guard children[0] is @genui.GenerativeUiCandidateNode::Text(_) else {
     return Err("candidate Stack must begin with a title")
   }
-  guard children[1]
-    is @cognition.GenerativeUiCandidateNode::Table(children=_, ..) else {
+  guard children[1] is @genui.GenerativeUiCandidateNode::Table(children=_, ..) else {
     return Err("candidate Stack must end with a table")
   }
   let materialized = feasibility_materialize_node(root, dataset)
@@ -734,13 +732,13 @@ fn materialize_feasibility_candidate(
   }
   let safe_node = nodes[0]
   let raw = feasibility_safe_node_to_raw(safe_node)
-  let capabilities = @cognition.GenerativeUiHostCapabilities(
+  let capabilities = @genui.GenerativeUiHostCapabilities(
     bindings=[],
     filter_operators=[],
     aggregations=[],
   )
   let safe_candidate = match
-    @cognition.GenerativeUiCandidate::validate(raw~, capabilities~) {
+    @genui.GenerativeUiCandidate::validate(raw~, capabilities~) {
     Ok(candidate) => candidate
     Err(_) => return Err("materialized safe output failed validation")
   }

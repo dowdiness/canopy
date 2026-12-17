@@ -1,19 +1,10 @@
 ///|
-/// Request intent fed into the internal provider-planning graph.
+/// Request intent fed into the reactive provider-planning adapter.
 #derive(Eq)
 priv struct ProviderPlanningIntent {
   target : CognitionKey
   options : ProviderOptionProvenance
   snapshot : ProviderPlanningSnapshot
-}
-
-///|
-fn ProviderPlanningIntent::ProviderPlanningIntent(
-  target~ : CognitionKey,
-  options~ : ProviderOptionProvenance,
-  snapshot~ : ProviderPlanningSnapshot,
-) -> ProviderPlanningIntent {
-  { target, options, snapshot, }
 }
 
 ///|
@@ -26,220 +17,34 @@ priv struct ProviderPlanningSnapshot {
 }
 
 ///|
-fn ProviderPlanningSnapshot::ProviderPlanningSnapshot(
-  context~ : Array[ContextItem],
-  source_revisions~ : Array[ProviderSourceSnapshot],
-  dependencies~ : Array[CognitionKey],
-) -> ProviderPlanningSnapshot {
-  {
-    context: context.copy(),
-    source_revisions: source_revisions.copy(),
-    dependencies: dependencies.copy(),
-  }
+/// Thin `@incr` reactive adapter over the pure `ProviderRequestState` state machine.
+///
+/// Decoupled from `CognitionStore`: callers opt into reactive planning by
+/// driving a `ProviderPlanningGraph` alongside a store, without imposing
+/// duplicate state synchronization on synchronous store operations.
+pub struct ProviderPlanningGraph {
+  priv runtime : @incr.Runtime
+  priv scope : @incr.Scope
+  priv intent : @incr.Input[ProviderPlanningIntent?]
+  priv request_states : @incr.Input[Array[ProviderRequestState]]
+  priv fake_time_ms : @incr.Input[Int32]
+  priv dependency_fingerprint_cell_id : @incr.CellId
+  priv request_cell_id : @incr.CellId
+  priv status_cell_id : @incr.CellId
+  priv retry_classification_cell_id : @incr.CellId
+  priv next_driver_action_cell_id : @incr.CellId
+  priv dependency_fingerprint_watch : @incr.Watch[
+    ProviderDependencyFingerprint?,
+  ]
+  priv request_watch : @incr.Watch[ProviderRequestDescriptor?]
+  priv status_watch : @incr.Watch[ProviderStatusDescriptor?]
+  priv retry_classification_watch : @incr.Watch[ProviderRetryClassification?]
+  priv next_driver_action_watch : @incr.Watch[ProviderDriverAction]
 }
 
 ///|
-/// User cancellation input recorded for one planned request.
-#derive(Eq)
-priv struct ProviderCancellationRecord {
-  request_id : ProviderRequestId
-  cancelled_at_ms : Int32
-  driver_acknowledged : Bool
-}
-
-///|
-fn ProviderCancellationRecord::ProviderCancellationRecord(
-  request_id~ : ProviderRequestId,
-  cancelled_at_ms~ : Int32,
-) -> ProviderCancellationRecord {
-  { request_id, cancelled_at_ms, driver_acknowledged: false, }
-}
-
-///|
-fn ProviderCancellationRecord::acknowledge_driver(
-  self : ProviderCancellationRecord,
-) -> ProviderCancellationRecord {
-  {
-    request_id: self.request_id,
-    cancelled_at_ms: self.cancelled_at_ms,
-    driver_acknowledged: true,
-  }
-}
-
-///|
-/// Driver start input recorded for the current in-flight attempt.
-#derive(Eq)
-priv struct ProviderStartRecord {
-  request_id : ProviderRequestId
-  started_at_ms : Int32
-}
-
-///|
-fn ProviderStartRecord::ProviderStartRecord(
-  request_id~ : ProviderRequestId,
-  started_at_ms~ : Int32,
-) -> ProviderStartRecord {
-  { request_id, started_at_ms, }
-}
-
-///|
-/// Completion/error input recorded for one planned request.
-#derive(Eq)
-priv struct ProviderCompletionRecord {
-  completion : ProviderResultDescriptor
-  completed_at_ms : Int32
-}
-
-///|
-fn ProviderCompletionRecord::ProviderCompletionRecord(
-  completion~ : ProviderResultDescriptor,
-  completed_at_ms~ : Int32,
-) -> ProviderCompletionRecord {
-  { completion, completed_at_ms, }
-}
-
-///|
-/// Internal status state for one planned provider request.
-#derive(Eq)
-priv struct ProviderRequestState {
-  request : ProviderRequestDescriptor
-  start : ProviderStartRecord?
-  cancellation : ProviderCancellationRecord?
-  completion : ProviderCompletionRecord?
-}
-
-///|
-fn ProviderRequestState::ProviderRequestState(
-  request~ : ProviderRequestDescriptor,
-  start~ : ProviderStartRecord?,
-  cancellation~ : ProviderCancellationRecord?,
-  completion~ : ProviderCompletionRecord?,
-) -> ProviderRequestState {
-  { request, start, cancellation, completion, }
-}
-
-///|
-fn ProviderRequestState::pending(
-  request : ProviderRequestDescriptor,
-) -> ProviderRequestState {
-  ProviderRequestState::ProviderRequestState(
-    request~,
-    start=None,
-    cancellation=None,
-    completion=None,
-  )
-}
-
-///|
-fn ProviderRequestState::with_start(
-  self : ProviderRequestState,
-  start : ProviderStartRecord,
-) -> ProviderRequestState {
-  ProviderRequestState::ProviderRequestState(
-    request=self.request,
-    start=Some(start),
-    cancellation=self.cancellation,
-    completion=self.completion,
-  )
-}
-
-///|
-fn ProviderRequestState::with_cancellation(
-  self : ProviderRequestState,
-  cancellation : ProviderCancellationRecord,
-) -> ProviderRequestState {
-  ProviderRequestState::ProviderRequestState(
-    request=self.request,
-    start=self.start,
-    cancellation=Some(cancellation),
-    completion=self.completion,
-  )
-}
-
-///|
-fn ProviderRequestState::with_cancellation_acknowledged(
-  self : ProviderRequestState,
-) -> ProviderRequestState {
-  match self.cancellation {
-    Some(cancellation) =>
-      ProviderRequestState::ProviderRequestState(
-        request=self.request,
-        start=self.start,
-        cancellation=Some(cancellation.acknowledge_driver()),
-        completion=self.completion,
-      )
-    None => self
-  }
-}
-
-///|
-fn ProviderRequestState::with_completion(
-  self : ProviderRequestState,
-  completion : ProviderCompletionRecord,
-) -> ProviderRequestState {
-  ProviderRequestState::ProviderRequestState(
-    request=self.request,
-    start=None,
-    cancellation=self.cancellation,
-    completion=Some(completion),
-  )
-}
-
-///|
-fn ProviderRequestState::status(
-  self : ProviderRequestState,
-) -> ProviderRequestStatus {
-  provider_status_for_records(self.request, self.cancellation, self.completion)
-}
-
-///|
-fn ProviderRequestState::driver_action(
-  self : ProviderRequestState,
-  now_ms : Int32,
-) -> ProviderDriverAction {
-  provider_next_driver_action_for_records(
-    self.request,
-    self.start,
-    self.cancellation,
-    self.completion,
-    now_ms,
-  )
-}
-
-///|
-/// Deterministic next action for a provider driver to interpret outside `@incr`.
-#derive(Eq)
-priv enum ProviderDriverAction {
-  NoDriverAction
-  StartProviderRequest(ProviderRequestDescriptor)
-  CancelProviderRequest(ProviderRequestId)
-  WaitProviderRetry(ProviderRequestId, Int32)
-  RetryProviderRequest(ProviderRequestDescriptor)
-}
-
-///|
-/// Internal `@incr` cells for provider planning/status state.
-priv struct ProviderPlanningGraph {
-  runtime : @incr.Runtime
-  scope : @incr.Scope
-  intent : @incr.Input[ProviderPlanningIntent?]
-  request_states : @incr.Input[Array[ProviderRequestState]]
-  fake_time_ms : @incr.Input[Int32]
-  dependency_fingerprint_cell_id : @incr.CellId
-  request_cell_id : @incr.CellId
-  status_cell_id : @incr.CellId
-  retry_classification_cell_id : @incr.CellId
-  next_driver_action_cell_id : @incr.CellId
-  dependency_fingerprint_watch : @incr.Watch[ProviderDependencyFingerprint?]
-  request_watch : @incr.Watch[ProviderRequestDescriptor?]
-  status_watch : @incr.Watch[ProviderStatusDescriptor?]
-  retry_classification_watch : @incr.Watch[ProviderRetryClassification?]
-  next_driver_action_watch : @incr.Watch[ProviderDriverAction]
-}
-
-///|
-fn ProviderPlanningGraph::ProviderPlanningGraph(
-  runtime : @incr.Runtime,
+pub fn ProviderPlanningGraph::new(
+  runtime~ : @incr.Runtime = @incr.Runtime(),
 ) -> ProviderPlanningGraph {
   let scope = @incr.Scope::new(runtime)
   let intent : @incr.Input[ProviderPlanningIntent?] = scope.input(
@@ -324,10 +129,7 @@ fn ProviderPlanningGraph::ProviderPlanningGraph(
     },
     label="cognition_provider_retry_classification",
   )
-  // Register mapped cells for deterministic scope disposal — replacing
-  // scope.derived (which auto-registers) with map_eq would otherwise leave
-  // status_cell/retry_classification_cell unregistered, creating a contract
-  // gap vs original code. Disposal determinism, not GC rooting.
+  // Register mapped cells for deterministic scope disposal.
   scope.add_cell_ids([status_cell.id(), retry_classification_cell.id()])
   let next_driver_action_cell = scope.derived(
     fn() {
@@ -364,6 +166,76 @@ fn ProviderPlanningGraph::ProviderPlanningGraph(
 }
 
 ///|
+/// Plan a request against `store` and mirror its current store status into the
+/// reactive planning graph.
+pub fn ProviderPlanningGraph::plan_from_store(
+  self : ProviderPlanningGraph,
+  store : CognitionStore,
+  target~ : CognitionKey,
+  options~ : ProviderOptionProvenance,
+) -> ProviderRequestDescriptor {
+  let request = store.plan_provider_request(target~, options~)
+  let planned = self.plan_request(
+    target=request.target(),
+    options=request.options(),
+    context=request.context(),
+    source_revisions=request.source_revisions(),
+    dependencies=request.dependencies(),
+  )
+  match store.get_provider_result(planned.id()) {
+    Some(result) => self.record_completion(planned, result)
+    None =>
+      // If the store reopened a retryable request as pending, reset only when
+      // the graph still holds a completed state (preserve InFlight start ack).
+      match provider_state_for_request(self.request_states.peek(), planned) {
+        Some({ phase: Completed(..), .. }) => self.clear_events()
+        _ => ()
+      }
+  }
+  planned
+}
+
+///|
+/// Cancel a request in `store` and record the cancellation in this planning graph.
+pub fn ProviderPlanningGraph::cancel_in_store(
+  self : ProviderPlanningGraph,
+  store : CognitionStore,
+  request_id : ProviderRequestId,
+) -> ProviderStatusDescriptor? {
+  let status = store.cancel_provider_request(request_id)
+  match (status, store.get_provider_request(request_id)) {
+    (Some(desc), Some(request)) =>
+      if desc.status() ==
+        ProviderRequestStatus::Failed(ProviderError::Cancelled) {
+        self.record_cancellation(request)
+      }
+    _ => ()
+  }
+  status
+}
+
+///|
+/// Complete a request in `store` and record the accepted/rejected result in this
+/// planning graph.
+pub fn ProviderPlanningGraph::complete_in_store(
+  self : ProviderPlanningGraph,
+  store : CognitionStore,
+  completion : ProviderResultDescriptor,
+) -> ProviderStatusDescriptor {
+  let status = store.complete_provider_request(completion)
+  match
+    (
+      store.get_provider_request(completion.request_id()),
+      store.get_provider_result(completion.request_id()),
+    ) {
+    (Some(request), Some(stored_result)) =>
+      self.record_completion(request, stored_result)
+    _ => ()
+  }
+  status
+}
+
+///|
 fn ProviderPlanningGraph::plan_request(
   self : ProviderPlanningGraph,
   target~ : CognitionKey,
@@ -373,17 +245,15 @@ fn ProviderPlanningGraph::plan_request(
   dependencies~ : Array[CognitionKey],
 ) -> ProviderRequestDescriptor {
   self.intent.set(
-    Some(
-      ProviderPlanningIntent::ProviderPlanningIntent(
-        target~,
-        options~,
-        snapshot=ProviderPlanningSnapshot::ProviderPlanningSnapshot(
-          context~,
-          source_revisions~,
-          dependencies~,
-        ),
-      ),
-    ),
+    Some({
+      target,
+      options,
+      snapshot: {
+        context: context.copy(),
+        source_revisions: source_revisions.copy(),
+        dependencies: dependencies.copy(),
+      },
+    }),
   )
   let request = self.current_request_or_abort()
   self.request_states.set(
@@ -411,21 +281,17 @@ fn ProviderPlanningGraph::record_cancellation(
   self : ProviderPlanningGraph,
   request : ProviderRequestDescriptor,
 ) -> Unit {
-  let cancellation = ProviderCancellationRecord::ProviderCancellationRecord(
-    request_id=request.id(),
-    cancelled_at_ms=self.fake_time_ms.peek(),
-  )
   self.request_states.set(
     provider_request_states_record_cancellation(
       self.request_states.peek(),
       request,
-      cancellation,
+      self.fake_time_ms.peek(),
     ),
   )
 }
 
 ///|
-fn ProviderPlanningGraph::acknowledge_cancellation(
+pub fn ProviderPlanningGraph::acknowledge_cancellation(
   self : ProviderPlanningGraph,
   request_id : ProviderRequestId,
 ) -> Unit {
@@ -438,19 +304,15 @@ fn ProviderPlanningGraph::acknowledge_cancellation(
 }
 
 ///|
-fn ProviderPlanningGraph::acknowledge_start(
+pub fn ProviderPlanningGraph::acknowledge_start(
   self : ProviderPlanningGraph,
   request_id : ProviderRequestId,
 ) -> Unit {
-  let start = ProviderStartRecord::ProviderStartRecord(
-    request_id~,
-    started_at_ms=self.fake_time_ms.peek(),
-  )
   self.request_states.set(
     provider_request_states_acknowledge_start(
       self.request_states.peek(),
       request_id,
-      start,
+      self.fake_time_ms.peek(),
     ),
   )
 }
@@ -461,21 +323,18 @@ fn ProviderPlanningGraph::record_completion(
   request : ProviderRequestDescriptor,
   completion : ProviderResultDescriptor,
 ) -> Unit {
-  let completion_record = ProviderCompletionRecord::ProviderCompletionRecord(
-    completion~,
-    completed_at_ms=self.fake_time_ms.peek(),
-  )
   self.request_states.set(
     provider_request_states_record_completion(
       self.request_states.peek(),
       request,
-      completion_record,
+      completion,
+      self.fake_time_ms.peek(),
     ),
   )
 }
 
 ///|
-fn ProviderPlanningGraph::set_fake_time_ms(
+pub fn ProviderPlanningGraph::set_fake_time_ms(
   self : ProviderPlanningGraph,
   now_ms : Int32,
 ) -> Unit {
@@ -483,7 +342,7 @@ fn ProviderPlanningGraph::set_fake_time_ms(
 }
 
 ///|
-fn ProviderPlanningGraph::next_driver_action_at(
+pub fn ProviderPlanningGraph::next_driver_action_at(
   self : ProviderPlanningGraph,
   now_ms : Int32,
 ) -> ProviderDriverAction {
@@ -510,7 +369,7 @@ fn ProviderPlanningGraph::current_request_or_abort(
 }
 
 ///|
-fn ProviderPlanningGraph::dependency_fingerprint(
+pub fn ProviderPlanningGraph::dependency_fingerprint(
   self : ProviderPlanningGraph,
 ) -> ProviderDependencyFingerprint? {
   self.ensure_scope_live()
@@ -518,7 +377,7 @@ fn ProviderPlanningGraph::dependency_fingerprint(
 }
 
 ///|
-fn ProviderPlanningGraph::status(
+pub fn ProviderPlanningGraph::status(
   self : ProviderPlanningGraph,
 ) -> ProviderStatusDescriptor? {
   self.ensure_scope_live()
@@ -526,7 +385,7 @@ fn ProviderPlanningGraph::status(
 }
 
 ///|
-fn ProviderPlanningGraph::retry_classification(
+pub fn ProviderPlanningGraph::retry_classification(
   self : ProviderPlanningGraph,
 ) -> ProviderRetryClassification? {
   self.ensure_scope_live()
@@ -534,7 +393,7 @@ fn ProviderPlanningGraph::retry_classification(
 }
 
 ///|
-fn ProviderPlanningGraph::next_driver_action(
+pub fn ProviderPlanningGraph::next_driver_action(
   self : ProviderPlanningGraph,
 ) -> ProviderDriverAction {
   self.ensure_scope_live()
@@ -562,322 +421,12 @@ fn ProviderPlanningGraph::ensure_scope_live(
 }
 
 ///|
-fn provider_request_states_ensure(
-  states : Array[ProviderRequestState],
-  request : ProviderRequestDescriptor,
-) -> Array[ProviderRequestState] {
-  if provider_state_for_request(states, request) is Some(_) {
-    states.copy()
-  } else {
-    let next = states.copy()
-    next.push(ProviderRequestState::pending(request))
-    next
-  }
+pub impl Default for ProviderPlanningGraph with fn default() {
+  ProviderPlanningGraph::new()
 }
 
 ///|
-fn provider_request_states_upsert(
-  states : Array[ProviderRequestState],
-  state : ProviderRequestState,
-) -> Array[ProviderRequestState] {
-  let next : Array[ProviderRequestState] = []
-  let mut replaced = false
-  for existing in states {
-    if existing.request.id() == state.request.id() {
-      next.push(state)
-      replaced = true
-    } else {
-      next.push(existing)
-    }
-  }
-  if !replaced {
-    next.push(state)
-  }
-  next
-}
-
-///|
-fn provider_request_states_record_cancellation(
-  states : Array[ProviderRequestState],
-  request : ProviderRequestDescriptor,
-  cancellation : ProviderCancellationRecord,
-) -> Array[ProviderRequestState] {
-  match provider_state_for_request(states, request) {
-    Some(state) =>
-      provider_request_states_upsert(
-        states,
-        state.with_cancellation(cancellation),
-      )
-    None => states.copy()
-  }
-}
-
-///|
-fn provider_request_states_record_completion(
-  states : Array[ProviderRequestState],
-  request : ProviderRequestDescriptor,
-  completion : ProviderCompletionRecord,
-) -> Array[ProviderRequestState] {
-  match provider_state_for_request(states, request) {
-    Some(state) =>
-      provider_request_states_upsert(states, state.with_completion(completion))
-    None => states.copy()
-  }
-}
-
-///|
-fn provider_request_states_acknowledge_cancellation(
-  states : Array[ProviderRequestState],
-  request_id : ProviderRequestId,
-) -> Array[ProviderRequestState] {
-  let next : Array[ProviderRequestState] = []
-  for state in states {
-    if state.request.id() == request_id {
-      next.push(state.with_cancellation_acknowledged())
-    } else {
-      next.push(state)
-    }
-  }
-  next
-}
-
-///|
-fn provider_request_states_acknowledge_start(
-  states : Array[ProviderRequestState],
-  request_id : ProviderRequestId,
-  start : ProviderStartRecord,
-) -> Array[ProviderRequestState] {
-  let next : Array[ProviderRequestState] = []
-  for state in states {
-    if state.request.id() == request_id {
-      next.push(state.with_start(start))
-    } else {
-      next.push(state)
-    }
-  }
-  next
-}
-
-///|
-fn provider_state_for_request(
-  states : Array[ProviderRequestState],
-  request : ProviderRequestDescriptor,
-) -> ProviderRequestState? {
-  for state in states {
-    if state.request.id() == request.id() {
-      return Some(state)
-    }
-  }
-  None
-}
-
-///|
-fn provider_next_driver_action_for_states(
-  states : Array[ProviderRequestState],
-  now_ms : Int32,
-) -> ProviderDriverAction {
-  let mut cancellation_action : ProviderDriverAction? = None
-  let mut pending_start_action : ProviderDriverAction? = None
-  let mut retry_action : ProviderDriverAction? = None
-  let mut delayed_action : ProviderDriverAction? = None
-  for state in states {
-    let action = state.driver_action(now_ms)
-    match action {
-      ProviderDriverAction::CancelProviderRequest(request_id) =>
-        if cancellation_action is None {
-          cancellation_action = Some(
-            ProviderDriverAction::CancelProviderRequest(request_id),
-          )
-        }
-      _ =>
-        if !provider_request_is_superseded_by_later_target(
-            states,
-            state.request,
-          ) {
-          match action {
-            ProviderDriverAction::NoDriverAction => ()
-            ProviderDriverAction::WaitProviderRetry(request_id, ready_at_ms) =>
-              match delayed_action {
-                Some(
-                  ProviderDriverAction::WaitProviderRetry(
-                    _,
-                    current_ready_at_ms,
-                  ),
-                ) =>
-                  if current_ready_at_ms > ready_at_ms {
-                    delayed_action = Some(
-                      ProviderDriverAction::WaitProviderRetry(
-                        request_id, ready_at_ms,
-                      ),
-                    )
-                  }
-                _ =>
-                  delayed_action = Some(
-                    ProviderDriverAction::WaitProviderRetry(
-                      request_id, ready_at_ms,
-                    ),
-                  )
-              }
-            ProviderDriverAction::CancelProviderRequest(_) => ()
-            ProviderDriverAction::StartProviderRequest(request) =>
-              if pending_start_action is None {
-                pending_start_action = Some(
-                  ProviderDriverAction::StartProviderRequest(request),
-                )
-              }
-            ProviderDriverAction::RetryProviderRequest(request) =>
-              if retry_action is None {
-                retry_action = Some(
-                  ProviderDriverAction::RetryProviderRequest(request),
-                )
-              }
-          }
-        }
-    }
-  }
-  match cancellation_action {
-    Some(action) => action
-    None =>
-      match pending_start_action {
-        Some(action) => action
-        None =>
-          match retry_action {
-            Some(action) => action
-            None =>
-              delayed_action.unwrap_or(ProviderDriverAction::NoDriverAction)
-          }
-      }
-  }
-}
-
-///|
-fn provider_request_is_superseded_by_later_target(
-  states : Array[ProviderRequestState],
-  request : ProviderRequestDescriptor,
-) -> Bool {
-  let mut seen_request = false
-  for state in states {
-    if state.request.id() == request.id() {
-      seen_request = true
-    } else if seen_request && state.request.target() == request.target() {
-      return true
-    }
-  }
-  false
-}
-
-///|
-fn provider_status_for_records(
-  request : ProviderRequestDescriptor,
-  cancellation : ProviderCancellationRecord?,
-  completion : ProviderCompletionRecord?,
-) -> ProviderRequestStatus {
-  if provider_cancellation_wins(request, cancellation, completion) {
-    ProviderRequestStatus::Failed(ProviderError::Cancelled)
-  } else {
-    match completion {
-      Some(record) if provider_completion_matches_request(request, record) =>
-        record.completion.status()
-      _ => ProviderRequestStatus::Pending
-    }
-  }
-}
-
-///|
-fn provider_next_driver_action_for_records(
-  request : ProviderRequestDescriptor,
-  start : ProviderStartRecord?,
-  cancellation : ProviderCancellationRecord?,
-  completion : ProviderCompletionRecord?,
-  now_ms : Int32,
-) -> ProviderDriverAction {
-  if provider_cancellation_wins(request, cancellation, completion) {
-    match cancellation {
-      Some(record) if !record.driver_acknowledged =>
-        ProviderDriverAction::CancelProviderRequest(request.id())
-      _ => ProviderDriverAction::NoDriverAction
-    }
-  } else if provider_start_matches_request(request, start) {
-    ProviderDriverAction::NoDriverAction
-  } else {
-    match completion {
-      Some(record) if provider_completion_matches_request(request, record) =>
-        match record.completion.status() {
-          ProviderRequestStatus::Failed(error) =>
-            provider_retry_driver_action(
-              request,
-              error,
-              record.completed_at_ms,
-              now_ms,
-            )
-          _ => ProviderDriverAction::NoDriverAction
-        }
-      _ => ProviderDriverAction::StartProviderRequest(request)
-    }
-  }
-}
-
-///|
-fn provider_start_matches_request(
-  request : ProviderRequestDescriptor,
-  start : ProviderStartRecord?,
-) -> Bool {
-  match start {
-    Some(record) => record.request_id == request.id()
-    None => false
-  }
-}
-
-///|
-fn provider_retry_driver_action(
-  request : ProviderRequestDescriptor,
-  error : ProviderError,
-  completed_at_ms : Int32,
-  now_ms : Int32,
-) -> ProviderDriverAction {
-  match error.retry_classification() {
-    ProviderRetryClassification::RetryableLater(retry_after_ms~) => {
-      let ready_at_ms = completed_at_ms + retry_after_ms.unwrap_or(0)
-      if now_ms >= ready_at_ms {
-        ProviderDriverAction::RetryProviderRequest(request)
-      } else {
-        ProviderDriverAction::WaitProviderRetry(request.id(), ready_at_ms)
-      }
-    }
-    _ => ProviderDriverAction::NoDriverAction
-  }
-}
-
-///|
-fn provider_cancellation_wins(
-  request : ProviderRequestDescriptor,
-  cancellation : ProviderCancellationRecord?,
-  completion : ProviderCompletionRecord?,
-) -> Bool {
-  match cancellation {
-    Some(record) if provider_cancellation_matches_request(request, record) =>
-      match completion {
-        Some(completion) if provider_completion_matches_request(
-            request, completion,
-          ) => record.cancelled_at_ms <= completion.completed_at_ms
-        _ => true
-      }
-    _ => false
-  }
-}
-
-///|
-fn provider_cancellation_matches_request(
-  request : ProviderRequestDescriptor,
-  cancellation : ProviderCancellationRecord,
-) -> Bool {
-  cancellation.request_id == request.id()
-}
-
-///|
-fn provider_completion_matches_request(
-  request : ProviderRequestDescriptor,
-  completion : ProviderCompletionRecord,
-) -> Bool {
-  completion.completion.request_id() == request.id()
+/// Dispose the underlying `@incr.Scope` and unroot all watched cells.
+pub fn ProviderPlanningGraph::dispose(self : ProviderPlanningGraph) -> Unit {
+  self.scope.dispose()
 }

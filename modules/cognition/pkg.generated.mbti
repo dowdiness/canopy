@@ -2,24 +2,11 @@
 package "dowdiness/cognition"
 
 import {
+  "dowdiness/incr/cells",
   "moonbitlang/core/debug",
 }
 
 // Values
-pub const GENERATIVE_UI_MAX_ATTRIBUTES : Int32 = 32
-
-pub const GENERATIVE_UI_MAX_CHUNKS : Int32 = 256
-
-pub const GENERATIVE_UI_MAX_CHUNK_LENGTH : Int32 = 8192
-
-pub const GENERATIVE_UI_MAX_DEPTH : Int32 = 32
-
-pub const GENERATIVE_UI_MAX_NODES : Int32 = 1024
-
-pub const GENERATIVE_UI_MAX_SOURCE_LENGTH : Int32 = 1048576
-
-pub const GENERATIVE_UI_MAX_STRING_LENGTH : Int32 = 8192
-
 pub fn demo_trace() -> Array[String]
 
 // Errors
@@ -135,214 +122,18 @@ pub(all) struct Dependency {
 }
 
 #derive(Compare, Eq, Hash, @debug.Debug)
-pub(all) enum GenerativeUiAggregation {
-  Count
-  Sum
-  Average
-  Minimum
-  Maximum
-}
-
-#derive(Eq, @debug.Debug)
-pub struct GenerativeUiBindingCapabilities {
-  // private fields
-}
-pub fn GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(name~ : String, fields~ : ArrayView[String], selection_keys~ : ArrayView[String]) -> Self
-
-pub struct GenerativeUiCandidate {
-  // private fields
-}
-pub fn GenerativeUiCandidate::root(Self) -> GenerativeUiCandidateNode
-pub fn GenerativeUiCandidate::validate(raw~ : GenerativeUiRawNode, capabilities~ : GenerativeUiHostCapabilities) -> Result[Self, Array[GenerativeUiDiagnostic]]
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GenerativeUiCandidateNode {
-  Stack(children~ : Array[GenerativeUiCandidateNode])
-  Panel(children~ : Array[GenerativeUiCandidateNode])
-  Table(binding~ : GenerativeUiDataBinding, selection_key~ : GenerativeUiSelectionKey?, children~ : Array[GenerativeUiCandidateNode])
-  Column(field~ : GenerativeUiField, label~ : String?)
-  Filter(field~ : GenerativeUiField, operator~ : GenerativeUiFilterOperator)
-  Text(value~ : String)
-  Summary(field~ : GenerativeUiField, aggregation~ : GenerativeUiAggregation)
-}
-
-#derive(Compare, Eq, Hash, @debug.Debug)
-pub struct GenerativeUiDataBinding(String)
-pub fn GenerativeUiDataBinding::to_string(Self) -> String
-
-#derive(Eq, @debug.Debug)
-pub struct GenerativeUiDiagnostic {
-  // private fields
-}
-pub fn GenerativeUiDiagnostic::detail(Self) -> String
-pub fn GenerativeUiDiagnostic::kind(Self) -> GenerativeUiDiagnosticKind
-pub fn GenerativeUiDiagnostic::path(Self) -> String
-
-#derive(Compare, Eq, Hash, @debug.Debug)
-pub(all) enum GenerativeUiDiagnosticKind {
-  UnknownComponent
-  UnknownAttribute
-  MissingAttribute
-  InvalidAttributeValue
-  DisallowedBinding
-  DisallowedSelectionKey
-  DisallowedFilterOperator
-  DisallowedAggregation
-  RawHtml
-  ArbitraryExpression
-  InvalidChild
-  UnexpectedChildren
-  LimitExceeded
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GenerativeUiEvent {
-  Start(base_revision~ : GenerativeUiRevision)
-  Input(GenerativeUiInput)
-  CandidateValid(generation_id~ : GenerativeUiGenerationId, current_revision~ : GenerativeUiRevision)
-  CandidateInvalid(generation_id~ : GenerativeUiGenerationId, message~ : String)
-  DryRunSucceeded(generation_id~ : GenerativeUiGenerationId)
-  DryRunFailed(generation_id~ : GenerativeUiGenerationId, message~ : String)
-  ApplySucceeded(generation_id~ : GenerativeUiGenerationId, revision~ : GenerativeUiRevision)
-  ApplyFailed(generation_id~ : GenerativeUiGenerationId, message~ : String)
-}
-
-#derive(Compare, Eq, Hash, @debug.Debug)
-pub struct GenerativeUiField(String)
-pub fn GenerativeUiField::to_string(Self) -> String
-
-#derive(Compare, Eq, Hash, @debug.Debug)
-pub(all) enum GenerativeUiFilterOperator {
-  Equal
-  NotEqual
-  Contains
-  GreaterThan
-  LessThan
-}
-
-#derive(Compare, Eq, Hash, @debug.Debug)
-pub struct GenerativeUiGenerationId(Int32)
-pub fn GenerativeUiGenerationId::to_int(Self) -> Int32
-
-#derive(Eq, @debug.Debug)
-pub struct GenerativeUiHostCapabilities {
-  // private fields
-}
-pub fn GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(bindings~ : ArrayView[GenerativeUiBindingCapabilities], filter_operators~ : ArrayView[GenerativeUiFilterOperator], aggregations~ : ArrayView[GenerativeUiAggregation]) -> Self
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GenerativeUiIgnoreReason {
-  StaleGeneration
-  TerminalState
-  EventNotAcceptedInPhase
-  CancellationTooLate
-}
-
-#derive(Eq, @debug.Debug)
-pub struct GenerativeUiInput {
-  // private fields
-}
-pub fn GenerativeUiInput::cancel(generation_id~ : GenerativeUiGenerationId, base_revision~ : GenerativeUiRevision, sequence~ : Int32) -> Self
-pub fn GenerativeUiInput::chunk(generation_id~ : GenerativeUiGenerationId, base_revision~ : GenerativeUiRevision, sequence~ : Int32, payload~ : String) -> Self
-pub fn GenerativeUiInput::finalize(generation_id~ : GenerativeUiGenerationId, base_revision~ : GenerativeUiRevision, sequence~ : Int32) -> Self
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GenerativeUiInputLimit {
-  ChunkLength
-  ChunkCount
-  SourceLength
-}
-
-pub struct GenerativeUiLifecycle {
-  // private fields
-}
-pub fn GenerativeUiLifecycle::GenerativeUiLifecycle() -> Self
-pub fn GenerativeUiLifecycle::base_revision(Self) -> GenerativeUiRevision?
-pub fn GenerativeUiLifecycle::candidate_source(Self) -> String
-pub fn GenerativeUiLifecycle::committed_revision(Self) -> GenerativeUiRevision?
-pub fn GenerativeUiLifecycle::dispatch(Self, GenerativeUiEvent) -> GenerativeUiTransition
-pub fn GenerativeUiLifecycle::generation_id(Self) -> GenerativeUiGenerationId?
-pub fn GenerativeUiLifecycle::next_sequence(Self) -> Int32
-pub fn GenerativeUiLifecycle::phase(Self) -> GenerativeUiPhase
-pub fn GenerativeUiLifecycle::rejection(Self) -> GenerativeUiRejection?
-pub fn GenerativeUiLifecycle::restart(Self, GenerativeUiRevision) -> GenerativeUiTransition
-pub impl Default for GenerativeUiLifecycle
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GenerativeUiPhase {
-  Idle
-  Receiving
-  Validating
-  DryRunning
-  Applying
-  Committed
-  Rejected
-  Cancelled
-  Failed
-}
-
-#derive(Eq, @debug.Debug)
-pub struct GenerativeUiRawAttribute {
-  // private fields
-}
-pub fn GenerativeUiRawAttribute::GenerativeUiRawAttribute(name~ : String, value~ : String) -> Self
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GenerativeUiRawNode {
-  Component(name~ : String, attributes~ : Array[GenerativeUiRawAttribute], children~ : Array[GenerativeUiRawNode])
-  Text(value~ : String)
-  RawHtml(value~ : String)
-  Expression(value~ : String)
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GenerativeUiRejection {
-  InvalidSequence(sequence~ : Int32)
-  SequenceGap(expected~ : Int32, received~ : Int32)
-  ConflictingDuplicate(sequence~ : Int32)
-  InputLimitExceeded(limit~ : GenerativeUiInputLimit)
-  BaseRevisionMismatch(expected~ : GenerativeUiRevision, received~ : GenerativeUiRevision)
-  InvalidCandidate(message~ : String)
-  DryRunFailed(message~ : String)
-  ApplyFailed(message~ : String)
-  ApplyRevisionMismatch(expected~ : GenerativeUiRevision, received~ : GenerativeUiRevision)
-}
-
-pub struct GenerativeUiReplaySource {
-  // private fields
-}
-pub fn GenerativeUiReplaySource::GenerativeUiReplaySource(events~ : ArrayView[GenerativeUiInput]) -> Self
-pub fn GenerativeUiReplaySource::is_exhausted(Self) -> Bool
-pub fn GenerativeUiReplaySource::next(Self) -> GenerativeUiInput?
-pub fn GenerativeUiReplaySource::reset(Self) -> Unit
-
-#derive(Compare, Eq, Hash, @debug.Debug)
-pub(all) struct GenerativeUiRevision(Int32)
-pub fn GenerativeUiRevision::to_int(Self) -> Int32
-
-#derive(Compare, Eq, Hash, @debug.Debug)
-pub struct GenerativeUiSelectionKey(String)
-pub fn GenerativeUiSelectionKey::to_string(Self) -> String
-
-#derive(Eq, @debug.Debug)
-pub(all) enum GenerativeUiTransition {
-  Started(generation_id~ : GenerativeUiGenerationId)
-  ChunkAccepted(sequence~ : Int32)
-  DuplicateChunk(sequence~ : Int32)
-  Finalized
-  DryRunStarted
-  ApplyStarted
-  Committed(revision~ : GenerativeUiRevision)
-  Cancelled
-  Rejected(reason~ : GenerativeUiRejection)
-  Failed(reason~ : GenerativeUiRejection)
-  Ignored(reason~ : GenerativeUiIgnoreReason)
-}
-
-#derive(Compare, Eq, Hash, @debug.Debug)
 pub struct ProviderDependencyFingerprint(String)
 pub fn ProviderDependencyFingerprint::new(String) -> Self
 pub fn ProviderDependencyFingerprint::to_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ProviderDriverAction {
+  NoDriverAction
+  StartProviderRequest(ProviderRequestDescriptor)
+  CancelProviderRequest(ProviderRequestId)
+  WaitProviderRetry(ProviderRequestId, Int32)
+  RetryProviderRequest(ProviderRequestDescriptor)
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ProviderOptionProvenance {
@@ -351,6 +142,24 @@ pub(all) struct ProviderOptionProvenance {
   model_id : String
   option_identity : RedactedOptionIdentity
 }
+
+pub struct ProviderPlanningGraph {
+  // private fields
+}
+pub fn ProviderPlanningGraph::acknowledge_cancellation(Self, ProviderRequestId) -> Unit
+pub fn ProviderPlanningGraph::acknowledge_start(Self, ProviderRequestId) -> Unit
+pub fn ProviderPlanningGraph::cancel_in_store(Self, CognitionStore, ProviderRequestId) -> ProviderStatusDescriptor?
+pub fn ProviderPlanningGraph::complete_in_store(Self, CognitionStore, ProviderResultDescriptor) -> ProviderStatusDescriptor
+pub fn ProviderPlanningGraph::dependency_fingerprint(Self) -> ProviderDependencyFingerprint?
+pub fn ProviderPlanningGraph::dispose(Self) -> Unit
+pub fn ProviderPlanningGraph::new(runtime? : @cells.Runtime) -> Self
+pub fn ProviderPlanningGraph::next_driver_action(Self) -> ProviderDriverAction
+pub fn ProviderPlanningGraph::next_driver_action_at(Self, Int32) -> ProviderDriverAction
+pub fn ProviderPlanningGraph::plan_from_store(Self, CognitionStore, target~ : CognitionKey, options~ : ProviderOptionProvenance) -> ProviderRequestDescriptor
+pub fn ProviderPlanningGraph::retry_classification(Self) -> ProviderRetryClassification?
+pub fn ProviderPlanningGraph::set_fake_time_ms(Self, Int32) -> Unit
+pub fn ProviderPlanningGraph::status(Self) -> ProviderStatusDescriptor?
+pub impl Default for ProviderPlanningGraph
 
 #derive(Eq, @debug.Debug)
 pub struct ProviderRequestDescriptor {
