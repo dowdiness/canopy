@@ -107,8 +107,12 @@ extern "js" fn session_test_nested_texts(root_id : String) -> String =
   #|(rootId) => document.getElementById(rootId).children[0].children.map(child => child.children[0]?.textContent ?? child.textContent).join("|")
 
 ///|
-fn session_test_session(result : @js.Any) -> JsxSession {
-  result.get("session").cast()
+fn session_test_create(
+  source : String,
+  root_id : String,
+) -> (JsxSession, @js.Any) {
+  let (session_opt, result) = create_session_raw(source, root_id)
+  (session_opt.unwrap(), result.to_js())
 }
 
 ///|
@@ -134,10 +138,9 @@ test "JSX sessions own distinct stable source identities" {
 ///|
 test "render result uses the versioned envelope and string mounted ids" {
   let json = JsxSessionResult::ok(7, [3, 21], ["recoverable JSX diagnostic"]).to_js()
-  assert_eq(json.get("schema_version").cast(), 1)
   assert_true(json.get("success").cast())
   assert_eq(json.get("revision").cast(), 7)
-  let mounted = json.get("mounted_ids")
+  let mounted = json.get("mountedIds")
   assert_eq(mounted.at(0).to_str(), "3")
   assert_eq(mounted.at(1).to_str(), "21")
   assert_eq(
@@ -159,7 +162,7 @@ test "render result exposes structured errors" {
   ).to_js()
   assert_false(json.get("success").cast())
   assert_eq(json.get("revision").cast(), 2)
-  assert_eq(json.get("mounted_ids").at(0).to_str(), "5")
+  assert_eq(json.get("mountedIds").at(0).to_str(), "5")
   let error = json.get("error")
   assert_eq(error.get("code").to_str(), "DisposedSession")
   assert_eq(error.get("message").to_str(), "session handle has been disposed")
@@ -173,7 +176,7 @@ test "failed initial DOM render does not publish a usable session" {
   let render = json.get("result")
   assert_false(render.get("success").cast())
   assert_eq(render.get("revision").cast(), 0)
-  assert_eq(render.get("mounted_ids").get("length").cast(), 0)
+  assert_eq(render.get("mountedIds").get("length").cast(), 0)
 }
 
 ///|
@@ -202,18 +205,25 @@ test "mount-boundary detection is structural, not NodeId-dependent" {
 ///|
 test "live session commits revisions, preserves ids, and disposes idempotently" {
   install_session_test_document()
-  let created = create_session("<div>one</div>", "session-root-a")
-  assert_true(created.get("success").cast())
-  let handle = session_test_session(created)
+  let (handle, created_result) = session_test_create(
+    "<div>one</div>", "session-root-a",
+  )
+  assert_true(created_result.get("success").cast())
+  let created = {
+    let o = @js.object()
+    o.set("success", created_result.get("success"))
+    o.set("result", created_result)
+    o
+  }
   let first = created.get("result")
   assert_eq(first.get("revision").cast(), 1)
-  let first_id : String = first.get("mounted_ids").at(0).cast()
+  let first_id : String = first.get("mountedIds").at(0).cast()
   assert_eq(session_test_root_child_count("session-root-a"), 1)
 
   let second = render_session(handle, "<div>two</div>")
   assert_true(second.get("success").cast())
   assert_eq(second.get("revision").cast(), 2)
-  assert_eq(second.get("mounted_ids").at(0).cast(), first_id)
+  assert_eq(second.get("mountedIds").at(0).cast(), first_id)
 
   dispose_session(handle)
   dispose_session(handle)
@@ -226,29 +236,32 @@ test "live session commits revisions, preserves ids, and disposes idempotently" 
 ///|
 test "live session publishes the complete mounted ID baseline" {
   install_session_test_document()
-  let created = create_session(
+  let (handle, created_result) = session_test_create(
     "<div><span>one</span><i>two</i></div>", "session-root-a",
   )
-  let handle = session_test_session(created)
-  assert_eq(created.get("result").get("mounted_ids").get("length").cast(), 5)
+  let created = {
+    let o = @js.object()
+    o.set("success", created_result.get("success"))
+    o.set("result", created_result)
+    o
+  }
+  assert_eq(created.get("result").get("mountedIds").get("length").cast(), 5)
 
   let second = render_session(handle, "<div><span>ONE</span><i>two</i></div>")
   assert_true(second.get("success").cast())
-  assert_eq(second.get("mounted_ids").get("length").cast(), 5)
+  assert_eq(second.get("mountedIds").get("length").cast(), 5)
 
   let third = render_session(handle, "<div><span>ONE</span><i>TWO</i></div>")
   assert_true(third.get("success").cast())
-  assert_eq(third.get("mounted_ids").get("length").cast(), 5)
+  assert_eq(third.get("mountedIds").get("length").cast(), 5)
   dispose_session(handle)
 }
 
 ///|
 test "live sessions isolate DOM ownership" {
   install_session_test_document()
-  let a = create_session("<div>a</div>", "session-root-a")
-  let b = create_session("<div>b</div>", "session-root-b")
-  let handle_a = session_test_session(a)
-  let handle_b = session_test_session(b)
+  let (handle_a, _) = session_test_create("<div>a</div>", "session-root-a")
+  let (handle_b, _) = session_test_create("<div>b</div>", "session-root-b")
   assert_eq(session_test_root_child_count("session-root-a"), 1)
   assert_eq(session_test_root_child_count("session-root-b"), 1)
   dispose_session(handle_a)
@@ -262,8 +275,9 @@ test "live sessions isolate DOM ownership" {
 ///|
 test "changed element tags remount descendants across the parent boundary" {
   install_session_test_document()
-  let created = create_session("<di><span>x</span></di>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create(
+    "<di><span>x</span></di>", "session-root-a",
+  )
   let updated = render_session(handle, "<div><span>x</span></div>")
   assert_true(updated.get("success").cast())
   assert_eq(session_test_first_nested_tag("session-root-a"), "span")
@@ -273,10 +287,9 @@ test "changed element tags remount descendants across the parent boundary" {
 ///|
 test "DOM adapter honors sibling indexes for inserted children" {
   install_session_test_document()
-  let created = create_session(
+  let (handle, _) = session_test_create(
     "<div><span>a</span><span>b</span></div>", "session-root-a",
   )
-  let handle = session_test_session(created)
   let updated = render_session(
     handle, "<div><span>x</span><span>a</span><span>b</span></div>",
   )
@@ -288,10 +301,9 @@ test "DOM adapter honors sibling indexes for inserted children" {
 ///|
 test "DOM adapter releases removed siblings before inserting replacements" {
   install_session_test_document()
-  let created = create_session(
+  let (handle, _) = session_test_create(
     "<div><span>a</span><span>b</span><span>c</span></div>", "session-root-a",
   )
-  let handle = session_test_session(created)
   let updated = render_session(
     handle, "<div><span>b</span><span>c</span>{e}</div>",
   )
@@ -303,18 +315,15 @@ test "DOM adapter releases removed siblings before inserting replacements" {
 ///|
 test "DOM failure keeps the committed revision and next success repairs dirty state" {
   install_session_test_document()
-  let created = create_session("<div>one</div>", "session-root-a")
-  let handle = session_test_session(created)
-  let committed_id : String = created
-    .get("result")
-    .get("mounted_ids")
-    .at(0)
-    .cast()
+  let (handle, created_result) = session_test_create(
+    "<div>one</div>", "session-root-a",
+  )
+  let committed_id : String = created_result.get("mountedIds").at(0).cast()
   set_session_test_append_failure(true)
   let failed = render_session(handle, "<div><p>two</p></div>")
   assert_false(failed.get("success").cast())
   assert_eq(failed.get("revision").cast(), 1)
-  assert_eq(failed.get("mounted_ids").at(0).cast(), committed_id)
+  assert_eq(failed.get("mountedIds").at(0).cast(), committed_id)
   assert_eq(failed.get("error").get("code").to_str(), "DomApplyError")
 
   set_session_test_append_failure(false)
@@ -481,7 +490,12 @@ fn session_test_replay_result(
   candidate : String,
   capabilities : String,
 ) -> @js.Any {
-  replay_candidate(session, base_revision, [candidate], capabilities)
+  replay_candidate(
+    session,
+    base_revision,
+    [candidate],
+    wbtest_parse_json(capabilities),
+  )
 }
 
 ///|
@@ -606,8 +620,7 @@ test "candidate projection keeps host metadata declarative and non-duplicated" {
 ///|
 test "validated candidate commits only after the session dry run" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let result = commit_candidate_to_session(
     handle,
     @genui.GenerativeUiRevision::GenerativeUiRevision(1),
@@ -640,8 +653,7 @@ test "validated candidate commits only after the session dry run" {
 ///|
 test "candidate replacement preserves shifted sibling order" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let first = commit_candidate_to_session(
     handle,
     @genui.GenerativeUiRevision::GenerativeUiRevision(1),
@@ -659,7 +671,7 @@ test "candidate replacement preserves shifted sibling order" {
   ).to_js()
   assert_true(shifted.get("success").cast())
   assert_eq(shifted.get("revision").cast(), 3)
-  assert_eq(shifted.get("mounted_ids").get("length").cast(), 4)
+  assert_eq(shifted.get("mountedIds").get("length").cast(), 4)
   assert_eq(session_test_nested_texts("session-root-a"), "x|a|b")
   assert_true(
     session_test_root_child_identity("session-root-a") != first_root_identity,
@@ -671,8 +683,7 @@ test "candidate replacement preserves shifted sibling order" {
 ///|
 test "candidate metadata reaches DOM with exact entity-like values" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let metadata = "&amp;lt; &amp;amp; \"quoted\" 雪"
   let capabilities = @genui.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
     bindings=[
@@ -735,8 +746,7 @@ test "candidate metadata reaches DOM with exact entity-like values" {
 ///|
 test "exhausted revision rejects source before parser or DOM work" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let session = session_test_live(handle)
   session.baseline = SessionBaseline(
     mounted_origin=Source,
@@ -756,8 +766,7 @@ test "exhausted revision rejects source before parser or DOM work" {
 ///|
 test "source projection failure after candidate restores and recovers" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let candidate = commit_candidate_to_session(
     handle,
     @genui.GenerativeUiRevision::GenerativeUiRevision(1),
@@ -811,8 +820,7 @@ test "source projection failure after candidate restores and recovers" {
 ///|
 test "candidate base revision is checked before parser or DOM work" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let stale = commit_candidate_to_session(
     handle,
     @genui.GenerativeUiRevision::GenerativeUiRevision(0),
@@ -855,10 +863,15 @@ test "candidate projection preserves JSX syntax in text" {
 ///|
 test "DOM adapter decodes only generative UI metadata entities" {
   install_session_test_document()
-  let created = create_session(
+  let (handle, created_result) = session_test_create(
     "<div data-genui-label=\"a&amp;b &quot;c&quot;\" data-other=\"&amp;\"/>", "session-root-a",
   )
-  let handle = session_test_session(created)
+  let created = {
+    let o = @js.object()
+    o.set("success", created_result.get("success"))
+    o.set("result", created_result)
+    o
+  }
   assert_true(created.get("success").cast())
   assert_eq(
     session_test_root_attribute("session-root-a", "data-genui-label"),
@@ -874,10 +887,9 @@ test "DOM adapter decodes only generative UI metadata entities" {
 ///|
 test "DOM adapter removes attributes absent from SetAttrs" {
   install_session_test_document()
-  let created = create_session(
+  let (handle, _) = session_test_create(
     "<div data-genui-label=\"old\" data-other=\"keep\"/>", "session-root-a",
   )
-  let handle = session_test_session(created)
   let updated = render_session(handle, "<div data-genui-label=\"new\"/>")
   assert_true(updated.get("success").cast())
   assert_eq(
@@ -895,10 +907,15 @@ test "DOM adapter removes attributes absent from SetAttrs" {
 ///|
 test "DOM adapter reserves the renderer node identity attribute" {
   install_session_test_document()
-  let created = create_session(
+  let (handle, created_result) = session_test_create(
     "<div data-node-id=\"spoof\"/>", "session-root-a",
   )
-  let handle = session_test_session(created)
+  let created = {
+    let o = @js.object()
+    o.set("success", created_result.get("success"))
+    o.set("result", created_result)
+    o
+  }
   assert_true(created.get("success").cast())
   let initial_id = session_test_root_attribute("session-root-a", "data-node-id")
   assert_true(initial_id != "spoof")
@@ -915,10 +932,15 @@ test "DOM adapter reserves the renderer node identity attribute" {
 ///|
 test "DOM adapter uses the last applicable duplicate attribute" {
   install_session_test_document()
-  let created = create_session(
+  let (handle, created_result) = session_test_create(
     "<div data-genui-label=\"first\" data-genui-label=\"second\"/>", "session-root-a",
   )
-  let handle = session_test_session(created)
+  let created = {
+    let o = @js.object()
+    o.set("success", created_result.get("success"))
+    o.set("result", created_result)
+    o
+  }
   assert_true(created.get("success").cast())
   assert_eq(
     session_test_root_attribute("session-root-a", "data-genui-label"),
@@ -930,10 +952,9 @@ test "DOM adapter uses the last applicable duplicate attribute" {
 ///|
 test "DOM adapter normalizes bare and opaque expression attributes" {
   install_session_test_document()
-  let created = create_session(
+  let (handle, _) = session_test_create(
     "<div data-genui-label=\"old\"/>", "session-root-a",
   )
-  let handle = session_test_session(created)
   let expression = render_session(handle, "<div data-genui-label={value}/>")
   assert_true(expression.get("success").cast())
   assert_false(
@@ -953,8 +974,7 @@ test "DOM adapter normalizes bare and opaque expression attributes" {
 ///|
 test "dry-run failure leaves the candidate uncommitted and repairs next time" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let session = session_test_live(handle)
   // Simulate an internal model divergence without touching the real DOM.
   session.dry_run_model = @jsx_proj.DryRunModel::empty()
@@ -975,8 +995,7 @@ test "dry-run failure leaves the candidate uncommitted and repairs next time" {
 ///|
 test "replay candidate adapter validates and commits through the JSX session" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let candidate_prefix = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":["
   let candidate_suffix = "{\"type\":\"component\",\"name\":\"text\",\"attributes\":[{\"name\":\"value\",\"value\":\"Orders\"}],\"children\":[]}]}"
   let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
@@ -984,7 +1003,7 @@ test "replay candidate adapter validates and commits through the JSX session" {
     handle,
     1,
     [candidate_prefix, candidate_suffix],
-    capabilities,
+    wbtest_parse_json(capabilities),
   )
   assert_true(result.get("success").cast())
   assert_eq(result.get("revision").cast(), 2)
@@ -998,9 +1017,16 @@ test "replay candidate adapter validates and commits through the JSX session" {
 ///|
 test "replay decode and validation errors keep precedence and payloads" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
-  let committed_ids = created.get("result").get("mounted_ids")
+  let (handle, created_result) = session_test_create(
+    "<div>initial</div>", "session-root-a",
+  )
+  let created = {
+    let o = @js.object()
+    o.set("success", created_result.get("success"))
+    o.set("result", created_result)
+    o
+  }
+  let committed_ids = created.get("result").get("mountedIds")
   let invalid_capabilities = "{\"bindings\":\"nope\",\"filter_operators\":[],\"aggregations\":[]}"
 
   let malformed_candidate = session_test_replay_result(
@@ -1018,7 +1044,7 @@ test "replay decode and validation errors keep precedence and payloads" {
   )
   assert_eq(malformed_candidate.get("revision").cast(), 1)
   assert_eq(
-    malformed_candidate.get("mounted_ids").stringify(),
+    malformed_candidate.get("mountedIds").stringify(),
     committed_ids.stringify(),
   )
 
@@ -1036,7 +1062,7 @@ test "replay decode and validation errors keep precedence and payloads" {
   )
   assert_eq(invalid_capability_result.get("revision").cast(), 1)
   assert_eq(
-    invalid_capability_result.get("mounted_ids").stringify(),
+    invalid_capability_result.get("mountedIds").stringify(),
     committed_ids.stringify(),
   )
   assert_eq(
@@ -1050,9 +1076,16 @@ test "replay decode and validation errors keep precedence and payloads" {
 ///|
 test "replay semantic validation rejects unsafe nodes before dry run" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
-  let committed_ids = created.get("result").get("mounted_ids")
+  let (handle, created_result) = session_test_create(
+    "<div>initial</div>", "session-root-a",
+  )
+  let created = {
+    let o = @js.object()
+    o.set("success", created_result.get("success"))
+    o.set("result", created_result)
+    o
+  }
+  let committed_ids = created.get("result").get("mountedIds")
   let capabilities = session_test_empty_capabilities_json()
   let cases = [
     (
@@ -1077,7 +1110,7 @@ test "replay semantic validation rejects unsafe nodes before dry run" {
     assert_eq(result.get("error").get("message").to_str(), "candidate rejected")
     assert_eq(result.get("diagnostics").at(0).to_str(), diagnostic)
     assert_eq(result.get("revision").cast(), 1)
-    assert_eq(result.get("mounted_ids").stringify(), committed_ids.stringify())
+    assert_eq(result.get("mountedIds").stringify(), committed_ids.stringify())
     assert_eq(session_test_nested_texts("session-root-a"), "initial")
   }
   dispose_session(handle)
@@ -1086,8 +1119,7 @@ test "replay semantic validation rejects unsafe nodes before dry run" {
 ///|
 test "validated replay transaction accepts an opaque candidate without JSON decode" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let revision = @genui.GenerativeUiRevision::GenerativeUiRevision(1)
   let (lifecycle, generation_id) = session_test_validating_lifecycle(revision)
   let result = commit_validated_candidate_transaction(
@@ -1111,8 +1143,7 @@ test "validated replay transaction accepts an opaque candidate without JSON deco
 ///|
 test "validated replay transaction ignores corrupted prior dry-run state" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let live = session_test_live(handle)
   live.dry_run_model = @jsx_proj.DryRunModel::empty()
   let revision = @genui.GenerativeUiRevision::GenerativeUiRevision(1)
@@ -1128,7 +1159,7 @@ test "validated replay transaction ignores corrupted prior dry-run state" {
   assert_eq(result.get("revision").cast(), 2)
   assert_eq(session_test_nested_texts("session-root-a"), "candidate")
   assert_true(
-    result.get("mounted_ids").get("length").cast() ==
+    result.get("mountedIds").get("length").cast() ==
     session_test_live(handle).mounted_ids.length(),
   )
   assert_true(lifecycle.phase() == @genui.GenerativeUiPhase::Committed)
@@ -1138,9 +1169,16 @@ test "validated replay transaction ignores corrupted prior dry-run state" {
 ///|
 test "validated replay transaction preserves stale fields" {
   install_session_test_document()
-  let stale_created = create_session("<div>initial</div>", "session-root-a")
-  let stale_handle = session_test_session(stale_created)
-  let committed_ids = stale_created.get("result").get("mounted_ids")
+  let (stale_handle, stale_created_result) = session_test_create(
+    "<div>initial</div>", "session-root-a",
+  )
+  let stale_created = {
+    let o = @js.object()
+    o.set("success", stale_created_result.get("success"))
+    o.set("result", stale_created_result)
+    o
+  }
+  let committed_ids = stale_created.get("result").get("mountedIds")
   let stale_revision = @genui.GenerativeUiRevision::GenerativeUiRevision(0)
   let (stale_lifecycle, stale_generation_id) = session_test_validating_lifecycle(
     stale_revision,
@@ -1155,7 +1193,7 @@ test "validated replay transaction preserves stale fields" {
   assert_false(stale_result.get("success").cast())
   assert_eq(stale_result.get("revision").cast(), 1)
   assert_eq(
-    stale_result.get("mounted_ids").stringify(),
+    stale_result.get("mountedIds").stringify(),
     committed_ids.stringify(),
   )
   assert_eq(
@@ -1174,16 +1212,28 @@ test "validated replay transaction preserves stale fields" {
 ///|
 test "replay candidate adapter rejects a stale session revision before commit" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
-  let committed_ids = created.get("result").get("mounted_ids")
+  let (handle, created_result) = session_test_create(
+    "<div>initial</div>", "session-root-a",
+  )
+  let created = {
+    let o = @js.object()
+    o.set("success", created_result.get("success"))
+    o.set("result", created_result)
+    o
+  }
+  let committed_ids = created.get("result").get("mountedIds")
   let candidate = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[{\"type\":\"component\",\"name\":\"text\",\"attributes\":[{\"name\":\"value\",\"value\":\"Orders\"}],\"children\":[]}]}"
   let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
-  let result = replay_candidate(handle, 0, [candidate], capabilities)
+  let result = replay_candidate(
+    handle,
+    0,
+    [candidate],
+    wbtest_parse_json(capabilities),
+  )
   assert_false(result.get("success").cast())
   assert_eq(result.get("error").get("code").to_str(), "BaseRevisionMismatch")
   assert_eq(result.get("revision").cast(), 1)
-  assert_eq(result.get("mounted_ids").stringify(), committed_ids.stringify())
+  assert_eq(result.get("mountedIds").stringify(), committed_ids.stringify())
   assert_eq(session_test_nested_texts("session-root-a"), "initial")
   dispose_session(handle)
 }
@@ -1191,11 +1241,15 @@ test "replay candidate adapter rejects a stale session revision before commit" {
 ///|
 test "replay candidate adapter commits JSX-significant text exactly" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let candidate = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[{\"type\":\"component\",\"name\":\"text\",\"attributes\":[{\"name\":\"value\",\"value\":\"unsafe <tag>\"}],\"children\":[]}]}"
   let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
-  let result = replay_candidate(handle, 1, [candidate], capabilities)
+  let result = replay_candidate(
+    handle,
+    1,
+    [candidate],
+    wbtest_parse_json(capabilities),
+  )
   assert_true(result.get("success").cast())
   assert_eq(result.get("revision").cast(), 2)
   assert_eq(session_test_nested_texts("session-root-a"), "unsafe <tag>")
@@ -1205,14 +1259,15 @@ test "replay candidate adapter commits JSX-significant text exactly" {
 ///|
 test "replay candidate adapter rejects excessive empty chunks before splitting" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
-  let excessive_chunks = FixedArray::make(
-    @genui.GENERATIVE_UI_MAX_CHUNKS + 1,
-    "",
-  )
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
+  let excessive_chunks = Array::make(@genui.GENERATIVE_UI_MAX_CHUNKS + 1, "")
   let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
-  let result = replay_candidate(handle, 1, excessive_chunks, capabilities)
+  let result = replay_candidate(
+    handle,
+    1,
+    excessive_chunks,
+    wbtest_parse_json(capabilities),
+  )
   assert_false(result.get("success").cast())
   assert_eq(result.get("error").get("code").to_str(), "InputRejected")
   assert_eq(result.get("revision").cast(), 1)
@@ -1223,16 +1278,28 @@ test "replay candidate adapter rejects excessive empty chunks before splitting" 
 ///|
 test "replay candidate adapter decodes typed JSON errors without committing" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
-  let committed_ids = created.get("result").get("mounted_ids")
+  let (handle, created_result) = session_test_create(
+    "<div>initial</div>", "session-root-a",
+  )
+  let created = {
+    let o = @js.object()
+    o.set("success", created_result.get("success"))
+    o.set("result", created_result)
+    o
+  }
+  let committed_ids = created.get("result").get("mountedIds")
   let malformed_candidate = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[{\"type\":\"text\"}]}"
   let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
-  let result = replay_candidate(handle, 1, [malformed_candidate], capabilities)
+  let result = replay_candidate(
+    handle,
+    1,
+    [malformed_candidate],
+    wbtest_parse_json(capabilities),
+  )
   assert_false(result.get("success").cast())
   assert_eq(result.get("error").get("code").to_str(), "CandidateDecodeError")
   assert_eq(result.get("revision").cast(), 1)
-  assert_eq(result.get("mounted_ids").stringify(), committed_ids.stringify())
+  assert_eq(result.get("mountedIds").stringify(), committed_ids.stringify())
   assert_eq(session_test_nested_texts("session-root-a"), "initial")
   dispose_session(handle)
 }
@@ -1240,8 +1307,7 @@ test "replay candidate adapter decodes typed JSON errors without committing" {
 ///|
 test "replay candidate adapter rejects too-deep JSON before typed recursion" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let depth = @genui.GENERATIVE_UI_MAX_DEPTH + 1
   let prefix = String::repeat(
     "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[",
@@ -1250,7 +1316,12 @@ test "replay candidate adapter rejects too-deep JSON before typed recursion" {
   let suffix = String::repeat("]}", depth)
   let candidate = prefix + "{\"type\":\"text\",\"value\":\"leaf\"}" + suffix
   let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
-  let result = replay_candidate(handle, 1, [candidate], capabilities)
+  let result = replay_candidate(
+    handle,
+    1,
+    [candidate],
+    wbtest_parse_json(capabilities),
+  )
   assert_false(result.get("success").cast())
   assert_eq(result.get("error").get("code").to_str(), "CandidateDecodeError")
   assert_eq(result.get("revision").cast(), 1)
@@ -1261,8 +1332,7 @@ test "replay candidate adapter rejects too-deep JSON before typed recursion" {
 ///|
 test "replay candidate adapter rejects children attached to a leaf" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let depth = @genui.GENERATIVE_UI_MAX_DEPTH + 1
   let prefix = String::repeat(
     "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[",
@@ -1276,7 +1346,12 @@ test "replay candidate adapter rejects children attached to a leaf" {
     nested_children +
     "]}"
   let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
-  let result = replay_candidate(handle, 1, [candidate], capabilities)
+  let result = replay_candidate(
+    handle,
+    1,
+    [candidate],
+    wbtest_parse_json(capabilities),
+  )
   assert_false(result.get("success").cast())
   assert_eq(result.get("error").get("code").to_str(), "CandidateDecodeError")
   assert_eq(result.get("revision").cast(), 1)
@@ -1287,11 +1362,15 @@ test "replay candidate adapter rejects children attached to a leaf" {
 ///|
 test "replay candidate adapter treats optional JSON null as absent" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let candidate = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[{\"type\":\"text\",\"value\":\"leaf\",\"name\":null,\"attributes\":null,\"children\":null}]}"
   let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
-  let result = replay_candidate(handle, 1, [candidate], capabilities)
+  let result = replay_candidate(
+    handle,
+    1,
+    [candidate],
+    wbtest_parse_json(capabilities),
+  )
   assert_true(result.get("success").cast())
   assert_eq(result.get("revision").cast(), 2)
   assert_eq(session_test_nested_texts("session-root-a"), "leaf")
@@ -1301,8 +1380,7 @@ test "replay candidate adapter treats optional JSON null as absent" {
 ///|
 test "replay candidate adapter bounds leaf attributes" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let attribute = "{\"name\":\"field\",\"value\":\"x\"}"
   let attributes = String::repeat(
       attribute + ",",
@@ -1313,7 +1391,12 @@ test "replay candidate adapter bounds leaf attributes" {
     attributes +
     "]}"
   let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
-  let result = replay_candidate(handle, 1, [candidate], capabilities)
+  let result = replay_candidate(
+    handle,
+    1,
+    [candidate],
+    wbtest_parse_json(capabilities),
+  )
   assert_false(result.get("success").cast())
   assert_eq(result.get("error").get("code").to_str(), "CandidateDecodeError")
   assert_eq(result.get("revision").cast(), 1)
@@ -1324,14 +1407,29 @@ test "replay candidate adapter bounds leaf attributes" {
 ///|
 test "replay candidate adapter bounds capabilities JSON before decoding" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
-  let padding = String::repeat("x", GENUI_MAX_CAPABILITIES_LENGTH + 1)
-  let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[],\"padding\":\"" +
-    padding +
-    "\"}"
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
+  let oversized_bindings : Array[Json] = Array::makei(
+    GENUI_MAX_CAPABILITY_BINDINGS + 1,
+    i => {
+      Json::object({
+        "name": Json::string("b" + i.to_string()),
+        "fields": Json::array([Json::string("id")]),
+        "selection_keys": Json::array([Json::string("id")]),
+      })
+    },
+  )
+  let capabilities = Json::object({
+    "bindings": Json::array(oversized_bindings),
+    "filter_operators": Json::array([Json::string("eq")]),
+    "aggregations": Json::array([Json::string("count")]),
+  }).stringify()
   let candidate = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[]}"
-  let result = replay_candidate(handle, 1, [candidate], capabilities)
+  let result = replay_candidate(
+    handle,
+    1,
+    [candidate],
+    wbtest_parse_json(capabilities),
+  )
   assert_false(result.get("success").cast())
   assert_eq(result.get("error").get("code").to_str(), "CapabilityDecodeError")
   assert_eq(result.get("revision").cast(), 1)
@@ -1351,8 +1449,7 @@ test "replay candidate adapter rejects disposed and stale sessions before decodi
   assert_eq(invalid.get("error").get("code").to_str(), "DisposedSession")
   assert_eq(invalid.get("revision").cast(), 0)
 
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let stale = replay_candidate(handle, 0, ["not-json"], "not-json")
   assert_false(stale.get("success").cast())
   assert_eq(stale.get("error").get("code").to_str(), "BaseRevisionMismatch")
@@ -1364,8 +1461,7 @@ test "replay candidate adapter rejects disposed and stale sessions before decodi
 ///|
 test "replay candidate adapter bounds capability arrays and strings" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let handle = session_test_session(created)
+  let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let candidate = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[]}"
   let binding = "{\"name\":\"orders\",\"fields\":[],\"selection_keys\":[]}"
   let oversized_bindings = String::repeat(
@@ -1424,7 +1520,12 @@ test "replay candidate adapter bounds capability arrays and strings" {
     "],\"filter_operators\":[],\"aggregations\":[]}",
   ]
   for capabilities in capability_cases {
-    let result = replay_candidate(handle, 1, [candidate], capabilities)
+    let result = replay_candidate(
+      handle,
+      1,
+      [candidate],
+      wbtest_parse_json(capabilities),
+    )
     assert_false(result.get("success").cast())
     assert_eq(result.get("error").get("code").to_str(), "CapabilityDecodeError")
     assert_eq(result.get("revision").cast(), 1)

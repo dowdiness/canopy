@@ -1,4 +1,11 @@
 ///|
+fn wbtest_parse_json(source : String) -> Json {
+  @json.parse(source) catch {
+    _ => Json::null()
+  }
+}
+
+///|
 fn feasibility_test_json_string(value : String) -> String {
   Json::string(value).stringify()
 }
@@ -140,8 +147,8 @@ fn feasibility_test_prepare(
   match
     prepare_feasibility_candidate(
       candidate_json~,
-      capabilities_json~,
-      dataset_json~,
+      capabilities_json=wbtest_parse_json(capabilities_json),
+      dataset_json=wbtest_parse_json(dataset_json),
     ) {
     Ok(prepared) => prepared
     Err(error) => fail("unexpected preparation error: \{error.message}")
@@ -158,8 +165,8 @@ fn feasibility_test_assert_error(
   match
     prepare_feasibility_candidate(
       candidate_json~,
-      capabilities_json~,
-      dataset_json~,
+      capabilities_json=wbtest_parse_json(capabilities_json),
+      dataset_json=wbtest_parse_json(dataset_json),
     ) {
     Ok(_) => fail("preparation unexpectedly succeeded")
     Err(error) => assert_eq(error.classification, classification)
@@ -647,21 +654,23 @@ test "evaluate-only and commit share preparation while rubric gates session effe
   install_session_test_document()
   let candidate = feasibility_test_orders_candidate()
   let capabilities = feasibility_test_orders_capabilities()
-  let evaluated = evaluate_feasibility_candidate(
-    candidate,
-    capabilities,
-    ORDERS_DATASET_JSON,
-  )
+  let eval_opts = @js.object()
+  eval_opts.set("rawCandidate", @js.any(candidate))
+  eval_opts.set("capabilities", json_to_js(wbtest_parse_json(capabilities)))
+  eval_opts.set("dataset", json_to_js(wbtest_parse_json(ORDERS_DATASET_JSON)))
+  let evaluated = evaluate_feasibility(eval_opts)
   assert_true(evaluated.get("session").is_nullish())
   assert_eq(evaluated.get("classification").to_str(), "success")
-  let created = create_session("<div>initial</div>", "session-root-a")
-  let session = session_test_session(created)
+  let (session_opt, _) = create_session_raw(
+    "<div>initial</div>", "session-root-a",
+  )
+  let session = session_opt.unwrap()
   let committed = commit_feasibility_candidate(
     session,
     1,
     candidate,
-    capabilities,
-    ORDERS_DATASET_JSON,
+    wbtest_parse_json(capabilities),
+    wbtest_parse_json(ORDERS_DATASET_JSON),
   )
   assert_eq(
     committed.get("classification").to_str(),
@@ -676,8 +685,8 @@ test "evaluate-only and commit share preparation while rubric gates session effe
     evaluated.get("rubric").stringify(),
   )
   assert_eq(
-    committed.get("safe_output_sha256").to_str(),
-    evaluated.get("safe_output_sha256").to_str(),
+    committed.get("safeOutputSha256").to_str(),
+    evaluated.get("safeOutputSha256").to_str(),
   )
   assert_true(committed.get("session").get("success").cast())
   assert_eq(committed.get("session").get("revision").cast(), 2)
@@ -695,8 +704,8 @@ test "evaluate-only and commit share preparation while rubric gates session effe
     session,
     2,
     wrong,
-    capabilities,
-    ORDERS_DATASET_JSON,
+    wbtest_parse_json(capabilities),
+    wbtest_parse_json(ORDERS_DATASET_JSON),
   )
   assert_eq(blocked.get("classification").to_str(), "rubric_failure")
   assert_true(blocked.get("session").is_nullish())
@@ -706,8 +715,8 @@ test "evaluate-only and commit share preparation while rubric gates session effe
     session,
     1,
     candidate,
-    capabilities,
-    ORDERS_DATASET_JSON,
+    wbtest_parse_json(capabilities),
+    wbtest_parse_json(ORDERS_DATASET_JSON),
   )
   assert_eq(stale.get("classification").to_str(), "replay_mismatch")
   assert_false(stale.get("session").get("success").cast())
@@ -720,8 +729,8 @@ test "evaluate-only and commit share preparation while rubric gates session effe
     session,
     2,
     candidate,
-    capabilities,
-    ORDERS_DATASET_JSON,
+    wbtest_parse_json(capabilities),
+    wbtest_parse_json(ORDERS_DATASET_JSON),
   )
   assert_eq(disposed.get("classification").to_str(), "commit_failure")
   assert_false(disposed.get("session").get("success").cast())

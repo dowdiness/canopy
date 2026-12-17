@@ -100,19 +100,23 @@ export function normalizedDatasetJsonForFixture(fixture) {
   return JSON.stringify(normalizeTrustedFixture(fixture));
 }
 
-export function capabilitiesJsonForFixture(fixture) {
+export function capabilitiesForFixture(fixture) {
   const dataset = normalizeTrustedFixture(fixture);
-  return JSON.stringify({
-    bindings: [
-      {
+  return Object.freeze({
+    bindings: Object.freeze([
+      Object.freeze({
         name: dataset.binding,
         fields: dataset.fields,
-        selection_keys: [dataset.selection_key],
-      },
-    ],
+        selection_keys: Object.freeze([dataset.selection_key]),
+      }),
+    ]),
     filter_operators: FILTER_OPERATORS,
     aggregations: AGGREGATIONS,
   });
+}
+
+export function capabilitiesJsonForFixture(fixture) {
+  return JSON.stringify(capabilitiesForFixture(fixture));
 }
 
 function validateFixtureDeclaration(fixture) {

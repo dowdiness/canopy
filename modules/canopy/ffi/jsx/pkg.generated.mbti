@@ -3,74 +3,18 @@ package "dowdiness/canopy/ffi/jsx"
 
 import {
   "dowdiness/js_ffi",
-  "moonbitlang/async/js_async",
 }
 
 // Values
-pub fn async_driver_cancel(AsyncDriver) -> @js_ffi.Any
-
-pub fn async_driver_commit(AsyncDriver, String) -> @js_ffi.Any
-
-pub fn async_driver_queue_chunk(AsyncDriver, Int32, Int32, Int32, String) -> Unit
-
-pub fn async_driver_queue_failure(AsyncDriver, Int32, Int32, Int32, String, String) -> Unit
-
-pub fn async_driver_queue_final(AsyncDriver, Int32, Int32, Int32) -> Unit
-
-pub fn async_driver_resolve_current(AsyncDriver) -> Unit
-
-pub fn async_driver_resolve_next(AsyncDriver) -> @js_async.Promise[@js_ffi.Any]
-
-pub fn async_driver_restart(AsyncDriver, Int32) -> @js_ffi.Any
-
-pub fn async_driver_start(AsyncDriver) -> @js_ffi.Any
-
-pub fn async_driver_stats(AsyncDriver) -> @js_ffi.Any
-
-pub fn async_driver_wait_next(AsyncDriver) -> @js_async.Promise[@js_ffi.Any]
-
-pub fn async_provider_abort(AsyncProvider) -> Unit
-
-pub fn async_provider_reject(AsyncProvider, String, String) -> Unit
-
-pub fn async_provider_resolve(AsyncProvider, String) -> Unit
-
-pub fn async_provider_wait(AsyncProvider) -> @js_async.Promise[@js_ffi.Any]
-
-pub fn commit_feasibility_candidate(JsxSession, Int32, String, String, String) -> @js_ffi.Any
-
-pub fn create_async_driver(JsxSession, Int32) -> @js_ffi.Any
-
-pub fn create_async_provider(AsyncDriver, Int32, Int32, Int32) -> @js_ffi.Any
-
 pub fn create_session(String, String) -> @js_ffi.Any
 
-pub fn dispose_async_driver(AsyncDriver) -> Unit
-
-pub fn dispose_session(JsxSession) -> Unit
-
-pub fn evaluate_feasibility_candidate(String, String, String) -> @js_ffi.Any
+pub fn evaluate_feasibility(@js_ffi.Any) -> @js_ffi.Any
 
 pub fn parse_jsx(String) -> @js_ffi.Any
-
-pub fn render_session(JsxSession, String) -> @js_ffi.Any
-
-pub fn replay_candidate(JsxSession, Int32, FixedArray[String], String) -> @js_ffi.Any
 
 // Errors
 
 // Types and methods
-pub struct AsyncDriver {
-  // private fields
-}
-
-pub struct AsyncProvider {
-  // private fields
-}
-
-pub struct JsxSession {
-  // private fields
-}
 
 // Type aliases
 

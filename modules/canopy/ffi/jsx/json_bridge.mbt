@@ -1,4 +1,4 @@
-///| Shared JS/JSON boundary types for the JSX FFI library.
+///| Shared JS/JSON boundary helpers and session result types for the JSX FFI library.
 
 ///|
 /// Convert a MoonBit `Json` value directly into a plain JavaScript value
@@ -19,6 +19,73 @@ fn json_to_js(json : Json) -> @js.Any {
       obj
     }
   }
+}
+
+///|
+/// Convert a plain JavaScript value directly into a MoonBit `Json` value
+/// without an intermediate stringify/parse round-trip.
+fn js_to_json(value : @js.Any) -> Json {
+  if value.is_nullish() {
+    return Json::null()
+  }
+  match value.type_of() {
+    "boolean" => Json::boolean(value.cast())
+    "number" => Json::number(value.cast())
+    "string" => Json::string(value.cast())
+    "object" =>
+      if value.is_array() {
+        let len : Int32 = value.get("length").cast()
+        let items : Array[Json] = Array::makei(len, i => js_to_json(value.at(i)))
+        Json::array(items)
+      } else {
+        let fields : Map[String, Json] = Map([])
+        for key in value.keys() {
+          let prop = value.get(key)
+          if prop.type_of() != "undefined" {
+            fields[key] = js_to_json(prop)
+          }
+        }
+        Json::object(fields)
+      }
+    _ => Json::null()
+  }
+}
+
+///|
+fn js_read_int(obj : @js.Any, key : String) -> Int32 {
+  let value = obj.get(key)
+  if value.is_nullish() {
+    0
+  } else {
+    value.cast()
+  }
+}
+
+///|
+fn js_read_string(obj : @js.Any, key : String) -> String {
+  let value = obj.get(key)
+  if value.is_nullish() {
+    ""
+  } else {
+    value.cast()
+  }
+}
+
+///|
+fn js_read_string_array(obj : @js.Any, key : String) -> Array[String] {
+  let value = obj.get(key)
+  if value.is_nullish() || !value.is_array() {
+    return []
+  }
+  let len : Int32 = value.get("length").cast()
+  Array::makei(len, i => {
+    let item = value.at(i)
+    if item.is_nullish() {
+      ""
+    } else {
+      item.cast()
+    }
+  })
 }
 
 ///|
@@ -45,10 +112,9 @@ impl ToJson for JsxSessionResult with fn to_json(self) {
     None => Json::null()
   }
   Json::object({
-    "schema_version": Json(1),
     "success": Json(self.success),
     "revision": Json(self.revision),
-    "mounted_ids": Json(self.mounted_ids),
+    "mountedIds": Json(self.mounted_ids),
     "diagnostics": Json(self.diagnostics),
     "error": error_json,
   })

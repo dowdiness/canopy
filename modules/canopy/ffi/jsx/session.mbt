@@ -5,8 +5,8 @@
 /// Callers receive a `JsxSession` from `createSession` and pass it directly to
 /// `renderSession`, `replayCandidate`, `commitFeasibilityCandidate`,
 /// `createAsyncDriver`, and `disposeSession`.
-pub struct JsxSession {
-  priv mut state : SessionState
+priv struct JsxSession {
+  mut state : SessionState
 }
 
 ///|
@@ -44,15 +44,54 @@ priv enum SourceProjectionRead {
 }
 
 ///|
+fn session_handle_js(session : JsxSession) -> @js.Any {
+  let handle = @js.object()
+  handle.set(
+    "render",
+    @js.fn1((source : String) => render_session(session, source)),
+  )
+  handle.set("dispose", @js.fn0(() => dispose_session(session)))
+  handle.set(
+    "replayCandidate",
+    @js.fn1((options : @js.Any) => {
+      replay_candidate(
+        session,
+        js_read_int(options, "baseRevision"),
+        js_read_string_array(options, "chunks"),
+        js_to_json(options.get("capabilities")),
+      )
+    }),
+  )
+  handle.set(
+    "commitFeasibility",
+    @js.fn1((options : @js.Any) => {
+      commit_feasibility_candidate(
+        session,
+        js_read_int(options, "baseRevision"),
+        js_read_string(options, "rawCandidate"),
+        js_to_json(options.get("capabilities")),
+        js_to_json(options.get("dataset")),
+      )
+    }),
+  )
+  handle.set(
+    "createAsyncDriver",
+    @js.fn1((base_revision : Int32) => {
+      create_async_driver(session, base_revision)
+    }),
+  )
+  handle
+}
+
+///|
 fn session_envelope_js(
   session : JsxSession?,
   result : JsxSessionResult,
 ) -> @js.Any {
   let envelope = @js.object()
-  envelope.set("schema_version", @js.any(1))
   envelope.set("success", @js.any(result.success))
   match session {
-    Some(value) => envelope.set("session", @js.any(value))
+    Some(value) => envelope.set("session", session_handle_js(value))
     None => envelope.set("session", @js.null_())
   }
   envelope.set("result", result.to_js())
@@ -318,11 +357,13 @@ fn render_live_session(
 /// Create a session and perform its initial render. On failure, any partially
 /// created DOM nodes are cleaned up and `{ success: false, session: null, result }`
 /// is returned.
-#export_name("createSession")
-pub fn create_session(source : String, root_id : String) -> @js.Any {
+fn create_session_raw(
+  source : String,
+  root_id : String,
+) -> (JsxSession?, JsxSessionResult) {
   let live = new_live_session(source, root_id) catch {
     Failure::Failure(_) =>
-      return session_envelope_js(
+      return (
         None,
         JsxSessionResult::err(
           0,
@@ -333,7 +374,7 @@ pub fn create_session(source : String, root_id : String) -> @js.Any {
         ),
       )
     _ =>
-      return session_envelope_js(
+      return (
         None,
         JsxSessionResult::err(
           0,
@@ -347,7 +388,7 @@ pub fn create_session(source : String, root_id : String) -> @js.Any {
   let result = render_live_session(live, source, false) catch {
     Failure::Failure(_) => {
       dispose_live_session(live)
-      return session_envelope_js(
+      return (
         None,
         JsxSessionResult::err(
           0,
@@ -360,7 +401,7 @@ pub fn create_session(source : String, root_id : String) -> @js.Any {
     }
     _ => {
       dispose_live_session(live)
-      return session_envelope_js(
+      return (
         None,
         JsxSessionResult::err(
           0,
@@ -373,17 +414,23 @@ pub fn create_session(source : String, root_id : String) -> @js.Any {
     }
   }
   if result.success {
-    session_envelope_js(Some({ state: Live(live), }), result)
+    (Some({ state: Live(live), }), result)
   } else {
     dispose_live_session(live)
-    session_envelope_js(None, result)
+    (None, result)
   }
 }
 
 ///|
+#export_name("createSession")
+pub fn create_session(source : String, root_id : String) -> @js.Any {
+  let (session, result) = create_session_raw(source, root_id)
+  session_envelope_js(session, result)
+}
+
+///|
 /// Render a new source through a live session.
-#export_name("renderSession")
-pub fn render_session(session : JsxSession, source : String) -> @js.Any {
+fn render_session(session : JsxSession, source : String) -> @js.Any {
   match session.state {
     Live(live) => {
       let result = render_live_session(live, source, true) catch {
@@ -474,8 +521,7 @@ fn commit_candidate_to_session(
 
 ///|
 /// Explicit, idempotent session disposal.
-#export_name("disposeSession")
-pub fn dispose_session(session : JsxSession) -> Unit {
+fn dispose_session(session : JsxSession) -> Unit {
   match session.state {
     Live(live) => {
       session.state = Disposed

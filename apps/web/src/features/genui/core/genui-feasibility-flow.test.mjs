@@ -4,27 +4,28 @@ import test from 'node:test'
 import { runFeasibilityCandidate } from './genui-feasibility-flow.js'
 
 const fixture = Object.freeze({
-  capabilitiesJson: '{"bindings":[]}',
-  datasetJson: '{"rows":[]}',
+  capabilities: Object.freeze({ bindings: [] }),
+  dataset: Object.freeze({ rows: [] }),
 })
 
 test('evaluate mode invokes only evaluate once with opaque candidate bytes', async () => {
   const calls = []
   const expected = {
+    success: false,
     classification: 'candidate_decode_error',
     message: 'Candidate JSON could not be decoded',
     evidence: { matched_stable_keys: ['opaque'] },
     rubric: { passed: false, reasons: ['decode'] },
-    safe_output_sha256: 'digest',
+    safeOutputSha256: 'digest',
     session: null,
   }
   const result = await runFeasibilityCandidate({
     mode: 'evaluate',
     candidateJson: 'not candidate json',
     fixture,
-    evaluateCandidate(candidateJson, capabilitiesJson, datasetJson) {
-      calls.push({ candidateJson, capabilitiesJson, datasetJson })
-      return JSON.stringify(expected)
+    evaluateCandidate(candidateJson, capabilities, dataset) {
+      calls.push({ candidateJson, capabilities, dataset })
+      return expected
     },
     commitCandidate() {
       assert.fail('commit callback must not run in evaluate mode')
@@ -33,8 +34,8 @@ test('evaluate mode invokes only evaluate once with opaque candidate bytes', asy
 
   assert.deepEqual(calls, [{
     candidateJson: 'not candidate json',
-    capabilitiesJson: fixture.capabilitiesJson,
-    datasetJson: fixture.datasetJson,
+    capabilities: fixture.capabilities,
+    dataset: fixture.dataset,
   }])
   assert.deepEqual(result, expected)
 })
@@ -42,10 +43,11 @@ test('evaluate mode invokes only evaluate once with opaque candidate bytes', asy
 test('commit mode invokes only commit once with opaque candidate bytes', async () => {
   const calls = []
   const expected = {
+    success: true,
     classification: 'success',
     evidence: { matched_stable_keys: ['ord-1002', 'ord-1006'] },
     rubric: { passed: true, reasons: [] },
-    safe_output_sha256: 'digest',
+    safeOutputSha256: 'digest',
     session: { success: true, revision: 2 },
   }
   const result = await runFeasibilityCandidate({
@@ -55,16 +57,16 @@ test('commit mode invokes only commit once with opaque candidate bytes', async (
     evaluateCandidate() {
       assert.fail('evaluate callback must not run in commit mode')
     },
-    commitCandidate(candidateJson, capabilitiesJson, datasetJson) {
-      calls.push({ candidateJson, capabilitiesJson, datasetJson })
-      return JSON.stringify(expected)
+    commitCandidate(candidateJson, capabilities, dataset) {
+      calls.push({ candidateJson, capabilities, dataset })
+      return expected
     },
   })
 
   assert.deepEqual(calls, [{
     candidateJson: '{opaque candidate bytes',
-    capabilitiesJson: fixture.capabilitiesJson,
-    datasetJson: fixture.datasetJson,
+    capabilities: fixture.capabilities,
+    dataset: fixture.dataset,
   }])
   assert.deepEqual(result, expected)
 })

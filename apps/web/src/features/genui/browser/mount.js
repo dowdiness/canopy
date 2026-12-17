@@ -308,7 +308,7 @@ function setFeasibilityCase(caseId, clearCommitted = true) {
 
 function resetFeasibilitySession() {
   if (jsxModule && feasibilitySession !== null) {
-    jsxModule.disposeSession(feasibilitySession)
+    feasibilitySession.dispose()
   }
   feasibilitySession = null
   feasibilitySessionRevision = null
@@ -365,8 +365,8 @@ async function evaluateFeasibilityCandidate(candidateJson, input) {
     mode: 'evaluate',
     candidateJson,
     fixture: input,
-    evaluateCandidate: (rawCandidate, capabilitiesJson, datasetJson) =>
-      jsxModule.evaluateFeasibilityCandidate(rawCandidate, capabilitiesJson, datasetJson),
+    evaluateCandidate: (rawCandidate, capabilities, dataset) =>
+      jsxModule.evaluateFeasibility({ rawCandidate, capabilities, dataset }),
     commitCandidate: null,
   })
 }
@@ -378,14 +378,13 @@ async function commitFeasibilityCandidate(candidateJson, input) {
     candidateJson,
     fixture: input,
     evaluateCandidate: null,
-    commitCandidate: (rawCandidate, capabilitiesJson, datasetJson) =>
-      jsxModule.commitFeasibilityCandidate(
-        feasibilitySession,
-        feasibilitySessionRevision,
+    commitCandidate: (rawCandidate, capabilities, dataset) =>
+      feasibilitySession.commitFeasibility({
+        baseRevision: feasibilitySessionRevision,
         rawCandidate,
-        capabilitiesJson,
-        datasetJson,
-      ),
+        capabilities,
+        dataset,
+      }),
   })
   if (result.classification === 'success' && result.session?.success) {
     feasibilitySessionRevision = Number(result.session.revision)
@@ -418,7 +417,7 @@ function renderFeasibilityEvidence(result) {
   feasibilityRubric.textContent = result.rubric == null
     ? '—'
     : result.rubric.passed ? 'passed' : `failed: ${result.rubric.reasons.join('; ')}`
-  feasibilityHash.textContent = result.safe_output_sha256 || '—'
+  feasibilityHash.textContent = result.safeOutputSha256 || '—'
 }
 
 async function runFeasibilityAction(candidateJson, input, button, pendingLabel) {
@@ -520,7 +519,7 @@ renderDataExplorer();
 
 function resetState() {
   if (jsxModule && jsxSession !== null) {
-    jsxModule.disposeSession(jsxSession)
+    jsxSession.dispose()
   }
   jsxSession = null
   jsxSessionRevision = null
@@ -536,7 +535,7 @@ function resetState() {
   errorsList.innerHTML = '<div class="text-center py-8 text-canopy-muted text-xs">No errors.</div>';
 }
 
-async function replayCandidate(candidateJson, capabilitiesJson) {
+async function replayCandidate(candidateJson, capabilities) {
   await ensureJsxModule()
   if (jsxSession === null) {
     const created = jsxModule.createSession('<div>initial</div>', 'html-preview')
@@ -544,25 +543,24 @@ async function replayCandidate(candidateJson, capabilitiesJson) {
     jsxSession = created.session
     jsxSessionRevision = created.result.revision
   }
-  return replayCandidateAtRevision(jsxSessionRevision, candidateJson, capabilitiesJson)
+  return replayCandidateAtRevision(jsxSessionRevision, candidateJson, capabilities)
 }
 
-async function replayCandidateAtRevision(baseRevision, candidateJson, capabilitiesJson) {
+async function replayCandidateAtRevision(baseRevision, candidateJson, capabilities) {
   await ensureJsxModule()
   if (jsxSession === null) throw new Error('candidate session is not initialized')
   const split = Math.max(1, Math.floor(candidateJson.length / 2))
   const chunks = [candidateJson.slice(0, split), candidateJson.slice(split)]
-  const result = jsxModule.replayCandidate(
-    jsxSession,
+  const result = jsxSession.replayCandidate({
     baseRevision,
     chunks,
-    capabilitiesJson,
-  )
+    capabilities,
+  })
   if (result.success) {
     jsxSessionRevision = result.revision
     committedJsxSource = null
     committedJsxRevision = null
-    htmlNodeCount.textContent = String(result.mounted_ids.length)
+    htmlNodeCount.textContent = String(result.mountedIds.length)
   }
   return result
 }
@@ -590,7 +588,7 @@ function sessionDisposeForTest(handle) {
   if (!jsxModule) throw new Error('JSX module is not initialized');
   const session = testSessions.get(handle);
   if (session) {
-    jsxModule.disposeSession(session);
+    session.dispose();
     testSessions.delete(handle);
   }
 }
@@ -599,24 +597,24 @@ function asyncDriverNewForSession(sessionHandle, baseRevision) {
   if (!jsxModule) throw new Error('JSX module is not initialized');
   const session = testSessions.get(sessionHandle);
   if (!session) throw new Error('unknown test session handle');
-  const created = jsxModule.createAsyncDriver(session, baseRevision);
+  const created = session.createAsyncDriver(baseRevision);
   const driverHandle = nextAsyncDriverId++;
   asyncDrivers.set(driverHandle, created.driver);
   return {
     driver_handle: driverHandle,
-    generation_id: created.generation_id,
+    generationId: created.generationId,
     revision: created.revision,
   };
 }
 
 function asyncDriverNew(baseRevision) {
   requireJsxSession();
-  const created = jsxModule.createAsyncDriver(jsxSession, baseRevision);
+  const created = jsxSession.createAsyncDriver(baseRevision);
   const driverHandle = nextAsyncDriverId++;
   asyncDrivers.set(driverHandle, created.driver);
   return {
     driver_handle: driverHandle,
-    generation_id: created.generation_id,
+    generationId: created.generationId,
     revision: created.revision,
   };
 }
@@ -624,45 +622,45 @@ function asyncDriverNew(baseRevision) {
 function asyncDriverStart(driverHandle) {
   const driver = asyncDrivers.get(driverHandle);
   if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
-  return jsxModule.asyncDriverStart(driver);
+  return driver.start();
 }
 
 function asyncDriverQueueChunk(driverHandle, generationId, baseRevision, sequence, payload) {
   const driver = asyncDrivers.get(driverHandle);
-  if (driver) jsxModule.asyncDriverQueueChunk(driver, generationId, baseRevision, sequence, payload);
+  if (driver) driver.queueChunk({ generationId, baseRevision, sequence, payload });
 }
 
 function asyncDriverQueueFinal(driverHandle, generationId, baseRevision, sequence) {
   const driver = asyncDrivers.get(driverHandle);
-  if (driver) jsxModule.asyncDriverQueueFinal(driver, generationId, baseRevision, sequence);
+  if (driver) driver.queueFinal({ generationId, baseRevision, sequence });
 }
 
 function asyncDriverQueueFailure(driverHandle, generationId, baseRevision, sequence, code, message) {
   const driver = asyncDrivers.get(driverHandle);
-  if (driver) jsxModule.asyncDriverQueueFailure(driver, generationId, baseRevision, sequence, code, message);
+  if (driver) driver.queueFailure({ generationId, baseRevision, sequence, code, message });
 }
 
 async function asyncDriverResolveNext(driverHandle) {
   const driver = asyncDrivers.get(driverHandle);
   if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
-  return await jsxModule.asyncDriverResolveNext(driver);
+  return await driver.resolveNext();
 }
 
 async function asyncDriverWaitNext(driverHandle) {
   const driver = asyncDrivers.get(driverHandle);
   if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
-  return await jsxModule.asyncDriverWaitNext(driver);
+  return await driver.waitNext();
 }
 
 function asyncDriverResolveCurrent(driverHandle) {
   const driver = asyncDrivers.get(driverHandle);
-  if (driver) jsxModule.asyncDriverResolveCurrent(driver);
+  if (driver) driver.resolveCurrent();
 }
 
 function asyncDriverProviderNew(driverHandle, generationId, baseRevision, sequence) {
   const driver = asyncDrivers.get(driverHandle);
   if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
-  const created = jsxModule.createAsyncProvider(driver, generationId, baseRevision, sequence);
+  const created = driver.createProvider({ generationId, baseRevision, sequence });
   if (!created.provider) return created;
   const providerHandle = nextAsyncProviderId++;
   asyncProviders.set(providerHandle, created.provider);
@@ -673,7 +671,7 @@ async function asyncDriverProviderWait(providerHandle) {
   const provider = asyncProviders.get(providerHandle);
   if (!provider) return { kind: 'driver_error', reason: 'provider handle is unavailable' };
   try {
-    return await jsxModule.asyncProviderWait(provider);
+    return await provider.wait();
   } finally {
     asyncProviders.delete(providerHandle);
   }
@@ -681,37 +679,37 @@ async function asyncDriverProviderWait(providerHandle) {
 
 function asyncDriverProviderReject(providerHandle, code, message) {
   const provider = asyncProviders.get(providerHandle);
-  if (provider) jsxModule.asyncProviderReject(provider, code, message);
+  if (provider) provider.reject(code, message);
   asyncProviders.delete(providerHandle);
 }
 
 function asyncDriverProviderAbort(providerHandle) {
   const provider = asyncProviders.get(providerHandle);
-  if (provider) jsxModule.asyncProviderAbort(provider);
+  if (provider) provider.abort();
   asyncProviders.delete(providerHandle);
 }
 
 function asyncDriverCancel(driverHandle) {
   const driver = asyncDrivers.get(driverHandle);
   if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
-  return jsxModule.asyncDriverCancel(driver);
+  return driver.cancel();
 }
 
 function asyncDriverRestart(driverHandle, baseRevision) {
   const driver = asyncDrivers.get(driverHandle);
   if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
-  return jsxModule.asyncDriverRestart(driver, baseRevision);
+  return driver.restart(baseRevision);
 }
 
-function asyncDriverCommit(driverHandle, capabilitiesJson) {
+function asyncDriverCommit(driverHandle, capabilities) {
   const driver = asyncDrivers.get(driverHandle);
   if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
-  const result = jsxModule.asyncDriverCommit(driver, capabilitiesJson);
+  const result = driver.commit(capabilities);
   if (result.success) {
     jsxSessionRevision = result.revision;
     committedJsxSource = null
     committedJsxRevision = null
-    htmlNodeCount.textContent = String(result.mounted_ids.length);
+    htmlNodeCount.textContent = String(result.mountedIds.length);
   }
   return result;
 }
@@ -719,12 +717,12 @@ function asyncDriverCommit(driverHandle, capabilitiesJson) {
 function asyncDriverStats(driverHandle) {
   const driver = asyncDrivers.get(driverHandle);
   if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
-  return jsxModule.asyncDriverStats(driver);
+  return driver.stats();
 }
 
 function asyncDriverDispose(driverHandle) {
   const driver = asyncDrivers.get(driverHandle);
-  if (driver) jsxModule.disposeAsyncDriver(driver);
+  if (driver) driver.dispose();
 }
 
 let genuiTestApi = null
@@ -762,11 +760,11 @@ if (import.meta.env.DEV) {
 
 // ── ProjNode Tree Rendering (pure JS, unchanged) ──
 function renderTreeNode(node, prevIds) {
-  const nodeId = node.node_id;
+  const nodeId = node.nodeId;
   const isStable = prevIds.has(nodeId);
   const idClass = isStable ? 'stable' : 'new';
   const kind = node.kind;
-  const kindTag = node.kind_tag;
+  const kindTag = node.kindTag;
   let headerLabel = '';
   switch (kindTag) {
     case 'Root': headerLabel = '<span class="text-canopy-blue">Root</span>'; break;
@@ -803,7 +801,7 @@ function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').re
 
 function collectNodeIds(root) {
   const ids = new Set()
-  function walk(n) { if (n && n.node_id != null) ids.add(n.node_id); if (n && n.children) { for (let ci = 0; ci < n.children.length; ci++) { walk(n.children[ci]); } } }
+  function walk(n) { if (n && n.nodeId != null) ids.add(n.nodeId); if (n && n.children) { for (let ci = 0; ci < n.children.length; ci++) { walk(n.children[ci]); } } }
   walk(root);
   return ids;
 }
@@ -858,7 +856,7 @@ streamBtn.addEventListener('click', async function() {
     if (disposed || runId !== streamRunId) return
     const JsxMod = jsxModule
     if (jsxSession !== null) {
-      JsxMod.disposeSession(jsxSession);
+      jsxSession.dispose();
       jsxSession = null;
       jsxSessionRevision = null
     }
@@ -881,13 +879,13 @@ streamBtn.addEventListener('click', async function() {
         jsxSession = created.session;
         renderResult = created.result;
       } else {
-        renderResult = JsxMod.renderSession(jsxSession, prefixes[si]);
+        renderResult = jsxSession.render(prefixes[si]);
       }
       if (!renderResult.success) {
         throw new Error(renderResult.error?.message || 'JSX session render failed');
       }
       jsxSessionRevision = renderResult.revision
-      const ids = renderResult.mounted_ids;
+      const ids = renderResult.mountedIds;
       finalIds = ids;
       htmlNodeCount.textContent = ids.length;
       
@@ -951,7 +949,7 @@ async function restoreMainCommit() {
       throw new Error(`Could not reach committed JSX revision ${targetRevision}.`)
     }
     const previousRevision = Number(result.revision)
-    result = jsxModule.renderSession(jsxSession, prefixes[prefixIndex])
+    result = jsxSession.render(prefixes[prefixIndex])
     if (!result.success) {
       throw new Error(result.error?.message || 'Could not restore the committed JSX revision.')
     }
@@ -966,7 +964,7 @@ async function restoreMainCommit() {
     throw new Error(`Could not reach committed JSX revision ${targetRevision}.`)
   }
   jsxSessionRevision = Number(result.revision)
-  htmlNodeCount.textContent = String(result.mounted_ids.length)
+  htmlNodeCount.textContent = String(result.mountedIds.length)
   statusBar.textContent = `Restored committed revision ${jsxSessionRevision}.`
 }
 
@@ -1087,17 +1085,17 @@ return {
     liveRequestControllers.clear()
     if (jsxModule) {
       for (const provider of asyncProviders.values()) {
-        try { jsxModule.asyncProviderAbort(provider) } catch {}
+        try { provider.abort() } catch {}
       }
       for (const driver of asyncDrivers.values()) {
-        try { jsxModule.asyncDriverCancel(driver) } catch {}
-        try { jsxModule.disposeAsyncDriver(driver) } catch {}
+        try { driver.cancel() } catch {}
+        try { driver.dispose() } catch {}
       }
       for (const session of testSessions.values()) {
-        try { jsxModule.disposeSession(session) } catch {}
+        try { session.dispose() } catch {}
       }
-      if (jsxSession !== null) jsxModule.disposeSession(jsxSession)
-      if (feasibilitySession !== null) jsxModule.disposeSession(feasibilitySession)
+      if (jsxSession !== null) jsxSession.dispose()
+      if (feasibilitySession !== null) feasibilitySession.dispose()
     }
     asyncProviders.clear()
     asyncDrivers.clear()

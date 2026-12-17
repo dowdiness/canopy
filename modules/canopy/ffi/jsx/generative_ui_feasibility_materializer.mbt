@@ -44,7 +44,6 @@ priv struct FeasibilityDataset {
 }
 
 ///|
-const GENUI_MAX_FEASIBILITY_DATASET_LENGTH : Int32 = 1024 * 1024
 
 ///|
 const GENUI_MAX_FEASIBILITY_ROWS : Int32 = 4096
@@ -170,14 +169,8 @@ fn feasibility_decode_row(
 
 ///|
 fn decode_feasibility_dataset(
-  source : String,
+  json : Json,
 ) -> FeasibilityDataset raise FeasibilityError {
-  guard source.length() <= GENUI_MAX_FEASIBILITY_DATASET_LENGTH else {
-    raise DatasetDecode("dataset JSON exceeds the feasibility limit")
-  }
-  let json = @json.parse(source) catch {
-    _ => raise DatasetDecode("dataset JSON is invalid")
-  }
   let object = feasibility_exact_object(
     json,
     [

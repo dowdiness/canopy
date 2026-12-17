@@ -12,7 +12,7 @@ export async function runFeasibilityCandidate({
   const invoke = mode === 'evaluate' ? evaluateCandidate : commitCandidate
   return await invoke(
     candidateJson,
-    fixture.capabilitiesJson,
-    fixture.datasetJson,
+    fixture.capabilities,
+    fixture.dataset,
   )
 }

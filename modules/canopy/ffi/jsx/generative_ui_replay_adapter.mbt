@@ -2,7 +2,6 @@
 /// Decode and commit the concrete JSON candidate used by the GenUI replay demo.
 /// The adapter owns the wire format; cognition owns validation and lifecycle
 /// policy, while the JSX session owns dry-run and DOM commit effects.
-const GENUI_MAX_CAPABILITIES_LENGTH : Int32 = 64 * 1024
 
 ///|
 const GENUI_MAX_CAPABILITY_BINDINGS : Int32 = 256
@@ -36,12 +35,11 @@ priv struct DecodedBinding {
 ///|
 /// Replay a sequence of candidate JSON chunks against a live session and commit
 /// the validated candidate if the base revision matches.
-#export_name("replayCandidate")
-pub fn replay_candidate(
+fn replay_candidate(
   session : JsxSession,
   base_revision : Int32,
-  chunks : FixedArray[String],
-  capabilities_json : String,
+  chunks : Array[String],
+  capabilities_json : Json,
 ) -> @js.Any {
   let revision = @genui.GenerativeUiRevision::GenerativeUiRevision(
     base_revision,
@@ -150,7 +148,7 @@ pub fn replay_candidate(
 /// candidate consumed by the session transaction.
 fn decode_validated_candidate(
   candidate_source : String,
-  capabilities_json : String,
+  capabilities_json : Json,
 ) -> (@genui.GenerativeUiCandidate, Array[DecodedBinding]) raise WireDecodeError {
   let raw = decode_candidate_json(candidate_source)
   let (capabilities, bindings) = decode_capabilities_json(capabilities_json)
@@ -174,7 +172,7 @@ fn commit_candidate_with_lifecycle(
   revision : @genui.GenerativeUiRevision,
   lifecycle : @genui.GenerativeUiLifecycle,
   generation_id : @genui.GenerativeUiGenerationId,
-  capabilities_json : String,
+  capabilities_json : Json,
 ) -> JsxSessionResult {
   let live = match session.state {
     Live(live) => live
@@ -494,14 +492,8 @@ fn decode_capability_binding(
 
 ///|
 fn decode_capabilities_json(
-  source : String,
+  json : Json,
 ) -> (@genui.GenerativeUiHostCapabilities, Array[DecodedBinding]) raise WireDecodeError {
-  guard source.length() <= GENUI_MAX_CAPABILITIES_LENGTH else {
-    raise CapabilityDecode("capabilities JSON exceeds the generation limit")
-  }
-  let json = @json.parse(source) catch {
-    _ => raise CapabilityDecode("capabilities JSON is invalid")
-  }
   guard json is Json::Object(fields) else {
     raise CapabilityDecode("capabilities must be an object")
   }
