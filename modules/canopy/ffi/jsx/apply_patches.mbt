@@ -1,10 +1,6 @@
 ///| Apply DomPatch[] to real DOM elements via js_ffi Any.
 
 ///|
-/// A legacy container/registry kept only for the compatibility API.
-let legacy_container_id : String = "html-preview"
-
-///|
 /// JavaScript exceptions are not represented as MoonBit `raise` effects by
 /// `Any::call`. Catch them at the JavaScript boundary so a DOM failure can
 /// become the session's structured `DomApplyError` and dirty-state path. Raw
@@ -27,10 +23,6 @@ fn new_element_registry() -> @js.Any {
 }
 
 ///|
-/// Compatibility registry for the old one-cycle API.
-let legacy_element_registry : @js.Any = new_element_registry()
-
-///|
 fn clear_element_registry(registry : @js.Any) -> Unit {
   ignore(
     registry.call("forEach", [
@@ -42,13 +34,6 @@ fn clear_element_registry(registry : @js.Any) -> Unit {
     ]),
   )
   let _ = registry.call("clear", [])
-}
-
-///|
-/// Clear the legacy compatibility registry.
-#export_name("clear_registry")
-pub fn clear_registry() -> Unit {
-  clear_element_registry(legacy_element_registry)
 }
 
 ///|
@@ -214,24 +199,7 @@ fn apply_patches_unchecked(
   Ok(ids)
 }
 
-///|
-/// Apply patches using the legacy compatibility registry.
-pub fn apply_patches(patches_json : String) -> String {
-  match
-    apply_patches_with_registry(
-      patches_json, legacy_container_id, legacy_element_registry,
-    ) {
-    Ok(ids) => array_ids_to_json(ids)
-    Err(_) => "[]"
-  }
-}
-
 // ── Element registry helpers ────────────────────────────────────────────
-
-///|
-fn array_ids_to_json(ids : Array[Int32]) -> String {
-  Json::array(ids.map(id => Json::number(id.to_double()))).stringify()
-}
 
 ///|
 fn stash_element(registry : @js.Any, node_id : Int32, el : @js.Any) -> Unit {

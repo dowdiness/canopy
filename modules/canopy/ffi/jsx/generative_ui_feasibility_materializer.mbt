@@ -1,6 +1,7 @@
 ///|
 /// A frozen dataset scalar. String spelling is preserved for display and hash
 /// stability; numbers remain numeric for filters and aggregations.
+#derive(Eq)
 priv enum FeasibilityScalar {
   Text(String)
   Number(Double)
@@ -9,17 +10,25 @@ priv enum FeasibilityScalar {
 }
 
 ///|
-priv struct FeasibilityDatasetRow {
-  stable_key : String
-  values : Array[(String, FeasibilityScalar)]
+impl ToJson for FeasibilityScalar with fn to_json(self) {
+  match self {
+    Text(value) => Json::string(value)
+    Number(value) => Json::number(value)
+    Boolean(value) => Json::boolean(value)
+    Null => Json::null()
+  }
 }
 
 ///|
-fn FeasibilityDatasetRow::FeasibilityDatasetRow(
-  stable_key : String,
-  values : Array[(String, FeasibilityScalar)],
-) -> FeasibilityDatasetRow {
-  { stable_key, values, }
+priv suberror FeasibilityError {
+  DatasetDecode(String)
+  Materialization(String)
+}
+
+///|
+priv struct FeasibilityDatasetRow {
+  stable_key : String
+  values : Array[(String, FeasibilityScalar)]
 }
 
 ///|
@@ -35,16 +44,186 @@ priv struct FeasibilityDataset {
 }
 
 ///|
-fn FeasibilityDataset::FeasibilityDataset(
-  schema_version : Int32,
-  case_id : String,
-  source_format : String,
-  binding : String,
-  selection_key : String,
+const GENUI_MAX_FEASIBILITY_DATASET_LENGTH : Int32 = 1024 * 1024
+
+///|
+const GENUI_MAX_FEASIBILITY_ROWS : Int32 = 4096
+
+///|
+fn feasibility_exact_object(
+  json : Json,
+  keys : Array[String],
+  label : String,
+) -> Map[String, Json] raise FeasibilityError {
+  guard json is Json::Object(fields) else {
+    raise DatasetDecode(label + " must be an object")
+  }
+  guard fields.length() == keys.length() &&
+    keys.all(key => fields.contains(key)) else {
+    raise DatasetDecode(label + " has an invalid property set")
+  }
+  fields
+}
+
+///|
+fn feasibility_json_string_field(
+  fields : Map[String, Json],
+  key : String,
+) -> String raise FeasibilityError {
+  match fields.get(key) {
+    Some(Json::String(value)) if !value.is_empty() => value
+    _ => raise DatasetDecode(key + " must be a non-empty string")
+  }
+}
+
+///|
+fn feasibility_json_string_array(
+  json : Json,
+  label : String,
+) -> Array[String] raise FeasibilityError {
+  guard json is Json::Array(values) else {
+    raise DatasetDecode(label + " must be an array")
+  }
+  guard !values.is_empty() && values.length() <= GENUI_MAX_CAPABILITY_FIELDS else {
+    raise DatasetDecode(label + " has an invalid count")
+  }
+  let result : Array[String] = []
+  let seen : Set[String] = Set([])
+  for value in values {
+    guard value is Json::String(text) && !text.is_empty() else {
+      raise DatasetDecode(label + " must contain non-empty strings")
+    }
+    guard seen.insert_and_check(text) else {
+      raise DatasetDecode(label + " contains a duplicate")
+    }
+    result.push(text)
+  }
+  result
+}
+
+///|
+fn feasibility_decode_scalar(
+  json : Json,
+) -> FeasibilityScalar raise FeasibilityError {
+  match json {
+    Json::String(value) => Text(value)
+    Json::Number(value, ..) => {
+      guard !value.is_nan() && !value.is_inf() else {
+        raise DatasetDecode("number must be finite")
+      }
+      Number(value)
+    }
+    Json::True => Boolean(true)
+    Json::False => Boolean(false)
+    Json::Null => Null
+    _ =>
+      raise DatasetDecode(
+        "dataset scalars must be string, number, boolean, or null",
+      )
+  }
+}
+
+///|
+fn feasibility_decode_row(
+  json : Json,
   fields : Array[String],
-  rows : Array[FeasibilityDatasetRow],
-  task_value : FeasibilityScalar,
-) -> FeasibilityDataset {
+  selection_key : String,
+) -> FeasibilityDatasetRow raise FeasibilityError {
+  let object = feasibility_exact_object(
+    json,
+    ["stable_key", "values"],
+    "dataset row",
+  )
+  let stable_key = feasibility_json_string_field(object, "stable_key")
+  guard object.get("values") is Some(Json::Array(pairs)) else {
+    raise DatasetDecode("row values must be an array")
+  }
+  guard pairs.length() == fields.length() else {
+    raise DatasetDecode("row values must cover every declared field")
+  }
+  let values : Array[(String, FeasibilityScalar)] = []
+  let seen : Set[String] = Set([])
+  for index, pair in pairs {
+    guard pair is Json::Array(items) && items.length() == 2 else {
+      raise DatasetDecode("row value must be a two-element field/scalar pair")
+    }
+    guard items[0] is Json::String(name) && !name.is_empty() else {
+      raise DatasetDecode("row field name must be a non-empty string")
+    }
+    guard seen.insert_and_check(name) else {
+      raise DatasetDecode("row contains a duplicate field")
+    }
+    guard name == fields[index] else {
+      raise DatasetDecode(
+        "row field order differs from the dataset declaration",
+      )
+    }
+    let scalar = feasibility_decode_scalar(items[1])
+    values.push((name, scalar))
+  }
+  let selection = values.iter().find_first(pair => pair.0 == selection_key)
+  guard selection is Some((_, Text(value))) && value == stable_key else {
+    raise DatasetDecode("row selection value must equal its stable key")
+  }
+  { stable_key, values, }
+}
+
+///|
+fn decode_feasibility_dataset(
+  source : String,
+) -> FeasibilityDataset raise FeasibilityError {
+  guard source.length() <= GENUI_MAX_FEASIBILITY_DATASET_LENGTH else {
+    raise DatasetDecode("dataset JSON exceeds the feasibility limit")
+  }
+  let json = @json.parse(source) catch {
+    _ => raise DatasetDecode("dataset JSON is invalid")
+  }
+  let object = feasibility_exact_object(
+    json,
+    [
+      "schema_version", "case_id", "source_format", "binding", "selection_key", "fields",
+      "rows", "task_value",
+    ],
+    "dataset",
+  )
+  let schema_version = match object.get("schema_version") {
+    Some(Json::Number(value, ..)) if value == 1.0 => 1
+    _ => raise DatasetDecode("dataset schema_version must be 1")
+  }
+  let case_id = feasibility_json_string_field(object, "case_id")
+  let source_format = match
+    feasibility_json_string_field(object, "source_format") {
+    "json-array" | "json-nested-items" | "restricted-csv" as value => value
+    _ => raise DatasetDecode("dataset source_format is unsupported")
+  }
+  let binding = feasibility_json_string_field(object, "binding")
+  let selection_key = feasibility_json_string_field(object, "selection_key")
+  guard object.get("fields") is Some(raw_fields) else {
+    raise DatasetDecode("dataset fields are missing")
+  }
+  let fields = feasibility_json_string_array(raw_fields, "dataset fields")
+  guard fields.contains(selection_key) else {
+    raise DatasetDecode("dataset fields must contain the selection key")
+  }
+  guard object.get("rows") is Some(Json::Array(row_values)) else {
+    raise DatasetDecode("dataset rows must be an array")
+  }
+  guard row_values.length() <= GENUI_MAX_FEASIBILITY_ROWS else {
+    raise DatasetDecode("dataset row count exceeds the feasibility limit")
+  }
+  let rows : Array[FeasibilityDatasetRow] = []
+  let stable_keys : Set[String] = Set([])
+  for row_json in row_values {
+    let row = feasibility_decode_row(row_json, fields, selection_key)
+    guard stable_keys.insert_and_check(row.stable_key) else {
+      raise DatasetDecode("dataset contains a duplicate stable key")
+    }
+    rows.push(row)
+  }
+  guard object.get("task_value") is Some(raw_task_value) else {
+    raise DatasetDecode("dataset task_value is missing")
+  }
+  let task_value = feasibility_decode_scalar(raw_task_value)
   {
     schema_version,
     case_id,
@@ -58,225 +237,17 @@ fn FeasibilityDataset::FeasibilityDataset(
 }
 
 ///|
-const GENUI_MAX_FEASIBILITY_DATASET_LENGTH : Int32 = 1024 * 1024
-
-///|
-const GENUI_MAX_FEASIBILITY_ROWS : Int32 = 4096
-
-///|
-fn feasibility_exact_object(
-  json : Json,
-  keys : Array[String],
-  label : String,
-) -> Result[Map[String, Json], String] {
-  guard json is Json::Object(fields) else {
-    return Err(label + " must be an object")
-  }
-  guard fields.length() == keys.length() &&
-    keys.all(key => fields.contains(key)) else {
-    return Err(label + " has an invalid property set")
-  }
-  Ok(fields)
-}
-
-///|
-fn feasibility_json_string_field(
-  fields : Map[String, Json],
-  key : String,
-) -> Result[String, String] {
-  match fields.get(key) {
-    Some(Json::String(value)) if !value.is_empty() => Ok(value)
-    _ => Err(key + " must be a non-empty string")
-  }
-}
-
-///|
-fn feasibility_json_string_array(
-  json : Json,
-  label : String,
-) -> Result[Array[String], String] {
-  guard json is Json::Array(values) else {
-    return Err(label + " must be an array")
-  }
-  guard !values.is_empty() && values.length() <= GENUI_MAX_CAPABILITY_FIELDS else {
-    return Err(label + " has an invalid count")
-  }
-  let result : Array[String] = []
-  let seen : Set[String] = Set([])
-  for value in values {
-    guard value is Json::String(text) && !text.is_empty() else {
-      return Err(label + " must contain non-empty strings")
-    }
-    guard seen.insert_and_check(text) else {
-      return Err(label + " contains a duplicate")
-    }
-    result.push(text)
-  }
-  Ok(result)
-}
-
-///|
-fn feasibility_decode_scalar(json : Json) -> Result[FeasibilityScalar, String] {
-  match json {
-    Json::String(value) => Ok(Text(value))
-    Json::Number(value, ..) => {
-      guard !value.is_nan() && !value.is_inf() else {
-        return Err("number must be finite")
-      }
-      Ok(Number(value))
-    }
-    Json::True => Ok(Boolean(true))
-    Json::False => Ok(Boolean(false))
-    Json::Null => Ok(Null)
-    _ => Err("dataset scalars must be string, number, boolean, or null")
-  }
-}
-
-///|
-fn feasibility_decode_row(
-  json : Json,
-  fields : Array[String],
-  selection_key : String,
-) -> Result[FeasibilityDatasetRow, String] {
-  let object = match
-    feasibility_exact_object(json, ["stable_key", "values"], "dataset row") {
-    Ok(object) => object
-    Err(message) => return Err(message)
-  }
-  let stable_key = match feasibility_json_string_field(object, "stable_key") {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let pairs = match object.get("values") {
-    Some(Json::Array(values)) => values
-    _ => return Err("row values must be an array")
-  }
-  guard pairs.length() == fields.length() else {
-    return Err("row values must cover every declared field")
-  }
-  let values : Array[(String, FeasibilityScalar)] = []
-  let seen : Set[String] = Set([])
-  for index, pair in pairs {
-    guard pair is Json::Array(items) && items.length() == 2 else {
-      return Err("row value must be a two-element field/scalar pair")
-    }
-    guard items[0] is Json::String(name) && !name.is_empty() else {
-      return Err("row field name must be a non-empty string")
-    }
-    guard seen.insert_and_check(name) else {
-      return Err("row contains a duplicate field")
-    }
-    guard name == fields[index] else {
-      return Err("row field order differs from the dataset declaration")
-    }
-    let scalar = match feasibility_decode_scalar(items[1]) {
-      Ok(value) => value
-      Err(message) => return Err(message)
-    }
-    values.push((name, scalar))
-  }
-  let selection = values.iter().find_first(pair => pair.0 == selection_key)
-  guard selection is Some((_, Text(value))) && value == stable_key else {
-    return Err("row selection value must equal its stable key")
-  }
-  Ok(FeasibilityDatasetRow(stable_key, values))
-}
-
-///|
-fn decode_feasibility_dataset(
-  source : String,
-) -> Result[FeasibilityDataset, String] {
-  guard source.length() <= GENUI_MAX_FEASIBILITY_DATASET_LENGTH else {
-    return Err("dataset JSON exceeds the feasibility limit")
-  }
-  let json = @json.parse(source) catch {
-    _ => return Err("dataset JSON is invalid")
-  }
-  let object = match
-    feasibility_exact_object(
-      json,
-      [
-        "schema_version", "case_id", "source_format", "binding", "selection_key",
-        "fields", "rows", "task_value",
-      ],
-      "dataset",
-    ) {
-    Ok(object) => object
-    Err(message) => return Err(message)
-  }
-  let schema_version = match object.get("schema_version") {
-    Some(Json::Number(value, ..)) if value == 1.0 => 1
-    _ => return Err("dataset schema_version must be 1")
-  }
-  let case_id = match feasibility_json_string_field(object, "case_id") {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let source_format = match
-    feasibility_json_string_field(object, "source_format") {
-    Ok("json-array" | "json-nested-items" | "restricted-csv" as value) => value
-    Ok(_) => return Err("dataset source_format is unsupported")
-    Err(message) => return Err(message)
-  }
-  let binding = match feasibility_json_string_field(object, "binding") {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let selection_key = match
-    feasibility_json_string_field(object, "selection_key") {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let fields = match object.get("fields") {
-    Some(value) =>
-      match feasibility_json_string_array(value, "dataset fields") {
-        Ok(fields) => fields
-        Err(message) => return Err(message)
-      }
-    None => return Err("dataset fields are missing")
-  }
-  guard fields.contains(selection_key) else {
-    return Err("dataset fields must contain the selection key")
-  }
-  let row_values = match object.get("rows") {
-    Some(Json::Array(values)) => values
-    _ => return Err("dataset rows must be an array")
-  }
-  guard row_values.length() <= GENUI_MAX_FEASIBILITY_ROWS else {
-    return Err("dataset row count exceeds the feasibility limit")
-  }
-  let rows : Array[FeasibilityDatasetRow] = []
-  let stable_keys : Set[String] = Set([])
-  for row_json in row_values {
-    let row = match feasibility_decode_row(row_json, fields, selection_key) {
-      Ok(row) => row
-      Err(message) => return Err(message)
-    }
-    guard stable_keys.insert_and_check(row.stable_key) else {
-      return Err("dataset contains a duplicate stable key")
-    }
-    rows.push(row)
-  }
-  let task_value = match object.get("task_value") {
-    Some(value) =>
-      match feasibility_decode_scalar(value) {
-        Ok(value) => value
-        Err(message) => return Err(message)
-      }
-    None => return Err("dataset task_value is missing")
-  }
-  Ok(
-    FeasibilityDataset(
-      schema_version, case_id, source_format, binding, selection_key, fields, rows,
-      task_value,
-    ),
-  )
-}
-
-///|
 priv enum FeasibilitySummaryValue {
   Numeric(Double)
   Empty
+}
+
+///|
+impl ToJson for FeasibilitySummaryValue with fn to_json(self) {
+  match self {
+    Numeric(value) => Json::number(value)
+    Empty => Json::null()
+  }
 }
 
 ///|
@@ -287,12 +258,12 @@ priv struct FeasibilitySummary {
 }
 
 ///|
-fn FeasibilitySummary::FeasibilitySummary(
-  field : String,
-  aggregation : @genui.GenerativeUiAggregation,
-  value : FeasibilitySummaryValue,
-) -> FeasibilitySummary {
-  { field, aggregation, value, }
+impl ToJson for FeasibilitySummary with fn to_json(self) {
+  Json::object({
+    "field": Json::string(self.field),
+    "aggregation": Json::string(feasibility_aggregation_name(self.aggregation)),
+    "value": ToJson::to_json(self.value),
+  })
 }
 
 ///|
@@ -304,32 +275,34 @@ priv enum FeasibilitySafeNode {
 }
 
 ///|
+impl ToJson for FeasibilitySafeNode with fn to_json(self) {
+  match self {
+    Stack(children) =>
+      Json::object({
+        "type": Json::string("stack"),
+        "children": Json::array(children.map(ToJson::to_json)),
+      })
+    Panel(children) =>
+      Json::object({
+        "type": Json::string("panel"),
+        "children": Json::array(children.map(ToJson::to_json)),
+      })
+    Text(value) =>
+      Json::object({
+        "type": Json::string("text"),
+        "value": Json::string(value),
+      })
+  }
+}
+
+///|
 priv struct MaterializedFeasibilityCandidate {
   candidate : @genui.GenerativeUiCandidate
-  safe_output_json : String
+  safe_node : FeasibilitySafeNode
   safe_output_sha256 : String
   matched_stable_keys : Array[String]
   projected_fields : Array[String]
   summary : FeasibilitySummary
-}
-
-///|
-fn MaterializedFeasibilityCandidate::MaterializedFeasibilityCandidate(
-  candidate : @genui.GenerativeUiCandidate,
-  safe_output_json : String,
-  safe_output_sha256 : String,
-  matched_stable_keys : Array[String],
-  projected_fields : Array[String],
-  summary : FeasibilitySummary,
-) -> MaterializedFeasibilityCandidate {
-  {
-    candidate,
-    safe_output_json,
-    safe_output_sha256,
-    matched_stable_keys,
-    projected_fields,
-    summary,
-  }
 }
 
 ///|
@@ -338,16 +311,6 @@ fn feasibility_scalar_text(value : FeasibilityScalar) -> String {
     Text(value) => value
     Number(value) => value.to_string()
     Boolean(value) => if value { "true" } else { "false" }
-    Null => "null"
-  }
-}
-
-///|
-fn feasibility_scalar_json(value : FeasibilityScalar) -> String {
-  match value {
-    Text(value) => Json::string(value).stringify()
-    Number(value) => Json::number(value).stringify()
-    Boolean(value) => Json::boolean(value).stringify()
     Null => "null"
   }
 }
@@ -367,20 +330,6 @@ fn feasibility_row_value(
 }
 
 ///|
-fn feasibility_scalar_equal(
-  left : FeasibilityScalar,
-  right : FeasibilityScalar,
-) -> Bool {
-  match (left, right) {
-    (Text(left), Text(right)) => left == right
-    (Number(left), Number(right)) => left == right
-    (Boolean(left), Boolean(right)) => left == right
-    (Null, Null) => true
-    _ => false
-  }
-}
-
-///|
 fn feasibility_filter_matches(
   row : FeasibilityDatasetRow,
   field : String,
@@ -391,8 +340,8 @@ fn feasibility_filter_matches(
     None => false
     Some(value) =>
       match operator {
-        Equal => feasibility_scalar_equal(value, task_value)
-        NotEqual => !feasibility_scalar_equal(value, task_value)
+        Equal => value == task_value
+        NotEqual => value != task_value
         Contains =>
           match (value, task_value) {
             (Text(value), Text(fragment)) =>
@@ -418,19 +367,20 @@ fn feasibility_summary_value(
   rows : Array[FeasibilityDatasetRow],
   field : String,
   aggregation : @genui.GenerativeUiAggregation,
-) -> Result[FeasibilitySummaryValue, String] {
-  guard aggregation != Count else {
-    return Ok(Numeric(rows.length().to_double()))
-  }
+) -> FeasibilitySummaryValue raise FeasibilityError {
+  guard aggregation != Count else { return Numeric(rows.length().to_double()) }
   let values : Array[Double] = []
   for row in rows {
     match feasibility_row_value(row, field) {
       Some(Number(value)) => values.push(value)
-      _ => return Err("summary field is missing or non-numeric: " + field)
+      _ =>
+        raise Materialization(
+          "summary field is missing or non-numeric: " + field,
+        )
     }
   }
   if values.is_empty() {
-    return Ok(Empty)
+    return Empty
   }
   let value = match aggregation {
     Count => values.length().to_double()
@@ -443,11 +393,10 @@ fn feasibility_summary_value(
     Maximum =>
       values.fold(init=values[0], (left, right) => Double::max(left, right))
   }
-  if value.is_nan() || value.is_inf() {
-    Err("summary result is not finite")
-  } else {
-    Ok(Numeric(value))
+  guard !value.is_nan() && !value.is_inf() else {
+    raise Materialization("summary result is not finite")
   }
+  Numeric(value)
 }
 
 ///|
@@ -482,21 +431,25 @@ fn feasibility_materialize_table(
   selection_key : @genui.GenerativeUiSelectionKey?,
   children : Array[@genui.GenerativeUiCandidateNode],
   dataset : FeasibilityDataset,
-) -> Result[
-  (Array[FeasibilitySafeNode], Array[String], Array[String], FeasibilitySummary),
-  String,
-] {
+) -> (
+  Array[FeasibilitySafeNode],
+  Array[String],
+  Array[String],
+  FeasibilitySummary,
+) raise FeasibilityError {
   guard binding.to_string() == dataset.binding else {
-    return Err("candidate binding does not match the frozen dataset")
+    raise Materialization("candidate binding does not match the frozen dataset")
   }
   guard selection_key is Some(selection_key) else {
-    return Err("candidate table requires a selection key")
+    raise Materialization("candidate table requires a selection key")
   }
   guard selection_key.to_string() == dataset.selection_key else {
-    return Err("candidate selection key does not match the frozen dataset")
+    raise Materialization(
+      "candidate selection key does not match the frozen dataset",
+    )
   }
   guard children.length() >= 4 && children.length() <= 6 else {
-    return Err(
+    raise Materialization(
       "candidate table must contain two to four columns, one filter, and one summary",
     )
   }
@@ -505,18 +458,20 @@ fn feasibility_materialize_table(
   for index in 0..<column_count {
     guard children[index]
       is @genui.GenerativeUiCandidateNode::Column(field~, ..) else {
-      return Err("candidate table columns must precede the filter and summary")
+      raise Materialization(
+        "candidate table columns must precede the filter and summary",
+      )
     }
     guard column_fields.insert_and_check(field.to_string()) else {
-      return Err("candidate table contains a duplicate column field")
+      raise Materialization("candidate table contains a duplicate column field")
     }
   }
   guard children[column_count] is @genui.GenerativeUiCandidateNode::Filter(_) else {
-    return Err("candidate table filter must follow its columns")
+    raise Materialization("candidate table filter must follow its columns")
   }
   guard children[column_count + 1]
     is @genui.GenerativeUiCandidateNode::Summary(_) else {
-    return Err("candidate table summary must follow its filter")
+    raise Materialization("candidate table summary must follow its filter")
   }
   let columns : Array[(String, String)] = [
     for child in children if child
@@ -543,10 +498,10 @@ fn feasibility_materialize_table(
     }
   ]
   guard filters.length() == 1 else {
-    return Err("candidate table must contain one filter")
+    raise Materialization("candidate table must contain one filter")
   }
   guard summaries.length() == 1 else {
-    return Err("candidate table must contain one summary")
+    raise Materialization("candidate table must contain one summary")
   }
   let (filter_field, filter_operator) = filters[0]
   let matched_rows = dataset.rows.filter(row => {
@@ -567,23 +522,21 @@ fn feasibility_materialize_table(
     )
   })
   let (summary_field, summary_aggregation) = summaries[0]
-  let summary_value = match
-    feasibility_summary_value(matched_rows, summary_field, summary_aggregation) {
-    Ok(value) => value
-    Err(message) => return Err(message)
-  }
-  let summary = FeasibilitySummary(
-    summary_field, summary_aggregation, summary_value,
+  let summary_value = feasibility_summary_value(
+    matched_rows, summary_field, summary_aggregation,
   )
+  let summary : FeasibilitySummary = {
+    field: summary_field,
+    aggregation: summary_aggregation,
+    value: summary_value,
+  }
   let materialized = safe_rows.copy()
   materialized.push(Text(feasibility_summary_text(summary)))
-  Ok(
-    (
-      materialized,
-      matched_rows.map(row => row.stable_key),
-      columns.map(column => column.0),
-      summary,
-    ),
+  (
+    materialized,
+    matched_rows.map(row => row.stable_key),
+    columns.map(column => column.0),
+    summary,
   )
 }
 
@@ -591,15 +544,12 @@ fn feasibility_materialize_table(
 fn feasibility_materialize_node(
   node : @genui.GenerativeUiCandidateNode,
   dataset : FeasibilityDataset,
-) -> Result[
-  (
-    Array[FeasibilitySafeNode],
-    Array[String],
-    Array[String],
-    FeasibilitySummary?,
-  ),
-  String,
-] {
+) -> (
+  Array[FeasibilitySafeNode],
+  Array[String],
+  Array[String],
+  FeasibilitySummary?,
+) raise FeasibilityError {
   match node {
     Stack(children~) | Panel(children~) => {
       let materialized_children : Array[FeasibilitySafeNode] = []
@@ -607,11 +557,9 @@ fn feasibility_materialize_node(
       let projected_fields : Array[String] = []
       let mut summary : FeasibilitySummary? = None
       for child in children {
-        let child_result = feasibility_materialize_node(child, dataset)
-        let (nodes, keys, fields, child_summary) = match child_result {
-          Ok(result) => result
-          Err(message) => return Err(message)
-        }
+        let (nodes, keys, fields, child_summary) = feasibility_materialize_node(
+          child, dataset,
+        )
         materialized_children.append(nodes)
         matched_stable_keys.append(keys)
         projected_fields.append(fields)
@@ -625,21 +573,17 @@ fn feasibility_materialize_node(
       } else {
         Panel(materialized_children)
       }
-      Ok(([container], matched_stable_keys, projected_fields, summary))
+      ([container], matched_stable_keys, projected_fields, summary)
     }
-    Text(value~) => Ok(([Text(value)], [], [], None))
+    Text(value~) => ([Text(value)], [], [], None)
     Table(binding~, selection_key~, children~) => {
-      let table_result = feasibility_materialize_table(
+      let (nodes, keys, fields, summary) = feasibility_materialize_table(
         binding, selection_key, children, dataset,
       )
-      let (nodes, keys, fields, summary) = match table_result {
-        Ok(result) => result
-        Err(message) => return Err(message)
-      }
-      Ok((nodes, keys, fields, Some(summary)))
+      (nodes, keys, fields, Some(summary))
     }
     Column(_) | Filter(_) | Summary(_) =>
-      Err("table-only component appears outside a table")
+      raise Materialization("table-only component appears outside a table")
   }
 }
 
@@ -670,6 +614,8 @@ fn feasibility_safe_node_to_raw(
 }
 
 ///|
+/// Canonical JSON serialization for `FeasibilitySafeNode` used to compute
+/// `safe_output_sha256`. Exact key order and compact formatting are preserved.
 fn feasibility_safe_node_json(node : FeasibilitySafeNode) -> String {
   let builder = StringBuilder(capacity=128)
   match node {
@@ -706,29 +652,28 @@ fn feasibility_safe_node_json(node : FeasibilitySafeNode) -> String {
 fn materialize_feasibility_candidate(
   candidate : @genui.GenerativeUiCandidate,
   dataset : FeasibilityDataset,
-) -> Result[MaterializedFeasibilityCandidate, String] {
+) -> MaterializedFeasibilityCandidate raise FeasibilityError {
   let root = candidate.root()
   guard root is @genui.GenerativeUiCandidateNode::Stack(children~) &&
     children.length() == 2 else {
-    return Err("candidate root must be a Stack with one title and one table")
+    raise Materialization(
+      "candidate root must be a Stack with one title and one table",
+    )
   }
   guard children[0] is @genui.GenerativeUiCandidateNode::Text(_) else {
-    return Err("candidate Stack must begin with a title")
+    raise Materialization("candidate Stack must begin with a title")
   }
   guard children[1] is @genui.GenerativeUiCandidateNode::Table(children=_, ..) else {
-    return Err("candidate Stack must end with a table")
+    raise Materialization("candidate Stack must end with a table")
   }
-  let materialized = feasibility_materialize_node(root, dataset)
-  let (nodes, matched_stable_keys, projected_fields, summary) = match
-    materialized {
-    Ok(result) => result
-    Err(message) => return Err(message)
-  }
+  let (nodes, matched_stable_keys, projected_fields, summary) = feasibility_materialize_node(
+    root, dataset,
+  )
   guard nodes.length() == 1 else {
-    return Err("candidate root materialized to more than one node")
+    raise Materialization("candidate root materialized to more than one node")
   }
   guard summary is Some(summary) else {
-    return Err("candidate does not contain a summary")
+    raise Materialization("candidate does not contain a summary")
   }
   let safe_node = nodes[0]
   let raw = feasibility_safe_node_to_raw(safe_node)
@@ -740,16 +685,19 @@ fn materialize_feasibility_candidate(
   let safe_candidate = match
     @genui.GenerativeUiCandidate::validate(raw~, capabilities~) {
     Ok(candidate) => candidate
-    Err(_) => return Err("materialized safe output failed validation")
+    Err(_) =>
+      raise Materialization("materialized safe output failed validation")
   }
   let safe_output_json = feasibility_safe_node_json(safe_node)
   let safe_output_sha256 = @crypto.bytes_to_hex_string(
     @crypto.sha256(@utf8.encode(safe_output_json)),
   )
-  Ok(
-    MaterializedFeasibilityCandidate(
-      safe_candidate, safe_output_json, safe_output_sha256, matched_stable_keys,
-      projected_fields, summary,
-    ),
-  )
+  {
+    candidate: safe_candidate,
+    safe_node,
+    safe_output_sha256,
+    matched_stable_keys,
+    projected_fields,
+    summary,
+  }
 }

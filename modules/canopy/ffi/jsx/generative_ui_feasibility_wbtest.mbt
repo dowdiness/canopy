@@ -263,7 +263,7 @@ test "recorded orders materializes exact generic evidence and safe output" {
   )
   assert_true(prepared.rubric.passed)
   assert_eq(
-    prepared.safe_output_json,
+    feasibility_safe_node_json(prepared.safe_node),
     "{\"type\":\"stack\",\"children\":[{\"type\":\"text\",\"value\":\"Pending orders requiring attention\"},{\"type\":\"panel\",\"children\":[{\"type\":\"text\",\"value\":\"Order: ord-1002\"},{\"type\":\"text\",\"value\":\"Customer: Northstar onboarding\"},{\"type\":\"text\",\"value\":\"Amount: 640\"}]},{\"type\":\"panel\",\"children\":[{\"type\":\"text\",\"value\":\"Order: ord-1006\"},{\"type\":\"text\",\"value\":\"Customer: Vertex renewal\"},{\"type\":\"text\",\"value\":\"Amount: 1540\"}]},{\"type\":\"text\",\"value\":\"sum amount: 2180\"}]}",
   )
   assert_eq(
@@ -271,7 +271,7 @@ test "recorded orders materializes exact generic evidence and safe output" {
     "b38921f65f7f8c3ecb366702b6dc7a4e703d99a6dbcdc16e43353a4a11be46e7",
   )
   assert_eq(
-    prepared.evidence_json,
+    ToJson::to_json(prepared.evidence).stringify(),
     "{\"schema_version\":1,\"case_id\":\"orders-pending-attention\",\"source_format\":\"json-array\",\"binding\":\"orders\",\"filter\":{\"field\":\"status\",\"operator\":\"equals\",\"value\":\"pending\"},\"projected_fields\":[\"id\",\"name\",\"amount\"],\"matched_stable_keys\":[\"ord-1002\",\"ord-1006\"],\"summary\":{\"field\":\"amount\",\"aggregation\":\"sum\",\"value\":2180},\"safe_output_sha256\":\"b38921f65f7f8c3ecb366702b6dc7a4e703d99a6dbcdc16e43353a4a11be46e7\"}",
   )
 }
@@ -289,7 +289,7 @@ test "recorded inventory and incidents preserve source and projection order" {
     "b65291b9a34fdf7987d7b1acb8bb7c6107c2617c4e063f56c5a52f0cdb28db3e",
   )
   assert_eq(
-    inventory.evidence_json,
+    ToJson::to_json(inventory.evidence).stringify(),
     "{\"schema_version\":1,\"case_id\":\"inventory-low-stock\",\"source_format\":\"json-nested-items\",\"binding\":\"inventory\",\"filter\":{\"field\":\"on_hand\",\"operator\":\"less_than\",\"value\":10},\"projected_fields\":[\"sku\",\"product\",\"on_hand\"],\"matched_stable_keys\":[\"sku-001\",\"sku-002\"],\"summary\":{\"field\":\"on_hand\",\"aggregation\":\"sum\",\"value\":11},\"safe_output_sha256\":\"b65291b9a34fdf7987d7b1acb8bb7c6107c2617c4e063f56c5a52f0cdb28db3e\"}",
   )
   let incidents = feasibility_test_prepare(
@@ -303,7 +303,7 @@ test "recorded inventory and incidents preserve source and projection order" {
     "2c2e3d0fbb0db55022166f79607c7bce44a1b8bd39bac811b20e9bee86e3809f",
   )
   assert_eq(
-    incidents.evidence_json,
+    ToJson::to_json(incidents.evidence).stringify(),
     "{\"schema_version\":1,\"case_id\":\"incidents-critical-resolution\",\"source_format\":\"restricted-csv\",\"binding\":\"incidents\",\"filter\":{\"field\":\"severity\",\"operator\":\"equals\",\"value\":\"critical\"},\"projected_fields\":[\"incident_id\",\"service\",\"resolution_minutes\"],\"matched_stable_keys\":[\"inc-001\",\"inc-003\"],\"summary\":{\"field\":\"resolution_minutes\",\"aggregation\":\"average\",\"value\":120},\"safe_output_sha256\":\"2c2e3d0fbb0db55022166f79607c7bce44a1b8bd39bac811b20e9bee86e3809f\"}",
   )
 }
@@ -360,7 +360,7 @@ test "all filter operators preserve exact scalar semantics and source order" {
       feasibility_test_operator_capabilities(),
       feasibility_test_operator_dataset(task_value),
     )
-    let evidence = @json.parse(prepared.evidence_json)
+    let evidence = ToJson::to_json(prepared.evidence)
     assert_eq(
       feasibility_test_json_field(evidence, "matched_stable_keys").stringify(),
       expected_keys,
@@ -385,7 +385,7 @@ test "count accepts a non-numeric summary field" {
     feasibility_test_operator_capabilities(),
     feasibility_test_operator_dataset("true"),
   )
-  let evidence = @json.parse(prepared.evidence_json)
+  let evidence = ToJson::to_json(prepared.evidence)
   let summary = feasibility_test_json_field(evidence, "summary")
   assert_eq(feasibility_test_json_field(summary, "value").stringify(), "2")
 }
@@ -406,21 +406,23 @@ test "all aggregations normalize number spelling and empty numeric sets" {
       feasibility_test_operator_capabilities(),
       feasibility_test_operator_dataset("true"),
     )
-    let evidence = @json.parse(prepared.evidence_json)
+    let evidence = ToJson::to_json(prepared.evidence)
     let summary = feasibility_test_json_field(evidence, "summary")
     assert_eq(
       feasibility_test_json_field(summary, "value").stringify(),
       expected_value,
     )
-    assert_false(prepared.safe_output_json.contains("1e0"))
-    assert_false(prepared.safe_output_json.contains("3.00"))
+    assert_false(feasibility_safe_node_json(prepared.safe_node).contains("1e0"))
+    assert_false(
+      feasibility_safe_node_json(prepared.safe_node).contains("3.00"),
+    )
   }
   let empty = feasibility_test_prepare(
     feasibility_test_operator_candidate("text", "eq", "sum"),
     feasibility_test_operator_capabilities(),
     feasibility_test_operator_dataset("\"missing\""),
   )
-  let empty_evidence = @json.parse(empty.evidence_json)
+  let empty_evidence = ToJson::to_json(empty.evidence)
   let empty_summary = feasibility_test_json_field(empty_evidence, "summary")
   assert_eq(
     feasibility_test_json_field(empty_summary, "value").stringify(),
@@ -633,7 +635,11 @@ test "task-wrong candidates materialize generically but fail the separate rubric
     ORDERS_DATASET_JSON,
   )
   assert_false(prepared.rubric.passed)
-  assert_true(prepared.evidence_json.contains("matched_stable_keys"))
+  assert_true(
+    ToJson::to_json(prepared.evidence)
+    .stringify()
+    .contains("matched_stable_keys"),
+  )
 }
 
 ///|
@@ -641,27 +647,21 @@ test "evaluate-only and commit share preparation while rubric gates session effe
   install_session_test_document()
   let candidate = feasibility_test_orders_candidate()
   let capabilities = feasibility_test_orders_capabilities()
-  let evaluated = @js.parse(
-    __jsx_evaluate_feasibility_candidate_json(
-      candidate,
-      capabilities,
-      ORDERS_DATASET_JSON,
-    ),
+  let evaluated = evaluate_feasibility_candidate(
+    candidate,
+    capabilities,
+    ORDERS_DATASET_JSON,
   )
   assert_true(evaluated.get("session").is_nullish())
   assert_eq(evaluated.get("classification").to_str(), "success")
-  let created = @js.parse(
-    jsx_session_new("<div>initial</div>", "session-root-a"),
-  )
-  let handle = session_test_handle(created)
-  let committed = @js.parse(
-    __jsx_commit_feasibility_candidate_json(
-      handle,
-      1,
-      candidate,
-      capabilities,
-      ORDERS_DATASET_JSON,
-    ),
+  let created = create_session("<div>initial</div>", "session-root-a")
+  let session = session_test_session(created)
+  let committed = commit_feasibility_candidate(
+    session,
+    1,
+    candidate,
+    capabilities,
+    ORDERS_DATASET_JSON,
   )
   assert_eq(
     committed.get("classification").to_str(),
@@ -691,26 +691,23 @@ test "evaluate-only and commit share preparation while rubric gates session effe
     "amount",
     "sum",
   )
-  let blocked = @js.parse(
-    __jsx_commit_feasibility_candidate_json(
-      handle,
-      2,
-      wrong,
-      capabilities,
-      ORDERS_DATASET_JSON,
-    ),
+  let blocked = commit_feasibility_candidate(
+    session,
+    2,
+    wrong,
+    capabilities,
+    ORDERS_DATASET_JSON,
   )
   assert_eq(blocked.get("classification").to_str(), "rubric_failure")
   assert_true(blocked.get("session").is_nullish())
-  assert_eq(session_registry.get(handle).unwrap().baseline.revision, 2)
-  let stale = @js.parse(
-    __jsx_commit_feasibility_candidate_json(
-      handle,
-      1,
-      candidate,
-      capabilities,
-      ORDERS_DATASET_JSON,
-    ),
+  guard session.state is Live(live) else { fail("expected live session") }
+  assert_eq(live.baseline.revision, 2)
+  let stale = commit_feasibility_candidate(
+    session,
+    1,
+    candidate,
+    capabilities,
+    ORDERS_DATASET_JSON,
   )
   assert_eq(stale.get("classification").to_str(), "replay_mismatch")
   assert_false(stale.get("session").get("success").cast())
@@ -718,16 +715,14 @@ test "evaluate-only and commit share preparation while rubric gates session effe
     stale.get("session").get("error").get("code").to_str(),
     "BaseRevisionMismatch",
   )
-  let missing_session = @js.parse(
-    __jsx_commit_feasibility_candidate_json(
-      handle + 1000,
-      1,
-      candidate,
-      capabilities,
-      ORDERS_DATASET_JSON,
-    ),
+  dispose_session(session)
+  let disposed = commit_feasibility_candidate(
+    session,
+    2,
+    candidate,
+    capabilities,
+    ORDERS_DATASET_JSON,
   )
-  assert_eq(missing_session.get("classification").to_str(), "commit_failure")
-  assert_false(missing_session.get("session").get("success").cast())
-  jsx_session_dispose(handle)
+  assert_eq(disposed.get("classification").to_str(), "commit_failure")
+  assert_false(disposed.get("session").get("success").cast())
 }

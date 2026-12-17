@@ -20,7 +20,6 @@ import {
   "moonbitlang/core/quickcheck",
   "moonbitlang/core/quickcheck/splitmix",
   "moonbitlang/quickcheck" @qc,
-  "moonbitlang/core/string",
 } for "wbtest"
 
 supported_targets = "js"
