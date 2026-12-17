@@ -278,6 +278,10 @@ fn provider_next_driver_action_for_states(
   states : Array[ProviderRequestState],
   now_ms : Int32,
 ) -> ProviderDriverAction {
+  let latest_id_by_target : Map[CognitionKey, ProviderRequestId] = Map([])
+  for state in states {
+    latest_id_by_target[state.request.target()] = state.request.id()
+  }
   let mut cancellation_action : ProviderDriverAction? = None
   let mut pending_start_action : ProviderDriverAction? = None
   let mut retry_action : ProviderDriverAction? = None
@@ -292,10 +296,8 @@ fn provider_next_driver_action_for_states(
           )
         }
       _ =>
-        if !provider_request_is_superseded_by_later_target(
-            states,
-            state.request,
-          ) {
+        if latest_id_by_target.get(state.request.target()) ==
+          Some(state.request.id()) {
           match action {
             ProviderDriverAction::NoDriverAction => ()
             ProviderDriverAction::WaitProviderRetry(request_id, ready_at_ms) =>
@@ -350,22 +352,6 @@ fn provider_next_driver_action_for_states(
           }
       }
   }
-}
-
-///|
-fn provider_request_is_superseded_by_later_target(
-  states : Array[ProviderRequestState],
-  request : ProviderRequestDescriptor,
-) -> Bool {
-  let mut seen_request = false
-  for state in states {
-    if state.request.id() == request.id() {
-      seen_request = true
-    } else if seen_request && state.request.target() == request.target() {
-      return true
-    }
-  }
-  false
 }
 
 ///|

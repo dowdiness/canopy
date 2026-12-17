@@ -1,42 +1,17 @@
 ///|
-/// Request intent fed into the reactive provider-planning adapter.
-#derive(Eq)
-priv struct ProviderPlanningIntent {
-  target : CognitionKey
-  options : ProviderOptionProvenance
-  snapshot : ProviderPlanningSnapshot
-}
-
-///|
-/// Graph snapshot observed while planning one provider request.
-#derive(Eq)
-priv struct ProviderPlanningSnapshot {
-  context : Array[ContextItem]
-  source_revisions : Array[ProviderSourceSnapshot]
-  dependencies : Array[CognitionKey]
-}
-
-///|
 /// Thin `@incr` reactive adapter over the pure `ProviderRequestState` state machine.
 ///
 /// Decoupled from `CognitionStore`: callers opt into reactive planning by
 /// driving a `ProviderPlanningGraph` alongside a store, without imposing
 /// duplicate state synchronization on synchronous store operations.
 pub struct ProviderPlanningGraph {
-  priv runtime : @incr.Runtime
   priv scope : @incr.Scope
-  priv intent : @incr.Input[ProviderPlanningIntent?]
+  priv current_request : @incr.Input[ProviderRequestDescriptor?]
   priv request_states : @incr.Input[Array[ProviderRequestState]]
-  priv fake_time_ms : @incr.Input[Int32]
-  priv dependency_fingerprint_cell_id : @incr.CellId
-  priv request_cell_id : @incr.CellId
-  priv status_cell_id : @incr.CellId
-  priv retry_classification_cell_id : @incr.CellId
-  priv next_driver_action_cell_id : @incr.CellId
+  priv now_ms : @incr.Input[Int32]
   priv dependency_fingerprint_watch : @incr.Watch[
     ProviderDependencyFingerprint?,
   ]
-  priv request_watch : @incr.Watch[ProviderRequestDescriptor?]
   priv status_watch : @incr.Watch[ProviderStatusDescriptor?]
   priv retry_classification_watch : @incr.Watch[ProviderRetryClassification?]
   priv next_driver_action_watch : @incr.Watch[ProviderDriverAction]
@@ -47,57 +22,27 @@ pub fn ProviderPlanningGraph::new(
   runtime~ : @incr.Runtime = @incr.Runtime(),
 ) -> ProviderPlanningGraph {
   let scope = @incr.Scope::new(runtime)
-  let intent : @incr.Input[ProviderPlanningIntent?] = scope.input(
+  let current_request : @incr.Input[ProviderRequestDescriptor?] = scope.input(
     None,
-    label="cognition_provider_request_intent",
+    label="cognition_provider_current_request",
   )
   let request_states : @incr.Input[Array[ProviderRequestState]] = scope.input(
     [],
     label="cognition_provider_request_states",
   )
-  let fake_time_ms = scope.input(0, label="cognition_provider_fake_time_ms")
+  let now_ms = scope.input(0, label="cognition_provider_now_ms")
   let dependency_fingerprint_cell = scope.derived(
     fn() {
-      match intent.get() {
-        Some(intent) =>
-          Some(
-            provider_dependency_fingerprint_for_snapshots(
-              intent.snapshot.dependencies,
-              intent.snapshot.source_revisions,
-            ),
-          )
+      match current_request.get() {
+        Some(request) => Some(request.dependency_fingerprint())
         None => None
       }
     },
     label="cognition_provider_dependency_fingerprint",
   )
-  let request_cell = scope.derived(
+  let status_cell = scope.derived(
     fn() {
-      match (intent.get(), dependency_fingerprint_cell.get_or_abort()) {
-        (Some(intent), Some(dependency_fingerprint)) =>
-          Some(
-            ProviderRequestDescriptor::new(
-              id=provider_request_id_for(
-                intent.target,
-                intent.options,
-                dependency_fingerprint,
-              ),
-              target=intent.target,
-              options=intent.options,
-              context=intent.snapshot.context,
-              source_revisions=intent.snapshot.source_revisions,
-              dependencies=intent.snapshot.dependencies,
-              dependency_fingerprint~,
-            ),
-          )
-        _ => None
-      }
-    },
-    label="cognition_provider_request_descriptor",
-  )
-  let status_cell = request_cell.map(
-    request => {
-      match request {
+      match current_request.get() {
         Some(request) => {
           let state = provider_state_for_request(request_states.get(), request).unwrap_or(
             ProviderRequestState::pending(request),
@@ -129,40 +74,28 @@ pub fn ProviderPlanningGraph::new(
     },
     label="cognition_provider_retry_classification",
   )
-  // Register mapped cells for deterministic scope disposal.
-  scope.add_cell_ids([status_cell.id(), retry_classification_cell.id()])
+  // Register mapped cell for deterministic scope disposal.
+  scope.add_cell_ids([retry_classification_cell.id()])
   let next_driver_action_cell = scope.derived(
     fn() {
-      provider_next_driver_action_for_states(
-        request_states.get(),
-        fake_time_ms.get(),
-      )
+      provider_next_driver_action_for_states(request_states.get(), now_ms.get())
     },
     label="cognition_provider_next_driver_action",
   )
-  let graph = {
-    runtime,
+  {
     scope,
-    intent,
+    current_request,
     request_states,
-    fake_time_ms,
-    dependency_fingerprint_cell_id: dependency_fingerprint_cell.id(),
-    request_cell_id: request_cell.id(),
-    status_cell_id: status_cell.id(),
-    retry_classification_cell_id: retry_classification_cell.id(),
-    next_driver_action_cell_id: next_driver_action_cell.id(),
+    now_ms,
     dependency_fingerprint_watch: scope.add_watch(
       dependency_fingerprint_cell.watch(),
     ),
-    request_watch: scope.add_watch(request_cell.watch()),
     status_watch: scope.add_watch(status_cell.watch()),
     retry_classification_watch: scope.add_watch(
       retry_classification_cell.watch(),
     ),
     next_driver_action_watch: scope.add_watch(next_driver_action_cell.watch()),
   }
-  let _ = graph.watched_cells_are_rooted()
-  graph
 }
 
 ///|
@@ -175,24 +108,27 @@ pub fn ProviderPlanningGraph::plan_from_store(
   options~ : ProviderOptionProvenance,
 ) -> ProviderRequestDescriptor {
   let request = store.plan_provider_request(target~, options~)
-  let planned = self.plan_request(
-    target=request.target(),
-    options=request.options(),
-    context=request.context(),
-    source_revisions=request.source_revisions(),
-    dependencies=request.dependencies(),
+  self.current_request.set(Some(request))
+  self.request_states.set(
+    provider_request_states_ensure(self.request_states.peek(), request),
   )
-  match store.get_provider_result(planned.id()) {
-    Some(result) => self.record_completion(planned, result)
+  match store.get_provider_result(request.id()) {
+    Some(result) => self.record_completion(request, result)
     None =>
       // If the store reopened a retryable request as pending, reset only when
       // the graph still holds a completed state (preserve InFlight start ack).
-      match provider_state_for_request(self.request_states.peek(), planned) {
-        Some({ phase: Completed(..), .. }) => self.clear_events()
+      match provider_state_for_request(self.request_states.peek(), request) {
+        Some({ phase: Completed(..), .. }) =>
+          self.request_states.set(
+            provider_request_states_upsert(
+              self.request_states.peek(),
+              ProviderRequestState::pending(request),
+            ),
+          )
         _ => ()
       }
   }
-  planned
+  request
 }
 
 ///|
@@ -236,47 +172,6 @@ pub fn ProviderPlanningGraph::complete_in_store(
 }
 
 ///|
-fn ProviderPlanningGraph::plan_request(
-  self : ProviderPlanningGraph,
-  target~ : CognitionKey,
-  options~ : ProviderOptionProvenance,
-  context~ : Array[ContextItem],
-  source_revisions~ : Array[ProviderSourceSnapshot],
-  dependencies~ : Array[CognitionKey],
-) -> ProviderRequestDescriptor {
-  self.intent.set(
-    Some({
-      target,
-      options,
-      snapshot: {
-        context: context.copy(),
-        source_revisions: source_revisions.copy(),
-        dependencies: dependencies.copy(),
-      },
-    }),
-  )
-  let request = self.current_request_or_abort()
-  self.request_states.set(
-    provider_request_states_ensure(self.request_states.peek(), request),
-  )
-  request
-}
-
-///|
-fn ProviderPlanningGraph::clear_events(self : ProviderPlanningGraph) -> Unit {
-  match self.current_request() {
-    Some(request) =>
-      self.request_states.set(
-        provider_request_states_upsert(
-          self.request_states.peek(),
-          ProviderRequestState::pending(request),
-        ),
-      )
-    None => ()
-  }
-}
-
-///|
 fn ProviderPlanningGraph::record_cancellation(
   self : ProviderPlanningGraph,
   request : ProviderRequestDescriptor,
@@ -285,7 +180,7 @@ fn ProviderPlanningGraph::record_cancellation(
     provider_request_states_record_cancellation(
       self.request_states.peek(),
       request,
-      self.fake_time_ms.peek(),
+      self.now_ms.peek(),
     ),
   )
 }
@@ -312,7 +207,7 @@ pub fn ProviderPlanningGraph::acknowledge_start(
     provider_request_states_acknowledge_start(
       self.request_states.peek(),
       request_id,
-      self.fake_time_ms.peek(),
+      self.now_ms.peek(),
     ),
   )
 }
@@ -328,17 +223,17 @@ fn ProviderPlanningGraph::record_completion(
       self.request_states.peek(),
       request,
       completion,
-      self.fake_time_ms.peek(),
+      self.now_ms.peek(),
     ),
   )
 }
 
 ///|
-pub fn ProviderPlanningGraph::set_fake_time_ms(
+pub fn ProviderPlanningGraph::set_time_ms(
   self : ProviderPlanningGraph,
   now_ms : Int32,
 ) -> Unit {
-  self.fake_time_ms.set(now_ms)
+  self.now_ms.set(now_ms)
 }
 
 ///|
@@ -346,26 +241,8 @@ pub fn ProviderPlanningGraph::next_driver_action_at(
   self : ProviderPlanningGraph,
   now_ms : Int32,
 ) -> ProviderDriverAction {
-  self.fake_time_ms.set(now_ms)
+  self.now_ms.set(now_ms)
   self.next_driver_action()
-}
-
-///|
-fn ProviderPlanningGraph::current_request(
-  self : ProviderPlanningGraph,
-) -> ProviderRequestDescriptor? {
-  self.ensure_scope_live()
-  self.request_watch.read_or_abort()
-}
-
-///|
-fn ProviderPlanningGraph::current_request_or_abort(
-  self : ProviderPlanningGraph,
-) -> ProviderRequestDescriptor {
-  match self.current_request() {
-    Some(request) => request
-    None => abort("provider planning graph produced no request")
-  }
 }
 
 ///|
@@ -398,17 +275,6 @@ pub fn ProviderPlanningGraph::next_driver_action(
 ) -> ProviderDriverAction {
   self.ensure_scope_live()
   self.next_driver_action_watch.read_or_abort()
-}
-
-///|
-fn ProviderPlanningGraph::watched_cells_are_rooted(
-  self : ProviderPlanningGraph,
-) -> Bool {
-  self.runtime.gc_root_count(self.dependency_fingerprint_cell_id) > 0 &&
-  self.runtime.gc_root_count(self.request_cell_id) > 0 &&
-  self.runtime.gc_root_count(self.status_cell_id) > 0 &&
-  self.runtime.gc_root_count(self.retry_classification_cell_id) > 0 &&
-  self.runtime.gc_root_count(self.next_driver_action_cell_id) > 0
 }
 
 ///|

@@ -157,7 +157,7 @@ pub fn ProviderPlanningGraph::next_driver_action(Self) -> ProviderDriverAction
 pub fn ProviderPlanningGraph::next_driver_action_at(Self, Int32) -> ProviderDriverAction
 pub fn ProviderPlanningGraph::plan_from_store(Self, CognitionStore, target~ : CognitionKey, options~ : ProviderOptionProvenance) -> ProviderRequestDescriptor
 pub fn ProviderPlanningGraph::retry_classification(Self) -> ProviderRetryClassification?
-pub fn ProviderPlanningGraph::set_fake_time_ms(Self, Int32) -> Unit
+pub fn ProviderPlanningGraph::set_time_ms(Self, Int32) -> Unit
 pub fn ProviderPlanningGraph::status(Self) -> ProviderStatusDescriptor?
 pub impl Default for ProviderPlanningGraph
 

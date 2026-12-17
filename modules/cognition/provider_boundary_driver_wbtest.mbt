@@ -63,7 +63,7 @@ fn ScriptedProviderDriver::set_fake_time_ms(
   now_ms : Int32,
 ) -> Unit {
   self.now_ms = now_ms
-  self.planning.set_fake_time_ms(now_ms)
+  self.planning.set_time_ms(now_ms)
 }
 
 ///|

@@ -163,7 +163,7 @@ test "provider planning cells use fake time for retry action" {
     target~,
     options=provider_reactive_options_for_test(),
   )
-  graph.set_fake_time_ms(100)
+  graph.set_time_ms(100)
 
   let status = graph.complete_in_store(
     store,
@@ -193,13 +193,13 @@ test "provider planning cells use fake time for retry action" {
     content="true",
   )
 
-  graph.set_fake_time_ms(349)
+  graph.set_time_ms(349)
   inspect(
     graph.next_driver_action() ==
     ProviderDriverAction::WaitProviderRetry(request.id(), 350),
     content="true",
   )
-  graph.set_fake_time_ms(350)
+  graph.set_time_ms(350)
   inspect(
     graph.next_driver_action() ==
     ProviderDriverAction::RetryProviderRequest(request),
@@ -327,7 +327,7 @@ test "provider planning starts current pending request before stale ready retry"
     target~,
     options=provider_reactive_options_for_test(),
   )
-  graph.set_fake_time_ms(100)
+  graph.set_time_ms(100)
   let _ = graph.complete_in_store(
     store,
     provider_reactive_completion_for_test(
@@ -346,7 +346,7 @@ test "provider planning starts current pending request before stale ready retry"
   )
   inspect(current_request.id() != stale_request.id(), content="true")
 
-  graph.set_fake_time_ms(150)
+  graph.set_time_ms(150)
   inspect(
     graph.next_driver_action() ==
     ProviderDriverAction::StartProviderRequest(current_request),
@@ -370,7 +370,7 @@ test "provider planning waits for earliest retryable request" {
     target=FileSummary("src/b.mbt"),
     options=provider_reactive_options_for_test(),
   )
-  graph.set_fake_time_ms(0)
+  graph.set_time_ms(0)
   let _ = graph.complete_in_store(
     store,
     provider_reactive_completion_for_test(
@@ -478,7 +478,8 @@ test "provider planning prioritizes cancellation for non-current request" {
 ///|
 test "provider planning watches keep pending request cells alive across gc" {
   let store = CognitionStore::new()
-  let graph = ProviderPlanningGraph::new()
+  let runtime = @incr.Runtime()
+  let graph = ProviderPlanningGraph::new(runtime~)
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
   let request = graph.plan_from_store(
@@ -487,8 +488,7 @@ test "provider planning watches keep pending request cells alive across gc" {
     options=provider_reactive_options_for_test(),
   )
 
-  inspect(graph.watched_cells_are_rooted(), content="true")
-  graph.runtime.gc()
+  runtime.gc()
 
   match graph.status() {
     Some(status) => {
@@ -512,7 +512,8 @@ test "provider planning watches keep pending request cells alive across gc" {
 ///|
 test "provider planning watches keep cancellation cells alive across gc" {
   let store = CognitionStore::new()
-  let graph = ProviderPlanningGraph::new()
+  let runtime = @incr.Runtime()
+  let graph = ProviderPlanningGraph::new(runtime~)
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
   let request = graph.plan_from_store(
@@ -522,8 +523,7 @@ test "provider planning watches keep cancellation cells alive across gc" {
   )
   let _ = graph.cancel_in_store(store, request.id())
 
-  inspect(graph.watched_cells_are_rooted(), content="true")
-  graph.runtime.gc()
+  runtime.gc()
 
   match graph.status() {
     Some(status) =>
@@ -549,7 +549,8 @@ test "provider planning watches keep cancellation cells alive across gc" {
 ///|
 test "provider planning watches keep retry status cells alive across gc" {
   let store = CognitionStore::new()
-  let graph = ProviderPlanningGraph::new()
+  let runtime = @incr.Runtime()
+  let graph = ProviderPlanningGraph::new(runtime~)
   let _ = store.set_input(FileText("src/a.mbt"), Text("alpha"))
   let target = CognitionKey::FileSummary("src/a.mbt")
   let request = graph.plan_from_store(
@@ -557,7 +558,7 @@ test "provider planning watches keep retry status cells alive across gc" {
     target~,
     options=provider_reactive_options_for_test(),
   )
-  graph.set_fake_time_ms(25)
+  graph.set_time_ms(25)
   let _ = graph.complete_in_store(
     store,
     provider_reactive_completion_for_test(
@@ -568,8 +569,7 @@ test "provider planning watches keep retry status cells alive across gc" {
     ),
   )
 
-  inspect(graph.watched_cells_are_rooted(), content="true")
-  graph.runtime.gc()
+  runtime.gc()
 
   match graph.status() {
     Some(status) =>
