@@ -13,26 +13,17 @@ import {
 pub(all) suberror ExpiredRetry {
   ExpiredRetry
 }
-pub fn ExpiredRetry::equal(Self, Self) -> Bool
-pub fn ExpiredRetry::not_equal(Self, Self) -> Bool
-pub fn ExpiredRetry::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror StaleAttempt {
   StaleAttempt
 }
-pub fn StaleAttempt::equal(Self, Self) -> Bool
-pub fn StaleAttempt::not_equal(Self, Self) -> Bool
-pub fn StaleAttempt::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub struct Attempt {
   // private fields
 }
-pub fn Attempt::equal(Self, Self) -> Bool
-pub fn Attempt::not_equal(Self, Self) -> Bool
-pub fn Attempt::to_repr(Self) -> @debug.Repr
 pub fn Attempt::write(Self) -> @source_repository.ReplicaWrite
 
 #derive(Eq, @debug.Debug)
@@ -42,9 +33,6 @@ pub(all) enum Completion {
   Retryable(@source_repository.ReplicaWrite, Retry, @source_repository.ReplicaFailure)
   Failed(@source_repository.ReplicaWrite, @source_repository.ReplicaFailure)
 }
-pub fn Completion::equal(Self, Self) -> Bool
-pub fn Completion::not_equal(Self, Self) -> Bool
-pub fn Completion::to_repr(Self) -> @debug.Repr
 
 pub(all) enum LaneStep {
   Current
@@ -56,9 +44,6 @@ pub(all) enum LaneStep {
 pub struct Retry {
   // private fields
 }
-pub fn Retry::equal(Self, Self) -> Bool
-pub fn Retry::not_equal(Self, Self) -> Bool
-pub fn Retry::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct State {
@@ -67,8 +52,6 @@ pub struct State {
 pub fn State::State() -> Self
 pub fn State::advance(Self, (@source_repository.AccountId, @source_repository.DocumentId), retry_failed~ : Bool) -> LaneStep
 pub fn State::complete(Self, Attempt, Result[Unit, @source_repository.ReplicaFailure]) -> (Self, Completion) raise StaleAttempt
-pub fn State::equal(Self, Self) -> Bool
-pub fn State::not_equal(Self, Self) -> Bool
 pub fn State::pending(Self, @source_repository.AccountId, @source_repository.DocumentId) -> @source_repository.DocumentReplica?
 pub fn State::pending_write(Self, (@source_repository.AccountId, @source_repository.DocumentId)) -> @source_repository.ReplicaWrite?
 pub fn State::pending_writes(Self) -> Iter[@source_repository.ReplicaWrite]
@@ -77,7 +60,6 @@ pub fn State::status(Self, @source_repository.AccountId, @source_repository.Docu
 pub fn State::submit(Self, @source_repository.ReplicaWrite) -> (Self, Attempt?)
 pub fn State::submit_deletion(Self, @source_repository.LocalDeletion) -> (Self, Attempt?)
 pub fn State::submit_receipt(Self, @source_repository.DocumentReplica, @source_repository.DeliveryReceipt) -> (Self, Attempt?) raise @source_repository.ReceiptMismatch
-pub fn State::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Status {
@@ -85,9 +67,6 @@ pub(all) enum Status {
   Persisting
   Retryable(Retry, @source_repository.ReplicaFailure)
 }
-pub fn Status::equal(Self, Self) -> Bool
-pub fn Status::not_equal(Self, Self) -> Bool
-pub fn Status::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

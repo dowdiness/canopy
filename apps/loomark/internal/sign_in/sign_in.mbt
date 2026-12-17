@@ -369,18 +369,3 @@ pub fn SignIn::update(
     },
   }
 }
-
-///|
-pub extend SignIn with Eq::{equal, not_equal}
-
-///|
-pub extend View with Eq::{equal, not_equal}
-
-///|
-pub extend Action with Eq::{equal, not_equal}
-
-///|
-pub extend Request with Eq::{equal, not_equal}
-
-///|
-pub extend Failure with Eq::{equal, not_equal}

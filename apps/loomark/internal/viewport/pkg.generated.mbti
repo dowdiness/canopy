@@ -31,8 +31,6 @@ pub struct ReadingAnchor {
   offset : Int32
   top : Double
 }
-pub fn ReadingAnchor::equal(Self, Self) -> Bool
-pub fn ReadingAnchor::not_equal(Self, Self) -> Bool
 
 pub struct SplitFollowing {
   // private fields
@@ -46,8 +44,6 @@ pub(all) enum TextPlacement {
   HoldAnchor(ReadingAnchor)
   FollowPreview
 }
-pub fn TextPlacement::equal(Self, Self) -> Bool
-pub fn TextPlacement::not_equal(Self, Self) -> Bool
 
 pub struct TextPlacing {
   // private fields

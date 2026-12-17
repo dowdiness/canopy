@@ -99,8 +99,8 @@ test "source and account identities cannot collide" {
   let replica_b = Key::replica(account_b, id)
   assert_true(source != replica_a)
   assert_true(replica_a != replica_b)
-  assert_true(source.to_string() != replica_a.to_string())
-  assert_true(replica_a.to_string() != replica_b.to_string())
+  assert_true("\{source}" != "\{replica_a}")
+  assert_true("\{replica_a}" != "\{replica_b}")
 }
 
 ///|
@@ -108,9 +108,9 @@ test "a key is parsed back from its text, and other text names no key" {
   let id = document_id("shared")
   // An account may hold the separator; its length says where it ends.
   for key in [Key::source(id), Key::replica(account_id("a/b"), id)] {
-    assert_eq(Key::parse(key.to_string()), Some(key))
+    assert_eq(Key::parse("\{key}"), Some(key))
   }
-  let text = Key::source(id).to_string()
+  let text = "\{Key::source(id)}"
   for
     other in [
       "",

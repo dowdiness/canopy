@@ -222,9 +222,3 @@ pub fn Model::local_durability(
   }
   status
 }
-
-///|
-pub extend LocalSaveFailure with Eq::{equal, not_equal}
-
-///|
-pub extend LocalDurability with Eq::{equal, not_equal}

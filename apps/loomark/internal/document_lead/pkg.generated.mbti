@@ -17,14 +17,9 @@ pub fn extract(String) -> DocumentLead
 type DocumentLead
 pub fn DocumentLead::description(Self) -> String
 pub fn DocumentLead::description_truncated(Self) -> Bool
-pub fn DocumentLead::equal(Self, Self) -> Bool
 pub fn DocumentLead::form(Self) -> DocumentLeadForm
-pub fn DocumentLead::hash(Self) -> Int32
-pub fn DocumentLead::hash_combine(Self, Hasher) -> Unit
-pub fn DocumentLead::not_equal(Self, Self) -> Bool
 pub fn DocumentLead::primary(Self) -> String
 pub fn DocumentLead::primary_truncated(Self) -> Bool
-pub fn DocumentLead::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, Hash, @debug.Debug)
 pub enum DocumentLeadForm {
@@ -36,11 +31,6 @@ pub enum DocumentLeadForm {
   Plain
   Empty
 }
-pub fn DocumentLeadForm::equal(Self, Self) -> Bool
-pub fn DocumentLeadForm::hash(Self) -> Int32
-pub fn DocumentLeadForm::hash_combine(Self, Hasher) -> Unit
-pub fn DocumentLeadForm::not_equal(Self, Self) -> Bool
-pub fn DocumentLeadForm::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

@@ -152,9 +152,3 @@ fn decode_document(row : Json) -> Document raise StoreError {
   }
   { id, revision, content, }
 }
-
-///|
-pub extend StoreError with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend StoreError with Eq::{equal, not_equal}

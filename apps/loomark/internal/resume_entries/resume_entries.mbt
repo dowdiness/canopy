@@ -113,15 +113,3 @@ fn extract_entries(source : String) -> Array[ResumeEntry]? {
   }
   Some(entries)
 }
-
-///|
-pub extend EntryKind with Eq::{equal, not_equal}
-
-///|
-pub extend EntryKind with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend ResumeEntry with Eq::{equal, not_equal}
-
-///|
-pub extend ResumeEntry with @moonbitlang/core/debug.Debug::{to_repr}

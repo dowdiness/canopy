@@ -16,8 +16,6 @@ pub enum Action {
   Begin
   Cancel(Int32)
 }
-pub fn Action::equal(Self, Self) -> Bool
-pub fn Action::not_equal(Self, Self) -> Bool
 
 pub(all) enum Editor {
   Ready
@@ -47,8 +45,6 @@ pub enum Failure {
   Save(@documents.LocalSaveFailure)
   Authentication
 }
-pub fn Failure::equal(Self, Self) -> Bool
-pub fn Failure::not_equal(Self, Self) -> Bool
 
 pub enum Outcome {
   Applied
@@ -69,8 +65,6 @@ pub(all) enum Readiness {
 pub struct Request {
   // private fields
 }
-pub fn Request::equal(Self, Self) -> Bool
-pub fn Request::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
 pub enum SignIn {
@@ -84,8 +78,6 @@ pub enum SignIn {
 }
 pub fn SignIn::SignIn() -> Self
 pub fn SignIn::blocks_editing(Self) -> Bool
-pub fn SignIn::equal(Self, Self) -> Bool
-pub fn SignIn::not_equal(Self, Self) -> Bool
 pub fn SignIn::update(Self, Event, Readiness) -> Transition
 pub fn SignIn::view(Self, Readiness) -> View
 
@@ -103,8 +95,6 @@ pub enum View {
   Failed(Failure, retry~ : Action?)
   Leaving
 }
-pub fn View::equal(Self, Self) -> Bool
-pub fn View::not_equal(Self, Self) -> Bool
 
 // Type aliases
 
