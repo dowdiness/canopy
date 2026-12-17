@@ -21,13 +21,13 @@ pub impl ToJson for SemanticProjection with fn to_json(self) {
   let annotation_entries : Array[Json] = []
   for node_id, anns in self.annotations {
     let m : Map[String, Json] = Map([])
-    m["node_id"] = node_id.to_json()
-    m["annotations"] = Json::array(anns.map(fn(a) { a.to_json() }))
+    m["node_id"] = Json(node_id)
+    m["annotations"] = Json(anns)
     annotation_entries.push(Json::object(m))
   }
   let m : Map[String, Json] = Map([])
   m["annotations"] = Json::array(annotation_entries)
-  m["decorations"] = Json::array(self.decorations.map(fn(d) { d.to_json() }))
+  m["decorations"] = Json(self.decorations)
   Json::object(m)
 }
 
@@ -341,15 +341,3 @@ fn add_annotation(
     None => projection.annotations[node_id] = [annotation]
   }
 }
-
-///|
-pub extend SemanticDiagnosticError with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend SemanticDiagnosticError with Eq::{equal, not_equal}
-
-///|
-pub extend SemanticProjection with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend SemanticProjection with ToJson::{to_json}

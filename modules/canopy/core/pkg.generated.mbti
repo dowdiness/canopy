@@ -57,9 +57,6 @@ pub(all) enum Direction {
   Left
   Right
 }
-pub fn Direction::equal(Self, Self) -> Bool
-pub fn Direction::not_equal(Self, Self) -> Bool
-pub fn Direction::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum DropPosition {
@@ -67,20 +64,12 @@ pub(all) enum DropPosition {
   After
   Inside
 }
-pub fn DropPosition::equal(Self, Self) -> Bool
-pub fn DropPosition::not_equal(Self, Self) -> Bool
-pub fn DropPosition::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FocusHint {
   RestoreCursor
   MoveCursor(position~ : Int32)
 }
-pub fn FocusHint::equal(Self, Self) -> Bool
-pub fn FocusHint::not_equal(Self, Self) -> Bool
-pub fn FocusHint::output(Self, &Logger) -> Unit
-pub fn FocusHint::to_repr(Self) -> @debug.Repr
-pub fn FocusHint::to_string(Self) -> String
 pub impl Show for FocusHint
 
 #derive(Eq, @debug.Debug)
@@ -90,10 +79,7 @@ pub struct FoldNode[T] {
   start : Int32
   end : Int32
 }
-pub fn[T : Eq] FoldNode::equal(Self[T], Self[T]) -> Bool
 pub fn[T] FoldNode::id(Self[T]) -> NodeId
-pub fn[T : Eq] FoldNode::not_equal(Self[T], Self[T]) -> Bool
-pub fn[T : @debug.Debug] FoldNode::to_repr(Self[T]) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) enum GenericTreeOp {
@@ -112,9 +98,6 @@ pub(all) enum GenericTreeOp {
   Collapse(node_id~ : NodeId)
   Expand(node_id~ : NodeId)
 }
-pub fn GenericTreeOp::output(Self, &Logger) -> Unit
-pub fn GenericTreeOp::to_repr(Self) -> @debug.Repr
-pub fn GenericTreeOp::to_string(Self) -> String
 pub impl Show for GenericTreeOp
 
 type IdentityHintConsumer
@@ -131,32 +114,18 @@ pub(all) enum IdentityTransform {
   DeleteSubtree(node~ : NodeId)
   Opaque
 }
-pub fn IdentityTransform::equal(Self, Self) -> Bool
-pub fn IdentityTransform::not_equal(Self, Self) -> Bool
-pub fn IdentityTransform::to_repr(Self) -> @debug.Repr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct NodeId(Int32)
-pub fn NodeId::equal(Self, Self) -> Bool
 pub fn NodeId::from_int(Int32) -> Self
-pub fn NodeId::hash(Self) -> Int32
-pub fn NodeId::hash_combine(Self, Hasher) -> Unit
-pub fn NodeId::not_equal(Self, Self) -> Bool
-pub fn NodeId::output(Self, &Logger) -> Unit
-pub fn NodeId::to_json(Self) -> @json.Json
-pub fn NodeId::to_repr(Self) -> @debug.Repr
-pub fn NodeId::to_string(Self) -> String
 pub impl Show for NodeId
 pub impl @json.ToJson for NodeId
 
 #derive(@debug.Debug)
 type ProjCursor
 pub fn ProjCursor::at(NodeId) -> Self
-pub fn ProjCursor::hash(Self) -> Int32
-pub fn ProjCursor::hash_combine(Self, Hasher) -> Unit
 pub fn ProjCursor::id(Self) -> NodeId
 pub fn[T] ProjCursor::step(Self, Direction, ProjNode[T]) -> Self?
-pub fn ProjCursor::to_repr(Self) -> @debug.Repr
 pub impl Eq for ProjCursor
 pub impl Hash for ProjCursor
 
@@ -170,16 +139,10 @@ pub struct ProjNode[T] {
 }
 pub fn[T] ProjNode::ProjNode(T, Int32, Int32, Int32, Array[Self[T]]) -> Self[T]
 pub fn[T] ProjNode::branch(T, Int32, Int32, Array[Self[T]], @ref.Ref[Int32]) -> Self[T]
-pub fn[T : Eq] ProjNode::equal(Self[T], Self[T]) -> Bool
 pub fn[T, U] ProjNode::fold(Self[T], (FoldNode[T], Array[U]) -> U) -> U
 pub fn[T] ProjNode::id(Self[T]) -> NodeId
 pub fn[T] ProjNode::leaf(T, @seam.SyntaxNode, @ref.Ref[Int32]) -> Self[T]
 pub fn[T, U] ProjNode::map(Self[T], (T) -> U raise?) -> Self[U] raise?
-pub fn[T : Eq] ProjNode::not_equal(Self[T], Self[T]) -> Bool
-pub fn[T : @dowdiness/loom/core.Renderable] ProjNode::output(Self[T], &Logger) -> Unit
-pub fn[T : @json.ToJson] ProjNode::to_json(Self[T]) -> @json.Json
-pub fn[T : @debug.Debug] ProjNode::to_repr(Self[T]) -> @debug.Repr
-pub fn[T : @dowdiness/loom/core.Renderable] ProjNode::to_string(Self[T]) -> String
 pub fn[T] ProjNode::walk_preorder(Self[T], (FoldNode[T]) -> Unit raise?) -> Unit raise?
 pub impl[T : @dowdiness/loom/core.Renderable] Show for ProjNode[T]
 pub impl[T : @json.ToJson] @json.ToJson for ProjNode[T]
@@ -194,14 +157,11 @@ pub(all) enum ReconcileTraceEvent {
   Renamed(NodeId, String)
   Freshened(NodeId, Int32, NodeId, String)
 }
-pub fn ReconcileTraceEvent::equal(Self, Self) -> Bool
-pub fn ReconcileTraceEvent::not_equal(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 type SourceMap
 #alias("_[_]")
 pub fn SourceMap::at(Self, NodeId) -> @dowdiness/loom/core.Range
-pub fn SourceMap::equal(Self, Self) -> Bool
 pub fn[T] SourceMap::from_ast(ProjNode[T]) -> Self
 pub fn SourceMap::get(Self, NodeId) -> @dowdiness/loom/core.Range?
 pub fn SourceMap::get_all_token_spans(Self, NodeId) -> Array[(String, @dowdiness/loom/core.Range)]
@@ -212,11 +172,8 @@ pub fn SourceMap::mark_synthetic(Self, NodeId) -> Unit
 pub fn SourceMap::new() -> Self
 pub fn SourceMap::node_count(Self) -> Int32
 pub fn SourceMap::nodes_at_position(Self, Int32) -> Array[NodeId]
-pub fn SourceMap::not_equal(Self, Self) -> Bool
 pub fn SourceMap::set_span_from_token(Self, NodeId, String, @seam.SyntaxNode, @seam.RawKind) -> Unit
 pub fn SourceMap::set_token_span(Self, NodeId, String, @dowdiness/loom/core.Range) -> Unit
-pub fn SourceMap::to_json(Self) -> @json.Json
-pub fn SourceMap::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for SourceMap
 
 #derive(Eq, @debug.Debug)
@@ -225,11 +182,6 @@ pub(all) struct SpanEdit {
   delete_len : Int32
   inserted : String
 }
-pub fn SpanEdit::equal(Self, Self) -> Bool
-pub fn SpanEdit::not_equal(Self, Self) -> Bool
-pub fn SpanEdit::output(Self, &Logger) -> Unit
-pub fn SpanEdit::to_repr(Self) -> @debug.Repr
-pub fn SpanEdit::to_string(Self) -> String
 pub impl Show for SpanEdit
 
 #derive(Eq)
@@ -241,8 +193,6 @@ pub(all) enum StructuredChange {
   Renamed(NodeId, String)
   Freshened(NodeId, Int32, NodeId, String)
 }
-pub fn StructuredChange::equal(Self, Self) -> Bool
-pub fn StructuredChange::not_equal(Self, Self) -> Bool
 
 // Type aliases
 

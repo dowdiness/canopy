@@ -153,7 +153,7 @@ test "ProjCursor: Hash agrees with logical Eq ignoring cached path" {
     .unwrap()
   let fresh = ProjCursor::at(NodeId::from_int(3))
   assert_eq(from_root, fresh)
-  assert_eq(from_root.hash(), fresh.hash())
+  assert_eq(hash(from_root), hash(fresh))
   let set : Set[ProjCursor] = Set([from_root])
   assert_true(set.contains(fresh))
 }
@@ -174,7 +174,7 @@ test "SourceMap: ToJson includes synthetic flag when marked" {
   let sm = SourceMap::from_ast(root)
   sm.mark_synthetic(NodeId::from_int(1))
   inspect(
-    sm.to_json().stringify(),
+    Json(sm).stringify(),
     content=(
       #|[{"node_id":1,"start":0,"end":10,"synthetic":true}]
     ),

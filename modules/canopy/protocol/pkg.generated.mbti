@@ -24,10 +24,6 @@ pub(all) struct Decoration {
   widget : Bool
 }
 pub fn Decoration::Decoration(from~ : Int32, to~ : Int32, css_class~ : String, data? : String, widget? : Bool) -> Self
-pub fn Decoration::equal(Self, Self) -> Bool
-pub fn Decoration::not_equal(Self, Self) -> Bool
-pub fn Decoration::to_json(Self) -> @json.Json
-pub fn Decoration::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for Decoration
 
 #derive(Eq, @debug.Debug)
@@ -42,10 +38,6 @@ pub(all) struct Diagnostic {
   fixes : Array[DiagnosticFixSummary]
 }
 pub fn Diagnostic::Diagnostic(from~ : Int32, to~ : Int32, severity~ : Severity, message~ : String, code? : String, snapshot_id? : Int32, diagnostic_id? : Int32, fixes? : Array[DiagnosticFixSummary]) -> Self
-pub fn Diagnostic::equal(Self, Self) -> Bool
-pub fn Diagnostic::not_equal(Self, Self) -> Bool
-pub fn Diagnostic::to_json(Self) -> @json.Json
-pub fn Diagnostic::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for Diagnostic
 
 #derive(Eq, @debug.Debug)
@@ -55,10 +47,6 @@ pub(all) struct DiagnosticFixSummary {
   applicability : String
 }
 pub fn DiagnosticFixSummary::DiagnosticFixSummary(id~ : Int32, title~ : String, applicability~ : String) -> Self
-pub fn DiagnosticFixSummary::equal(Self, Self) -> Bool
-pub fn DiagnosticFixSummary::not_equal(Self, Self) -> Bool
-pub fn DiagnosticFixSummary::to_json(Self) -> @json.Json
-pub fn DiagnosticFixSummary::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for DiagnosticFixSummary
 
 #derive(Eq, @debug.Debug)
@@ -68,10 +56,6 @@ pub(all) enum Severity {
   SevInfo
   SevHint
 }
-pub fn Severity::equal(Self, Self) -> Bool
-pub fn Severity::not_equal(Self, Self) -> Bool
-pub fn Severity::to_json(Self) -> @json.Json
-pub fn Severity::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for Severity
 
 #derive(Eq, @debug.Debug)
@@ -81,10 +65,6 @@ pub(all) struct TokenSpan {
   end : Int32
 }
 pub fn TokenSpan::TokenSpan(role~ : String, start~ : Int32, end~ : Int32) -> Self
-pub fn TokenSpan::equal(Self, Self) -> Bool
-pub fn TokenSpan::not_equal(Self, Self) -> Bool
-pub fn TokenSpan::to_json(Self) -> @json.Json
-pub fn TokenSpan::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for TokenSpan
 
 #derive(Eq, @debug.Debug)
@@ -99,13 +79,6 @@ pub(all) enum UserIntent {
   CommitEdit(node_id~ : @dowdiness/canopy/core.NodeId, value~ : String)
   ApplyDiagnosticFix(snapshot_id~ : Int32, diagnostic_id~ : Int32, fix_id~ : Int32)
 }
-pub fn UserIntent::equal(Self, Self) -> Bool
-pub fn UserIntent::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
-pub fn UserIntent::not_equal(Self, Self) -> Bool
-pub fn UserIntent::output(Self, &Logger) -> Unit
-pub fn UserIntent::to_json(Self) -> @json.Json
-pub fn UserIntent::to_repr(Self) -> @debug.Repr
-pub fn UserIntent::to_string(Self) -> String
 pub impl Show for UserIntent
 pub impl @json.FromJson for UserIntent
 pub impl @json.ToJson for UserIntent
@@ -117,10 +90,6 @@ pub(all) struct ViewAnnotation {
   severity : String
 }
 pub fn ViewAnnotation::ViewAnnotation(kind~ : String, label~ : String, severity? : String) -> Self
-pub fn ViewAnnotation::equal(Self, Self) -> Bool
-pub fn ViewAnnotation::not_equal(Self, Self) -> Bool
-pub fn ViewAnnotation::to_json(Self) -> @json.Json
-pub fn ViewAnnotation::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for ViewAnnotation
 
 #derive(Eq, @debug.Debug)
@@ -137,11 +106,7 @@ pub(all) struct ViewNode {
   annotations : Array[ViewAnnotation]
 }
 pub fn ViewNode::ViewNode(id~ : @dowdiness/canopy/core.NodeId, kind_tag~ : String, label~ : String, text? : String, text_range~ : (Int32, Int32), token_spans? : Array[TokenSpan], editable? : Bool, css_class? : String, children? : Array[Self], annotations? : Array[ViewAnnotation]) -> Self
-pub fn ViewNode::equal(Self, Self) -> Bool
 pub fn ViewNode::node_count(Self) -> Int32
-pub fn ViewNode::not_equal(Self, Self) -> Bool
-pub fn ViewNode::to_json(Self) -> @json.Json
-pub fn ViewNode::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for ViewNode
 
 #derive(Eq, @debug.Debug)
@@ -157,10 +122,6 @@ pub(all) enum ViewPatch {
   SelectNode(node_id~ : @dowdiness/canopy/core.NodeId)
   FullTree(root~ : ViewNode?)
 }
-pub fn ViewPatch::equal(Self, Self) -> Bool
-pub fn ViewPatch::not_equal(Self, Self) -> Bool
-pub fn ViewPatch::to_json(Self) -> @json.Json
-pub fn ViewPatch::to_repr(Self) -> @debug.Repr
 pub impl @json.ToJson for ViewPatch
 
 // Type aliases

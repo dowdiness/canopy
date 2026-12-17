@@ -23,9 +23,11 @@ test "A1: shared peer_id — broadcast is skipped" {
   let t_a = @editor.InMemoryTransport::new("shared_agent", room)
   let t_b = @editor.InMemoryTransport::new("shared_agent", room)
   let received : Array[Int32] = []
-  t_b.on_receive(fn(data) { received.push(data.length()) })
+  @editor.SyncTransport::on_receive(t_b, fn(data) {
+    received.push(data.length())
+  })
   // Send an arbitrary payload from A (5 arbitrary bytes)
-  t_a.send(Bytes::make(5, b'\x00'))
+  @editor.SyncTransport::send(t_a, Bytes::make(5, b'\x00'))
   // B must not receive the message — broadcast skips the "shared_agent" slot
   inspect(received.length(), content="0")
 }

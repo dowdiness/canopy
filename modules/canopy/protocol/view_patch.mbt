@@ -160,7 +160,7 @@ pub impl ToJson for Diagnostic with fn to_json(self) {
   let m : Map[String, Json] = Map([])
   m["from"] = Json(self.from)
   m["to"] = Json(self.to)
-  m["severity"] = ToJson::to_json(self.severity)
+  m["severity"] = Json(self.severity)
   m["message"] = Json(self.message)
   m["code"] = match self.code {
     Some(code) => Json(code)
@@ -174,7 +174,7 @@ pub impl ToJson for Diagnostic with fn to_json(self) {
     Some(id) => Json(id)
     None => Json::null()
   }
-  m["fixes"] = Json::array(self.fixes.map(fix => ToJson::to_json(fix)))
+  m["fixes"] = Json::array(self.fixes.map(fix => Json(fix)))
   Json::object(m)
 }
 
@@ -199,24 +199,24 @@ pub impl ToJson for ViewPatch with fn to_json(self) {
     }
     ReplaceNode(node_id~, node~) => {
       m["type"] = Json("ReplaceNode")
-      m["node_id"] = node_id.to_json()
-      m["node"] = ToJson::to_json(node)
+      m["node_id"] = Json(node_id)
+      m["node"] = Json(node)
     }
     InsertChild(parent_id~, index~, child~) => {
       m["type"] = Json("InsertChild")
-      m["parent_id"] = parent_id.to_json()
+      m["parent_id"] = Json(parent_id)
       m["index"] = Json(index)
-      m["child"] = ToJson::to_json(child)
+      m["child"] = Json(child)
     }
     RemoveChild(parent_id~, index~, child_id~) => {
       m["type"] = Json("RemoveChild")
-      m["parent_id"] = parent_id.to_json()
+      m["parent_id"] = Json(parent_id)
       m["index"] = Json(index)
-      m["child_id"] = child_id.to_json()
+      m["child_id"] = Json(child_id)
     }
     UpdateNode(node_id~, label~, css_class~, text~) => {
       m["type"] = Json("UpdateNode")
-      m["node_id"] = node_id.to_json()
+      m["node_id"] = Json(node_id)
       m["label"] = Json(label)
       m["css_class"] = Json(css_class)
       m["text"] = match text {
@@ -226,15 +226,11 @@ pub impl ToJson for ViewPatch with fn to_json(self) {
     }
     SetDecorations(decorations~) => {
       m["type"] = Json("SetDecorations")
-      m["decorations"] = Json::array(
-        decorations.map(fn(d) { ToJson::to_json(d) }),
-      )
+      m["decorations"] = Json::array(decorations.map(fn(d) { Json(d) }))
     }
     SetDiagnostics(diagnostics~) => {
       m["type"] = Json("SetDiagnostics")
-      m["diagnostics"] = Json::array(
-        diagnostics.map(fn(d) { ToJson::to_json(d) }),
-      )
+      m["diagnostics"] = Json::array(diagnostics.map(fn(d) { Json(d) }))
     }
     SetSelection(anchor~, head~) => {
       m["type"] = Json("SetSelection")
@@ -243,60 +239,15 @@ pub impl ToJson for ViewPatch with fn to_json(self) {
     }
     SelectNode(node_id~) => {
       m["type"] = Json("SelectNode")
-      m["node_id"] = node_id.to_json()
+      m["node_id"] = Json(node_id)
     }
     FullTree(root~) => {
       m["type"] = Json("FullTree")
       m["root"] = match root {
-        Some(r) => ToJson::to_json(r)
+        Some(r) => Json(r)
         None => Json::null()
       }
     }
   }
   Json::object(m)
 }
-
-///|
-pub extend Decoration with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend Decoration with Eq::{equal, not_equal}
-
-///|
-pub extend Decoration with ToJson::{to_json}
-
-///|
-pub extend Diagnostic with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend Diagnostic with Eq::{equal, not_equal}
-
-///|
-pub extend Diagnostic with ToJson::{to_json}
-
-///|
-pub extend DiagnosticFixSummary with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend DiagnosticFixSummary with Eq::{equal, not_equal}
-
-///|
-pub extend DiagnosticFixSummary with ToJson::{to_json}
-
-///|
-pub extend Severity with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend Severity with Eq::{equal, not_equal}
-
-///|
-pub extend Severity with ToJson::{to_json}
-
-///|
-pub extend ViewPatch with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend ViewPatch with Eq::{equal, not_equal}
-
-///|
-pub extend ViewPatch with ToJson::{to_json}

@@ -31,7 +31,7 @@ pub impl Eq for ProjCursor with fn equal(self, other) {
 ///|
 /// Logical cursor hash matches `Eq` by hashing focused `NodeId` only.
 pub impl Hash for ProjCursor with fn hash_combine(self, hasher) {
-  self.id.hash_combine(hasher)
+  hasher.combine(self.id)
 }
 
 ///|
@@ -133,15 +133,3 @@ pub fn[T] ProjCursor::step(
     _ => None
   }
 }
-
-///|
-pub extend Direction with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend Direction with Eq::{equal, not_equal}
-
-///|
-pub extend ProjCursor with @moonbitlang/core/debug.Debug::{to_repr}
-
-///|
-pub extend ProjCursor with Hash::{hash, hash_combine}

@@ -8,6 +8,5 @@ import {
 
 import {
   "dowdiness/canopy/protocol",
-  "moonbitlang/core/debug",
   "dowdiness/canopy/core",
 } for "wbtest"

@@ -192,7 +192,7 @@ test "workstream 3: rename_semantic_node rejects after coordinator destroy" {
   let h = lambda_registry.get(handle).unwrap()
   let body_id = match h.editor.get_proj_node() {
     Some(root) =>
-      match root.children[0].id().to_json() {
+      match Json(root.children[0].id()) {
         Json::Number(n, ..) => n.to_int()
         _ => fail("expected numeric node id")
       }

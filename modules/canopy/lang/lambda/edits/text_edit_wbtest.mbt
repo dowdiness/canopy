@@ -3275,7 +3275,7 @@ test "compute_text_edit: Unwrap cursor at replacement start" {
         MoveCursor(position~) =>
           // Cursor at start of replacement text, not right child's original pos
           inspect(position, content="0")
-        _ => fail("expected MoveCursor, got: " + hint.to_string())
+        _ => fail("expected MoveCursor, got: \{hint}")
       }
     _ => fail("expected Some edits")
   }

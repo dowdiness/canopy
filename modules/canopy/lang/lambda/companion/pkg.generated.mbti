@@ -63,7 +63,6 @@ pub(all) struct ReachableFailureAttribution {
   edit_id : String
   summary : String
 }
-pub fn ReachableFailureAttribution::to_repr(Self) -> @debug.Repr
 
 pub struct ReachableFailureReview {
   // private fields

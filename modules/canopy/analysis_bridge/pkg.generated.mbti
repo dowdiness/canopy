@@ -24,7 +24,6 @@ pub(all) struct AstGrepMatch {
   pattern_id : String
 }
 pub fn AstGrepMatch::AstGrepMatch(byte_start~ : Int32, byte_end~ : Int32, pattern_id~ : String) -> Self
-pub fn AstGrepMatch::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub(all) struct MatchListEntry {
@@ -32,7 +31,6 @@ pub(all) struct MatchListEntry {
   to : Int32
   pattern_id : String
 }
-pub fn MatchListEntry::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

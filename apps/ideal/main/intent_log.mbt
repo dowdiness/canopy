@@ -12,7 +12,7 @@ const MAX_PATCH_INSERTED_CHARS = 200
 
 ///|
 fn push_intent(model : Model, op : @lambda_edits.TreeEditOp) -> Unit {
-  model.intent_log.push(op.to_generic().to_string())
+  model.intent_log.push(Show::to_string(op.to_generic()))
   while model.intent_log.length() > MAX_INTENT_LOG {
     model.intent_log.remove(0) |> ignore
   }
@@ -43,7 +43,7 @@ fn push_patch(
   let _ = model.editor.get_proj_node()
   let changes = model.companion.get_structured_changes()
   model.patch_log.push({
-    op_label: op.to_generic().to_string(),
+    op_label: Show::to_string(op.to_generic()),
     edits: snapshot,
     changes,
   })

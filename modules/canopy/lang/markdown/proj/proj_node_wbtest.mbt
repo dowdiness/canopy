@@ -763,8 +763,8 @@ test "projection: incremental quote edit matches fresh shape ranges and identity
   )
   let incremental_map = source_map_for(edited_source, incremental)
   let fresh_map = source_map_for(edited_source, fresh)
-  assert_eq(incremental.equal(fresh), true)
-  assert_eq(incremental_map.equal(fresh_map), true)
+  assert_eq(incremental, fresh)
+  assert_eq(incremental_map, fresh_map)
   assert_eq(incremental.children[0].node_id, quote_id)
   assert_eq(incremental.children[1].node_id, heading_id)
   match incremental.children[1].kind {
@@ -826,12 +826,10 @@ test "projection: reference definition insertion preserves following blocks" {
   )
   assert_eq(errors.length(), 0)
   assert_eq(incremental.children.length(), 2)
-  assert_eq(incremental.equal(fresh), true)
+  assert_eq(incremental, fresh)
   assert_eq(
-    source_map_for(edited_source, incremental).equal(
-      source_map_for(edited_source, fresh),
-    ),
-    true,
+    source_map_for(edited_source, incremental),
+    source_map_for(edited_source, fresh),
   )
   assert_eq(incremental.children[0].start, prefix.length())
   assert_eq(incremental.children[0].node_id, heading_id)

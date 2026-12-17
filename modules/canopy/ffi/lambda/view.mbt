@@ -40,7 +40,7 @@ pub fn get_view_tree_json(handle : Int32) -> String raise Failure {
         }
       }
       match h.editor.get_view_tree() {
-        Some(view_node) => view_node.to_json().stringify()
+        Some(view_node) => Json(view_node).stringify()
         None => "null"
       }
     }
@@ -101,7 +101,7 @@ pub fn compute_view_patches_json(handle : Int32) -> String raise Failure {
       h.companion.clear_stale_pattern_analysis(snapshot)
       let state = lambda_registry.view_state(handle)
       let patches = state.compute_view_patches(h.editor)
-      Json::array(patches.map(fn(p) { p.to_json() })).stringify()
+      Json(patches).stringify()
     }
     None => "[]"
   }

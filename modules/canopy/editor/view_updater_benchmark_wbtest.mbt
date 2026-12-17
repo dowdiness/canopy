@@ -34,7 +34,7 @@ test "viewnode serialization (100 defs)" (b : @bench.T) {
   let node_count = view_node.node_count()
   println("node count: \{node_count}")
   b.bench(() => {
-    let json = view_node.to_json()
+    let json = Json(view_node)
     b.keep(json.stringify())
   })
 }
@@ -45,7 +45,7 @@ test "viewnode serialization (200 defs)" (b : @bench.T) {
   let node_count = view_node.node_count()
   println("node count: \{node_count}")
   b.bench(() => {
-    let json = view_node.to_json()
+    let json = Json(view_node)
     b.keep(json.stringify())
   })
 }
@@ -56,7 +56,7 @@ test "viewnode serialization (500 defs)" (b : @bench.T) {
   let node_count = view_node.node_count()
   println("node count: \{node_count}")
   b.bench(() => {
-    let json = view_node.to_json()
+    let json = Json(view_node)
     b.keep(json.stringify())
   })
 }
