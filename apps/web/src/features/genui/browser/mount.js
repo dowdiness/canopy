@@ -26,6 +26,7 @@ const EXAMPLES = [
 const DEFAULT_RUNTIME = Object.freeze({
   loadJsx: () => import('@moonbit/crdt-jsx'),
   loadGenui: () => import('@moonbit/crdt-genui'),
+  loadGenuiHarness: () => import('@moonbit/crdt-genui-harness'),
 });
 
 const MAX_RECORDED_RESTORE_STEPS = 1_000
@@ -118,6 +119,8 @@ let jsxModule = null
 let jsxModulePromise = null
 let genuiModule = null
 let genuiModulePromise = null
+let genuiHarnessModule = null
+let genuiHarnessModulePromise = null
 let jsxSession = null
 let jsxSessionRevision = null
 let committedJsxSource = null
@@ -346,8 +349,7 @@ async function ensureJsxModule() {
     jsxModule = loaded
   }
   if (!genuiModule) {
-    const loader = runtime.loadGenui ?? DEFAULT_RUNTIME.loadGenui
-    const loadPromise = genuiModulePromise ?? loader()
+    const loadPromise = genuiModulePromise ?? runtime.loadGenui()
     genuiModulePromise = loadPromise
     let loaded
     try {
@@ -359,6 +361,21 @@ async function ensureJsxModule() {
     if (disposed) throw new Error('GenUI session was disposed before the GenUI runtime loaded.')
     genuiModule = loaded
   }
+}
+
+async function ensureGenuiHarnessModule() {
+  if (genuiHarnessModule) return
+  const loadPromise = genuiHarnessModulePromise ?? runtime.loadGenuiHarness()
+  genuiHarnessModulePromise = loadPromise
+  let loaded
+  try {
+    loaded = await loadPromise
+  } catch (error) {
+    if (genuiHarnessModulePromise === loadPromise) genuiHarnessModulePromise = null
+    throw error
+  }
+  if (disposed) throw new Error('GenUI session was disposed before the GenUI harness loaded.')
+  genuiHarnessModule = loaded
 }
 
 async function ensureFeasibilitySession() {
@@ -379,26 +396,26 @@ async function resetSlotSession() {
 }
 
 async function evaluateFeasibilityCandidate(candidateJson, input) {
-  await ensureJsxModule()
+  await ensureGenuiHarnessModule()
   return executeFeasibilityCandidate({
     mode: 'evaluate',
     candidateJson,
     fixture: input,
     evaluateCandidate: (rawCandidate, capabilities, dataset) =>
-      genuiModule.evaluateFeasibility({ rawCandidate, capabilities, dataset }),
+      genuiHarnessModule.evaluateFeasibility({ rawCandidate, capabilities, dataset }),
     commitCandidate: null,
   })
 }
 
 async function commitFeasibilityCandidate(candidateJson, input) {
-  await ensureFeasibilitySession()
+  await Promise.all([ensureFeasibilitySession(), ensureGenuiHarnessModule()])
   const result = await executeFeasibilityCandidate({
     mode: 'commit',
     candidateJson,
     fixture: input,
     evaluateCandidate: null,
     commitCandidate: (rawCandidate, capabilities, dataset) =>
-      genuiModule.commitFeasibility({
+      genuiHarnessModule.commitFeasibility({
         session: feasibilitySession,
         baseRevision: feasibilitySessionRevision,
         rawCandidate,
@@ -614,11 +631,11 @@ function sessionDisposeForTest(handle) {
   }
 }
 
-function asyncDriverNewForSession(sessionHandle, baseRevision) {
-  if (!genuiModule) throw new Error('GenUI module is not initialized');
+async function asyncDriverNewForSession(sessionHandle, baseRevision) {
+  await ensureGenuiHarnessModule();
   const session = testSessions.get(sessionHandle);
   if (!session) throw new Error('unknown test session handle');
-  const created = genuiModule.createAsyncDriver(session, baseRevision);
+  const created = genuiHarnessModule.createAsyncDriver(session, baseRevision);
   const driverHandle = nextAsyncDriverId++;
   asyncDrivers.set(driverHandle, created.driver);
   return {
@@ -628,10 +645,10 @@ function asyncDriverNewForSession(sessionHandle, baseRevision) {
   };
 }
 
-function asyncDriverNew(baseRevision) {
+async function asyncDriverNew(baseRevision) {
   requireJsxSession();
-  if (!genuiModule) throw new Error('GenUI module is not initialized');
-  const created = genuiModule.createAsyncDriver(jsxSession, baseRevision);
+  await ensureGenuiHarnessModule();
+  const created = genuiHarnessModule.createAsyncDriver(jsxSession, baseRevision);
   const driverHandle = nextAsyncDriverId++;
   asyncDrivers.set(driverHandle, created.driver);
   return {

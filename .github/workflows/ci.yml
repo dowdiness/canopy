@@ -571,6 +571,9 @@ jobs:
             _build/js/release/build/dowdiness/canopy/ffi/genui/genui.js
             _build/js/release/build/dowdiness/canopy/ffi/genui/genui.d.ts
             _build/js/release/build/dowdiness/canopy/ffi/genui/moonbit.d.ts
+            _build/js/release/build/dowdiness/canopy/ffi/genui/harness/harness.js
+            _build/js/release/build/dowdiness/canopy/ffi/genui/harness/harness.d.ts
+            _build/js/release/build/dowdiness/canopy/ffi/genui/harness/moonbit.d.ts
             _build/js/release/build/dowdiness/graphviz/browser/browser.js
             _build/js/release/build/dowdiness/graphviz/browser/browser.d.ts
             _build/js/release/build/dowdiness/ideal-editor/main/main.js
@@ -653,6 +656,7 @@ jobs:
           test -f _build/js/release/build/dowdiness/canopy/ffi/markdown/markdown.js
           test -f _build/js/release/build/dowdiness/canopy/ffi/jsx/jsx.js
           test -f _build/js/release/build/dowdiness/canopy/ffi/genui/genui.js
+          test -f _build/js/release/build/dowdiness/canopy/ffi/genui/harness/harness.js
           test -f _build/js/release/build/dowdiness/graphviz/browser/browser.js
 
       - name: Setup Node.js
@@ -767,6 +771,7 @@ jobs:
           test -f _build/js/release/build/dowdiness/canopy/ffi/markdown/markdown.js
           test -f _build/js/release/build/dowdiness/canopy/ffi/jsx/jsx.js
           test -f _build/js/release/build/dowdiness/canopy/ffi/genui/genui.js
+          test -f _build/js/release/build/dowdiness/canopy/ffi/genui/harness/harness.js
           test -f _build/js/release/build/dowdiness/graphviz/browser/browser.js
 
       - name: Setup Node.js

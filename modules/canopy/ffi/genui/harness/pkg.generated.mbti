@@ -1,0 +1,21 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/canopy/ffi/genui/harness"
+
+import {
+  "dowdiness/js_ffi",
+}
+
+// Values
+pub fn commit_feasibility(@js_ffi.Any) -> @js_ffi.Any
+
+pub fn create_async_driver_js(@js_ffi.Any, Int32) -> @js_ffi.Any
+
+pub fn evaluate_feasibility(@js_ffi.Any) -> @js_ffi.Any
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

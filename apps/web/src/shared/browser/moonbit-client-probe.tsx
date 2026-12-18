@@ -8,6 +8,7 @@ const probeIds = [
   '@moonbit/crdt-markdown',
   '@moonbit/crdt-jsx',
   '@moonbit/crdt-genui',
+  '@moonbit/crdt-genui-harness',
   '@moonbit/graphviz',
 ] as const;
 
@@ -19,6 +20,7 @@ const moduleLoaders = import.meta.env.SSR
       () => import('@moonbit/crdt-markdown'),
       () => import('@moonbit/crdt-jsx'),
       () => import('@moonbit/crdt-genui'),
+      () => import('@moonbit/crdt-genui-harness'),
       () => import('@moonbit/graphviz'),
     ];
 

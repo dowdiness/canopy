@@ -1,7 +1,7 @@
 ///| JS/JSON boundary helpers, strict options validation, and cross-bundle JSX session bridge client.
 
 ///|
-priv suberror OptionsError {
+pub suberror OptionsError {
   OptionsError(String)
 }
 
@@ -9,7 +9,7 @@ priv suberror OptionsError {
 /// Convert a MoonBit `Json` value directly into a plain JavaScript value
 /// without an intermediate stringify/parse round-trip. `FixedArray` compiles
 /// directly to a native JS `Array`.
-fn json_to_js(json : Json) -> @js.Any {
+pub fn json_to_js(json : Json) -> @js.Any {
   match json {
     Json::Null => @js.null_()
     Json::True => @js.any(true)
@@ -29,7 +29,7 @@ fn json_to_js(json : Json) -> @js.Any {
 ///|
 /// Convert a plain JavaScript value directly into a MoonBit `Json` value
 /// without an intermediate stringify/parse round-trip.
-fn js_to_json(value : @js.Any) -> Json {
+pub fn js_to_json(value : @js.Any) -> Json {
   if value.is_nullish() {
     return Json::null()
   }
@@ -57,7 +57,7 @@ fn js_to_json(value : @js.Any) -> Json {
 }
 
 ///|
-fn js_require_object(
+pub fn js_require_object(
   value : @js.Any,
   label : String,
 ) -> @js.Any raise OptionsError {
@@ -68,7 +68,10 @@ fn js_require_object(
 }
 
 ///|
-fn js_require_prop(obj : @js.Any, key : String) -> @js.Any raise OptionsError {
+pub fn js_require_prop(
+  obj : @js.Any,
+  key : String,
+) -> @js.Any raise OptionsError {
   let value = obj.get(key)
   if value.is_nullish() {
     raise OptionsError("missing required option '" + key + "'")
@@ -77,7 +80,7 @@ fn js_require_prop(obj : @js.Any, key : String) -> @js.Any raise OptionsError {
 }
 
 ///|
-fn js_require_int(obj : @js.Any, key : String) -> Int32 raise OptionsError {
+pub fn js_require_int(obj : @js.Any, key : String) -> Int32 raise OptionsError {
   let value = js_require_prop(obj, key)
   if value.type_of() != "number" {
     raise OptionsError("option '" + key + "' must be an integer")
@@ -90,7 +93,10 @@ fn js_require_int(obj : @js.Any, key : String) -> Int32 raise OptionsError {
 }
 
 ///|
-fn js_require_string(obj : @js.Any, key : String) -> String raise OptionsError {
+pub fn js_require_string(
+  obj : @js.Any,
+  key : String,
+) -> String raise OptionsError {
   let value = js_require_prop(obj, key)
   if value.type_of() != "string" {
     raise OptionsError("option '" + key + "' must be a string")
@@ -99,7 +105,7 @@ fn js_require_string(obj : @js.Any, key : String) -> String raise OptionsError {
 }
 
 ///|
-fn js_require_string_array(
+pub fn js_require_string_array(
   obj : @js.Any,
   key : String,
 ) -> Array[String] raise OptionsError {
@@ -120,21 +126,6 @@ fn js_require_string_array(
 }
 
 ///|
-fn js_action_ok() -> @js.Any {
-  let result = @js.object()
-  result.set("success", @js.any(true))
-  result
-}
-
-///|
-fn js_action_err(message : String) -> @js.Any {
-  let result = @js.object()
-  result.set("success", @js.any(false))
-  result.set("error", @js.any(message))
-  result
-}
-
-///|
 extern "js" fn js_symbol_for(key : String) -> @js.Any =
   #|(key) => Symbol.for(key)
 
@@ -149,18 +140,20 @@ let session_bridge_symbol : @js.Any = js_symbol_for(
 
 ///|
 /// Handle to a `@moonbit/crdt-jsx` session's cross-bundle bridge.
-priv struct SessionBridge {
+pub(all) struct SessionBridge {
   raw : @js.Any
 }
 
 ///|
-priv enum SessionSnapshot {
+pub(all) enum SessionSnapshot {
   Live(revision~ : Int32, mounted_ids~ : Array[String])
   Disposed
 }
 
 ///|
-fn extract_session_bridge(handle : @js.Any) -> SessionBridge raise OptionsError {
+pub fn extract_session_bridge(
+  handle : @js.Any,
+) -> SessionBridge raise OptionsError {
   let bridge = js_get_symbol(handle, session_bridge_symbol)
   if bridge.is_nullish() ||
     bridge.type_of() != "object" ||
@@ -190,7 +183,7 @@ fn js_string_array(value : @js.Any) -> Array[String] {
 }
 
 ///|
-fn SessionBridge::inspect(self : SessionBridge) -> SessionSnapshot {
+pub fn SessionBridge::inspect(self : SessionBridge) -> SessionSnapshot {
   let snap = self.raw.call("inspect", [])
   if snap.is_nullish() || snap.type_of() != "object" {
     return Disposed
@@ -206,7 +199,7 @@ fn SessionBridge::inspect(self : SessionBridge) -> SessionSnapshot {
 }
 
 ///|
-fn SessionBridge::commit_candidate(
+pub fn SessionBridge::commit_candidate(
   self : SessionBridge,
   base_revision : @cognition_genui.GenerativeUiRevision,
   candidate : @cognition_genui.GenerativeUiCandidate,
@@ -219,13 +212,13 @@ fn SessionBridge::commit_candidate(
 ///|
 #valtype
 #derive(ToJson)
-priv struct SessionError {
+pub(all) struct SessionError {
   code : String
   message : String
 }
 
 ///|
-priv struct SessionResult {
+pub(all) struct SessionResult {
   success : Bool
   revision : Int32
   mounted_ids : Array[String]
@@ -234,7 +227,7 @@ priv struct SessionResult {
 }
 
 ///|
-impl ToJson for SessionResult with fn to_json(self) {
+pub impl ToJson for SessionResult with fn to_json(self) {
   let error_json = match self.error {
     Some(error) => ToJson::to_json(error)
     None => Json::null()
@@ -249,7 +242,7 @@ impl ToJson for SessionResult with fn to_json(self) {
 }
 
 ///|
-fn SessionResult::err(
+pub fn SessionResult::err(
   revision : Int32,
   mounted_ids : Array[String],
   diagnostics : Array[String],
@@ -266,17 +259,17 @@ fn SessionResult::err(
 }
 
 ///|
-fn disposed_session_result() -> SessionResult {
+pub fn disposed_session_result() -> SessionResult {
   SessionResult::err(0, [], [], "DisposedSession", "session has been disposed")
 }
 
 ///|
-fn SessionResult::to_js(self : SessionResult) -> @js.Any {
+pub fn SessionResult::to_js(self : SessionResult) -> @js.Any {
   json_to_js(ToJson::to_json(self))
 }
 
 ///|
-fn SessionResult::from_js(raw : @js.Any) -> SessionResult {
+pub fn SessionResult::from_js(raw : @js.Any) -> SessionResult {
   if raw.is_nullish() || raw.type_of() != "object" {
     return SessionResult::err(
       0,

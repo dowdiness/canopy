@@ -52,7 +52,7 @@ type GenUiBrowserApi = {
   resetSession(): void;
   sessionNewForTest(rootId: string): { success: boolean; handle: number; revision: number };
   sessionDisposeForTest(handle: number): void;
-  asyncDriverNewForSession(sessionHandle: number, baseRevision: number): AsyncDriverStart;
+  asyncDriverNewForSession(sessionHandle: number, baseRevision: number): Promise<AsyncDriverStart>;
 }
 
 type AsyncDriverTransition = {
@@ -74,7 +74,7 @@ type AsyncDriverStats = {
 };
 
 type GenUiAsyncDriverApi = {
-  asyncDriverNew(baseRevision: number): AsyncDriverStart;
+  asyncDriverNew(baseRevision: number): Promise<AsyncDriverStart>;
   asyncDriverStart(driverHandle: number): AsyncDriverTransition & { generationId: number };
   asyncDriverQueueChunk(
     driverHandle: number,
@@ -1020,10 +1020,10 @@ test.describe('Generative UI Demo', () => {
     const drivers = await page.evaluate(
       ([first, second]) => {
         const api = window.__canopyGenUiTest!;
-        return [
+        return Promise.all([
           api.asyncDriverNewForSession(first.handle, first.revision),
           api.asyncDriverNewForSession(second.handle, second.revision),
-        ];
+        ]);
       },
       sessions,
     );

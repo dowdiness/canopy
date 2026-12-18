@@ -102,7 +102,7 @@ export async function buildManifest({
       capabilitiesSha256: sha256Hex(capabilitiesCanonical),
       promptSha256: sha256Hex(promptsCanonical),
       rubricSourceSha256: digestFile('modules/canopy/ffi/genui/feasibility/rubric.mbt'),
-      preparationCoreSourceSha256: digestFile('modules/canopy/ffi/genui/feasibility_adapter.mbt'),
+      preparationCoreSourceSha256: digestFile('modules/canopy/ffi/genui/harness/feasibility_adapter.mbt'),
     },
     decisionRule: {
       positive: 'all_checks_pass_and_each_fixture_has_success',
@@ -112,7 +112,7 @@ export async function buildManifest({
       replayRequiredForEveryCandidate: true,
     },
     validationCommands: [
-      { id: 'moonbit-tests', command: 'moon', args: ['test', 'modules/canopy/ffi/jsx', 'modules/canopy/ffi/genui'], cwd: '.', env: { NEW_MOON_MOD: '0' } },
+      { id: 'moonbit-tests', command: 'moon', args: ['test', 'modules/canopy/ffi/jsx', 'modules/canopy/ffi/genui', 'modules/canopy/ffi/genui/harness'], cwd: '.', env: { NEW_MOON_MOD: '0' } },
       {
         id: 'node-tests',
         command: 'node',

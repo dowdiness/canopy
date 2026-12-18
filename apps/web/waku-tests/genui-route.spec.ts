@@ -209,7 +209,7 @@ test('route exit aborts stream, live fetch, provider wait, handles, timers, and 
     __canopyGenUiTest?: { sessionRevision(): number | null };
   }).__canopyGenUiTest?.sessionRevision() ?? null)).not.toBeNull();
 
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     const host = document.querySelector('[data-imperative-demo-host="genui"]');
     const root = document.createElement('div');
     root.id = 'genui-route-test-root';
@@ -217,10 +217,10 @@ test('route exit aborts stream, live fetch, provider wait, handles, timers, and 
     const windowWithApis = window as Window & {
       __canopyGenUiTest?: {
         sessionNewForTest(rootId: string): { handle: number; revision: number };
-        asyncDriverNewForSession(handle: number, revision: number): {
+        asyncDriverNewForSession(handle: number, revision: number): Promise<{
           driver_handle: number;
           generationId: number;
-        };
+        }>;
         asyncDriverProviderNew(
           driver: number,
           generation: number,
@@ -237,7 +237,7 @@ test('route exit aborts stream, live fetch, provider wait, handles, timers, and 
     };
     const api = windowWithApis.__canopyGenUiTest!;
     const session = api.sessionNewForTest(root.id);
-    const driver = api.asyncDriverNewForSession(session.handle, session.revision);
+    const driver = await api.asyncDriverNewForSession(session.handle, session.revision);
     const provider = api.asyncDriverProviderNew(
       driver.driver_handle,
       driver.generationId,

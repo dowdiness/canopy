@@ -61,7 +61,7 @@ fn js_tree_element(
 }
 
 ///|
-fn candidate_to_js_tree(
+pub fn candidate_to_js_tree(
   candidate : @cognition_genui.GenerativeUiCandidate,
 ) -> @js.Any {
   candidate_node_to_js_tree(candidate.root())

@@ -1,0 +1,7 @@
+import {
+  "dowdiness/cognition/generative_ui" @cognition_genui,
+  "dowdiness/js_ffi" @js,
+  "moonbitlang/core/json",
+}
+
+supported_targets = "js"

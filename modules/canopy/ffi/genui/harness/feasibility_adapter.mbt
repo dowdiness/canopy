@@ -15,15 +15,26 @@ priv struct PreparedFeasibilityCandidate {
 }
 
 ///|
-fn feasibility_bindings_match_dataset(
-  bindings : Array[DecodedBinding],
+fn feasibility_capabilities_match_dataset(
+  capabilities : Json,
   dataset : @feasibility.FeasibilityDataset,
 ) -> Bool {
-  guard bindings.length() == 1 else { return false }
-  let binding = bindings[0]
-  binding.name == dataset.binding &&
-  binding.fields == dataset.fields &&
-  binding.selection_keys == [dataset.selection_key]
+  guard capabilities is { "bindings": Array(bindings), .. } &&
+    bindings.length() == 1 else {
+    return false
+  }
+  guard bindings[0]
+    is {
+      "name": String(name),
+      "fields": Array(raw_fields),
+      "selectionKeys": Array(raw_keys),
+      ..
+    } else {
+    return false
+  }
+  name == dataset.binding &&
+  raw_fields == dataset.fields.map(Json::string) &&
+  raw_keys == [Json::string(dataset.selection_key)]
 }
 
 ///|
@@ -32,7 +43,7 @@ fn prepare_feasibility_candidate(
   capabilities~ : Json,
   dataset~ : Json,
 ) -> Result[PreparedFeasibilityCandidate, FeasibilityPreparationError] {
-  let (candidate, bindings) = decode_validated_candidate(
+  let candidate = @genui_internal.decode_validated_candidate(
     candidate_json, capabilities,
   ) catch {
     CandidateDecode(message) =>
@@ -49,7 +60,7 @@ fn prepare_feasibility_candidate(
     DatasetDecode(message) | Materialization(message) =>
       return Err({ classification: "dataset_decode_error", message, })
   }
-  guard feasibility_bindings_match_dataset(bindings, dataset) else {
+  guard feasibility_capabilities_match_dataset(capabilities, dataset) else {
     return Err({
       classification: "capability_decode_error",
       message: "capabilities differ from the normalized dataset",
@@ -84,7 +95,7 @@ fn prepare_feasibility_candidate(
 
 ///|
 fn feasibility_error_js(error : FeasibilityPreparationError) -> @js.Any {
-  json_to_js(
+  @genui_internal.json_to_js(
     Json::object({
       "success": Json::boolean(false),
       "classification": Json::string(error.classification),
@@ -102,13 +113,13 @@ fn feasibility_error_js(error : FeasibilityPreparationError) -> @js.Any {
 fn feasibility_prepared_js(
   prepared : PreparedFeasibilityCandidate,
   classification : String,
-  session : SessionResult?,
+  session : @genui_internal.SessionResult?,
 ) -> @js.Any {
   let session_json = match session {
     Some(result) => ToJson::to_json(result)
     None => Json::null()
   }
-  json_to_js(
+  @genui_internal.json_to_js(
     Json::object({
       "success": Json::boolean(classification == "success"),
       "classification": Json::string(classification),
@@ -122,7 +133,9 @@ fn feasibility_prepared_js(
 }
 
 ///|
-fn feasibility_session_classification(session : SessionResult) -> String {
+fn feasibility_session_classification(
+  session : @genui_internal.SessionResult,
+) -> String {
   if session.success {
     "success"
   } else {
@@ -135,10 +148,10 @@ fn feasibility_session_classification(session : SessionResult) -> String {
 
 ///|
 fn feasibility_commit_session(
-  session : SessionBridge,
+  session : @genui_internal.SessionBridge,
   base_revision : Int32,
   prepared : PreparedFeasibilityCandidate,
-) -> SessionResult {
+) -> @genui_internal.SessionResult {
   let revision = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
     base_revision,
   )
@@ -151,14 +164,20 @@ fn feasibility_commit_session(
 #export_name("evaluateFeasibility")
 pub fn evaluate_feasibility(options : @js.Any) -> @js.Any {
   let parsed : (String, Json, Json) = try {
-    let obj = js_require_object(options, "evaluateFeasibility options")
+    let obj = @genui_internal.js_require_object(
+      options, "evaluateFeasibility options",
+    )
     (
-      js_require_string(obj, "rawCandidate"),
-      js_to_json(js_require_prop(obj, "capabilities")),
-      js_to_json(js_require_prop(obj, "dataset")),
+      @genui_internal.js_require_string(obj, "rawCandidate"),
+      @genui_internal.js_to_json(
+        @genui_internal.js_require_prop(obj, "capabilities"),
+      ),
+      @genui_internal.js_to_json(
+        @genui_internal.js_require_prop(obj, "dataset"),
+      ),
     )
   } catch {
-    OptionsError(message) =>
+    @genui_internal.OptionsError(message) =>
       return feasibility_error_js({
         classification: "invalid_options",
         message,
@@ -172,17 +191,25 @@ pub fn evaluate_feasibility(options : @js.Any) -> @js.Any {
 /// JSX session handle.
 #export_name("commitFeasibility")
 pub fn commit_feasibility(options : @js.Any) -> @js.Any {
-  let parsed : (SessionBridge, Int32, String, Json, Json) = try {
-    let obj = js_require_object(options, "commitFeasibility options")
+  let parsed : (@genui_internal.SessionBridge, Int32, String, Json, Json) = try {
+    let obj = @genui_internal.js_require_object(
+      options, "commitFeasibility options",
+    )
     (
-      extract_session_bridge(js_require_prop(obj, "session")),
-      js_require_int(obj, "baseRevision"),
-      js_require_string(obj, "rawCandidate"),
-      js_to_json(js_require_prop(obj, "capabilities")),
-      js_to_json(js_require_prop(obj, "dataset")),
+      @genui_internal.extract_session_bridge(
+        @genui_internal.js_require_prop(obj, "session"),
+      ),
+      @genui_internal.js_require_int(obj, "baseRevision"),
+      @genui_internal.js_require_string(obj, "rawCandidate"),
+      @genui_internal.js_to_json(
+        @genui_internal.js_require_prop(obj, "capabilities"),
+      ),
+      @genui_internal.js_to_json(
+        @genui_internal.js_require_prop(obj, "dataset"),
+      ),
     )
   } catch {
-    OptionsError(message) =>
+    @genui_internal.OptionsError(message) =>
       return feasibility_error_js({
         classification: "invalid_options",
         message,
@@ -213,7 +240,7 @@ fn evaluate_feasibility_candidate(
 
 ///|
 fn commit_feasibility_candidate(
-  session : SessionBridge,
+  session : @genui_internal.SessionBridge,
   base_revision : Int32,
   candidate_json : String,
   capabilities : Json,
