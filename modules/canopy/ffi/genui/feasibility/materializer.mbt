@@ -2,7 +2,7 @@
 /// A frozen dataset scalar. String spelling is preserved for display and hash
 /// stability; numbers remain numeric for filters and aggregations.
 #derive(Eq)
-priv enum FeasibilityScalar {
+pub(all) enum FeasibilityScalar {
   Text(String)
   Number(Double)
   Boolean(Bool)
@@ -10,7 +10,7 @@ priv enum FeasibilityScalar {
 }
 
 ///|
-impl ToJson for FeasibilityScalar with fn to_json(self) {
+pub impl ToJson for FeasibilityScalar with fn to_json(self) {
   match self {
     Text(value) => Json::string(value)
     Number(value) => Json::number(value)
@@ -20,19 +20,19 @@ impl ToJson for FeasibilityScalar with fn to_json(self) {
 }
 
 ///|
-priv suberror FeasibilityError {
+pub suberror FeasibilityError {
   DatasetDecode(String)
   Materialization(String)
 }
 
 ///|
-priv struct FeasibilityDatasetRow {
+pub(all) struct FeasibilityDatasetRow {
   stable_key : String
   values : Array[(String, FeasibilityScalar)]
 }
 
 ///|
-priv struct FeasibilityDataset {
+pub(all) struct FeasibilityDataset {
   schema_version : Int32
   case_id : String
   source_format : String
@@ -46,7 +46,10 @@ priv struct FeasibilityDataset {
 ///|
 
 ///|
-const GENUI_MAX_FEASIBILITY_ROWS : Int32 = 4096
+const MAX_FEASIBILITY_ROWS : Int32 = 4096
+
+///|
+const MAX_DATASET_FIELDS : Int32 = 64
 
 ///|
 fn feasibility_exact_object(
@@ -83,7 +86,7 @@ fn feasibility_json_string_array(
   guard json is Json::Array(values) else {
     raise DatasetDecode(label + " must be an array")
   }
-  guard !values.is_empty() && values.length() <= GENUI_MAX_CAPABILITY_FIELDS else {
+  guard !values.is_empty() && values.length() <= MAX_DATASET_FIELDS else {
     raise DatasetDecode(label + " has an invalid count")
   }
   let result : Array[String] = []
@@ -168,9 +171,7 @@ fn feasibility_decode_row(
 }
 
 ///|
-fn decode_feasibility_dataset(
-  json : Json,
-) -> FeasibilityDataset raise FeasibilityError {
+pub fn decode_dataset(json : Json) -> FeasibilityDataset raise FeasibilityError {
   let object = feasibility_exact_object(
     json,
     [
@@ -201,7 +202,7 @@ fn decode_feasibility_dataset(
   guard object.get("rows") is Some(Json::Array(row_values)) else {
     raise DatasetDecode("dataset rows must be an array")
   }
-  guard row_values.length() <= GENUI_MAX_FEASIBILITY_ROWS else {
+  guard row_values.length() <= MAX_FEASIBILITY_ROWS else {
     raise DatasetDecode("dataset row count exceeds the feasibility limit")
   }
   let rows : Array[FeasibilityDatasetRow] = []
@@ -230,13 +231,13 @@ fn decode_feasibility_dataset(
 }
 
 ///|
-priv enum FeasibilitySummaryValue {
+pub(all) enum FeasibilitySummaryValue {
   Numeric(Double)
   Empty
 }
 
 ///|
-impl ToJson for FeasibilitySummaryValue with fn to_json(self) {
+pub impl ToJson for FeasibilitySummaryValue with fn to_json(self) {
   match self {
     Numeric(value) => Json::number(value)
     Empty => Json::null()
@@ -244,14 +245,14 @@ impl ToJson for FeasibilitySummaryValue with fn to_json(self) {
 }
 
 ///|
-priv struct FeasibilitySummary {
+pub(all) struct FeasibilitySummary {
   field : String
   aggregation : @genui.GenerativeUiAggregation
   value : FeasibilitySummaryValue
 }
 
 ///|
-impl ToJson for FeasibilitySummary with fn to_json(self) {
+pub impl ToJson for FeasibilitySummary with fn to_json(self) {
   Json::object({
     "field": Json::string(self.field),
     "aggregation": Json::string(feasibility_aggregation_name(self.aggregation)),
@@ -261,14 +262,14 @@ impl ToJson for FeasibilitySummary with fn to_json(self) {
 
 ///|
 #derive(Debug)
-priv enum FeasibilitySafeNode {
+pub(all) enum FeasibilitySafeNode {
   Stack(Array[FeasibilitySafeNode])
   Panel(Array[FeasibilitySafeNode])
   Text(String)
 }
 
 ///|
-impl ToJson for FeasibilitySafeNode with fn to_json(self) {
+pub impl ToJson for FeasibilitySafeNode with fn to_json(self) {
   match self {
     Stack(children) =>
       Json::object({
@@ -289,7 +290,7 @@ impl ToJson for FeasibilitySafeNode with fn to_json(self) {
 }
 
 ///|
-priv struct MaterializedFeasibilityCandidate {
+pub(all) struct MaterializedFeasibilityCandidate {
   candidate : @genui.GenerativeUiCandidate
   safe_node : FeasibilitySafeNode
   safe_output_sha256 : String
@@ -614,7 +615,7 @@ fn feasibility_safe_node_json(node : FeasibilitySafeNode) -> String {
 }
 
 ///|
-fn materialize_feasibility_candidate(
+pub fn materialize(
   candidate : @genui.GenerativeUiCandidate,
   dataset : FeasibilityDataset,
 ) -> MaterializedFeasibilityCandidate raise FeasibilityError {

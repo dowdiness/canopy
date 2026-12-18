@@ -25,6 +25,7 @@ const EXAMPLES = [
 
 const DEFAULT_RUNTIME = Object.freeze({
   loadJsx: () => import('@moonbit/crdt-jsx'),
+  loadGenui: () => import('@moonbit/crdt-genui'),
 });
 
 const MAX_RECORDED_RESTORE_STEPS = 1_000
@@ -115,6 +116,8 @@ let streamRunId = 0
 let previousNodeIds = new Set()
 let jsxModule = null
 let jsxModulePromise = null
+let genuiModule = null
+let genuiModulePromise = null
 let jsxSession = null
 let jsxSessionRevision = null
 let committedJsxSource = null
@@ -328,18 +331,34 @@ function resetFeasibilityEvidence() {
 }
 
 async function ensureJsxModule() {
-  if (jsxModule) return
-  const loadPromise = jsxModulePromise ?? runtime.loadJsx()
-  jsxModulePromise = loadPromise
-  let loaded
-  try {
-    loaded = await loadPromise
-  } catch (error) {
-    if (jsxModulePromise === loadPromise) jsxModulePromise = null
-    throw error
+  if (jsxModule && genuiModule) return
+  if (!jsxModule) {
+    const loadPromise = jsxModulePromise ?? runtime.loadJsx()
+    jsxModulePromise = loadPromise
+    let loaded
+    try {
+      loaded = await loadPromise
+    } catch (error) {
+      if (jsxModulePromise === loadPromise) jsxModulePromise = null
+      throw error
+    }
+    if (disposed) throw new Error('GenUI session was disposed before the JSX runtime loaded.')
+    jsxModule = loaded
   }
-  if (disposed) throw new Error('GenUI session was disposed before the JSX runtime loaded.')
-  jsxModule = loaded
+  if (!genuiModule) {
+    const loader = runtime.loadGenui ?? DEFAULT_RUNTIME.loadGenui
+    const loadPromise = genuiModulePromise ?? loader()
+    genuiModulePromise = loadPromise
+    let loaded
+    try {
+      loaded = await loadPromise
+    } catch (error) {
+      if (genuiModulePromise === loadPromise) genuiModulePromise = null
+      throw error
+    }
+    if (disposed) throw new Error('GenUI session was disposed before the GenUI runtime loaded.')
+    genuiModule = loaded
+  }
 }
 
 async function ensureFeasibilitySession() {
@@ -366,7 +385,7 @@ async function evaluateFeasibilityCandidate(candidateJson, input) {
     candidateJson,
     fixture: input,
     evaluateCandidate: (rawCandidate, capabilities, dataset) =>
-      jsxModule.evaluateFeasibility({ rawCandidate, capabilities, dataset }),
+      genuiModule.evaluateFeasibility({ rawCandidate, capabilities, dataset }),
     commitCandidate: null,
   })
 }
@@ -379,7 +398,7 @@ async function commitFeasibilityCandidate(candidateJson, input) {
     fixture: input,
     evaluateCandidate: null,
     commitCandidate: (rawCandidate, capabilities, dataset) =>
-      jsxModule.commitFeasibility({
+      genuiModule.commitFeasibility({
         session: feasibilitySession,
         baseRevision: feasibilitySessionRevision,
         rawCandidate,
@@ -552,7 +571,8 @@ async function replayCandidateAtRevision(baseRevision, candidateJson, capabiliti
   if (jsxSession === null) throw new Error('candidate session is not initialized')
   const split = Math.max(1, Math.floor(candidateJson.length / 2))
   const chunks = [candidateJson.slice(0, split), candidateJson.slice(split)]
-  const result = jsxSession.replayCandidate({
+  const result = genuiModule.replayCandidate({
+    session: jsxSession,
     baseRevision,
     chunks,
     capabilities,
@@ -595,10 +615,10 @@ function sessionDisposeForTest(handle) {
 }
 
 function asyncDriverNewForSession(sessionHandle, baseRevision) {
-  if (!jsxModule) throw new Error('JSX module is not initialized');
+  if (!genuiModule) throw new Error('GenUI module is not initialized');
   const session = testSessions.get(sessionHandle);
   if (!session) throw new Error('unknown test session handle');
-  const created = jsxModule.createAsyncDriver(session, baseRevision);
+  const created = genuiModule.createAsyncDriver(session, baseRevision);
   const driverHandle = nextAsyncDriverId++;
   asyncDrivers.set(driverHandle, created.driver);
   return {
@@ -610,7 +630,8 @@ function asyncDriverNewForSession(sessionHandle, baseRevision) {
 
 function asyncDriverNew(baseRevision) {
   requireJsxSession();
-  const created = jsxModule.createAsyncDriver(jsxSession, baseRevision);
+  if (!genuiModule) throw new Error('GenUI module is not initialized');
+  const created = genuiModule.createAsyncDriver(jsxSession, baseRevision);
   const driverHandle = nextAsyncDriverId++;
   asyncDrivers.set(driverHandle, created.driver);
   return {

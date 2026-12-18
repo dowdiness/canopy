@@ -1,9 +1,4 @@
-///| Shared JS/JSON boundary helpers, strict options validation, and session result types.
-
-///|
-priv suberror OptionsError {
-  OptionsError(String)
-}
+///| Shared JS/JSON boundary helpers, cross-bundle session bridge, and session result types.
 
 ///|
 /// Convert a MoonBit `Json` value directly into a plain JavaScript value
@@ -27,120 +22,12 @@ fn json_to_js(json : Json) -> @js.Any {
 }
 
 ///|
-/// Convert a plain JavaScript value directly into a MoonBit `Json` value
-/// without an intermediate stringify/parse round-trip.
-fn js_to_json(value : @js.Any) -> Json {
-  if value.is_nullish() {
-    return Json::null()
-  }
-  match value.type_of() {
-    "boolean" => Json::boolean(value.cast())
-    "number" => Json::number(value.cast())
-    "string" => Json::string(value.cast())
-    "object" =>
-      if value.is_array() {
-        let len : Int32 = value.get("length").cast()
-        let items : Array[Json] = Array::makei(len, i => js_to_json(value.at(i)))
-        Json::array(items)
-      } else {
-        let fields : Map[String, Json] = Map([])
-        for key in value.keys() {
-          let prop = value.get(key)
-          if prop.type_of() != "undefined" {
-            fields[key] = js_to_json(prop)
-          }
-        }
-        Json::object(fields)
-      }
-    _ => Json::null()
-  }
-}
-
-///|
-fn js_require_object(
-  value : @js.Any,
-  label : String,
-) -> @js.Any raise OptionsError {
-  if value.is_nullish() || value.type_of() != "object" || value.is_array() {
-    raise OptionsError(label + " must be a plain object")
-  }
-  value
-}
-
-///|
-fn js_require_prop(obj : @js.Any, key : String) -> @js.Any raise OptionsError {
-  let value = obj.get(key)
-  if value.is_nullish() {
-    raise OptionsError("missing required option '" + key + "'")
-  }
-  value
-}
-
-///|
-fn js_require_int(obj : @js.Any, key : String) -> Int32 raise OptionsError {
-  let value = js_require_prop(obj, key)
-  if value.type_of() != "number" {
-    raise OptionsError("option '" + key + "' must be an integer")
-  }
-  let num : Double = value.cast()
-  if num != num.trunc() || num < -2147483648.0 || num > 2147483647.0 {
-    raise OptionsError("option '" + key + "' must be a 32-bit integer")
-  }
-  num.to_int()
-}
-
-///|
-fn js_require_string(obj : @js.Any, key : String) -> String raise OptionsError {
-  let value = js_require_prop(obj, key)
-  if value.type_of() != "string" {
-    raise OptionsError("option '" + key + "' must be a string")
-  }
-  value.cast()
-}
-
-///|
-fn js_require_string_array(
-  obj : @js.Any,
-  key : String,
-) -> Array[String] raise OptionsError {
-  let value = js_require_prop(obj, key)
-  if !value.is_array() {
-    raise OptionsError("option '" + key + "' must be an array of strings")
-  }
-  let len : Int32 = value.get("length").cast()
-  let items : Array[String] = []
-  for i in 0..<len {
-    let item = value.at(i)
-    if item.is_nullish() || item.type_of() != "string" {
-      raise OptionsError("option '" + key + "' elements must be strings")
-    }
-    items.push(item.cast())
-  }
-  items
-}
-
-///|
-fn js_action_ok() -> @js.Any {
-  let result = @js.object()
-  result.set("success", @js.any(true))
-  result
-}
-
-///|
-fn js_action_err(message : String) -> @js.Any {
-  let result = @js.object()
-  result.set("success", @js.any(false))
-  result.set("error", @js.any(message))
-  result
-}
-
-///|
-/// Private, non-enumerable JS Symbol key storing the internal `JsxSession`
-/// on a public JS session handle so decoupled modules (`createAsyncDriver`,
-/// `commitFeasibility`) can accept a `session` handle without global maps
-/// or coupling study/driver methods onto `JsxSession`.
-extern "js" fn js_new_symbol(description : String) -> @js.Any =
-  #|(desc) => Symbol(desc)
+/// Well-known non-enumerable JS Symbol key storing the cross-bundle session
+/// bridge (`{ inspect, commitTree }`) on a public JS session handle so external
+/// packages (such as `@moonbit/crdt-genui`) can inspect revision/disposal state
+/// and commit typed JSX projection trees without sharing internal MoonBit types.
+extern "js" fn js_symbol_for(key : String) -> @js.Any =
+  #|(key) => Symbol.for(key)
 
 ///|
 extern "js" fn js_define_hidden(
@@ -151,26 +38,142 @@ extern "js" fn js_define_hidden(
   #|(o, s, v) => { Object.defineProperty(o, s, { value: v, enumerable: false, configurable: false, writable: false }); }
 
 ///|
-extern "js" fn js_get_symbol(obj : @js.Any, sym : @js.Any) -> @js.Any =
-  #|(o, s) => (o != null && typeof o === "object") ? o[s] : undefined
+let session_bridge_symbol : @js.Any = js_symbol_for(
+  "canopy.jsx.session.bridge.v1",
+)
 
 ///|
-let session_internal_symbol : @js.Any = js_new_symbol("canopy.jsx.session")
-
-///|
-fn attach_session_internal(handle : @js.Any, session : JsxSession) -> Unit {
-  js_define_hidden(handle, session_internal_symbol, @js.any(session))
+fn attach_session_bridge(handle : @js.Any, session : JsxSession) -> Unit {
+  let bridge = @js.object()
+  bridge.set("inspect", @js.fn0(() => inspect_session_js(session)))
+  bridge.set(
+    "commitTree",
+    @js.fn2((base_revision : Int32, tree : @js.Any) => {
+      commit_js_tree_to_session(session, base_revision, tree).to_js()
+    }),
+  )
+  js_define_hidden(handle, session_bridge_symbol, bridge)
 }
 
 ///|
-fn extract_session_internal(handle : @js.Any) -> JsxSession raise OptionsError {
-  let raw = js_get_symbol(handle, session_internal_symbol)
-  if raw.is_nullish() {
-    raise OptionsError(
-      "session must be a valid handle created by createSession",
-    )
+/// Decode a typed JS projection tree (`{ kind: "element", tag, attrs, children }`
+/// or `{ kind: "text", value }`) directly into `@canopy_core.ProjNode[@jsx_ast.JsxNode]`.
+/// Text and attribute values stay typed and are never reparsed as JSX source.
+fn js_tree_to_projection(
+  tree : @js.Any,
+) -> @canopy_core.ProjNode[@jsx_ast.JsxNode]? {
+  let counter = Ref(-2)
+  match js_tree_node_to_projection(tree, counter) {
+    Some((root_ast, root_projection)) =>
+      Some(
+        @canopy_core.ProjNode::ProjNode(
+          @jsx_ast.JsxNode::Root(children=[root_ast]),
+          0,
+          0,
+          0,
+          [root_projection],
+        ),
+      )
+    None => None
   }
-  raw.cast()
+}
+
+///|
+fn js_tree_node_to_projection(
+  node : @js.Any,
+  counter : Ref[Int32],
+) -> (@jsx_ast.JsxNode, @canopy_core.ProjNode[@jsx_ast.JsxNode])? {
+  if node.is_nullish() || node.type_of() != "object" || node.is_array() {
+    return None
+  }
+  let kind_val = node.get("kind")
+  if kind_val.is_nullish() || kind_val.type_of() != "string" {
+    return None
+  }
+  let kind : String = kind_val.cast()
+  match kind {
+    "text" => {
+      let val = node.get("value")
+      if val.is_nullish() || val.type_of() != "string" {
+        return None
+      }
+      let text : String = val.cast()
+      let node_id = counter.val
+      counter.val = node_id - 1
+      let ast = @jsx_ast.JsxNode::Text(text)
+      Some((ast, @canopy_core.ProjNode::ProjNode(ast, 0, 0, node_id, [])))
+    }
+    "element" => {
+      let tag_val = node.get("tag")
+      if tag_val.is_nullish() || tag_val.type_of() != "string" {
+        return None
+      }
+      let tag : String = tag_val.cast()
+      let attrs_val = node.get("attrs")
+      let jsx_attrs : Array[@jsx_ast.JsxAttr] = []
+      if !attrs_val.is_nullish() {
+        if !attrs_val.is_array() {
+          return None
+        }
+        let attrs_len : Int32 = attrs_val.get("length").cast()
+        for i in 0..<attrs_len {
+          let pair = attrs_val.at(i)
+          if pair.is_nullish() || !pair.is_array() {
+            return None
+          }
+          let pair_len : Int32 = pair.get("length").cast()
+          if pair_len != 2 {
+            return None
+          }
+          let k = pair.at(0)
+          let v = pair.at(1)
+          if k.is_nullish() ||
+            k.type_of() != "string" ||
+            v.is_nullish() ||
+            v.type_of() != "string" {
+            return None
+          }
+          let name : String = k.cast()
+          let value : String = v.cast()
+          jsx_attrs.push(
+            @jsx_ast.JsxAttr::JsxAttr(
+              name~,
+              value=@jsx_ast.JsxAttrValue::StringLit(value),
+            ),
+          )
+        }
+      }
+      let node_id = counter.val
+      counter.val = node_id - 1
+      let children_val = node.get("children")
+      let child_asts : Array[@jsx_ast.JsxNode] = []
+      let child_projs : Array[@canopy_core.ProjNode[@jsx_ast.JsxNode]] = []
+      if !children_val.is_nullish() {
+        if !children_val.is_array() {
+          return None
+        }
+        let children_len : Int32 = children_val.get("length").cast()
+        for i in 0..<children_len {
+          match js_tree_node_to_projection(children_val.at(i), counter) {
+            Some((c_ast, c_proj)) => {
+              child_asts.push(c_ast)
+              child_projs.push(c_proj)
+            }
+            None => return None
+          }
+        }
+      }
+      let ast = @jsx_ast.JsxNode::Element(
+        tag~,
+        attrs=jsx_attrs,
+        children=child_asts,
+      )
+      Some(
+        (ast, @canopy_core.ProjNode::ProjNode(ast, 0, 0, node_id, child_projs)),
+      )
+    }
+    _ => None
+  }
 }
 
 ///|
