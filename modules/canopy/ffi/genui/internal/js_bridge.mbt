@@ -126,21 +126,6 @@ pub fn js_require_string_array(
 }
 
 ///|
-pub fn js_action_ok() -> @js.Any {
-  let result = @js.object()
-  result.set("success", @js.any(true))
-  result
-}
-
-///|
-pub fn js_action_err(message : String) -> @js.Any {
-  let result = @js.object()
-  result.set("success", @js.any(false))
-  result.set("error", @js.any(message))
-  result
-}
-
-///|
 extern "js" fn js_symbol_for(key : String) -> @js.Any =
   #|(key) => Symbol.for(key)
 

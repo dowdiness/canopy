@@ -15,15 +15,26 @@ priv struct PreparedFeasibilityCandidate {
 }
 
 ///|
-fn feasibility_bindings_match_dataset(
-  bindings : Array[@genui_internal.DecodedBinding],
+fn feasibility_capabilities_match_dataset(
+  capabilities : Json,
   dataset : @feasibility.FeasibilityDataset,
 ) -> Bool {
-  guard bindings.length() == 1 else { return false }
-  let binding = bindings[0]
-  binding.name == dataset.binding &&
-  binding.fields == dataset.fields &&
-  binding.selection_keys == [dataset.selection_key]
+  guard capabilities is { "bindings": Array(bindings), .. } &&
+    bindings.length() == 1 else {
+    return false
+  }
+  guard bindings[0]
+    is {
+      "name": String(name),
+      "fields": Array(raw_fields),
+      "selectionKeys": Array(raw_keys),
+      ..
+    } else {
+    return false
+  }
+  name == dataset.binding &&
+  raw_fields == dataset.fields.map(Json::string) &&
+  raw_keys == [Json::string(dataset.selection_key)]
 }
 
 ///|
@@ -32,7 +43,7 @@ fn prepare_feasibility_candidate(
   capabilities~ : Json,
   dataset~ : Json,
 ) -> Result[PreparedFeasibilityCandidate, FeasibilityPreparationError] {
-  let (candidate, bindings) = @genui_internal.decode_validated_candidate(
+  let candidate = @genui_internal.decode_validated_candidate(
     candidate_json, capabilities,
   ) catch {
     CandidateDecode(message) =>
@@ -49,7 +60,7 @@ fn prepare_feasibility_candidate(
     DatasetDecode(message) | Materialization(message) =>
       return Err({ classification: "dataset_decode_error", message, })
   }
-  guard feasibility_bindings_match_dataset(bindings, dataset) else {
+  guard feasibility_capabilities_match_dataset(capabilities, dataset) else {
     return Err({
       classification: "capability_decode_error",
       message: "capabilities differ from the normalized dataset",

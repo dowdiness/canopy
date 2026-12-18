@@ -136,6 +136,12 @@ fn replay_candidate(
     ).to_js()
   }
   @genui_internal.commit_candidate_with_lifecycle(
-    session, revision, lifecycle, generation_id, capabilities,
+    session,
+    revision,
+    current_revision=session_revision,
+    mounted_ids~,
+    lifecycle,
+    generation_id,
+    capabilities,
   ).to_js()
 }

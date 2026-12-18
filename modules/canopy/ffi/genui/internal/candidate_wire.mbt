@@ -25,23 +25,16 @@ pub suberror WireDecodeError {
 }
 
 ///|
-pub(all) struct DecodedBinding {
-  name : String
-  fields : Array[String]
-  selection_keys : Array[String]
-}
-
-///|
 /// Decode, capability-check, and validate the replay payload into the opaque
 /// candidate consumed by the session transaction.
 pub fn decode_validated_candidate(
   candidate_source : String,
   capabilities : Json,
-) -> (@cognition_genui.GenerativeUiCandidate, Array[DecodedBinding]) raise WireDecodeError {
+) -> @cognition_genui.GenerativeUiCandidate raise WireDecodeError {
   let raw = decode_candidate_json(candidate_source)
-  let (capabilities, bindings) = decode_capabilities(capabilities)
+  let capabilities = decode_capabilities(capabilities)
   match @cognition_genui.GenerativeUiCandidate::validate(raw~, capabilities~) {
-    Ok(candidate) => (candidate, bindings)
+    Ok(candidate) => candidate
     Err(diagnostics) => {
       let messages = diagnostics.map(diagnostic => {
         "\{diagnostic.path()}: \{diagnostic.detail()}"
@@ -52,21 +45,20 @@ pub fn decode_validated_candidate(
 }
 
 ///|
-/// Validate and commit a candidate using the caller-owned lifecycle.
+/// Validate and commit a candidate using the caller-owned lifecycle and an
+/// already-inspected live session snapshot.
 /// Transport adapters call this after their lifecycle accepted Final; the
 /// session remains the only owner of dry-run, DOM apply, and revision commit.
 pub fn commit_candidate_with_lifecycle(
   session : SessionBridge,
   revision : @cognition_genui.GenerativeUiRevision,
+  current_revision~ : Int32,
+  mounted_ids~ : Array[String],
   lifecycle : @cognition_genui.GenerativeUiLifecycle,
   generation_id : @cognition_genui.GenerativeUiGenerationId,
   capabilities : Json,
 ) -> SessionResult {
-  let (_, mounted_ids) = match session.inspect() {
-    Live(revision~, mounted_ids~) => (revision, mounted_ids)
-    Disposed => return disposed_session_result()
-  }
-  let (candidate, _) = decode_validated_candidate(
+  let candidate = decode_validated_candidate(
     lifecycle.candidate_source(),
     capabilities,
   ) catch {
@@ -97,8 +89,8 @@ pub fn commit_candidate_with_lifecycle(
       )
     }
   }
-  commit_validated_candidate_transaction(
-    session, revision, lifecycle, generation_id, candidate,
+  commit_validated_candidate_with_snapshot(
+    session, revision, current_revision, mounted_ids, lifecycle, generation_id, candidate,
   )
 }
 
@@ -114,6 +106,21 @@ pub fn commit_validated_candidate_transaction(
     Live(revision~, mounted_ids~) => (revision, mounted_ids)
     Disposed => return disposed_session_result()
   }
+  commit_validated_candidate_with_snapshot(
+    session, revision, current_revision, mounted_ids, lifecycle, generation_id, candidate,
+  )
+}
+
+///|
+fn commit_validated_candidate_with_snapshot(
+  session : SessionBridge,
+  revision : @cognition_genui.GenerativeUiRevision,
+  current_revision : Int32,
+  mounted_ids : Array[String],
+  lifecycle : @cognition_genui.GenerativeUiLifecycle,
+  generation_id : @cognition_genui.GenerativeUiGenerationId,
+  candidate : @cognition_genui.GenerativeUiCandidate,
+) -> SessionResult {
   let current_revision_value = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
     current_revision,
   )
@@ -346,7 +353,7 @@ fn decode_capability_string_array(
 ///|
 fn decode_capability_binding(
   json : Json,
-) -> DecodedBinding raise WireDecodeError {
+) -> @cognition_genui.GenerativeUiBindingCapabilities raise WireDecodeError {
   guard json is Json::Object(fields) else {
     raise CapabilityDecode("capability binding must be an object")
   }
@@ -374,13 +381,17 @@ fn decode_capability_binding(
     GENUI_MAX_CAPABILITY_SELECTION_KEYS,
     "selection keys",
   )
-  { name, fields: binding_fields, selection_keys, }
+  @cognition_genui.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
+    name~,
+    fields=binding_fields,
+    selection_keys~,
+  )
 }
 
 ///|
 fn decode_capabilities(
   json : Json,
-) -> (@cognition_genui.GenerativeUiHostCapabilities, Array[DecodedBinding]) raise WireDecodeError {
+) -> @cognition_genui.GenerativeUiHostCapabilities raise WireDecodeError {
   guard json is Json::Object(fields) else {
     raise CapabilityDecode("capabilities must be an object")
   }
@@ -392,9 +403,9 @@ fn decode_capabilities(
       "capability bindings count exceeds the generation limit",
     )
   }
-  let decoded_bindings : Array[DecodedBinding] = []
+  let bindings : Array[@cognition_genui.GenerativeUiBindingCapabilities] = []
   for raw_binding in raw_bindings {
-    decoded_bindings.push(decode_capability_binding(raw_binding))
+    bindings.push(decode_capability_binding(raw_binding))
   }
   guard fields.get("filterOperators") is Some(Json::Array(raw_operators)) else {
     raise CapabilityDecode("capability filterOperators are missing or invalid")
@@ -412,22 +423,12 @@ fn decode_capabilities(
     GENUI_MAX_CAPABILITY_AGGREGATIONS,
     "aggregations",
   )
-  let bindings = decoded_bindings.map(binding => {
-    @cognition_genui.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
-      name=binding.name,
-      fields=binding.fields,
-      selection_keys=binding.selection_keys,
-    )
-  })
   let filter_operators = decode_filter_operators(operator_names)
   let aggregations = decode_aggregations(aggregation_names)
-  (
-    @cognition_genui.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
-      bindings~,
-      filter_operators~,
-      aggregations~,
-    ),
-    decoded_bindings,
+  @cognition_genui.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
+    bindings~,
+    filter_operators~,
+    aggregations~,
   )
 }
 

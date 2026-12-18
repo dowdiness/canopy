@@ -11,10 +11,10 @@ const loadGenuiMount = import.meta.env.SSR
 const loadJsxRuntime: GenuiMountRuntime['loadJsx'] | null = import.meta.env.SSR
   ? null
   : () => import('@moonbit/crdt-jsx');
-const loadGenuiRuntime: NonNullable<GenuiMountRuntime['loadGenui']> | null = import.meta.env.SSR
+const loadGenuiRuntime: GenuiMountRuntime['loadGenui'] | null = import.meta.env.SSR
   ? null
   : () => import('@moonbit/crdt-genui');
-const loadGenuiHarnessRuntime: NonNullable<GenuiMountRuntime['loadGenuiHarness']> | null = import.meta.env.SSR
+const loadGenuiHarnessRuntime: GenuiMountRuntime['loadGenuiHarness'] | null = import.meta.env.SSR
   ? null
   : () => import('@moonbit/crdt-genui-harness');
 

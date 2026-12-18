@@ -79,7 +79,7 @@ These Vite adapters are not browser entry dependencies. Production Worker bundle
 | `@moonbit/crdt-genui-harness` | `_build/js/release/build/dowdiness/canopy/ffi/genui/harness/harness.{js,d.ts}` | `/genui` |
 | `@moonbit/graphviz` | `_build/js/release/build/dowdiness/graphviz/browser/browser.{js,d.ts}` | `/ml` |
 
-`moonbit-artifacts.mjs` centralizes the five generated module definitions. `waku.config.ts` consumes these definitions through `createMoonbitArtifactsPlugin` in `server/vite/moonbit.ts`. `tsconfig.json` maps generated declarations, `scripts/build-js.sh` checks the expected artifacts, and CI uploads/downloads the same paths. Treat these locations as one artifact contract.
+`moonbit-artifacts.mjs` centralizes the seven generated module definitions. `waku.config.ts` consumes these definitions through `createMoonbitArtifactsPlugin` in `server/vite/moonbit.ts`. `tsconfig.json` maps generated declarations, `scripts/build-js.sh` checks the expected artifacts, and CI uploads/downloads the same paths. Treat these locations as one artifact contract.
 
 ## Test ownership
 

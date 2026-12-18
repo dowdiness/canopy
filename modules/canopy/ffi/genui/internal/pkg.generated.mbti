@@ -20,19 +20,15 @@ pub const GENUI_MAX_CAPABILITY_SELECTION_KEYS : Int32 = 32
 
 pub fn candidate_to_js_tree(@generative_ui.GenerativeUiCandidate) -> @js_ffi.Any
 
-pub fn commit_candidate_with_lifecycle(SessionBridge, @generative_ui.GenerativeUiRevision, @generative_ui.GenerativeUiLifecycle, @generative_ui.GenerativeUiGenerationId, @json.Json) -> SessionResult
+pub fn commit_candidate_with_lifecycle(SessionBridge, @generative_ui.GenerativeUiRevision, current_revision~ : Int32, mounted_ids~ : Array[String], @generative_ui.GenerativeUiLifecycle, @generative_ui.GenerativeUiGenerationId, @json.Json) -> SessionResult
 
 pub fn commit_validated_candidate_transaction(SessionBridge, @generative_ui.GenerativeUiRevision, @generative_ui.GenerativeUiLifecycle, @generative_ui.GenerativeUiGenerationId, @generative_ui.GenerativeUiCandidate) -> SessionResult
 
-pub fn decode_validated_candidate(String, @json.Json) -> (@generative_ui.GenerativeUiCandidate, Array[DecodedBinding]) raise WireDecodeError
+pub fn decode_validated_candidate(String, @json.Json) -> @generative_ui.GenerativeUiCandidate raise WireDecodeError
 
 pub fn disposed_session_result() -> SessionResult
 
 pub fn extract_session_bridge(@js_ffi.Any) -> SessionBridge raise OptionsError
-
-pub fn js_action_err(String) -> @js_ffi.Any
-
-pub fn js_action_ok() -> @js_ffi.Any
 
 pub fn js_require_int(@js_ffi.Any, String) -> Int32 raise OptionsError
 
@@ -62,12 +58,6 @@ pub suberror WireDecodeError {
 }
 
 // Types and methods
-pub(all) struct DecodedBinding {
-  name : String
-  fields : Array[String]
-  selection_keys : Array[String]
-}
-
 pub(all) struct SessionBridge {
   raw : @js_ffi.Any
 }
