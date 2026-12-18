@@ -15,7 +15,7 @@ test('recorded demo inputs freeze candidate, capabilities, and normalized datase
     assert.equal(input.fixture, fixture);
     assert.equal(JSON.parse(input.candidateJson).type, 'component');
     assert.equal(input.capabilities.bindings[0].name, fixture.binding);
-    assert.equal(input.dataset.case_id, fixture.caseId);
+    assert.equal(input.dataset.caseId, fixture.caseId);
     assert.equal(Object.isFrozen(input), true);
   }
 });

@@ -14,7 +14,7 @@ test('evaluate mode invokes only evaluate once with opaque candidate bytes', asy
     success: false,
     classification: 'candidate_decode_error',
     message: 'Candidate JSON could not be decoded',
-    evidence: { matched_stable_keys: ['opaque'] },
+    evidence: { matchedStableKeys: ['opaque'] },
     rubric: { passed: false, reasons: ['decode'] },
     safeOutputSha256: 'digest',
     session: null,
@@ -45,7 +45,7 @@ test('commit mode invokes only commit once with opaque candidate bytes', async (
   const expected = {
     success: true,
     classification: 'success',
-    evidence: { matched_stable_keys: ['ord-1002', 'ord-1006'] },
+    evidence: { matchedStableKeys: ['ord-1002', 'ord-1006'] },
     rubric: { passed: true, reasons: [] },
     safeOutputSha256: 'digest',
     session: { success: true, revision: 2 },

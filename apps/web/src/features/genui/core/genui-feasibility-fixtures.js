@@ -81,18 +81,18 @@ export function normalizeTrustedFixture(fixture) {
       throw new Error(`Trusted fixture contains duplicate stable key ${stableKey}`);
     }
     stableKeys.add(stableKey);
-    return Object.freeze({ stable_key: stableKey, values: Object.freeze(values) });
+    return Object.freeze({ stableKey, values: Object.freeze(values) });
   });
 
   return Object.freeze({
-    schema_version: 1,
-    case_id: fixture.caseId,
-    source_format: fixture.sourceFormat,
+    schemaVersion: 1,
+    caseId: fixture.caseId,
+    sourceFormat: fixture.sourceFormat,
     binding: fixture.binding,
-    selection_key: fixture.selectionKey,
+    selectionKey: fixture.selectionKey,
     fields: Object.freeze([...fixture.fields]),
     rows: Object.freeze(rows),
-    task_value: fixture.taskValue,
+    taskValue: fixture.taskValue,
   });
 }
 
@@ -107,10 +107,10 @@ export function capabilitiesForFixture(fixture) {
       Object.freeze({
         name: dataset.binding,
         fields: dataset.fields,
-        selection_keys: Object.freeze([dataset.selection_key]),
+        selectionKeys: Object.freeze([dataset.selectionKey]),
       }),
     ]),
-    filter_operators: FILTER_OPERATORS,
+    filterOperators: FILTER_OPERATORS,
     aggregations: AGGREGATIONS,
   });
 }

@@ -130,10 +130,10 @@ fn feasibility_decode_row(
 ) -> FeasibilityDatasetRow raise FeasibilityError {
   let object = feasibility_exact_object(
     json,
-    ["stable_key", "values"],
+    ["stableKey", "values"],
     "dataset row",
   )
-  let stable_key = feasibility_json_string_field(object, "stable_key")
+  let stable_key = feasibility_json_string_field(object, "stableKey")
   guard object.get("values") is Some(Json::Array(pairs)) else {
     raise DatasetDecode("row values must be an array")
   }
@@ -174,23 +174,23 @@ fn decode_feasibility_dataset(
   let object = feasibility_exact_object(
     json,
     [
-      "schema_version", "case_id", "source_format", "binding", "selection_key", "fields",
-      "rows", "task_value",
+      "schemaVersion", "caseId", "sourceFormat", "binding", "selectionKey", "fields",
+      "rows", "taskValue",
     ],
     "dataset",
   )
-  let schema_version = match object.get("schema_version") {
+  let schema_version = match object.get("schemaVersion") {
     Some(Json::Number(value, ..)) if value == 1.0 => 1
     _ => raise DatasetDecode("dataset schema_version must be 1")
   }
-  let case_id = feasibility_json_string_field(object, "case_id")
+  let case_id = feasibility_json_string_field(object, "caseId")
   let source_format = match
-    feasibility_json_string_field(object, "source_format") {
+    feasibility_json_string_field(object, "sourceFormat") {
     "json-array" | "json-nested-items" | "restricted-csv" as value => value
     _ => raise DatasetDecode("dataset source_format is unsupported")
   }
   let binding = feasibility_json_string_field(object, "binding")
-  let selection_key = feasibility_json_string_field(object, "selection_key")
+  let selection_key = feasibility_json_string_field(object, "selectionKey")
   guard object.get("fields") is Some(raw_fields) else {
     raise DatasetDecode("dataset fields are missing")
   }
@@ -213,7 +213,7 @@ fn decode_feasibility_dataset(
     }
     rows.push(row)
   }
-  guard object.get("task_value") is Some(raw_task_value) else {
+  guard object.get("taskValue") is Some(raw_task_value) else {
     raise DatasetDecode("dataset task_value is missing")
   }
   let task_value = feasibility_decode_scalar(raw_task_value)

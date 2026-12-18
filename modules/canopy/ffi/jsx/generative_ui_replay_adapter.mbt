@@ -39,7 +39,7 @@ fn replay_candidate(
   session : JsxSession,
   base_revision : Int32,
   chunks : Array[String],
-  capabilities_json : Json,
+  capabilities : Json,
 ) -> @js.Any {
   let revision = @genui.GenerativeUiRevision::GenerativeUiRevision(
     base_revision,
@@ -139,7 +139,7 @@ fn replay_candidate(
     ).to_js()
   }
   commit_candidate_with_lifecycle(
-    session, revision, lifecycle, generation_id, capabilities_json,
+    session, revision, lifecycle, generation_id, capabilities,
   ).to_js()
 }
 
@@ -148,10 +148,10 @@ fn replay_candidate(
 /// candidate consumed by the session transaction.
 fn decode_validated_candidate(
   candidate_source : String,
-  capabilities_json : Json,
+  capabilities : Json,
 ) -> (@genui.GenerativeUiCandidate, Array[DecodedBinding]) raise WireDecodeError {
   let raw = decode_candidate_json(candidate_source)
-  let (capabilities, bindings) = decode_capabilities_json(capabilities_json)
+  let (capabilities, bindings) = decode_capabilities(capabilities)
   match @genui.GenerativeUiCandidate::validate(raw~, capabilities~) {
     Ok(candidate) => (candidate, bindings)
     Err(diagnostics) => {
@@ -172,7 +172,7 @@ fn commit_candidate_with_lifecycle(
   revision : @genui.GenerativeUiRevision,
   lifecycle : @genui.GenerativeUiLifecycle,
   generation_id : @genui.GenerativeUiGenerationId,
-  capabilities_json : Json,
+  capabilities : Json,
 ) -> JsxSessionResult {
   let live = match session.state {
     Live(live) => live
@@ -180,7 +180,7 @@ fn commit_candidate_with_lifecycle(
   }
   let (candidate, _) = decode_validated_candidate(
     lifecycle.candidate_source(),
-    capabilities_json,
+    capabilities,
   ) catch {
     error => {
       let (error_code, error_message, diagnostics) = match error {
@@ -477,9 +477,9 @@ fn decode_capability_binding(
     GENUI_MAX_CAPABILITY_FIELDS,
     "binding fields",
   )
-  guard fields.get("selection_keys") is Some(Json::Array(raw_keys)) else {
+  guard fields.get("selectionKeys") is Some(Json::Array(raw_keys)) else {
     raise CapabilityDecode(
-      "capability binding selection_keys are missing or invalid",
+      "capability binding selectionKeys are missing or invalid",
     )
   }
   let selection_keys = decode_capability_string_array(
@@ -491,7 +491,7 @@ fn decode_capability_binding(
 }
 
 ///|
-fn decode_capabilities_json(
+fn decode_capabilities(
   json : Json,
 ) -> (@genui.GenerativeUiHostCapabilities, Array[DecodedBinding]) raise WireDecodeError {
   guard json is Json::Object(fields) else {
@@ -509,8 +509,8 @@ fn decode_capabilities_json(
   for raw_binding in raw_bindings {
     decoded_bindings.push(decode_capability_binding(raw_binding))
   }
-  guard fields.get("filter_operators") is Some(Json::Array(raw_operators)) else {
-    raise CapabilityDecode("capability filter_operators are missing or invalid")
+  guard fields.get("filterOperators") is Some(Json::Array(raw_operators)) else {
+    raise CapabilityDecode("capability filterOperators are missing or invalid")
   }
   let operator_names = decode_capability_string_array(
     raw_operators,

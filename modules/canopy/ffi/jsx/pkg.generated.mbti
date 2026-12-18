@@ -6,6 +6,10 @@ import {
 }
 
 // Values
+pub fn commit_feasibility(@js_ffi.Any) -> @js_ffi.Any
+
+pub fn create_async_driver_js(@js_ffi.Any, Int32) -> @js_ffi.Any
+
 pub fn create_session(String, String) -> @js_ffi.Any
 
 pub fn evaluate_feasibility(@js_ffi.Any) -> @js_ffi.Any

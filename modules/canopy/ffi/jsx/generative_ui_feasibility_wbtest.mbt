@@ -129,9 +129,9 @@ fn feasibility_test_capabilities(
   feasibility_test_json_string(binding) +
   ",\"fields\":[" +
   encoded_fields.join(",") +
-  "],\"selection_keys\":[" +
+  "],\"selectionKeys\":[" +
   feasibility_test_json_string(selection_key) +
-  "]}],\"filter_operators\":[" +
+  "]}],\"filterOperators\":[" +
   encoded_operators.join(",") +
   "],\"aggregations\":[" +
   encoded_aggregations.join(",") +
@@ -147,8 +147,8 @@ fn feasibility_test_prepare(
   match
     prepare_feasibility_candidate(
       candidate_json~,
-      capabilities_json=wbtest_parse_json(capabilities_json),
-      dataset_json=wbtest_parse_json(dataset_json),
+      capabilities=wbtest_parse_json(capabilities_json),
+      dataset=wbtest_parse_json(dataset_json),
     ) {
     Ok(prepared) => prepared
     Err(error) => fail("unexpected preparation error: \{error.message}")
@@ -165,8 +165,8 @@ fn feasibility_test_assert_error(
   match
     prepare_feasibility_candidate(
       candidate_json~,
-      capabilities_json=wbtest_parse_json(capabilities_json),
-      dataset_json=wbtest_parse_json(dataset_json),
+      capabilities=wbtest_parse_json(capabilities_json),
+      dataset=wbtest_parse_json(dataset_json),
     ) {
     Ok(_) => fail("preparation unexpectedly succeeded")
     Err(error) => assert_eq(error.classification, classification)
@@ -174,13 +174,13 @@ fn feasibility_test_assert_error(
 }
 
 ///|
-const ORDERS_DATASET_JSON = "{\"schema_version\":1,\"case_id\":\"orders-pending-attention\",\"source_format\":\"json-array\",\"binding\":\"orders\",\"selection_key\":\"id\",\"fields\":[\"id\",\"name\",\"status\",\"amount\"],\"rows\":[{\"stable_key\":\"ord-1001\",\"values\":[[\"id\",\"ord-1001\"],[\"name\",\"Acme renewal\"],[\"status\",\"paid\"],[\"amount\",1280.5]]},{\"stable_key\":\"ord-1002\",\"values\":[[\"id\",\"ord-1002\"],[\"name\",\"Northstar onboarding\"],[\"status\",\"pending\"],[\"amount\",640]]},{\"stable_key\":\"ord-1003\",\"values\":[[\"id\",\"ord-1003\"],[\"name\",\"Cedar support plan\"],[\"status\",\"paid\"],[\"amount\",315.75]]},{\"stable_key\":\"ord-1004\",\"values\":[[\"id\",\"ord-1004\"],[\"name\",\"Lumen migration\"],[\"status\",\"review\"],[\"amount\",2180]]},{\"stable_key\":\"ord-1005\",\"values\":[[\"id\",\"ord-1005\"],[\"name\",\"Harbor analytics\"],[\"status\",\"paid\"],[\"amount\",890.25]]},{\"stable_key\":\"ord-1006\",\"values\":[[\"id\",\"ord-1006\"],[\"name\",\"Vertex renewal\"],[\"status\",\"pending\"],[\"amount\",1540]]}],\"task_value\":\"pending\"}"
+const ORDERS_DATASET_JSON = "{\"schemaVersion\":1,\"caseId\":\"orders-pending-attention\",\"sourceFormat\":\"json-array\",\"binding\":\"orders\",\"selectionKey\":\"id\",\"fields\":[\"id\",\"name\",\"status\",\"amount\"],\"rows\":[{\"stableKey\":\"ord-1001\",\"values\":[[\"id\",\"ord-1001\"],[\"name\",\"Acme renewal\"],[\"status\",\"paid\"],[\"amount\",1280.5]]},{\"stableKey\":\"ord-1002\",\"values\":[[\"id\",\"ord-1002\"],[\"name\",\"Northstar onboarding\"],[\"status\",\"pending\"],[\"amount\",640]]},{\"stableKey\":\"ord-1003\",\"values\":[[\"id\",\"ord-1003\"],[\"name\",\"Cedar support plan\"],[\"status\",\"paid\"],[\"amount\",315.75]]},{\"stableKey\":\"ord-1004\",\"values\":[[\"id\",\"ord-1004\"],[\"name\",\"Lumen migration\"],[\"status\",\"review\"],[\"amount\",2180]]},{\"stableKey\":\"ord-1005\",\"values\":[[\"id\",\"ord-1005\"],[\"name\",\"Harbor analytics\"],[\"status\",\"paid\"],[\"amount\",890.25]]},{\"stableKey\":\"ord-1006\",\"values\":[[\"id\",\"ord-1006\"],[\"name\",\"Vertex renewal\"],[\"status\",\"pending\"],[\"amount\",1540]]}],\"taskValue\":\"pending\"}"
 
 ///|
-const INVENTORY_DATASET_JSON = "{\"schema_version\":1,\"case_id\":\"inventory-low-stock\",\"source_format\":\"json-nested-items\",\"binding\":\"inventory\",\"selection_key\":\"sku\",\"fields\":[\"sku\",\"product\",\"category\",\"on_hand\"],\"rows\":[{\"stable_key\":\"sku-001\",\"values\":[[\"sku\",\"sku-001\"],[\"product\",\"Flux capacitor\"],[\"category\",\"components\"],[\"on_hand\",4]]},{\"stable_key\":\"sku-002\",\"values\":[[\"sku\",\"sku-002\"],[\"product\",\"Quantum relay\"],[\"category\",\"components\"],[\"on_hand\",7]]},{\"stable_key\":\"sku-003\",\"values\":[[\"sku\",\"sku-003\"],[\"product\",\"Sensor array\"],[\"category\",\"instruments\"],[\"on_hand\",14]]},{\"stable_key\":\"sku-004\",\"values\":[[\"sku\",\"sku-004\"],[\"product\",\"Thermal coupler\"],[\"category\",\"components\"],[\"on_hand\",22]]}],\"task_value\":10}"
+const INVENTORY_DATASET_JSON = "{\"schemaVersion\":1,\"caseId\":\"inventory-low-stock\",\"sourceFormat\":\"json-nested-items\",\"binding\":\"inventory\",\"selectionKey\":\"sku\",\"fields\":[\"sku\",\"product\",\"category\",\"on_hand\"],\"rows\":[{\"stableKey\":\"sku-001\",\"values\":[[\"sku\",\"sku-001\"],[\"product\",\"Flux capacitor\"],[\"category\",\"components\"],[\"on_hand\",4]]},{\"stableKey\":\"sku-002\",\"values\":[[\"sku\",\"sku-002\"],[\"product\",\"Quantum relay\"],[\"category\",\"components\"],[\"on_hand\",7]]},{\"stableKey\":\"sku-003\",\"values\":[[\"sku\",\"sku-003\"],[\"product\",\"Sensor array\"],[\"category\",\"instruments\"],[\"on_hand\",14]]},{\"stableKey\":\"sku-004\",\"values\":[[\"sku\",\"sku-004\"],[\"product\",\"Thermal coupler\"],[\"category\",\"components\"],[\"on_hand\",22]]}],\"taskValue\":10}"
 
 ///|
-const INCIDENTS_DATASET_JSON = "{\"schema_version\":1,\"case_id\":\"incidents-critical-resolution\",\"source_format\":\"restricted-csv\",\"binding\":\"incidents\",\"selection_key\":\"incident_id\",\"fields\":[\"incident_id\",\"service\",\"severity\",\"resolution_minutes\"],\"rows\":[{\"stable_key\":\"inc-001\",\"values\":[[\"incident_id\",\"inc-001\"],[\"service\",\"auth-api\"],[\"severity\",\"critical\"],[\"resolution_minutes\",90]]},{\"stable_key\":\"inc-002\",\"values\":[[\"incident_id\",\"inc-002\"],[\"service\",\"billing-worker\"],[\"severity\",\"high\"],[\"resolution_minutes\",45]]},{\"stable_key\":\"inc-003\",\"values\":[[\"incident_id\",\"inc-003\"],[\"service\",\"search-api\"],[\"severity\",\"critical\"],[\"resolution_minutes\",150]]},{\"stable_key\":\"inc-004\",\"values\":[[\"incident_id\",\"inc-004\"],[\"service\",\"analytics\"],[\"severity\",\"medium\"],[\"resolution_minutes\",60]]}],\"task_value\":\"critical\"}"
+const INCIDENTS_DATASET_JSON = "{\"schemaVersion\":1,\"caseId\":\"incidents-critical-resolution\",\"sourceFormat\":\"restricted-csv\",\"binding\":\"incidents\",\"selectionKey\":\"incident_id\",\"fields\":[\"incident_id\",\"service\",\"severity\",\"resolution_minutes\"],\"rows\":[{\"stableKey\":\"inc-001\",\"values\":[[\"incident_id\",\"inc-001\"],[\"service\",\"auth-api\"],[\"severity\",\"critical\"],[\"resolution_minutes\",90]]},{\"stableKey\":\"inc-002\",\"values\":[[\"incident_id\",\"inc-002\"],[\"service\",\"billing-worker\"],[\"severity\",\"high\"],[\"resolution_minutes\",45]]},{\"stableKey\":\"inc-003\",\"values\":[[\"incident_id\",\"inc-003\"],[\"service\",\"search-api\"],[\"severity\",\"critical\"],[\"resolution_minutes\",150]]},{\"stableKey\":\"inc-004\",\"values\":[[\"incident_id\",\"inc-004\"],[\"service\",\"analytics\"],[\"severity\",\"medium\"],[\"resolution_minutes\",60]]}],\"taskValue\":\"critical\"}"
 
 ///|
 fn feasibility_test_orders_capabilities() -> String {
@@ -279,7 +279,7 @@ test "recorded orders materializes exact generic evidence and safe output" {
   )
   assert_eq(
     ToJson::to_json(prepared.evidence).stringify(),
-    "{\"schema_version\":1,\"case_id\":\"orders-pending-attention\",\"source_format\":\"json-array\",\"binding\":\"orders\",\"filter\":{\"field\":\"status\",\"operator\":\"equals\",\"value\":\"pending\"},\"projected_fields\":[\"id\",\"name\",\"amount\"],\"matched_stable_keys\":[\"ord-1002\",\"ord-1006\"],\"summary\":{\"field\":\"amount\",\"aggregation\":\"sum\",\"value\":2180},\"safe_output_sha256\":\"b38921f65f7f8c3ecb366702b6dc7a4e703d99a6dbcdc16e43353a4a11be46e7\"}",
+    "{\"schemaVersion\":1,\"caseId\":\"orders-pending-attention\",\"sourceFormat\":\"json-array\",\"binding\":\"orders\",\"filter\":{\"field\":\"status\",\"operator\":\"equals\",\"value\":\"pending\"},\"projectedFields\":[\"id\",\"name\",\"amount\"],\"matchedStableKeys\":[\"ord-1002\",\"ord-1006\"],\"summary\":{\"field\":\"amount\",\"aggregation\":\"sum\",\"value\":2180},\"safeOutputSha256\":\"b38921f65f7f8c3ecb366702b6dc7a4e703d99a6dbcdc16e43353a4a11be46e7\"}",
   )
 }
 
@@ -297,7 +297,7 @@ test "recorded inventory and incidents preserve source and projection order" {
   )
   assert_eq(
     ToJson::to_json(inventory.evidence).stringify(),
-    "{\"schema_version\":1,\"case_id\":\"inventory-low-stock\",\"source_format\":\"json-nested-items\",\"binding\":\"inventory\",\"filter\":{\"field\":\"on_hand\",\"operator\":\"less_than\",\"value\":10},\"projected_fields\":[\"sku\",\"product\",\"on_hand\"],\"matched_stable_keys\":[\"sku-001\",\"sku-002\"],\"summary\":{\"field\":\"on_hand\",\"aggregation\":\"sum\",\"value\":11},\"safe_output_sha256\":\"b65291b9a34fdf7987d7b1acb8bb7c6107c2617c4e063f56c5a52f0cdb28db3e\"}",
+    "{\"schemaVersion\":1,\"caseId\":\"inventory-low-stock\",\"sourceFormat\":\"json-nested-items\",\"binding\":\"inventory\",\"filter\":{\"field\":\"on_hand\",\"operator\":\"less_than\",\"value\":10},\"projectedFields\":[\"sku\",\"product\",\"on_hand\"],\"matchedStableKeys\":[\"sku-001\",\"sku-002\"],\"summary\":{\"field\":\"on_hand\",\"aggregation\":\"sum\",\"value\":11},\"safeOutputSha256\":\"b65291b9a34fdf7987d7b1acb8bb7c6107c2617c4e063f56c5a52f0cdb28db3e\"}",
   )
   let incidents = feasibility_test_prepare(
     feasibility_test_incidents_candidate(),
@@ -311,13 +311,13 @@ test "recorded inventory and incidents preserve source and projection order" {
   )
   assert_eq(
     ToJson::to_json(incidents.evidence).stringify(),
-    "{\"schema_version\":1,\"case_id\":\"incidents-critical-resolution\",\"source_format\":\"restricted-csv\",\"binding\":\"incidents\",\"filter\":{\"field\":\"severity\",\"operator\":\"equals\",\"value\":\"critical\"},\"projected_fields\":[\"incident_id\",\"service\",\"resolution_minutes\"],\"matched_stable_keys\":[\"inc-001\",\"inc-003\"],\"summary\":{\"field\":\"resolution_minutes\",\"aggregation\":\"average\",\"value\":120},\"safe_output_sha256\":\"2c2e3d0fbb0db55022166f79607c7bce44a1b8bd39bac811b20e9bee86e3809f\"}",
+    "{\"schemaVersion\":1,\"caseId\":\"incidents-critical-resolution\",\"sourceFormat\":\"restricted-csv\",\"binding\":\"incidents\",\"filter\":{\"field\":\"severity\",\"operator\":\"equals\",\"value\":\"critical\"},\"projectedFields\":[\"incident_id\",\"service\",\"resolution_minutes\"],\"matchedStableKeys\":[\"inc-001\",\"inc-003\"],\"summary\":{\"field\":\"resolution_minutes\",\"aggregation\":\"average\",\"value\":120},\"safeOutputSha256\":\"2c2e3d0fbb0db55022166f79607c7bce44a1b8bd39bac811b20e9bee86e3809f\"}",
   )
 }
 
 ///|
 fn feasibility_test_operator_dataset(task_value : String) -> String {
-  "{\"schema_version\":1,\"case_id\":\"operator-test\",\"source_format\":\"json-array\",\"binding\":\"records\",\"selection_key\":\"id\",\"fields\":[\"id\",\"text\",\"num\",\"flag\"],\"rows\":[{\"stable_key\":\"a\",\"values\":[[\"id\",\"a\"],[\"text\",\"Alpha Beta\"],[\"num\",1e0],[\"flag\",true]]},{\"stable_key\":\"b\",\"values\":[[\"id\",\"b\"],[\"text\",\"beta\"],[\"num\",2],[\"flag\",false]]},{\"stable_key\":\"c\",\"values\":[[\"id\",\"c\"],[\"text\",\"Gamma\"],[\"num\",3.00],[\"flag\",true]]}],\"task_value\":" +
+  "{\"schemaVersion\":1,\"caseId\":\"operator-test\",\"sourceFormat\":\"json-array\",\"binding\":\"records\",\"selectionKey\":\"id\",\"fields\":[\"id\",\"text\",\"num\",\"flag\"],\"rows\":[{\"stableKey\":\"a\",\"values\":[[\"id\",\"a\"],[\"text\",\"Alpha Beta\"],[\"num\",1e0],[\"flag\",true]]},{\"stableKey\":\"b\",\"values\":[[\"id\",\"b\"],[\"text\",\"beta\"],[\"num\",2],[\"flag\",false]]},{\"stableKey\":\"c\",\"values\":[[\"id\",\"c\"],[\"text\",\"Gamma\"],[\"num\",3.00],[\"flag\",true]]}],\"taskValue\":" +
   task_value +
   "}"
 }
@@ -369,7 +369,7 @@ test "all filter operators preserve exact scalar semantics and source order" {
     )
     let evidence = ToJson::to_json(prepared.evidence)
     assert_eq(
-      feasibility_test_json_field(evidence, "matched_stable_keys").stringify(),
+      feasibility_test_json_field(evidence, "matchedStableKeys").stringify(),
       expected_keys,
     )
   }
@@ -462,20 +462,20 @@ test "normalized dataset rejects schema identity order and capability drift" {
   let capabilities = feasibility_test_orders_capabilities()
   let cases = [
     ORDERS_DATASET_JSON.replace_all(
-      old="\"schema_version\":1",
-      new="\"schema_version\":2",
+      old="\"schemaVersion\":1",
+      new="\"schemaVersion\":2",
     ),
     ORDERS_DATASET_JSON.replace_all(
-      old="\"task_value\":\"pending\"",
-      new="\"extra\":true,\"task_value\":\"pending\"",
+      old="\"taskValue\":\"pending\"",
+      new="\"extra\":true,\"taskValue\":\"pending\"",
     ),
     ORDERS_DATASET_JSON.replace_all(
-      old="\"stable_key\":\"ord-1001\"",
-      new="\"stable_key\":\"\"",
+      old="\"stableKey\":\"ord-1001\"",
+      new="\"stableKey\":\"\"",
     ),
     ORDERS_DATASET_JSON.replace_all(
-      old="\"stable_key\":\"ord-1002\"",
-      new="\"stable_key\":\"ord-1001\"",
+      old="\"stableKey\":\"ord-1002\"",
+      new="\"stableKey\":\"ord-1001\"",
     ),
     ORDERS_DATASET_JSON.replace_all(
       old="[\"id\",\"ord-1001\"]",
@@ -643,9 +643,7 @@ test "task-wrong candidates materialize generically but fail the separate rubric
   )
   assert_false(prepared.rubric.passed)
   assert_true(
-    ToJson::to_json(prepared.evidence)
-    .stringify()
-    .contains("matched_stable_keys"),
+    ToJson::to_json(prepared.evidence).stringify().contains("matchedStableKeys"),
   )
 }
 

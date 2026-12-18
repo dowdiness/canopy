@@ -286,37 +286,53 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
   handle.set(
     "queueChunk",
     @js.fn1((options : @js.Any) => {
-      async_driver_queue_chunk(
-        driver,
-        js_read_int(options, "generationId"),
-        js_read_int(options, "baseRevision"),
-        js_read_int(options, "sequence"),
-        js_read_string(options, "payload"),
-      )
+      try {
+        let obj = js_require_object(options, "queueChunk options")
+        let generation_id = js_require_int(obj, "generationId")
+        let base_revision = js_require_int(obj, "baseRevision")
+        let sequence = js_require_int(obj, "sequence")
+        let payload = js_require_string(obj, "payload")
+        async_driver_queue_chunk(
+          driver, generation_id, base_revision, sequence, payload,
+        )
+        js_action_ok()
+      } catch {
+        OptionsError(message) => js_action_err(message)
+      }
     }),
   )
   handle.set(
     "queueFinal",
     @js.fn1((options : @js.Any) => {
-      async_driver_queue_final(
-        driver,
-        js_read_int(options, "generationId"),
-        js_read_int(options, "baseRevision"),
-        js_read_int(options, "sequence"),
-      )
+      try {
+        let obj = js_require_object(options, "queueFinal options")
+        let generation_id = js_require_int(obj, "generationId")
+        let base_revision = js_require_int(obj, "baseRevision")
+        let sequence = js_require_int(obj, "sequence")
+        async_driver_queue_final(driver, generation_id, base_revision, sequence)
+        js_action_ok()
+      } catch {
+        OptionsError(message) => js_action_err(message)
+      }
     }),
   )
   handle.set(
     "queueFailure",
     @js.fn1((options : @js.Any) => {
-      async_driver_queue_failure(
-        driver,
-        js_read_int(options, "generationId"),
-        js_read_int(options, "baseRevision"),
-        js_read_int(options, "sequence"),
-        js_read_string(options, "code"),
-        js_read_string(options, "message"),
-      )
+      try {
+        let obj = js_require_object(options, "queueFailure options")
+        let generation_id = js_require_int(obj, "generationId")
+        let base_revision = js_require_int(obj, "baseRevision")
+        let sequence = js_require_int(obj, "sequence")
+        let code = js_require_string(obj, "code")
+        let message = js_require_string(obj, "message")
+        async_driver_queue_failure(
+          driver, generation_id, base_revision, sequence, code, message,
+        )
+        js_action_ok()
+      } catch {
+        OptionsError(message) => js_action_err(message)
+      }
     }),
   )
   handle.set("waitNext", @js.fn0(() => async_driver_wait_next(driver)))
@@ -343,12 +359,21 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
   handle.set(
     "createProvider",
     @js.fn1((options : @js.Any) => {
-      create_async_provider(
-        driver,
-        js_read_int(options, "generationId"),
-        js_read_int(options, "baseRevision"),
-        js_read_int(options, "sequence"),
-      )
+      try {
+        let obj = js_require_object(options, "createProvider options")
+        let generation_id = js_require_int(obj, "generationId")
+        let base_revision = js_require_int(obj, "baseRevision")
+        let sequence = js_require_int(obj, "sequence")
+        create_async_provider(driver, generation_id, base_revision, sequence)
+      } catch {
+        OptionsError(message) => {
+          let err = @js.object()
+          err.set("success", @js.any(false))
+          err.set("provider", @js.null_())
+          err.set("error", @js.any(message))
+          err
+        }
+      }
     }),
   )
   handle
@@ -376,10 +401,33 @@ fn async_provider_handle_js(provider : AsyncProvider) -> @js.Any {
 fn create_async_driver(session : JsxSession, base_revision : Int32) -> @js.Any {
   let driver = async_start_driver(session, base_revision)
   let result = @js.object()
+  result.set("success", @js.any(true))
   result.set("driver", async_driver_handle_js(driver))
   result.set("generationId", @js.any(driver.generation_id.to_int()))
   result.set("revision", @js.any(base_revision))
   result
+}
+
+///|
+/// Exported JS entrypoint for creating an async generation driver attached to
+/// a `JsxSession` handle without coupling driver methods onto the session itself.
+#export_name("createAsyncDriver")
+pub fn create_async_driver_js(
+  session_handle : @js.Any,
+  base_revision : Int32,
+) -> @js.Any {
+  try {
+    let session = extract_session_internal(session_handle)
+    create_async_driver(session, base_revision)
+  } catch {
+    OptionsError(message) => {
+      let err = @js.object()
+      err.set("success", @js.any(false))
+      err.set("driver", @js.null_())
+      err.set("error", @js.any(message))
+      err
+    }
+  }
 }
 
 ///|
@@ -657,10 +705,7 @@ fn async_driver_restart(driver : AsyncDriver, base_revision : Int32) -> @js.Any 
 }
 
 ///|
-fn async_driver_commit(
-  driver : AsyncDriver,
-  capabilities_json : Json,
-) -> @js.Any {
+fn async_driver_commit(driver : AsyncDriver, capabilities : Json) -> @js.Any {
   guard driver.phase is Active(..) else {
     return async_driver_error_js("async driver is disposed")
   }
@@ -672,7 +717,7 @@ fn async_driver_commit(
     driver.base_revision,
     driver.lifecycle,
     driver.generation_id,
-    capabilities_json,
+    capabilities,
   )
   if session_result.success {
     driver.commit_count += 1

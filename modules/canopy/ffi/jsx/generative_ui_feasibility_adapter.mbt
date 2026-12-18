@@ -56,11 +56,11 @@ fn feasibility_candidate_filter(
 ///|
 fn prepare_feasibility_candidate(
   candidate_json~ : String,
-  capabilities_json~ : Json,
-  dataset_json~ : Json,
+  capabilities~ : Json,
+  dataset~ : Json,
 ) -> Result[PreparedFeasibilityCandidate, FeasibilityPreparationError] {
   let (candidate, bindings) = decode_validated_candidate(
-    candidate_json, capabilities_json,
+    candidate_json, capabilities,
   ) catch {
     CandidateDecode(message) =>
       return Err({ classification: "candidate_decode_error", message, })
@@ -72,7 +72,7 @@ fn prepare_feasibility_candidate(
         message: "candidate rejected",
       })
   }
-  let dataset = decode_feasibility_dataset(dataset_json) catch {
+  let dataset = decode_feasibility_dataset(dataset) catch {
     DatasetDecode(message) | Materialization(message) =>
       return Err({ classification: "dataset_decode_error", message, })
   }
@@ -225,25 +225,55 @@ fn feasibility_commit_session(
 /// it to a DOM session.
 #export_name("evaluateFeasibility")
 pub fn evaluate_feasibility(options : @js.Any) -> @js.Any {
-  evaluate_feasibility_candidate(
-    js_read_string(options, "rawCandidate"),
-    js_to_json(options.get("capabilities")),
-    js_to_json(options.get("dataset")),
-  )
+  let parsed : (String, Json, Json) = try {
+    let obj = js_require_object(options, "evaluateFeasibility options")
+    (
+      js_require_string(obj, "rawCandidate"),
+      js_to_json(js_require_prop(obj, "capabilities")),
+      js_to_json(js_require_prop(obj, "dataset")),
+    )
+  } catch {
+    OptionsError(message) =>
+      return feasibility_error_js({
+        classification: "invalid_options",
+        message,
+      })
+  }
+  evaluate_feasibility_candidate(parsed.0, parsed.1, parsed.2)
+}
+
+///|
+/// Validate, materialize, score, and commit a feasibility candidate to a live
+/// JSX session handle.
+#export_name("commitFeasibility")
+pub fn commit_feasibility(options : @js.Any) -> @js.Any {
+  let parsed : (JsxSession, Int32, String, Json, Json) = try {
+    let obj = js_require_object(options, "commitFeasibility options")
+    (
+      extract_session_internal(js_require_prop(obj, "session")),
+      js_require_int(obj, "baseRevision"),
+      js_require_string(obj, "rawCandidate"),
+      js_to_json(js_require_prop(obj, "capabilities")),
+      js_to_json(js_require_prop(obj, "dataset")),
+    )
+  } catch {
+    OptionsError(message) =>
+      return feasibility_error_js({
+        classification: "invalid_options",
+        message,
+      })
+  }
+  commit_feasibility_candidate(parsed.0, parsed.1, parsed.2, parsed.3, parsed.4)
 }
 
 ///|
 fn evaluate_feasibility_candidate(
   candidate_json : String,
-  capabilities_json : Json,
-  dataset_json : Json,
+  capabilities : Json,
+  dataset : Json,
 ) -> @js.Any {
   match
-    prepare_feasibility_candidate(
-      candidate_json~,
-      capabilities_json~,
-      dataset_json~,
-    ) {
+    prepare_feasibility_candidate(candidate_json~, capabilities~, dataset~) {
     Ok(prepared) => {
       let classification = if prepared.rubric.passed {
         "success"
@@ -261,15 +291,11 @@ fn commit_feasibility_candidate(
   session : JsxSession,
   base_revision : Int32,
   candidate_json : String,
-  capabilities_json : Json,
-  dataset_json : Json,
+  capabilities : Json,
+  dataset : Json,
 ) -> @js.Any {
   match
-    prepare_feasibility_candidate(
-      candidate_json~,
-      capabilities_json~,
-      dataset_json~,
-    ) {
+    prepare_feasibility_candidate(candidate_json~, capabilities~, dataset~) {
     Err(error) => feasibility_error_js(error)
     Ok(prepared) => {
       guard prepared.rubric.passed else {

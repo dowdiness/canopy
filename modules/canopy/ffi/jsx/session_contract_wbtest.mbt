@@ -480,7 +480,7 @@ fn session_test_validating_lifecycle(
 
 ///|
 fn session_test_empty_capabilities_json() -> String {
-  "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
+  "{\"bindings\":[],\"filterOperators\":[],\"aggregations\":[]}"
 }
 
 ///|
@@ -998,7 +998,7 @@ test "replay candidate adapter validates and commits through the JSX session" {
   let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let candidate_prefix = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":["
   let candidate_suffix = "{\"type\":\"component\",\"name\":\"text\",\"attributes\":[{\"name\":\"value\",\"value\":\"Orders\"}],\"children\":[]}]}"
-  let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
+  let capabilities = "{\"bindings\":[],\"filterOperators\":[],\"aggregations\":[]}"
   let result = replay_candidate(
     handle,
     1,
@@ -1027,7 +1027,7 @@ test "replay decode and validation errors keep precedence and payloads" {
     o
   }
   let committed_ids = created.get("result").get("mountedIds")
-  let invalid_capabilities = "{\"bindings\":\"nope\",\"filter_operators\":[],\"aggregations\":[]}"
+  let invalid_capabilities = "{\"bindings\":\"nope\",\"filterOperators\":[],\"aggregations\":[]}"
 
   let malformed_candidate = session_test_replay_result(
     handle, 1, "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[{\"type\":\"text\"}]}",
@@ -1223,7 +1223,7 @@ test "replay candidate adapter rejects a stale session revision before commit" {
   }
   let committed_ids = created.get("result").get("mountedIds")
   let candidate = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[{\"type\":\"component\",\"name\":\"text\",\"attributes\":[{\"name\":\"value\",\"value\":\"Orders\"}],\"children\":[]}]}"
-  let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
+  let capabilities = "{\"bindings\":[],\"filterOperators\":[],\"aggregations\":[]}"
   let result = replay_candidate(
     handle,
     0,
@@ -1243,7 +1243,7 @@ test "replay candidate adapter commits JSX-significant text exactly" {
   install_session_test_document()
   let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let candidate = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[{\"type\":\"component\",\"name\":\"text\",\"attributes\":[{\"name\":\"value\",\"value\":\"unsafe <tag>\"}],\"children\":[]}]}"
-  let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
+  let capabilities = "{\"bindings\":[],\"filterOperators\":[],\"aggregations\":[]}"
   let result = replay_candidate(
     handle,
     1,
@@ -1261,7 +1261,7 @@ test "replay candidate adapter rejects excessive empty chunks before splitting" 
   install_session_test_document()
   let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let excessive_chunks = Array::make(@genui.GENERATIVE_UI_MAX_CHUNKS + 1, "")
-  let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
+  let capabilities = "{\"bindings\":[],\"filterOperators\":[],\"aggregations\":[]}"
   let result = replay_candidate(
     handle,
     1,
@@ -1289,7 +1289,7 @@ test "replay candidate adapter decodes typed JSON errors without committing" {
   }
   let committed_ids = created.get("result").get("mountedIds")
   let malformed_candidate = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[{\"type\":\"text\"}]}"
-  let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
+  let capabilities = "{\"bindings\":[],\"filterOperators\":[],\"aggregations\":[]}"
   let result = replay_candidate(
     handle,
     1,
@@ -1315,7 +1315,7 @@ test "replay candidate adapter rejects too-deep JSON before typed recursion" {
   )
   let suffix = String::repeat("]}", depth)
   let candidate = prefix + "{\"type\":\"text\",\"value\":\"leaf\"}" + suffix
-  let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
+  let capabilities = "{\"bindings\":[],\"filterOperators\":[],\"aggregations\":[]}"
   let result = replay_candidate(
     handle,
     1,
@@ -1345,7 +1345,7 @@ test "replay candidate adapter rejects children attached to a leaf" {
   let candidate = "{\"type\":\"text\",\"value\":\"leaf\",\"children\":[" +
     nested_children +
     "]}"
-  let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
+  let capabilities = "{\"bindings\":[],\"filterOperators\":[],\"aggregations\":[]}"
   let result = replay_candidate(
     handle,
     1,
@@ -1364,7 +1364,7 @@ test "replay candidate adapter treats optional JSON null as absent" {
   install_session_test_document()
   let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let candidate = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[{\"type\":\"text\",\"value\":\"leaf\",\"name\":null,\"attributes\":null,\"children\":null}]}"
-  let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
+  let capabilities = "{\"bindings\":[],\"filterOperators\":[],\"aggregations\":[]}"
   let result = replay_candidate(
     handle,
     1,
@@ -1390,7 +1390,7 @@ test "replay candidate adapter bounds leaf attributes" {
   let candidate = "{\"type\":\"text\",\"value\":\"leaf\",\"attributes\":[" +
     attributes +
     "]}"
-  let capabilities = "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[]}"
+  let capabilities = "{\"bindings\":[],\"filterOperators\":[],\"aggregations\":[]}"
   let result = replay_candidate(
     handle,
     1,
@@ -1414,13 +1414,13 @@ test "replay candidate adapter bounds capabilities JSON before decoding" {
       Json::object({
         "name": Json::string("b" + i.to_string()),
         "fields": Json::array([Json::string("id")]),
-        "selection_keys": Json::array([Json::string("id")]),
+        "selectionKeys": Json::array([Json::string("id")]),
       })
     },
   )
   let capabilities = Json::object({
     "bindings": Json::array(oversized_bindings),
-    "filter_operators": Json::array([Json::string("eq")]),
+    "filterOperators": Json::array([Json::string("eq")]),
     "aggregations": Json::array([Json::string("count")]),
   }).stringify()
   let candidate = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[]}"
@@ -1463,7 +1463,7 @@ test "replay candidate adapter bounds capability arrays and strings" {
   install_session_test_document()
   let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let candidate = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[]}"
-  let binding = "{\"name\":\"orders\",\"fields\":[],\"selection_keys\":[]}"
+  let binding = "{\"name\":\"orders\",\"fields\":[],\"selectionKeys\":[]}"
   let oversized_bindings = String::repeat(
       binding + ",",
       GENUI_MAX_CAPABILITY_BINDINGS,
@@ -1473,13 +1473,13 @@ test "replay candidate adapter bounds capability arrays and strings" {
     "\"field\""
   let binding_with_oversized_fields = "{\"name\":\"orders\",\"fields\":[" +
     fields +
-    "],\"selection_keys\":[]}"
+    "],\"selectionKeys\":[]}"
   let selection_keys = String::repeat(
       "\"id\",",
       GENUI_MAX_CAPABILITY_SELECTION_KEYS,
     ) +
     "\"id\""
-  let binding_with_oversized_selection_keys = "{\"name\":\"orders\",\"fields\":[],\"selection_keys\":[" +
+  let binding_with_oversized_selection_keys = "{\"name\":\"orders\",\"fields\":[],\"selectionKeys\":[" +
     selection_keys +
     "]}"
   let operators = String::repeat(
@@ -1498,26 +1498,26 @@ test "replay candidate adapter bounds capability arrays and strings" {
   )
   let binding_with_long_name = "{\"name\":\"" +
     long_name +
-    "\",\"fields\":[],\"selection_keys\":[]}"
+    "\",\"fields\":[],\"selectionKeys\":[]}"
   let capability_cases = [
     "{\"bindings\":[" +
     oversized_bindings +
-    "],\"filter_operators\":[],\"aggregations\":[]}",
+    "],\"filterOperators\":[],\"aggregations\":[]}",
     "{\"bindings\":[" +
     binding_with_oversized_fields +
-    "],\"filter_operators\":[],\"aggregations\":[]}",
+    "],\"filterOperators\":[],\"aggregations\":[]}",
     "{\"bindings\":[" +
     binding_with_oversized_selection_keys +
-    "],\"filter_operators\":[],\"aggregations\":[]}",
-    "{\"bindings\":[],\"filter_operators\":[" +
+    "],\"filterOperators\":[],\"aggregations\":[]}",
+    "{\"bindings\":[],\"filterOperators\":[" +
     operators +
     "],\"aggregations\":[]}",
-    "{\"bindings\":[],\"filter_operators\":[],\"aggregations\":[" +
+    "{\"bindings\":[],\"filterOperators\":[],\"aggregations\":[" +
     aggregations +
     "]}",
     "{\"bindings\":[" +
     binding_with_long_name +
-    "],\"filter_operators\":[],\"aggregations\":[]}",
+    "],\"filterOperators\":[],\"aggregations\":[]}",
   ]
   for capabilities in capability_cases {
     let result = replay_candidate(
@@ -1535,4 +1535,91 @@ test "replay candidate adapter bounds capability arrays and strings" {
     "",
   )
   dispose_session(handle)
+}
+
+///|
+test "strict JS boundary validation rejects missing/wrong-type options and invalid session handles" {
+  // evaluateFeasibility with non-object / missing options
+  let eval_bad = evaluate_feasibility(@js.any("not-an-object"))
+  assert_eq(eval_bad.get("success").cast(), false)
+  assert_eq((eval_bad.get("classification").cast() : String), "invalid_options")
+  assert_eq(
+    (eval_bad.get("message").cast() : String).contains("must be a plain object"),
+    true,
+  )
+
+  let eval_missing = evaluate_feasibility(@js.object())
+  assert_eq(eval_missing.get("success").cast(), false)
+  assert_eq(
+    (eval_missing.get("classification").cast() : String),
+    "invalid_options",
+  )
+  assert_eq(
+    (eval_missing.get("message").cast() : String).contains("rawCandidate"),
+    true,
+  )
+
+  // createAsyncDriver rejects fake session handle
+  let fake_driver = create_async_driver_js(@js.object(), 0)
+  assert_eq(fake_driver.get("success").cast(), false)
+  assert_eq(
+    (fake_driver.get("error").cast() : String).contains("createSession"),
+    true,
+  )
+
+  // commitFeasibility rejects fake session handle
+  let bad_commit_opts = @js.object()
+  bad_commit_opts.set("session", @js.object())
+  bad_commit_opts.set("baseRevision", @js.any(0))
+  bad_commit_opts.set("rawCandidate", @js.any("{}"))
+  bad_commit_opts.set("capabilities", @js.object())
+  bad_commit_opts.set("dataset", @js.object())
+  let bad_commit = commit_feasibility(bad_commit_opts)
+  assert_eq(bad_commit.get("success").cast(), false)
+  assert_eq(
+    (bad_commit.get("message").cast() : String).contains("createSession"),
+    true,
+  )
+
+  // JsxSession handle is decoupled from driver/feasibility methods
+  let session : JsxSession = { state: Disposed, }
+  let handle = session_handle_js(session)
+  assert_eq(handle.get("createAsyncDriver").type_of(), "undefined")
+  assert_eq(handle.get("commitFeasibility").type_of(), "undefined")
+  assert_eq(handle.get("render").type_of(), "function")
+  assert_eq(handle.get("dispose").type_of(), "function")
+  assert_eq(handle.get("replayCandidate").type_of(), "function")
+
+  // Decoupled createAsyncDriver accepts real session handle
+  let created = create_async_driver_js(handle, 0)
+  assert_eq(created.get("success").cast(), true)
+  let driver_handle = created.get("driver")
+  assert_eq(driver_handle.get("queueChunk").type_of(), "function")
+
+  // queueChunk rejects missing options instead of defaulting to 0 / ""
+  let bad_chunk : @js.Any = driver_handle.call("queueChunk", [@js.object()])
+  assert_eq(bad_chunk.get("success").cast(), false)
+  assert_eq(
+    (bad_chunk.get("error").cast() : String).contains("generationId"),
+    true,
+  )
+
+  // createProvider rejects wrong-type options
+  let bad_prov_opts = @js.object()
+  bad_prov_opts.set("generationId", @js.any("not-a-number"))
+  bad_prov_opts.set("baseRevision", @js.any(0))
+  bad_prov_opts.set("sequence", @js.any(0))
+  let bad_prov : @js.Any = driver_handle.call("createProvider", [bad_prov_opts])
+  assert_eq(bad_prov.get("success").cast(), false)
+  assert_eq((bad_prov.get("error").cast() : String).contains("integer"), true)
+
+  // replayCandidate rejects missing baseRevision
+  let bad_replay : @js.Any = handle.call("replayCandidate", [@js.object()])
+  assert_eq(bad_replay.get("success").cast(), false)
+  assert_eq(
+    (bad_replay.get("error").get("message").cast() : String).contains(
+      "baseRevision",
+    ),
+    true,
+  )
 }

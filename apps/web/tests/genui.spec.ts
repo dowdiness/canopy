@@ -17,7 +17,7 @@ type FeasibilityResult = {
   classification: string;
   candidateJson?: string;
   evidence?: {
-    matched_stable_keys: string[];
+    matchedStableKeys: string[];
     summary: { field: string; aggregation: string; value: number | null };
   } | null;
   rubric?: { passed: boolean; reasons: string[] } | null;
@@ -149,7 +149,7 @@ const INVALID_CANDIDATE = JSON.stringify({
 });
 const CAPABILITIES = {
   bindings: [],
-  filter_operators: [],
+  filterOperators: [],
   aggregations: [],
 };
 
@@ -164,7 +164,7 @@ async function replayCandidate(
       if (!api) throw new Error('GenUI browser test API is unavailable');
       return api.replayCandidate(candidate, capabilities);
     },
-    { candidateJson, capabilitiesJson },
+    { candidateJson, capabilities },
   );
 }
 
@@ -180,7 +180,7 @@ async function replayCandidateAtRevision(
       if (!api) throw new Error('GenUI browser test API is unavailable');
       return api.replayCandidateAtRevision(revision, candidate, capabilities);
     },
-    { baseRevision, candidateJson, capabilitiesJson },
+    { baseRevision, candidateJson, capabilities },
   );
 }
 
@@ -390,7 +390,7 @@ test.describe('Generative UI Demo', () => {
       expect(first.candidateJson).toBe(candidateJson);
       expect(first.classification).toBe('success');
       expect(first.session?.success).toBe(true);
-      expect(first.evidence?.matched_stable_keys).toEqual(expectedResult.keys);
+      expect(first.evidence?.matchedStableKeys).toEqual(expectedResult.keys);
       expect(first.evidence?.summary).toEqual(expectedResult.summary);
       expect(first.rubric).toEqual({ passed: true, reasons: [] });
       expect(first.safeOutputSha256).toMatch(/^[0-9a-f]{64}$/);

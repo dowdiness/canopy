@@ -2,9 +2,10 @@
 
 ///|
 /// Opaque handle to a stateful JSX rendering session.
-/// Callers receive a `JsxSession` from `createSession` and pass it directly to
-/// `renderSession`, `replayCandidate`, `commitFeasibilityCandidate`,
-/// `createAsyncDriver`, and `disposeSession`.
+/// Callers receive a method-bearing JS handle from `createSession` exposing
+/// core JSX DOM operations (`render`, `dispose`, `replayCandidate`), and can
+/// pass that handle to decoupled top-level entrypoints (`createAsyncDriver`,
+/// `commitFeasibility`).
 priv struct JsxSession {
   mut state : SessionState
 }
@@ -46,6 +47,7 @@ priv enum SourceProjectionRead {
 ///|
 fn session_handle_js(session : JsxSession) -> @js.Any {
   let handle = @js.object()
+  attach_session_internal(handle, session)
   handle.set(
     "render",
     @js.fn1((source : String) => render_session(session, source)),
@@ -54,30 +56,16 @@ fn session_handle_js(session : JsxSession) -> @js.Any {
   handle.set(
     "replayCandidate",
     @js.fn1((options : @js.Any) => {
-      replay_candidate(
-        session,
-        js_read_int(options, "baseRevision"),
-        js_read_string_array(options, "chunks"),
-        js_to_json(options.get("capabilities")),
-      )
-    }),
-  )
-  handle.set(
-    "commitFeasibility",
-    @js.fn1((options : @js.Any) => {
-      commit_feasibility_candidate(
-        session,
-        js_read_int(options, "baseRevision"),
-        js_read_string(options, "rawCandidate"),
-        js_to_json(options.get("capabilities")),
-        js_to_json(options.get("dataset")),
-      )
-    }),
-  )
-  handle.set(
-    "createAsyncDriver",
-    @js.fn1((base_revision : Int32) => {
-      create_async_driver(session, base_revision)
+      try {
+        let obj = js_require_object(options, "replayCandidate options")
+        let base_revision = js_require_int(obj, "baseRevision")
+        let chunks = js_require_string_array(obj, "chunks")
+        let capabilities = js_to_json(js_require_prop(obj, "capabilities"))
+        replay_candidate(session, base_revision, chunks, capabilities)
+      } catch {
+        OptionsError(message) =>
+          JsxSessionResult::err(0, [], [], "InvalidOptions", message).to_js()
+      }
     }),
   )
   handle

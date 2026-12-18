@@ -379,7 +379,8 @@ async function commitFeasibilityCandidate(candidateJson, input) {
     fixture: input,
     evaluateCandidate: null,
     commitCandidate: (rawCandidate, capabilities, dataset) =>
-      feasibilitySession.commitFeasibility({
+      jsxModule.commitFeasibility({
+        session: feasibilitySession,
         baseRevision: feasibilitySessionRevision,
         rawCandidate,
         capabilities,
@@ -411,7 +412,7 @@ function renderFeasibilityEvidence(result) {
   feasibilityClassification.textContent = result.classification || 'unknown'
   feasibilityClassification.className = `mt-0.5 ${success ? 'text-canopy-green' : 'text-[#f48771]'}`
   feasibilityRevision.textContent = result.session?.revision == null ? '—' : String(result.session.revision)
-  feasibilityKeys.textContent = result.evidence?.matched_stable_keys?.join(', ') || '—'
+  feasibilityKeys.textContent = result.evidence?.matchedStableKeys?.join(', ') || '—'
   const summary = result.evidence?.summary
   feasibilitySummary.textContent = summary == null ? '—' : `${summary.aggregation}(${summary.field}) = ${summary.value ?? 'null'}`
   feasibilityRubric.textContent = result.rubric == null
@@ -597,7 +598,7 @@ function asyncDriverNewForSession(sessionHandle, baseRevision) {
   if (!jsxModule) throw new Error('JSX module is not initialized');
   const session = testSessions.get(sessionHandle);
   if (!session) throw new Error('unknown test session handle');
-  const created = session.createAsyncDriver(baseRevision);
+  const created = jsxModule.createAsyncDriver(session, baseRevision);
   const driverHandle = nextAsyncDriverId++;
   asyncDrivers.set(driverHandle, created.driver);
   return {
@@ -609,7 +610,7 @@ function asyncDriverNewForSession(sessionHandle, baseRevision) {
 
 function asyncDriverNew(baseRevision) {
   requireJsxSession();
-  const created = jsxSession.createAsyncDriver(baseRevision);
+  const created = jsxModule.createAsyncDriver(jsxSession, baseRevision);
   const driverHandle = nextAsyncDriverId++;
   asyncDrivers.set(driverHandle, created.driver);
   return {

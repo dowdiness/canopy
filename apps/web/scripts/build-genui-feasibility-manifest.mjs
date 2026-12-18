@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { GENUI_CANDIDATE_SCHEMA } from '../src/features/genui/core/genui-candidate-schema.js';
 import {
   GENUI_FEASIBILITY_FIXTURES,
-  capabilitiesJsonForFixture,
+  capabilitiesForFixture,
 } from '../src/features/genui/core/genui-feasibility-fixtures.js';
 import {
   GENUI_PROVIDER_SETTINGS,
@@ -69,7 +69,7 @@ export async function buildManifest({
   const fixturesCanonical = canonicalJson(GENUI_FEASIBILITY_FIXTURES);
   const capabilitiesCanonical = canonicalJson(GENUI_FEASIBILITY_FIXTURES.map((fixture) => ({
     caseId: fixture.caseId,
-    capabilities: JSON.parse(capabilitiesJsonForFixture(fixture)),
+    capabilities: capabilitiesForFixture(fixture),
   })));
   const promptsCanonical = canonicalJson(GENUI_FEASIBILITY_FIXTURES.map((fixture) => ({
     caseId: fixture.caseId,
