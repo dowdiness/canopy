@@ -3,6 +3,7 @@ import type { MountedImperativeSession } from '../../../shared/route-lifecycle/b
 export interface GenuiMountRuntime {
   loadJsx(): Promise<unknown>;
   loadGenui?(): Promise<unknown>;
+  loadGenuiHarness?(): Promise<unknown>;
   reportError?(error: unknown): void;
 }
 

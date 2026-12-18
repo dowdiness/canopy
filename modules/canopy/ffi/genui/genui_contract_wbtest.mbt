@@ -68,17 +68,17 @@ extern "js" fn session_test_nested_texts(root_id : String) -> String =
 fn genui_test_create_session(
   source : String,
   root_id : String,
-) -> (SessionBridge, @js.Any) {
+) -> (@genui_internal.SessionBridge, @js.Any) {
   let created = @jsx_ffi.create_session(source, root_id)
   let handle = created.get("session")
-  let bridge = extract_session_bridge(handle) catch {
+  let bridge = @genui_internal.extract_session_bridge(handle) catch {
     _ => abort("expected valid session bridge")
   }
   (bridge, created.get("result"))
 }
 
 ///|
-fn dispose_session(_bridge : SessionBridge) -> Unit {
+fn dispose_session(_bridge : @genui_internal.SessionBridge) -> Unit {
   // No-op in cross-bundle tests; mock DOM is reinstalled per test.
   ()
 }
@@ -90,7 +90,7 @@ fn session_test_empty_capabilities_json() -> String {
 
 ///|
 fn session_test_replay_result(
-  session : SessionBridge,
+  session : @genui_internal.SessionBridge,
   base_revision : Int32,
   candidate : String,
   capabilities : String,
@@ -156,6 +156,33 @@ fn dummy_disposed_session_handle() -> @js.Any {
   let handle = created.get("session")
   let _ = handle.call("dispose", [])
   handle
+}
+
+///|
+fn wbtest_parse_json(source : String) -> Json {
+  @json.parse(source) catch {
+    _ => Json::null()
+  }
+}
+
+///|
+fn dummy_async_test_session() -> @genui_internal.SessionBridge {
+  let raw = @js.object()
+  raw.set(
+    "inspect",
+    @js.fn0(() => {
+      let s = @js.object()
+      s.set("disposed", @js.any(true))
+      s
+    }),
+  )
+  raw.set(
+    "commitTree",
+    @js.fn2((_rev : Int32, _tree : @js.Any) => {
+      @genui_internal.disposed_session_result().to_js()
+    }),
+  )
+  { raw, }
 }
 
 ///|
@@ -292,7 +319,7 @@ test "validated replay transaction accepts an opaque candidate without JSON deco
   )
   let revision = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(1)
   let (lifecycle, generation_id) = session_test_validating_lifecycle(revision)
-  let result = commit_validated_candidate_transaction(
+  let result = @genui_internal.commit_validated_candidate_transaction(
     handle,
     revision,
     lifecycle,
@@ -331,7 +358,7 @@ test "validated replay transaction preserves stale fields" {
   let (stale_lifecycle, stale_generation_id) = session_test_validating_lifecycle(
     stale_revision,
   )
-  let stale_result = commit_validated_candidate_transaction(
+  let stale_result = @genui_internal.commit_validated_candidate_transaction(
     stale_handle,
     stale_revision,
     stale_lifecycle,
@@ -576,7 +603,7 @@ test "replay candidate adapter bounds capabilities JSON before decoding" {
     "<div>initial</div>", "session-root-a",
   )
   let oversized_bindings : Array[Json] = Array::makei(
-    GENUI_MAX_CAPABILITY_BINDINGS + 1,
+    @genui_internal.GENUI_MAX_CAPABILITY_BINDINGS + 1,
     i => {
       Json::object({
         "name": Json::string("b" + i.to_string()),
@@ -637,17 +664,20 @@ test "replay candidate adapter bounds capability arrays and strings" {
   let binding = "{\"name\":\"orders\",\"fields\":[],\"selectionKeys\":[]}"
   let oversized_bindings = String::repeat(
       binding + ",",
-      GENUI_MAX_CAPABILITY_BINDINGS,
+      @genui_internal.GENUI_MAX_CAPABILITY_BINDINGS,
     ) +
     binding
-  let fields = String::repeat("\"field\",", GENUI_MAX_CAPABILITY_FIELDS) +
+  let fields = String::repeat(
+      "\"field\",",
+      @genui_internal.GENUI_MAX_CAPABILITY_FIELDS,
+    ) +
     "\"field\""
   let binding_with_oversized_fields = "{\"name\":\"orders\",\"fields\":[" +
     fields +
     "],\"selectionKeys\":[]}"
   let selection_keys = String::repeat(
       "\"id\",",
-      GENUI_MAX_CAPABILITY_SELECTION_KEYS,
+      @genui_internal.GENUI_MAX_CAPABILITY_SELECTION_KEYS,
     ) +
     "\"id\""
   let binding_with_oversized_selection_keys = "{\"name\":\"orders\",\"fields\":[],\"selectionKeys\":[" +
@@ -655,12 +685,12 @@ test "replay candidate adapter bounds capability arrays and strings" {
     "]}"
   let operators = String::repeat(
       "\"contains\",",
-      GENUI_MAX_CAPABILITY_OPERATORS,
+      @genui_internal.GENUI_MAX_CAPABILITY_OPERATORS,
     ) +
     "\"contains\""
   let aggregations = String::repeat(
       "\"sum\",",
-      GENUI_MAX_CAPABILITY_AGGREGATIONS,
+      @genui_internal.GENUI_MAX_CAPABILITY_AGGREGATIONS,
     ) +
     "\"sum\""
   let long_name = String::repeat(
@@ -709,81 +739,8 @@ test "replay candidate adapter bounds capability arrays and strings" {
 }
 
 ///|
-test "strict JS boundary validation rejects missing/wrong-type options and invalid session handles" {
-  // evaluateFeasibility with non-object / missing options
-  let eval_bad = evaluate_feasibility(@js.any("not-an-object"))
-  assert_eq(eval_bad.get("success").cast(), false)
-  assert_eq((eval_bad.get("classification").cast() : String), "invalid_options")
-  assert_eq(
-    (eval_bad.get("message").cast() : String).contains("must be a plain object"),
-    true,
-  )
-
-  let eval_missing = evaluate_feasibility(@js.object())
-  assert_eq(eval_missing.get("success").cast(), false)
-  assert_eq(
-    (eval_missing.get("classification").cast() : String),
-    "invalid_options",
-  )
-  assert_eq(
-    (eval_missing.get("message").cast() : String).contains("rawCandidate"),
-    true,
-  )
-
-  // createAsyncDriver rejects fake session handle
-  let fake_driver = create_async_driver_js(@js.object(), 0)
-  assert_eq(fake_driver.get("success").cast(), false)
-  assert_eq(
-    (fake_driver.get("error").cast() : String).contains("createSession"),
-    true,
-  )
-
-  // commitFeasibility rejects fake session handle
-  let bad_commit_opts = @js.object()
-  bad_commit_opts.set("session", @js.object())
-  bad_commit_opts.set("baseRevision", @js.any(0))
-  bad_commit_opts.set("rawCandidate", @js.any("{}"))
-  bad_commit_opts.set("capabilities", @js.object())
-  bad_commit_opts.set("dataset", @js.object())
-  let bad_commit = commit_feasibility(bad_commit_opts)
-  assert_eq(bad_commit.get("success").cast(), false)
-  assert_eq(
-    (bad_commit.get("message").cast() : String).contains("createSession"),
-    true,
-  )
-
-  // JsxSession handle is decoupled from driver/feasibility methods
+test "strict JS boundary validation rejects missing/wrong-type replayCandidate options and invalid session handles" {
   let handle = dummy_disposed_session_handle()
-  assert_eq(handle.get("createAsyncDriver").type_of(), "undefined")
-  assert_eq(handle.get("commitFeasibility").type_of(), "undefined")
-  assert_eq(handle.get("render").type_of(), "function")
-  assert_eq(handle.get("dispose").type_of(), "function")
-  assert_eq(handle.get("replayCandidate").type_of(), "undefined")
-
-  // Decoupled createAsyncDriver accepts real session handle
-  let created = create_async_driver_js(handle, 0)
-  assert_eq(created.get("success").cast(), true)
-  let driver_handle = created.get("driver")
-  assert_eq(driver_handle.get("queueChunk").type_of(), "function")
-
-  // queueChunk rejects missing options instead of defaulting to 0 / ""
-  let bad_chunk : @js.Any = driver_handle.call("queueChunk", [@js.object()])
-  assert_eq(bad_chunk.get("success").cast(), false)
-  assert_eq(
-    (bad_chunk.get("error").cast() : String).contains("generationId"),
-    true,
-  )
-
-  // createProvider rejects wrong-type options
-  let bad_prov_opts = @js.object()
-  bad_prov_opts.set("generationId", @js.any("not-a-number"))
-  bad_prov_opts.set("baseRevision", @js.any(0))
-  bad_prov_opts.set("sequence", @js.any(0))
-  let bad_prov : @js.Any = driver_handle.call("createProvider", [bad_prov_opts])
-  assert_eq(bad_prov.get("success").cast(), false)
-  assert_eq((bad_prov.get("error").cast() : String).contains("integer"), true)
-
-  // replayCandidate rejects missing session / baseRevision
   let bad_replay_opts = @js.object()
   bad_replay_opts.set("session", handle)
   let bad_replay : @js.Any = replay_candidate_js(bad_replay_opts)
@@ -794,71 +751,19 @@ test "strict JS boundary validation rejects missing/wrong-type options and inval
     ),
     true,
   )
-}
 
-///|
-test "async driver queueChunk/queueFinal/queueFailure reject unknown generationId and disposed state" {
-  let handle = dummy_disposed_session_handle()
-  let created = create_async_driver_js(handle, 0)
-  let driver_handle = created.get("driver")
-  let gen_id : Int32 = created.get("generationId").cast()
-
-  // Unknown generationId returns explicit error instead of silent success
-  let unknown_chunk_opts = @js.object()
-  unknown_chunk_opts.set("generationId", @js.any(gen_id + 999))
-  unknown_chunk_opts.set("baseRevision", @js.any(0))
-  unknown_chunk_opts.set("sequence", @js.any(0))
-  unknown_chunk_opts.set("payload", @js.any("{}"))
-  let unknown_chunk : @js.Any = driver_handle.call("queueChunk", [
-    unknown_chunk_opts,
-  ])
-  assert_eq(unknown_chunk.get("success").cast(), false)
-  assert_eq(
-    (unknown_chunk.get("error").cast() : String),
-    "async generation is unavailable",
+  let fake_session_opts = @js.object()
+  fake_session_opts.set("session", @js.object())
+  fake_session_opts.set("baseRevision", @js.any(1))
+  fake_session_opts.set(
+    "chunks",
+    @js.any(FixedArray::from_array([@js.any("{}")])),
   )
-
-  let unknown_final_opts = @js.object()
-  unknown_final_opts.set("generationId", @js.any(gen_id + 999))
-  unknown_final_opts.set("baseRevision", @js.any(0))
-  unknown_final_opts.set("sequence", @js.any(1))
-  let unknown_final : @js.Any = driver_handle.call("queueFinal", [
-    unknown_final_opts,
-  ])
-  assert_eq(unknown_final.get("success").cast(), false)
+  fake_session_opts.set("capabilities", @js.object())
+  let fake_replay : @js.Any = replay_candidate_js(fake_session_opts)
+  assert_eq(fake_replay.get("success").cast(), false)
   assert_eq(
-    (unknown_final.get("error").cast() : String),
-    "async generation is unavailable",
-  )
-
-  let unknown_fail_opts = @js.object()
-  unknown_fail_opts.set("generationId", @js.any(gen_id + 999))
-  unknown_fail_opts.set("baseRevision", @js.any(0))
-  unknown_fail_opts.set("sequence", @js.any(2))
-  unknown_fail_opts.set("code", @js.any("err"))
-  unknown_fail_opts.set("message", @js.any("boom"))
-  let unknown_fail : @js.Any = driver_handle.call("queueFailure", [
-    unknown_fail_opts,
-  ])
-  assert_eq(unknown_fail.get("success").cast(), false)
-  assert_eq(
-    (unknown_fail.get("error").cast() : String),
-    "async generation is unavailable",
-  )
-
-  // Dispose driver, then valid generationId must also fail explicitly
-  let _ : @js.Any = driver_handle.call("dispose", [])
-  let disposed_chunk_opts = @js.object()
-  disposed_chunk_opts.set("generationId", @js.any(gen_id))
-  disposed_chunk_opts.set("baseRevision", @js.any(0))
-  disposed_chunk_opts.set("sequence", @js.any(0))
-  disposed_chunk_opts.set("payload", @js.any("{}"))
-  let disposed_chunk : @js.Any = driver_handle.call("queueChunk", [
-    disposed_chunk_opts,
-  ])
-  assert_eq(disposed_chunk.get("success").cast(), false)
-  assert_eq(
-    (disposed_chunk.get("error").cast() : String),
-    "async driver is disposed",
+    (fake_replay.get("error").get("code").cast() : String),
+    "InvalidOptions",
   )
 }

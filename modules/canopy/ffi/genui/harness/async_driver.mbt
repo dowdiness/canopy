@@ -88,7 +88,7 @@ priv enum DriverPhase {
 ///|
 /// Opaque handle to an async generation driver bound to a `JsxSession`.
 priv struct AsyncDriver {
-  session : SessionBridge
+  session : @genui_internal.SessionBridge
   lifecycle : @cognition_genui.GenerativeUiLifecycle
   mut generation_id : @cognition_genui.GenerativeUiGenerationId
   generation_ids : Map[Int32, @cognition_genui.GenerativeUiGenerationId]
@@ -151,12 +151,12 @@ fn async_transition_js(
         "reason": Json::string(async_ignore_code(reason)),
       })
   }
-  json_to_js(json)
+  @genui_internal.json_to_js(json)
 }
 
 ///|
 fn async_error_js(code : String, message : String) -> @js.Any {
-  json_to_js(
+  @genui_internal.json_to_js(
     Json::object({
       "kind": Json::string("provider_failed"),
       "code": Json::string(code),
@@ -167,12 +167,12 @@ fn async_error_js(code : String, message : String) -> @js.Any {
 
 ///|
 fn async_aborted_js() -> @js.Any {
-  json_to_js(Json::object({ "kind": Json::string("aborted") }))
+  @genui_internal.json_to_js(Json::object({ "kind": Json::string("aborted") }))
 }
 
 ///|
 fn async_unexpected_provider_js(message : String) -> @js.Any {
-  json_to_js(
+  @genui_internal.json_to_js(
     Json::object({
       "kind": Json::string("provider_failed"),
       "code": Json::string("unexpected_rejection"),
@@ -183,7 +183,7 @@ fn async_unexpected_provider_js(message : String) -> @js.Any {
 
 ///|
 fn async_driver_error_js(message : String) -> @js.Any {
-  json_to_js(
+  @genui_internal.json_to_js(
     Json::object({
       "kind": Json::string("driver_error"),
       "reason": Json::string(message),
@@ -257,7 +257,7 @@ fn async_new_pending(
 
 ///|
 fn async_start_driver(
-  session : SessionBridge,
+  session : @genui_internal.SessionBridge,
   base_revision : Int32,
 ) -> AsyncDriver {
   let revision = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
@@ -300,16 +300,19 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
     "queueChunk",
     @js.fn1((options : @js.Any) => {
       try {
-        let obj = js_require_object(options, "queueChunk options")
-        let generation_id = js_require_int(obj, "generationId")
-        let base_revision = js_require_int(obj, "baseRevision")
-        let sequence = js_require_int(obj, "sequence")
-        let payload = js_require_string(obj, "payload")
+        let obj = @genui_internal.js_require_object(
+          options, "queueChunk options",
+        )
+        let generation_id = @genui_internal.js_require_int(obj, "generationId")
+        let base_revision = @genui_internal.js_require_int(obj, "baseRevision")
+        let sequence = @genui_internal.js_require_int(obj, "sequence")
+        let payload = @genui_internal.js_require_string(obj, "payload")
         async_driver_queue_chunk(
           driver, generation_id, base_revision, sequence, payload,
         )
       } catch {
-        OptionsError(message) => js_action_err(message)
+        @genui_internal.OptionsError(message) =>
+          @genui_internal.js_action_err(message)
       }
     }),
   )
@@ -317,13 +320,16 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
     "queueFinal",
     @js.fn1((options : @js.Any) => {
       try {
-        let obj = js_require_object(options, "queueFinal options")
-        let generation_id = js_require_int(obj, "generationId")
-        let base_revision = js_require_int(obj, "baseRevision")
-        let sequence = js_require_int(obj, "sequence")
+        let obj = @genui_internal.js_require_object(
+          options, "queueFinal options",
+        )
+        let generation_id = @genui_internal.js_require_int(obj, "generationId")
+        let base_revision = @genui_internal.js_require_int(obj, "baseRevision")
+        let sequence = @genui_internal.js_require_int(obj, "sequence")
         async_driver_queue_final(driver, generation_id, base_revision, sequence)
       } catch {
-        OptionsError(message) => js_action_err(message)
+        @genui_internal.OptionsError(message) =>
+          @genui_internal.js_action_err(message)
       }
     }),
   )
@@ -331,17 +337,20 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
     "queueFailure",
     @js.fn1((options : @js.Any) => {
       try {
-        let obj = js_require_object(options, "queueFailure options")
-        let generation_id = js_require_int(obj, "generationId")
-        let base_revision = js_require_int(obj, "baseRevision")
-        let sequence = js_require_int(obj, "sequence")
-        let code = js_require_string(obj, "code")
-        let message = js_require_string(obj, "message")
+        let obj = @genui_internal.js_require_object(
+          options, "queueFailure options",
+        )
+        let generation_id = @genui_internal.js_require_int(obj, "generationId")
+        let base_revision = @genui_internal.js_require_int(obj, "baseRevision")
+        let sequence = @genui_internal.js_require_int(obj, "sequence")
+        let code = @genui_internal.js_require_string(obj, "code")
+        let message = @genui_internal.js_require_string(obj, "message")
         async_driver_queue_failure(
           driver, generation_id, base_revision, sequence, code, message,
         )
       } catch {
-        OptionsError(message) => js_action_err(message)
+        @genui_internal.OptionsError(message) =>
+          @genui_internal.js_action_err(message)
       }
     }),
   )
@@ -361,7 +370,7 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
   handle.set(
     "commit",
     @js.fn1((capabilities : @js.Any) => {
-      async_driver_commit(driver, js_to_json(capabilities))
+      async_driver_commit(driver, @genui_internal.js_to_json(capabilities))
     }),
   )
   handle.set("stats", @js.fn0(() => async_driver_stats(driver)))
@@ -370,13 +379,15 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
     "createProvider",
     @js.fn1((options : @js.Any) => {
       try {
-        let obj = js_require_object(options, "createProvider options")
-        let generation_id = js_require_int(obj, "generationId")
-        let base_revision = js_require_int(obj, "baseRevision")
-        let sequence = js_require_int(obj, "sequence")
+        let obj = @genui_internal.js_require_object(
+          options, "createProvider options",
+        )
+        let generation_id = @genui_internal.js_require_int(obj, "generationId")
+        let base_revision = @genui_internal.js_require_int(obj, "baseRevision")
+        let sequence = @genui_internal.js_require_int(obj, "sequence")
         create_async_provider(driver, generation_id, base_revision, sequence)
       } catch {
-        OptionsError(message) => {
+        @genui_internal.OptionsError(message) => {
           let err = @js.object()
           err.set("success", @js.any(false))
           err.set("provider", @js.null_())
@@ -409,7 +420,7 @@ fn async_provider_handle_js(provider : AsyncProvider) -> @js.Any {
 
 ///|
 fn create_async_driver(
-  session : SessionBridge,
+  session : @genui_internal.SessionBridge,
   base_revision : Int32,
 ) -> @js.Any {
   let driver = async_start_driver(session, base_revision)
@@ -430,10 +441,10 @@ pub fn create_async_driver_js(
   base_revision : Int32,
 ) -> @js.Any {
   try {
-    let session = extract_session_bridge(session_handle)
+    let session = @genui_internal.extract_session_bridge(session_handle)
     create_async_driver(session, base_revision)
   } catch {
-    OptionsError(message) => {
+    @genui_internal.OptionsError(message) => {
       let err = @js.object()
       err.set("success", @js.any(false))
       err.set("driver", @js.null_())
@@ -448,7 +459,7 @@ fn async_driver_start(driver : AsyncDriver) -> @js.Any {
   guard driver.phase is Active(..) else {
     return async_driver_error_js("async driver is disposed")
   }
-  json_to_js(
+  @genui_internal.json_to_js(
     Json::object({
       "kind": Json::string("started"),
       "generationId": Json::number(driver.generation_id.to_int().to_double()),
@@ -465,10 +476,10 @@ fn async_driver_queue_chunk(
   payload : String,
 ) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return js_action_err("async driver is disposed")
+    return @genui_internal.js_action_err("async driver is disposed")
   }
   guard driver.generation_ids.get(generation_id) is Some(id) else {
-    return js_action_err("async generation is unavailable")
+    return @genui_internal.js_action_err("async generation is unavailable")
   }
   let pending = async_new_pending(
     driver,
@@ -482,7 +493,7 @@ fn async_driver_queue_chunk(
     sequence >= driver.next_sequence {
     driver.next_sequence = sequence + 1
   }
-  js_action_ok()
+  @genui_internal.js_action_ok()
 }
 
 ///|
@@ -493,10 +504,10 @@ fn async_driver_queue_final(
   sequence : Int32,
 ) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return js_action_err("async driver is disposed")
+    return @genui_internal.js_action_err("async driver is disposed")
   }
   guard driver.generation_ids.get(generation_id) is Some(id) else {
-    return js_action_err("async generation is unavailable")
+    return @genui_internal.js_action_err("async generation is unavailable")
   }
   let pending = async_new_pending(
     driver,
@@ -506,7 +517,7 @@ fn async_driver_queue_final(
     Final,
   )
   driver.pending.push(pending)
-  js_action_ok()
+  @genui_internal.js_action_ok()
 }
 
 ///|
@@ -519,10 +530,10 @@ fn async_driver_queue_failure(
   message : String,
 ) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return js_action_err("async driver is disposed")
+    return @genui_internal.js_action_err("async driver is disposed")
   }
   guard driver.generation_ids.get(generation_id) is Some(id) else {
-    return js_action_err("async generation is unavailable")
+    return @genui_internal.js_action_err("async generation is unavailable")
   }
   let pending = async_new_pending(
     driver,
@@ -532,7 +543,7 @@ fn async_driver_queue_failure(
     Failure(code~, message~),
   )
   driver.pending.push(pending)
-  js_action_ok()
+  @genui_internal.js_action_ok()
 }
 
 ///|
@@ -727,7 +738,7 @@ fn async_driver_restart(driver : AsyncDriver, base_revision : Int32) -> @js.Any 
       driver.base_revision = revision
       driver.phase = Active(current_pending=None)
       driver.next_sequence = 0
-      json_to_js(
+      @genui_internal.json_to_js(
         Json::object({
           "kind": Json::string("started"),
           "generationId": Json::number(generation_id.to_int().to_double()),
@@ -746,7 +757,7 @@ fn async_driver_commit(driver : AsyncDriver, capabilities : Json) -> @js.Any {
   guard driver.session.inspect() is Live(_) else {
     return async_driver_error_js("JSX session is disposed")
   }
-  let session_result = commit_candidate_with_lifecycle(
+  let session_result = @genui_internal.commit_candidate_with_lifecycle(
     driver.session,
     driver.base_revision,
     driver.lifecycle,
@@ -764,7 +775,7 @@ fn async_driver_stats(driver : AsyncDriver) -> @js.Any {
   guard driver.phase is Active(..) else {
     return async_driver_error_js("async driver is disposed")
   }
-  json_to_js(
+  @genui_internal.json_to_js(
     Json::object({
       "abortObserved": Json::boolean(driver.abort_observed),
       "commitCount": Json::number(driver.commit_count.to_double()),

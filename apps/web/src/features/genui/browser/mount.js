@@ -26,6 +26,7 @@ const EXAMPLES = [
 const DEFAULT_RUNTIME = Object.freeze({
   loadJsx: () => import('@moonbit/crdt-jsx'),
   loadGenui: () => import('@moonbit/crdt-genui'),
+  loadGenuiHarness: () => import('@moonbit/crdt-genui-harness'),
 });
 
 const MAX_RECORDED_RESTORE_STEPS = 1_000
@@ -118,6 +119,8 @@ let jsxModule = null
 let jsxModulePromise = null
 let genuiModule = null
 let genuiModulePromise = null
+let genuiHarnessModule = null
+let genuiHarnessModulePromise = null
 let jsxSession = null
 let jsxSessionRevision = null
 let committedJsxSource = null
@@ -331,7 +334,7 @@ function resetFeasibilityEvidence() {
 }
 
 async function ensureJsxModule() {
-  if (jsxModule && genuiModule) return
+  if (jsxModule && genuiModule && genuiHarnessModule) return
   if (!jsxModule) {
     const loadPromise = jsxModulePromise ?? runtime.loadJsx()
     jsxModulePromise = loadPromise
@@ -359,6 +362,20 @@ async function ensureJsxModule() {
     if (disposed) throw new Error('GenUI session was disposed before the GenUI runtime loaded.')
     genuiModule = loaded
   }
+  if (!genuiHarnessModule) {
+    const loader = runtime.loadGenuiHarness ?? DEFAULT_RUNTIME.loadGenuiHarness
+    const loadPromise = genuiHarnessModulePromise ?? loader()
+    genuiHarnessModulePromise = loadPromise
+    let loaded
+    try {
+      loaded = await loadPromise
+    } catch (error) {
+      if (genuiHarnessModulePromise === loadPromise) genuiHarnessModulePromise = null
+      throw error
+    }
+    if (disposed) throw new Error('GenUI session was disposed before the GenUI harness loaded.')
+    genuiHarnessModule = loaded
+  }
 }
 
 async function ensureFeasibilitySession() {
@@ -385,7 +402,7 @@ async function evaluateFeasibilityCandidate(candidateJson, input) {
     candidateJson,
     fixture: input,
     evaluateCandidate: (rawCandidate, capabilities, dataset) =>
-      genuiModule.evaluateFeasibility({ rawCandidate, capabilities, dataset }),
+      genuiHarnessModule.evaluateFeasibility({ rawCandidate, capabilities, dataset }),
     commitCandidate: null,
   })
 }
@@ -398,7 +415,7 @@ async function commitFeasibilityCandidate(candidateJson, input) {
     fixture: input,
     evaluateCandidate: null,
     commitCandidate: (rawCandidate, capabilities, dataset) =>
-      genuiModule.commitFeasibility({
+      genuiHarnessModule.commitFeasibility({
         session: feasibilitySession,
         baseRevision: feasibilitySessionRevision,
         rawCandidate,
@@ -615,10 +632,10 @@ function sessionDisposeForTest(handle) {
 }
 
 function asyncDriverNewForSession(sessionHandle, baseRevision) {
-  if (!genuiModule) throw new Error('GenUI module is not initialized');
+  if (!genuiHarnessModule) throw new Error('GenUI harness module is not initialized');
   const session = testSessions.get(sessionHandle);
   if (!session) throw new Error('unknown test session handle');
-  const created = genuiModule.createAsyncDriver(session, baseRevision);
+  const created = genuiHarnessModule.createAsyncDriver(session, baseRevision);
   const driverHandle = nextAsyncDriverId++;
   asyncDrivers.set(driverHandle, created.driver);
   return {
@@ -630,8 +647,8 @@ function asyncDriverNewForSession(sessionHandle, baseRevision) {
 
 function asyncDriverNew(baseRevision) {
   requireJsxSession();
-  if (!genuiModule) throw new Error('GenUI module is not initialized');
-  const created = genuiModule.createAsyncDriver(jsxSession, baseRevision);
+  if (!genuiHarnessModule) throw new Error('GenUI harness module is not initialized');
+  const created = genuiHarnessModule.createAsyncDriver(jsxSession, baseRevision);
   const driverHandle = nextAsyncDriverId++;
   asyncDrivers.set(driverHandle, created.driver);
   return {

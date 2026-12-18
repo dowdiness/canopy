@@ -656,8 +656,14 @@ test "evaluate-only and commit share preparation while rubric gates session effe
   let capabilities = feasibility_test_orders_capabilities()
   let eval_opts = @js.object()
   eval_opts.set("rawCandidate", @js.any(candidate))
-  eval_opts.set("capabilities", json_to_js(wbtest_parse_json(capabilities)))
-  eval_opts.set("dataset", json_to_js(wbtest_parse_json(ORDERS_DATASET_JSON)))
+  eval_opts.set(
+    "capabilities",
+    @genui_internal.json_to_js(wbtest_parse_json(capabilities)),
+  )
+  eval_opts.set(
+    "dataset",
+    @genui_internal.json_to_js(wbtest_parse_json(ORDERS_DATASET_JSON)),
+  )
   let evaluated = evaluate_feasibility(eval_opts)
   assert_true(evaluated.get("session").is_nullish())
   assert_eq(evaluated.get("classification").to_str(), "success")
@@ -665,7 +671,7 @@ test "evaluate-only and commit share preparation while rubric gates session effe
     "<div>initial</div>", "session-root-a",
   )
   let session_handle = created_session.get("session")
-  let session = extract_session_bridge(session_handle) catch {
+  let session = @genui_internal.extract_session_bridge(session_handle) catch {
     _ => fail("expected valid session bridge")
   }
   let committed = commit_feasibility_candidate(

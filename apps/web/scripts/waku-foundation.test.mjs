@@ -21,6 +21,7 @@ const expectedModules = [
   ['@moonbit/crdt-markdown', '../..', '_build/js/release/build/dowdiness/canopy/ffi/markdown/markdown.js'],
   ['@moonbit/crdt-jsx', '../..', '_build/js/release/build/dowdiness/canopy/ffi/jsx/jsx.js'],
   ['@moonbit/crdt-genui', '../..', '_build/js/release/build/dowdiness/canopy/ffi/genui/genui.js'],
+  ['@moonbit/crdt-genui-harness', '../..', '_build/js/release/build/dowdiness/canopy/ffi/genui/harness/harness.js'],
   ['@moonbit/graphviz', '../..', '_build/js/release/build/dowdiness/graphviz/browser/browser.js'],
 ];
 
@@ -95,6 +96,7 @@ test('detects each generated runtime fingerprint in a server/RSC bundle', () => 
     ['crdt-markdown', '@moonbit/crdt-markdown', 'try_destroy_markdown_editor'],
     ['crdt-jsx', '@moonbit/crdt-jsx', 'createSession'],
     ['crdt-genui', '@moonbit/crdt-genui', 'replayCandidate'],
+    ['crdt-genui-harness', '@moonbit/crdt-genui-harness', 'evaluateFeasibility'],
     ['graphviz', '@moonbit/graphviz', 'render_dot_to_svg'],
   ];
   const result = inspectWakuBundles({

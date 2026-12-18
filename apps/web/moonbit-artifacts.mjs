@@ -25,6 +25,11 @@ export const moonbitModules = Object.freeze([
     output: '_build/js/release/build/dowdiness/canopy/ffi/genui/genui.js',
   }),
   Object.freeze({
+    name: '@moonbit/crdt-genui-harness',
+    path: '../..',
+    output: '_build/js/release/build/dowdiness/canopy/ffi/genui/harness/harness.js',
+  }),
+  Object.freeze({
     name: '@moonbit/graphviz',
     path: '../..',
     output: '_build/js/release/build/dowdiness/graphviz/browser/browser.js',
