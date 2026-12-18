@@ -3,9 +3,7 @@
 ///|
 /// Opaque handle to a stateful JSX rendering session.
 /// Callers receive a method-bearing JS handle from `createSession` exposing
-/// core JSX DOM operations (`render`, `dispose`). External packages (such as
-/// `@moonbit/crdt-genui`) can inspect and commit typed projection trees via
-/// the non-enumerable `Symbol.for("canopy.jsx.session.bridge.v1")` bridge.
+/// first-class JSX DOM operations (`render`, `commitTree`, `inspect`, `dispose`).
 priv struct JsxSession {
   mut state : SessionState
 }
@@ -44,11 +42,17 @@ priv enum SourceProjectionRead {
 ///|
 fn session_handle_js(session : JsxSession) -> @js.Any {
   let handle = @js.object()
-  attach_session_bridge(handle, session)
   handle.set(
     "render",
     @js.fn1((source : String) => render_session(session, source)),
   )
+  handle.set(
+    "commitTree",
+    @js.fn2((base_revision : @js.Any, tree : @js.Any) => {
+      commit_js_tree_to_session(session, base_revision, tree).to_js()
+    }),
+  )
+  handle.set("inspect", @js.fn0(() => inspect_session_js(session)))
   handle.set("dispose", @js.fn0(() => dispose_session(session)))
   handle
 }
@@ -519,24 +523,47 @@ fn commit_projection_to_session(
 }
 
 ///|
+fn parse_js_int32(value : @js.Any) -> Int32? {
+  if value.is_nullish() || value.type_of() != "number" {
+    return None
+  }
+  let num : Double = value.cast()
+  if num != num.trunc() || num < -2147483648.0 || num > 2147483647.0 {
+    return None
+  }
+  Some(num.to_int())
+}
+
+///|
 fn commit_js_tree_to_session(
   session : JsxSession,
-  base_revision : Int32,
+  base_revision_js : @js.Any,
   tree : @js.Any,
 ) -> JsxSessionResult {
   match session.state {
     Live(live) =>
-      match js_tree_to_projection(tree) {
-        Some(projection) =>
-          commit_projection_to_session(session, base_revision, projection)
+      match parse_js_int32(base_revision_js) {
         None =>
           JsxSessionResult::err(
             live.baseline.revision,
             live.mounted_ids,
             [],
-            "InvalidTree",
-            "projected tree is invalid",
+            "InvalidOptions",
+            "baseRevision must be a 32-bit integer",
           )
+        Some(base_revision) =>
+          match js_tree_to_projection(tree) {
+            Some(projection) =>
+              commit_projection_to_session(session, base_revision, projection)
+            None =>
+              JsxSessionResult::err(
+                live.baseline.revision,
+                live.mounted_ids,
+                [],
+                "InvalidTree",
+                "projected tree is invalid",
+              )
+          }
       }
     Disposed => disposed_session_result()
   }

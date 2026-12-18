@@ -20,15 +20,15 @@ pub const GENUI_MAX_CAPABILITY_SELECTION_KEYS : Int32 = 32
 
 pub fn candidate_to_js_tree(@generative_ui.GenerativeUiCandidate) -> @js_ffi.Any
 
-pub fn commit_candidate_with_lifecycle(SessionBridge, @generative_ui.GenerativeUiRevision, current_revision~ : Int32, mounted_ids~ : Array[String], @generative_ui.GenerativeUiLifecycle, @generative_ui.GenerativeUiGenerationId, @json.Json) -> SessionResult
+pub fn commit_candidate_with_lifecycle(SessionHandle, @generative_ui.GenerativeUiRevision, current_revision~ : Int32, mounted_ids~ : Array[String], @generative_ui.GenerativeUiLifecycle, @generative_ui.GenerativeUiGenerationId, @json.Json) -> CommitOutcome
 
-pub fn commit_validated_candidate_transaction(SessionBridge, @generative_ui.GenerativeUiRevision, @generative_ui.GenerativeUiLifecycle, @generative_ui.GenerativeUiGenerationId, @generative_ui.GenerativeUiCandidate) -> SessionResult
+pub fn commit_validated_candidate_transaction(SessionHandle, @generative_ui.GenerativeUiRevision, @generative_ui.GenerativeUiLifecycle, @generative_ui.GenerativeUiGenerationId, @generative_ui.GenerativeUiCandidate) -> CommitOutcome
 
 pub fn decode_validated_candidate(String, @json.Json) -> @generative_ui.GenerativeUiCandidate raise WireDecodeError
 
-pub fn disposed_session_result() -> SessionResult
+pub fn disposed_session_error_js() -> @js_ffi.Any
 
-pub fn extract_session_bridge(@js_ffi.Any) -> SessionBridge raise OptionsError
+pub fn extract_session_handle(@js_ffi.Any) -> SessionHandle raise OptionsError
 
 pub fn js_require_int(@js_ffi.Any, String) -> Int32 raise OptionsError
 
@@ -46,6 +46,8 @@ pub fn json_to_js(@json.Json) -> @js_ffi.Any
 
 pub fn replay_transition_message(@generative_ui.GenerativeUiTransition) -> String
 
+pub fn session_error_js(Int32, Array[String], Array[String], String, String) -> @js_ffi.Any
+
 // Errors
 pub suberror OptionsError {
   OptionsError(String)
@@ -58,29 +60,17 @@ pub suberror WireDecodeError {
 }
 
 // Types and methods
-pub(all) struct SessionBridge {
+pub(all) enum CommitOutcome {
+  Committed(revision~ : Int32, raw~ : @js_ffi.Any)
+  Rejected(code~ : String, message~ : String, raw~ : @js_ffi.Any)
+}
+pub fn CommitOutcome::raw(Self) -> @js_ffi.Any
+
+pub(all) struct SessionHandle {
   raw : @js_ffi.Any
 }
-pub fn SessionBridge::commit_candidate(Self, @generative_ui.GenerativeUiRevision, @generative_ui.GenerativeUiCandidate) -> SessionResult
-pub fn SessionBridge::inspect(Self) -> SessionSnapshot
-
-#derive(@json.ToJson)
-pub(all) struct SessionError {
-  code : String
-  message : String
-}
-
-pub(all) struct SessionResult {
-  success : Bool
-  revision : Int32
-  mounted_ids : Array[String]
-  diagnostics : Array[String]
-  error : SessionError?
-}
-pub fn SessionResult::err(Int32, Array[String], Array[String], String, String) -> Self
-pub fn SessionResult::from_js(@js_ffi.Any) -> Self
-pub fn SessionResult::to_js(Self) -> @js_ffi.Any
-pub impl @json.ToJson for SessionResult
+pub fn SessionHandle::commit_candidate(Self, @generative_ui.GenerativeUiRevision, @generative_ui.GenerativeUiCandidate) -> CommitOutcome
+pub fn SessionHandle::inspect(Self) -> SessionSnapshot
 
 pub(all) enum SessionSnapshot {
   Live(revision~ : Int32, mounted_ids~ : Array[String])

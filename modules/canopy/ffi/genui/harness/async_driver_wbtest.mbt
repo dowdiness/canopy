@@ -5,7 +5,7 @@ fn async_driver_int(value : @js.Any, key : String) -> Int32 {
 }
 
 ///|
-fn dummy_async_test_session() -> @genui_internal.SessionBridge {
+fn dummy_async_test_session() -> @genui_internal.SessionHandle {
   let raw = @js.object()
   raw.set(
     "inspect",
@@ -18,7 +18,7 @@ fn dummy_async_test_session() -> @genui_internal.SessionBridge {
   raw.set(
     "commitTree",
     @js.fn2((_rev : Int32, _tree : @js.Any) => {
-      @genui_internal.disposed_session_result().to_js()
+      @genui_internal.disposed_session_error_js()
     }),
   )
   { raw, }

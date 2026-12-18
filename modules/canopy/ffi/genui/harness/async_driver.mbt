@@ -88,7 +88,7 @@ priv enum DriverPhase {
 ///|
 /// Opaque handle to an async generation driver bound to a `JsxSession`.
 priv struct AsyncDriver {
-  session : @genui_internal.SessionBridge
+  session : @genui_internal.SessionHandle
   lifecycle : @cognition_genui.GenerativeUiLifecycle
   mut generation_id : @cognition_genui.GenerativeUiGenerationId
   generation_ids : Map[Int32, @cognition_genui.GenerativeUiGenerationId]
@@ -272,7 +272,7 @@ fn async_new_pending(
 
 ///|
 fn async_start_driver(
-  session : @genui_internal.SessionBridge,
+  session : @genui_internal.SessionHandle,
   base_revision : Int32,
 ) -> AsyncDriver {
   let revision = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
@@ -432,7 +432,7 @@ fn async_provider_handle_js(provider : AsyncProvider) -> @js.Any {
 
 ///|
 fn create_async_driver(
-  session : @genui_internal.SessionBridge,
+  session : @genui_internal.SessionHandle,
   base_revision : Int32,
 ) -> @js.Any {
   let driver = async_start_driver(session, base_revision)
@@ -453,7 +453,7 @@ pub fn create_async_driver_js(
   base_revision : Int32,
 ) -> @js.Any {
   try {
-    let session = @genui_internal.extract_session_bridge(session_handle)
+    let session = @genui_internal.extract_session_handle(session_handle)
     create_async_driver(session, base_revision)
   } catch {
     @genui_internal.OptionsError(message) => {
@@ -770,7 +770,7 @@ fn async_driver_commit(driver : AsyncDriver, capabilities : Json) -> @js.Any {
     Live(revision~, mounted_ids~) => (revision, mounted_ids)
     Disposed => return async_driver_error_js("JSX session is disposed")
   }
-  let session_result = @genui_internal.commit_candidate_with_lifecycle(
+  let outcome = @genui_internal.commit_candidate_with_lifecycle(
     driver.session,
     driver.base_revision,
     current_revision~,
@@ -779,10 +779,10 @@ fn async_driver_commit(driver : AsyncDriver, capabilities : Json) -> @js.Any {
     driver.generation_id,
     capabilities,
   )
-  if session_result.success {
+  if outcome is Committed(..) {
     driver.commit_count += 1
   }
-  session_result.to_js()
+  outcome.raw()
 }
 
 ///|

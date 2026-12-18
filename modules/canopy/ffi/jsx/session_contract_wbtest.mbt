@@ -384,7 +384,7 @@ test "source projection failure after candidate restores and recovers" {
   let tree = wbtest_js_tree_element("div", [("data-genui-kind", "stack")], [
     wbtest_js_tree_text("candidate"),
   ])
-  let candidate = commit_js_tree_to_session(handle, 1, tree).to_js()
+  let candidate = commit_js_tree_to_session(handle, @js.any(1), tree).to_js()
   assert_true(candidate.get("success").cast())
   let candidate_root_identity = session_test_root_child_identity(
     "session-root-a",
@@ -557,45 +557,44 @@ test "dry-run failure leaves the candidate uncommitted and repairs next time" {
 }
 
 ///|
-test "session handle exposes only core render/dispose methods and cross-bundle Symbol.for bridge" {
+test "session handle exposes first-class render, commitTree, inspect, and dispose methods" {
   install_session_test_document()
   let created = create_session("<div>initial</div>", "session-root-a")
   assert_true(created.get("success").cast())
   let handle = created.get("session")
   assert_eq(handle.get("render").type_of(), "function")
+  assert_eq(handle.get("commitTree").type_of(), "function")
+  assert_eq(handle.get("inspect").type_of(), "function")
   assert_eq(handle.get("dispose").type_of(), "function")
   assert_eq(handle.get("replayCandidate").type_of(), "undefined")
   assert_eq(handle.get("createAsyncDriver").type_of(), "undefined")
   assert_eq(handle.get("commitFeasibility").type_of(), "undefined")
 
-  let bridge : @js.Any = handle.get("constructor") // dummy check ignored below
-  let _ = bridge
-  let sym = js_symbol_for("canopy.jsx.session.bridge.v1")
-  let get_sym : (@js.Any, @js.Any) -> @js.Any = fn(o, s) {
-    @js.global().get("Reflect").call("get", [o, s])
-  }
-  let b = get_sym(handle, sym)
-  let snap = b.call("inspect", [])
+  let snap = handle.call("inspect", [])
   assert_false(snap.get("disposed").cast())
   assert_eq(snap.get("revision").cast(), 1)
 
   let tree = wbtest_js_tree_element("div", [("data-genui-kind", "stack")], [
     wbtest_js_tree_text("unsafe <tag> {expr}"),
   ])
-  let committed = b.call("commitTree", [@js.any(1), tree])
+  let bad_rev = handle.call("commitTree", [@js.any("1"), tree])
+  assert_false(bad_rev.get("success").cast())
+  assert_eq(bad_rev.get("error").get("code").to_str(), "InvalidOptions")
+
+  let committed = handle.call("commitTree", [@js.any(1), tree])
   assert_true(committed.get("success").cast())
   assert_eq(committed.get("revision").cast(), 2)
   assert_eq(session_test_nested_texts("session-root-a"), "unsafe <tag> {expr}")
 
-  let stale = b.call("commitTree", [@js.any(1), tree])
+  let stale = handle.call("commitTree", [@js.any(1), tree])
   assert_false(stale.get("success").cast())
   assert_eq(stale.get("error").get("code").to_str(), "BaseRevisionMismatch")
 
-  let invalid = b.call("commitTree", [@js.any(2), @js.object()])
+  let invalid = handle.call("commitTree", [@js.any(2), @js.object()])
   assert_false(invalid.get("success").cast())
   assert_eq(invalid.get("error").get("code").to_str(), "InvalidTree")
 
   let _ = handle.call("dispose", [])
-  let after_dispose = b.call("inspect", [])
+  let after_dispose = handle.call("inspect", [])
   assert_true(after_dispose.get("disposed").cast())
 }

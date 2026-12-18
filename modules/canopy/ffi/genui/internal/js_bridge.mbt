@@ -1,4 +1,4 @@
-///| JS/JSON boundary helpers, strict options validation, and cross-bundle JSX session bridge client.
+///| JS/JSON boundary helpers, strict options validation, and JSX session protocol client.
 
 ///|
 pub suberror OptionsError {
@@ -126,21 +126,9 @@ pub fn js_require_string_array(
 }
 
 ///|
-extern "js" fn js_symbol_for(key : String) -> @js.Any =
-  #|(key) => Symbol.for(key)
-
-///|
-extern "js" fn js_get_symbol(obj : @js.Any, sym : @js.Any) -> @js.Any =
-  #|(o, s) => (o != null && typeof o === "object") ? o[s] : undefined
-
-///|
-let session_bridge_symbol : @js.Any = js_symbol_for(
-  "canopy.jsx.session.bridge.v1",
-)
-
-///|
-/// Handle to a `@moonbit/crdt-jsx` session's cross-bundle bridge.
-pub(all) struct SessionBridge {
+/// Client handle to a JSX session exposing the public `{ inspect, commitTree }`
+/// protocol created by `@moonbit/crdt-jsx`'s `createSession`.
+pub(all) struct SessionHandle {
   raw : @js.Any
 }
 
@@ -151,19 +139,34 @@ pub(all) enum SessionSnapshot {
 }
 
 ///|
-pub fn extract_session_bridge(
+/// Lightweight outcome of committing a candidate through a `SessionHandle`.
+/// Preserves the raw JS result object from `commitTree` verbatim so callers
+/// never deserialize and re-encode `mountedIds` or `diagnostics`.
+pub(all) enum CommitOutcome {
+  Committed(revision~ : Int32, raw~ : @js.Any)
+  Rejected(code~ : String, message~ : String, raw~ : @js.Any)
+}
+
+///|
+pub fn CommitOutcome::raw(self : CommitOutcome) -> @js.Any {
+  match self {
+    Committed(raw~, ..) | Rejected(raw~, ..) => raw
+  }
+}
+
+///|
+pub fn extract_session_handle(
   handle : @js.Any,
-) -> SessionBridge raise OptionsError {
-  let bridge = js_get_symbol(handle, session_bridge_symbol)
-  if bridge.is_nullish() ||
-    bridge.type_of() != "object" ||
-    !bridge.get("inspect").is_function() ||
-    !bridge.get("commitTree").is_function() {
+) -> SessionHandle raise OptionsError {
+  if handle.is_nullish() ||
+    handle.type_of() != "object" ||
+    !handle.get("inspect").is_function() ||
+    !handle.get("commitTree").is_function() {
     raise OptionsError(
       "session must be a valid handle created by createSession",
     )
   }
-  { raw: bridge, }
+  { raw: handle, }
 }
 
 ///|
@@ -183,7 +186,37 @@ fn js_string_array(value : @js.Any) -> Array[String] {
 }
 
 ///|
-pub fn SessionBridge::inspect(self : SessionBridge) -> SessionSnapshot {
+fn string_array_to_js(items : Array[String]) -> @js.Any {
+  @js.any(FixedArray::makei(items.length(), i => @js.any(items[i])))
+}
+
+///|
+pub fn session_error_js(
+  revision : Int32,
+  mounted_ids : Array[String],
+  diagnostics : Array[String],
+  code : String,
+  message : String,
+) -> @js.Any {
+  let err = @js.object()
+  err.set("code", @js.any(code))
+  err.set("message", @js.any(message))
+  let result = @js.object()
+  result.set("success", @js.any(false))
+  result.set("revision", @js.any(revision))
+  result.set("mountedIds", string_array_to_js(mounted_ids))
+  result.set("diagnostics", string_array_to_js(diagnostics))
+  result.set("error", err)
+  result
+}
+
+///|
+pub fn disposed_session_error_js() -> @js.Any {
+  session_error_js(0, [], [], "DisposedSession", "session has been disposed")
+}
+
+///|
+pub fn SessionHandle::inspect(self : SessionHandle) -> SessionSnapshot {
   let snap = self.raw.call("inspect", [])
   if snap.is_nullish() || snap.type_of() != "object" {
     return Disposed
@@ -199,98 +232,46 @@ pub fn SessionBridge::inspect(self : SessionBridge) -> SessionSnapshot {
 }
 
 ///|
-pub fn SessionBridge::commit_candidate(
-  self : SessionBridge,
+pub fn SessionHandle::commit_candidate(
+  self : SessionHandle,
   base_revision : @cognition_genui.GenerativeUiRevision,
   candidate : @cognition_genui.GenerativeUiCandidate,
-) -> SessionResult {
+) -> CommitOutcome {
   let tree = candidate_to_js_tree(candidate)
   let raw = self.raw.call("commitTree", [@js.any(base_revision.to_int()), tree])
-  SessionResult::from_js(raw)
-}
-
-///|
-#valtype
-#derive(ToJson)
-pub(all) struct SessionError {
-  code : String
-  message : String
-}
-
-///|
-pub(all) struct SessionResult {
-  success : Bool
-  revision : Int32
-  mounted_ids : Array[String]
-  diagnostics : Array[String]
-  error : SessionError?
-}
-
-///|
-pub impl ToJson for SessionResult with fn to_json(self) {
-  let error_json = match self.error {
-    Some(error) => ToJson::to_json(error)
-    None => Json::null()
-  }
-  Json::object({
-    "success": Json(self.success),
-    "revision": Json(self.revision),
-    "mountedIds": Json(self.mounted_ids),
-    "diagnostics": Json(self.diagnostics),
-    "error": error_json,
-  })
-}
-
-///|
-pub fn SessionResult::err(
-  revision : Int32,
-  mounted_ids : Array[String],
-  diagnostics : Array[String],
-  code : String,
-  message : String,
-) -> SessionResult {
-  {
-    success: false,
-    revision,
-    mounted_ids,
-    diagnostics,
-    error: Some({ code, message, }),
-  }
-}
-
-///|
-pub fn disposed_session_result() -> SessionResult {
-  SessionResult::err(0, [], [], "DisposedSession", "session has been disposed")
-}
-
-///|
-pub fn SessionResult::to_js(self : SessionResult) -> @js.Any {
-  json_to_js(ToJson::to_json(self))
-}
-
-///|
-pub fn SessionResult::from_js(raw : @js.Any) -> SessionResult {
   if raw.is_nullish() || raw.type_of() != "object" {
-    return SessionResult::err(
-      0,
-      [],
-      [],
-      "BridgeError",
-      "session bridge returned invalid result",
+    let message = "session commitTree returned invalid result"
+    return Rejected(
+      code="SessionProtocolError",
+      message~,
+      raw=session_error_js(0, [], [], "SessionProtocolError", message),
     )
   }
   let success : Bool = raw.get("success").cast()
-  let revision : Int32 = raw.get("revision").cast()
-  let mounted_ids = js_string_array(raw.get("mountedIds"))
-  let diagnostics = js_string_array(raw.get("diagnostics"))
-  let err_val = raw.get("error")
-  let error : SessionError? = if err_val.is_nullish() ||
-    err_val.type_of() != "object" {
-    None
+  if success {
+    let revision : Int32 = raw.get("revision").cast()
+    Committed(revision~, raw~)
   } else {
-    let code : String = err_val.get("code").cast()
-    let message : String = err_val.get("message").cast()
-    Some({ code, message, })
+    let err_val = raw.get("error")
+    let (code, message) = if err_val.is_nullish() ||
+      err_val.type_of() != "object" {
+      ("SessionError", "session commit failed")
+    } else {
+      let c = err_val.get("code")
+      let m = err_val.get("message")
+      (
+        if !c.is_nullish() && c.type_of() == "string" {
+          c.cast()
+        } else {
+          "SessionError"
+        },
+        if !m.is_nullish() && m.type_of() == "string" {
+          m.cast()
+        } else {
+          "session commit failed"
+        },
+      )
+    }
+    Rejected(code~, message~, raw~)
   }
-  { success, revision, mounted_ids, diagnostics, error, }
 }

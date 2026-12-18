@@ -50,14 +50,14 @@ pub fn decode_validated_candidate(
 /// Transport adapters call this after their lifecycle accepted Final; the
 /// session remains the only owner of dry-run, DOM apply, and revision commit.
 pub fn commit_candidate_with_lifecycle(
-  session : SessionBridge,
+  session : SessionHandle,
   revision : @cognition_genui.GenerativeUiRevision,
   current_revision~ : Int32,
   mounted_ids~ : Array[String],
   lifecycle : @cognition_genui.GenerativeUiLifecycle,
   generation_id : @cognition_genui.GenerativeUiGenerationId,
   capabilities : Json,
-) -> SessionResult {
+) -> CommitOutcome {
   let candidate = decode_validated_candidate(
     lifecycle.candidate_source(),
     capabilities,
@@ -80,12 +80,16 @@ pub fn commit_candidate_with_lifecycle(
           message=invalid_message,
         ),
       )
-      return SessionResult::err(
-        revision.to_int(),
-        mounted_ids,
-        diagnostics,
-        error_code,
-        error_message,
+      return Rejected(
+        code=error_code,
+        message=error_message,
+        raw=session_error_js(
+          revision.to_int(),
+          mounted_ids,
+          diagnostics,
+          error_code,
+          error_message,
+        ),
       )
     }
   }
@@ -96,15 +100,20 @@ pub fn commit_candidate_with_lifecycle(
 
 ///|
 pub fn commit_validated_candidate_transaction(
-  session : SessionBridge,
+  session : SessionHandle,
   revision : @cognition_genui.GenerativeUiRevision,
   lifecycle : @cognition_genui.GenerativeUiLifecycle,
   generation_id : @cognition_genui.GenerativeUiGenerationId,
   candidate : @cognition_genui.GenerativeUiCandidate,
-) -> SessionResult {
+) -> CommitOutcome {
   let (current_revision, mounted_ids) = match session.inspect() {
     Live(revision~, mounted_ids~) => (revision, mounted_ids)
-    Disposed => return disposed_session_result()
+    Disposed =>
+      return Rejected(
+        code="DisposedSession",
+        message="session has been disposed",
+        raw=disposed_session_error_js(),
+      )
   }
   commit_validated_candidate_with_snapshot(
     session, revision, current_revision, mounted_ids, lifecycle, generation_id, candidate,
@@ -113,14 +122,14 @@ pub fn commit_validated_candidate_transaction(
 
 ///|
 fn commit_validated_candidate_with_snapshot(
-  session : SessionBridge,
+  session : SessionHandle,
   revision : @cognition_genui.GenerativeUiRevision,
   current_revision : Int32,
   mounted_ids : Array[String],
   lifecycle : @cognition_genui.GenerativeUiLifecycle,
   generation_id : @cognition_genui.GenerativeUiGenerationId,
   candidate : @cognition_genui.GenerativeUiCandidate,
-) -> SessionResult {
+) -> CommitOutcome {
   let current_revision_value = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
     current_revision,
   )
@@ -134,65 +143,72 @@ fn commit_validated_candidate_with_snapshot(
     @cognition_genui.GenerativeUiTransition::DryRunStarted => ()
     @cognition_genui.GenerativeUiTransition::Rejected(
       reason=@cognition_genui.GenerativeUiRejection::BaseRevisionMismatch(..),
-    ) =>
-      return SessionResult::err(
-        current_revision,
-        mounted_ids,
-        [],
-        "BaseRevisionMismatch",
-        "candidate base revision is stale",
-      )
-    transition =>
-      return SessionResult::err(
-        revision.to_int(),
-        mounted_ids,
-        [],
-        "CandidateRejected",
-        replay_transition_message(transition),
-      )
-  }
-  let session_result = session.commit_candidate(revision, candidate)
-  if session_result.success {
-    let _ = lifecycle.dispatch(
-      @cognition_genui.GenerativeUiEvent::DryRunSucceeded(generation_id~),
-    )
-    let _ = lifecycle.dispatch(
-      @cognition_genui.GenerativeUiEvent::ApplySucceeded(
-        generation_id~,
-        revision=@cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
-          session_result.revision,
+    ) => {
+      let message = "candidate base revision is stale"
+      return Rejected(
+        code="BaseRevisionMismatch",
+        message~,
+        raw=session_error_js(
+          current_revision,
+          mounted_ids,
+          [],
+          "BaseRevisionMismatch",
+          message,
         ),
-      ),
-    )
-  } else {
-    let (error_code, error_message) = match session_result.error {
-      Some(error) => (error.code, error.message)
-      None => ("SessionError", "session commit failed")
+      )
     }
-    match error_code {
-      "DryRunError" => {
-        let _ = lifecycle.dispatch(
-          @cognition_genui.GenerativeUiEvent::DryRunFailed(
-            generation_id~,
-            message=error_message,
-          ),
-        )
-      }
-      "DomApplyError" => {
-        let _ = lifecycle.dispatch(
-          @cognition_genui.GenerativeUiEvent::DryRunSucceeded(generation_id~),
-        )
-        let _ = lifecycle.dispatch(
-          @cognition_genui.GenerativeUiEvent::ApplyFailed(
-            generation_id~,
-            message=error_message,
-          ),
-        )
-      }
-      _ => ()
+    transition => {
+      let message = replay_transition_message(transition)
+      return Rejected(
+        code="CandidateRejected",
+        message~,
+        raw=session_error_js(
+          revision.to_int(),
+          mounted_ids,
+          [],
+          "CandidateRejected",
+          message,
+        ),
+      )
     }
   }
-  session_result
+  let outcome = session.commit_candidate(revision, candidate)
+  match outcome {
+    Committed(revision=committed_rev, ..) => {
+      let _ = lifecycle.dispatch(
+        @cognition_genui.GenerativeUiEvent::DryRunSucceeded(generation_id~),
+      )
+      let _ = lifecycle.dispatch(
+        @cognition_genui.GenerativeUiEvent::ApplySucceeded(
+          generation_id~,
+          revision=@cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
+            committed_rev,
+          ),
+        ),
+      )
+    }
+    Rejected(code="DryRunError", message~, ..) => {
+      let _ = lifecycle.dispatch(
+        @cognition_genui.GenerativeUiEvent::DryRunFailed(
+          generation_id~,
+          message~,
+        ),
+      )
+    }
+    Rejected(code="DomApplyError", message~, ..) => {
+      let _ = lifecycle.dispatch(
+        @cognition_genui.GenerativeUiEvent::DryRunSucceeded(generation_id~),
+      )
+      let _ = lifecycle.dispatch(
+        @cognition_genui.GenerativeUiEvent::ApplyFailed(
+          generation_id~,
+          message~,
+        ),
+      )
+    }
+    Rejected(..) => ()
+  }
+  outcome
 }
 
 ///|

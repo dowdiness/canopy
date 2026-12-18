@@ -68,19 +68,20 @@ extern "js" fn session_test_nested_texts(root_id : String) -> String =
 fn genui_test_create_session(
   source : String,
   root_id : String,
-) -> (@genui_internal.SessionBridge, @js.Any) {
+) -> (@genui_internal.SessionHandle, @js.Any) {
   let created = @jsx_ffi.create_session(source, root_id)
   let handle = created.get("session")
-  let bridge = @genui_internal.extract_session_bridge(handle) catch {
+  let bridge = @genui_internal.extract_session_handle(handle) catch {
     _ => abort("expected valid session bridge")
   }
   (bridge, created.get("result"))
 }
 
 ///|
-fn dispose_session(_bridge : @genui_internal.SessionBridge) -> Unit {
-  // No-op in cross-bundle tests; mock DOM is reinstalled per test.
-  ()
+fn dispose_session(session : @genui_internal.SessionHandle) -> Unit {
+  if session.raw.get("dispose").is_function() {
+    let _ = session.raw.call("dispose", [])
+  }
 }
 
 ///|
@@ -90,7 +91,7 @@ fn session_test_empty_capabilities_json() -> String {
 
 ///|
 fn session_test_replay_result(
-  session : @genui_internal.SessionBridge,
+  session : @genui_internal.SessionHandle,
   base_revision : Int32,
   candidate : String,
   capabilities : String,
@@ -166,7 +167,7 @@ fn wbtest_parse_json(source : String) -> Json {
 }
 
 ///|
-fn dummy_async_test_session() -> @genui_internal.SessionBridge {
+fn dummy_async_test_session() -> @genui_internal.SessionHandle {
   let raw = @js.object()
   raw.set(
     "inspect",
@@ -179,7 +180,7 @@ fn dummy_async_test_session() -> @genui_internal.SessionBridge {
   raw.set(
     "commitTree",
     @js.fn2((_rev : Int32, _tree : @js.Any) => {
-      @genui_internal.disposed_session_result().to_js()
+      @genui_internal.disposed_session_error_js()
     }),
   )
   { raw, }
@@ -325,7 +326,7 @@ test "validated replay transaction accepts an opaque candidate without JSON deco
     lifecycle,
     generation_id,
     session_test_text_candidate(["safe"]),
-  ).to_js()
+  ).raw()
   assert_true(result.get("success").cast())
   assert_eq(result.get("revision").cast(), 2)
   assert_eq(session_test_nested_texts("session-root-a"), "safe")
@@ -364,7 +365,7 @@ test "validated replay transaction preserves stale fields" {
     stale_lifecycle,
     stale_generation_id,
     session_test_text_candidate(["stale"]),
-  ).to_js()
+  ).raw()
   assert_false(stale_result.get("success").cast())
   assert_eq(stale_result.get("revision").cast(), 1)
   assert_eq(

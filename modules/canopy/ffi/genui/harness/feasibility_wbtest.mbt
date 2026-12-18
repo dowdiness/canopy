@@ -671,7 +671,7 @@ test "evaluate-only and commit share preparation while rubric gates session effe
     "<div>initial</div>", "session-root-a",
   )
   let session_handle = created_session.get("session")
-  let session = @genui_internal.extract_session_bridge(session_handle) catch {
+  let session = @genui_internal.extract_session_handle(session_handle) catch {
     _ => fail("expected valid session bridge")
   }
   let committed = commit_feasibility_candidate(
