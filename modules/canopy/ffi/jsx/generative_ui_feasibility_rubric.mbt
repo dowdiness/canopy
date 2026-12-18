@@ -16,9 +16,9 @@ priv struct FeasibilityEvidence {
 ///|
 impl ToJson for FeasibilityEvidence with fn to_json(self) {
   Json::object({
-    "schema_version": Json(self.schema_version),
-    "case_id": Json::string(self.case_id),
-    "source_format": Json::string(self.source_format),
+    "schemaVersion": Json(self.schema_version),
+    "caseId": Json::string(self.case_id),
+    "sourceFormat": Json::string(self.source_format),
     "binding": Json::string(self.binding),
     "filter": Json::object({
       "field": Json::string(self.filter_field),
@@ -27,10 +27,10 @@ impl ToJson for FeasibilityEvidence with fn to_json(self) {
       ),
       "value": ToJson::to_json(self.filter_value),
     }),
-    "projected_fields": Json(self.projected_fields),
-    "matched_stable_keys": Json(self.matched_stable_keys),
+    "projectedFields": Json(self.projected_fields),
+    "matchedStableKeys": Json(self.matched_stable_keys),
     "summary": ToJson::to_json(self.summary),
-    "safe_output_sha256": Json::string(self.safe_output_sha256),
+    "safeOutputSha256": Json::string(self.safe_output_sha256),
   })
 }
 

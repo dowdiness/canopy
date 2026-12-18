@@ -68,15 +68,15 @@ priv enum AsyncProviderStatus {
 ///|
 /// Opaque handle to a pending async provider delivery attached to an
 /// `AsyncDriver`.
-pub struct AsyncProvider {
-  priv driver : AsyncDriver
-  priv generation_id : @genui.GenerativeUiGenerationId
-  priv base_revision : @genui.GenerativeUiRevision
-  priv sequence : Int32
-  priv deferred : @js.Any
-  priv promise : @js_async.Promise[Unit]
-  priv controller : @js_async.AbortController
-  priv mut status : AsyncProviderStatus
+priv struct AsyncProvider {
+  driver : AsyncDriver
+  generation_id : @genui.GenerativeUiGenerationId
+  base_revision : @genui.GenerativeUiRevision
+  sequence : Int32
+  deferred : @js.Any
+  promise : @js_async.Promise[Unit]
+  controller : @js_async.AbortController
+  mut status : AsyncProviderStatus
 }
 
 ///|
@@ -87,19 +87,19 @@ priv enum DriverPhase {
 
 ///|
 /// Opaque handle to an async generation driver bound to a `JsxSession`.
-pub struct AsyncDriver {
-  priv session : JsxSession
-  priv lifecycle : @genui.GenerativeUiLifecycle
-  priv mut generation_id : @genui.GenerativeUiGenerationId
-  priv generation_ids : Map[Int32, @genui.GenerativeUiGenerationId]
-  priv mut base_revision : @genui.GenerativeUiRevision
-  priv mut next_sequence : Int32
-  priv mut next_pending_id : Int32
-  priv pending : @queue.Queue[AsyncPending]
-  priv mut phase : DriverPhase
-  priv providers : Array[AsyncProvider]
-  priv mut commit_count : Int32
-  priv mut abort_observed : Bool
+priv struct AsyncDriver {
+  session : JsxSession
+  lifecycle : @genui.GenerativeUiLifecycle
+  mut generation_id : @genui.GenerativeUiGenerationId
+  generation_ids : Map[Int32, @genui.GenerativeUiGenerationId]
+  mut base_revision : @genui.GenerativeUiRevision
+  mut next_sequence : Int32
+  mut next_pending_id : Int32
+  pending : @queue.Queue[AsyncPending]
+  mut phase : DriverPhase
+  providers : Array[AsyncProvider]
+  mut commit_count : Int32
+  mut abort_observed : Bool
 }
 
 ///|
@@ -108,7 +108,7 @@ fn async_transition_js(transition : @genui.GenerativeUiTransition) -> @js.Any {
     @genui.GenerativeUiTransition::Started(generation_id~) =>
       Json::object({
         "kind": Json::string("started"),
-        "generation_id": Json::number(generation_id.to_int().to_double()),
+        "generationId": Json::number(generation_id.to_int().to_double()),
       })
     @genui.GenerativeUiTransition::ChunkAccepted(sequence~) =>
       Json::object({
@@ -280,44 +280,180 @@ fn async_start_driver(
 
 ///|
 /// Create a new async generation driver bound to a `JsxSession`.
-#export_name("createAsyncDriver")
-pub fn create_async_driver(
-  session : JsxSession,
-  base_revision : Int32,
-) -> @js.Any {
+fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
+  let handle = @js.object()
+  handle.set("start", @js.fn0(() => async_driver_start(driver)))
+  handle.set(
+    "queueChunk",
+    @js.fn1((options : @js.Any) => {
+      try {
+        let obj = js_require_object(options, "queueChunk options")
+        let generation_id = js_require_int(obj, "generationId")
+        let base_revision = js_require_int(obj, "baseRevision")
+        let sequence = js_require_int(obj, "sequence")
+        let payload = js_require_string(obj, "payload")
+        async_driver_queue_chunk(
+          driver, generation_id, base_revision, sequence, payload,
+        )
+      } catch {
+        OptionsError(message) => js_action_err(message)
+      }
+    }),
+  )
+  handle.set(
+    "queueFinal",
+    @js.fn1((options : @js.Any) => {
+      try {
+        let obj = js_require_object(options, "queueFinal options")
+        let generation_id = js_require_int(obj, "generationId")
+        let base_revision = js_require_int(obj, "baseRevision")
+        let sequence = js_require_int(obj, "sequence")
+        async_driver_queue_final(driver, generation_id, base_revision, sequence)
+      } catch {
+        OptionsError(message) => js_action_err(message)
+      }
+    }),
+  )
+  handle.set(
+    "queueFailure",
+    @js.fn1((options : @js.Any) => {
+      try {
+        let obj = js_require_object(options, "queueFailure options")
+        let generation_id = js_require_int(obj, "generationId")
+        let base_revision = js_require_int(obj, "baseRevision")
+        let sequence = js_require_int(obj, "sequence")
+        let code = js_require_string(obj, "code")
+        let message = js_require_string(obj, "message")
+        async_driver_queue_failure(
+          driver, generation_id, base_revision, sequence, code, message,
+        )
+      } catch {
+        OptionsError(message) => js_action_err(message)
+      }
+    }),
+  )
+  handle.set("waitNext", @js.fn0(() => async_driver_wait_next(driver)))
+  handle.set(
+    "resolveCurrent",
+    @js.fn0(() => async_driver_resolve_current(driver)),
+  )
+  handle.set("resolveNext", @js.fn0(() => async_driver_resolve_next(driver)))
+  handle.set("cancel", @js.fn0(() => async_driver_cancel(driver)))
+  handle.set(
+    "restart",
+    @js.fn1((base_revision : Int32) => {
+      async_driver_restart(driver, base_revision)
+    }),
+  )
+  handle.set(
+    "commit",
+    @js.fn1((capabilities : @js.Any) => {
+      async_driver_commit(driver, js_to_json(capabilities))
+    }),
+  )
+  handle.set("stats", @js.fn0(() => async_driver_stats(driver)))
+  handle.set("dispose", @js.fn0(() => dispose_async_driver(driver)))
+  handle.set(
+    "createProvider",
+    @js.fn1((options : @js.Any) => {
+      try {
+        let obj = js_require_object(options, "createProvider options")
+        let generation_id = js_require_int(obj, "generationId")
+        let base_revision = js_require_int(obj, "baseRevision")
+        let sequence = js_require_int(obj, "sequence")
+        create_async_provider(driver, generation_id, base_revision, sequence)
+      } catch {
+        OptionsError(message) => {
+          let err = @js.object()
+          err.set("success", @js.any(false))
+          err.set("provider", @js.null_())
+          err.set("error", @js.any(message))
+          err
+        }
+      }
+    }),
+  )
+  handle
+}
+
+///|
+fn async_provider_handle_js(provider : AsyncProvider) -> @js.Any {
+  let handle = @js.object()
+  handle.set("wait", @js.fn0(() => async_provider_wait(provider)))
+  handle.set(
+    "resolve",
+    @js.fn1((payload : String) => async_provider_resolve(provider, payload)),
+  )
+  handle.set(
+    "reject",
+    @js.fn2((code : String, message : String) => {
+      async_provider_reject(provider, code, message)
+    }),
+  )
+  handle.set("abort", @js.fn0(() => async_provider_abort(provider)))
+  handle
+}
+
+///|
+fn create_async_driver(session : JsxSession, base_revision : Int32) -> @js.Any {
   let driver = async_start_driver(session, base_revision)
   let result = @js.object()
-  result.set("driver", @js.any(driver))
-  result.set("generation_id", @js.any(driver.generation_id.to_int()))
+  result.set("success", @js.any(true))
+  result.set("driver", async_driver_handle_js(driver))
+  result.set("generationId", @js.any(driver.generation_id.to_int()))
   result.set("revision", @js.any(base_revision))
   result
 }
 
 ///|
-#export_name("asyncDriverStart")
-pub fn async_driver_start(driver : AsyncDriver) -> @js.Any {
+/// Exported JS entrypoint for creating an async generation driver attached to
+/// a `JsxSession` handle without coupling driver methods onto the session itself.
+#export_name("createAsyncDriver")
+pub fn create_async_driver_js(
+  session_handle : @js.Any,
+  base_revision : Int32,
+) -> @js.Any {
+  try {
+    let session = extract_session_internal(session_handle)
+    create_async_driver(session, base_revision)
+  } catch {
+    OptionsError(message) => {
+      let err = @js.object()
+      err.set("success", @js.any(false))
+      err.set("driver", @js.null_())
+      err.set("error", @js.any(message))
+      err
+    }
+  }
+}
+
+///|
+fn async_driver_start(driver : AsyncDriver) -> @js.Any {
   guard driver.phase is Active(..) else {
     return async_driver_error_js("async driver is disposed")
   }
   json_to_js(
     Json::object({
       "kind": Json::string("started"),
-      "generation_id": Json::number(driver.generation_id.to_int().to_double()),
+      "generationId": Json::number(driver.generation_id.to_int().to_double()),
     }),
   )
 }
 
 ///|
-#export_name("asyncDriverQueueChunk")
-pub fn async_driver_queue_chunk(
+fn async_driver_queue_chunk(
   driver : AsyncDriver,
   generation_id : Int32,
   base_revision : Int32,
   sequence : Int32,
   payload : String,
-) -> Unit {
-  guard driver.phase is Active(..) else { return }
-  guard driver.generation_ids.get(generation_id) is Some(id) else { return }
+) -> @js.Any {
+  guard driver.phase is Active(..) else {
+    return js_action_err("async driver is disposed")
+  }
+  guard driver.generation_ids.get(generation_id) is Some(id) else {
+    return js_action_err("async generation is unavailable")
+  }
   let pending = async_new_pending(
     driver,
     id,
@@ -330,18 +466,22 @@ pub fn async_driver_queue_chunk(
     sequence >= driver.next_sequence {
     driver.next_sequence = sequence + 1
   }
+  js_action_ok()
 }
 
 ///|
-#export_name("asyncDriverQueueFinal")
-pub fn async_driver_queue_final(
+fn async_driver_queue_final(
   driver : AsyncDriver,
   generation_id : Int32,
   base_revision : Int32,
   sequence : Int32,
-) -> Unit {
-  guard driver.phase is Active(..) else { return }
-  guard driver.generation_ids.get(generation_id) is Some(id) else { return }
+) -> @js.Any {
+  guard driver.phase is Active(..) else {
+    return js_action_err("async driver is disposed")
+  }
+  guard driver.generation_ids.get(generation_id) is Some(id) else {
+    return js_action_err("async generation is unavailable")
+  }
   let pending = async_new_pending(
     driver,
     id,
@@ -350,20 +490,24 @@ pub fn async_driver_queue_final(
     Final,
   )
   driver.pending.push(pending)
+  js_action_ok()
 }
 
 ///|
-#export_name("asyncDriverQueueFailure")
-pub fn async_driver_queue_failure(
+fn async_driver_queue_failure(
   driver : AsyncDriver,
   generation_id : Int32,
   base_revision : Int32,
   sequence : Int32,
   code : String,
   message : String,
-) -> Unit {
-  guard driver.phase is Active(..) else { return }
-  guard driver.generation_ids.get(generation_id) is Some(id) else { return }
+) -> @js.Any {
+  guard driver.phase is Active(..) else {
+    return js_action_err("async driver is disposed")
+  }
+  guard driver.generation_ids.get(generation_id) is Some(id) else {
+    return js_action_err("async generation is unavailable")
+  }
   let pending = async_new_pending(
     driver,
     id,
@@ -372,6 +516,7 @@ pub fn async_driver_queue_failure(
     Failure(code~, message~),
   )
   driver.pending.push(pending)
+  js_action_ok()
 }
 
 ///|
@@ -478,16 +623,12 @@ fn async_start_next_pending(
 }
 
 ///|
-#export_name("asyncDriverWaitNext")
-pub fn async_driver_wait_next(
-  driver : AsyncDriver,
-) -> @js_async.Promise[@js.Any] {
+fn async_driver_wait_next(driver : AsyncDriver) -> @js_async.Promise[@js.Any] {
   async_start_next_pending(driver, auto_resolve=false)
 }
 
 ///|
-#export_name("asyncDriverResolveCurrent")
-pub fn async_driver_resolve_current(driver : AsyncDriver) -> Unit {
+fn async_driver_resolve_current(driver : AsyncDriver) -> Unit {
   match driver.phase {
     Active(current_pending=Some(pending)) =>
       match pending.status {
@@ -502,8 +643,7 @@ pub fn async_driver_resolve_current(driver : AsyncDriver) -> Unit {
 }
 
 ///|
-#export_name("asyncDriverResolveNext")
-pub fn async_driver_resolve_next(
+fn async_driver_resolve_next(
   driver : AsyncDriver,
 ) -> @js_async.Promise[@js.Any] {
   async_start_next_pending(driver, auto_resolve=true)
@@ -528,8 +668,7 @@ fn async_abort_current(driver : AsyncDriver) -> Bool {
 }
 
 ///|
-#export_name("asyncDriverCancel")
-pub fn async_driver_cancel(driver : AsyncDriver) -> @js.Any {
+fn async_driver_cancel(driver : AsyncDriver) -> @js.Any {
   guard driver.phase is Active(..) else {
     return async_driver_error_js("async driver is disposed")
   }
@@ -548,11 +687,7 @@ pub fn async_driver_cancel(driver : AsyncDriver) -> @js.Any {
 }
 
 ///|
-#export_name("asyncDriverRestart")
-pub fn async_driver_restart(
-  driver : AsyncDriver,
-  base_revision : Int32,
-) -> @js.Any {
+fn async_driver_restart(driver : AsyncDriver, base_revision : Int32) -> @js.Any {
   guard driver.phase is Active(..) else {
     return async_driver_error_js("async driver is disposed")
   }
@@ -573,7 +708,7 @@ pub fn async_driver_restart(
       json_to_js(
         Json::object({
           "kind": Json::string("started"),
-          "generation_id": Json::number(generation_id.to_int().to_double()),
+          "generationId": Json::number(generation_id.to_int().to_double()),
         }),
       )
     }
@@ -582,11 +717,7 @@ pub fn async_driver_restart(
 }
 
 ///|
-#export_name("asyncDriverCommit")
-pub fn async_driver_commit(
-  driver : AsyncDriver,
-  capabilities_json : String,
-) -> @js.Any {
+fn async_driver_commit(driver : AsyncDriver, capabilities : Json) -> @js.Any {
   guard driver.phase is Active(..) else {
     return async_driver_error_js("async driver is disposed")
   }
@@ -598,7 +729,7 @@ pub fn async_driver_commit(
     driver.base_revision,
     driver.lifecycle,
     driver.generation_id,
-    capabilities_json,
+    capabilities,
   )
   if session_result.success {
     driver.commit_count += 1
@@ -607,22 +738,20 @@ pub fn async_driver_commit(
 }
 
 ///|
-#export_name("asyncDriverStats")
-pub fn async_driver_stats(driver : AsyncDriver) -> @js.Any {
+fn async_driver_stats(driver : AsyncDriver) -> @js.Any {
   guard driver.phase is Active(..) else {
     return async_driver_error_js("async driver is disposed")
   }
   json_to_js(
     Json::object({
-      "abort_observed": Json::boolean(driver.abort_observed),
-      "commit_count": Json::number(driver.commit_count.to_double()),
+      "abortObserved": Json::boolean(driver.abort_observed),
+      "commitCount": Json::number(driver.commit_count.to_double()),
     }),
   )
 }
 
 ///|
-#export_name("disposeAsyncDriver")
-pub fn dispose_async_driver(driver : AsyncDriver) -> Unit {
+fn dispose_async_driver(driver : AsyncDriver) -> Unit {
   guard driver.phase is Active(..) else { return }
   let _ = async_abort_current(driver)
   driver.phase = Disposed
@@ -669,18 +798,25 @@ fn async_provider_outcome(
 
 ///|
 /// Create a new async provider delivery bound to an `AsyncDriver`.
-#export_name("createAsyncProvider")
-pub fn create_async_provider(
+fn create_async_provider(
   driver : AsyncDriver,
   generation_id : Int32,
   base_revision : Int32,
   sequence : Int32,
 ) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_driver_error_js("async driver is disposed")
+    let err = @js.object()
+    err.set("success", @js.any(false))
+    err.set("provider", @js.null_())
+    err.set("error", @js.any("async driver is disposed"))
+    return err
   }
   guard driver.generation_ids.get(generation_id) is Some(id) else {
-    return async_driver_error_js("async generation is unavailable")
+    let err = @js.object()
+    err.set("success", @js.any(false))
+    err.set("provider", @js.null_())
+    err.set("error", @js.any("async generation is unavailable"))
+    return err
   }
   let controller = @js_async.AbortController::new()
   let deferred = async_transport_deferred(controller.signal())
@@ -699,15 +835,13 @@ pub fn create_async_provider(
   }
   driver.providers.push(provider)
   let result = @js.object()
-  result.set("provider", @js.any(provider))
+  result.set("success", @js.any(true))
+  result.set("provider", async_provider_handle_js(provider))
   result
 }
 
 ///|
-#export_name("asyncProviderWait")
-pub fn async_provider_wait(
-  provider : AsyncProvider,
-) -> @js_async.Promise[@js.Any] {
+fn async_provider_wait(provider : AsyncProvider) -> @js_async.Promise[@js.Any] {
   @js_async.Promise::from_async(async fn() {
     provider.promise.wait(abort_controller=provider.controller) catch {
       _ =>
@@ -732,11 +866,7 @@ pub fn async_provider_wait(
 }
 
 ///|
-#export_name("asyncProviderResolve")
-pub fn async_provider_resolve(
-  provider : AsyncProvider,
-  payload : String,
-) -> Unit {
+fn async_provider_resolve(provider : AsyncProvider, payload : String) -> Unit {
   match provider.status {
     Open => {
       provider.status = Resolved(payload~)
@@ -747,8 +877,7 @@ pub fn async_provider_resolve(
 }
 
 ///|
-#export_name("asyncProviderReject")
-pub fn async_provider_reject(
+fn async_provider_reject(
   provider : AsyncProvider,
   code : String,
   message : String,
@@ -763,8 +892,7 @@ pub fn async_provider_reject(
 }
 
 ///|
-#export_name("asyncProviderAbort")
-pub fn async_provider_abort(provider : AsyncProvider) -> Unit {
+fn async_provider_abort(provider : AsyncProvider) -> Unit {
   match provider.status {
     Open => {
       provider.status = Aborted

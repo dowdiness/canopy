@@ -1,7 +1,7 @@
 import {
-  capabilitiesJsonForFixture,
+  capabilitiesForFixture,
   getFeasibilityFixture,
-  normalizedDatasetJsonForFixture,
+  normalizeTrustedFixture,
 } from './genui-feasibility-fixtures.js';
 import { recordedFeasibilityCandidateJson } from './genui-recorded-candidates.js';
 
@@ -10,8 +10,8 @@ export function recordedDemoInput(caseId) {
   return Object.freeze({
     fixture,
     candidateJson: recordedFeasibilityCandidateJson(caseId),
-    capabilitiesJson: capabilitiesJsonForFixture(fixture),
-    datasetJson: normalizedDatasetJsonForFixture(fixture),
+    capabilities: capabilitiesForFixture(fixture),
+    dataset: normalizeTrustedFixture(fixture),
   });
 }
 

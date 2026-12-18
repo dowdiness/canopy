@@ -219,7 +219,7 @@ test('route exit aborts stream, live fetch, provider wait, handles, timers, and 
         sessionNewForTest(rootId: string): { handle: number; revision: number };
         asyncDriverNewForSession(handle: number, revision: number): {
           driver_handle: number;
-          generation_id: number;
+          generationId: number;
         };
         asyncDriverProviderNew(
           driver: number,
@@ -240,7 +240,7 @@ test('route exit aborts stream, live fetch, provider wait, handles, timers, and 
     const driver = api.asyncDriverNewForSession(session.handle, session.revision);
     const provider = api.asyncDriverProviderNew(
       driver.driver_handle,
-      driver.generation_id,
+      driver.generationId,
       session.revision,
       0,
     );

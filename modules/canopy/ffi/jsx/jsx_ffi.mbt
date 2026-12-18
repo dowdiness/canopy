@@ -28,18 +28,18 @@ fn kind_to_json(kind : @jsx_ast.JsxNode) -> Json {
     @jsx_ast.JsxNode::Root(children~) =>
       Json::object({
         "tag": Json::string("Root"),
-        "children_count": Json::number(children.length().to_double()),
+        "childrenCount": Json::number(children.length().to_double()),
       })
     @jsx_ast.JsxNode::Element(tag~, attrs~, children~) =>
       Json::object({
         "tag": Json::string(tag),
         "attrs": Json::array(attrs.map(jsx_attr_to_json)),
-        "children_count": Json::number(children.length().to_double()),
+        "childrenCount": Json::number(children.length().to_double()),
       })
     @jsx_ast.JsxNode::Fragment(children~) =>
       Json::object({
         "tag": Json::string("Fragment"),
-        "children_count": Json::number(children.length().to_double()),
+        "childrenCount": Json::number(children.length().to_double()),
       })
     @jsx_ast.JsxNode::Text(s) =>
       Json::object({ "tag": Json::string("Text"), "value": Json::string(s) })
@@ -58,8 +58,8 @@ fn proj_node_to_json(node : @canopy_core.ProjNode[@jsx_ast.JsxNode]) -> Json {
   let children : Array[Json] = node.children.map(proj_node_to_json)
   let kind_tag = node.kind.kind_tag()
   Json::object({
-    "node_id": Json::number(node.node_id.to_double()),
-    "kind_tag": Json::string(kind_tag),
+    "nodeId": Json::number(node.node_id.to_double()),
+    "kindTag": Json::string(kind_tag),
     "kind": kind_to_json(node.kind),
     "children": Json::array(children),
   })

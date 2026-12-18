@@ -65,25 +65,25 @@ test('normalizes each trusted source into the exact ordered dataset wire shape',
     const dataset = JSON.parse(normalizedDatasetJsonForFixture(fixture));
 
     assert.deepEqual(Object.keys(dataset), [
-      'schema_version',
-      'case_id',
-      'source_format',
+      'schemaVersion',
+      'caseId',
+      'sourceFormat',
       'binding',
-      'selection_key',
+      'selectionKey',
       'fields',
       'rows',
-      'task_value',
+      'taskValue',
     ]);
-    assert.equal(dataset.schema_version, 1);
-    assert.equal(dataset.case_id, expected.caseId);
-    assert.equal(dataset.source_format, expected.sourceFormat);
+    assert.equal(dataset.schemaVersion, 1);
+    assert.equal(dataset.caseId, expected.caseId);
+    assert.equal(dataset.sourceFormat, expected.sourceFormat);
     assert.equal(dataset.binding, expected.binding);
-    assert.equal(dataset.selection_key, expected.selectionKey);
+    assert.equal(dataset.selectionKey, expected.selectionKey);
     assert.deepEqual(dataset.fields, expected.fields);
-    assert.deepEqual(dataset.rows.map((row) => row.stable_key), expected.stableKeys);
+    assert.deepEqual(dataset.rows.map((row) => row.stableKey), expected.stableKeys);
     assert.deepEqual(dataset.rows.map((row) => row.values.map(([field]) => field)), expected.stableKeys.map(() => expected.fields));
-    assert.equal(dataset.task_value, expected.taskValue);
-    assert.equal(dataset.rows.every((row) => row.values.find(([field]) => field === expected.selectionKey)[1] === row.stable_key), true);
+    assert.equal(dataset.taskValue, expected.taskValue);
+    assert.equal(dataset.rows.every((row) => row.values.find(([field]) => field === expected.selectionKey)[1] === row.stableKey), true);
   }
 });
 
@@ -106,10 +106,10 @@ test('derives capabilities exactly from the normalized dataset declaration', () 
         {
           name: expected.binding,
           fields: expected.fields,
-          selection_keys: [expected.selectionKey],
+          selectionKeys: [expected.selectionKey],
         },
       ],
-      filter_operators: ['eq', 'lt'],
+      filterOperators: ['eq', 'lt'],
       aggregations: ['count', 'sum', 'average', 'min', 'max'],
     });
   }

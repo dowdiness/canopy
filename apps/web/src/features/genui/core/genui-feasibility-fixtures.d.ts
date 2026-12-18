@@ -13,5 +13,6 @@ export interface GenuiFeasibilityFixture {
 export const GENUI_FEASIBILITY_FIXTURES: readonly GenuiFeasibilityFixture[];
 
 export function getFeasibilityFixture(caseId: string): GenuiFeasibilityFixture;
+export function capabilitiesForFixture(fixture: GenuiFeasibilityFixture): Record<string, unknown>;
 export function capabilitiesJsonForFixture(fixture: GenuiFeasibilityFixture): string;
 export function normalizedDatasetJsonForFixture(fixture: GenuiFeasibilityFixture): string;
