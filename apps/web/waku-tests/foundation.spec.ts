@@ -5,6 +5,7 @@ const expectedModuleIds = [
   '@moonbit/crdt-json',
   '@moonbit/crdt-markdown',
   '@moonbit/crdt-jsx',
+  '@moonbit/crdt-genui',
   '@moonbit/graphviz',
 ];
 

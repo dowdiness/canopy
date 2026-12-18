@@ -270,7 +270,7 @@ test "recorded orders materializes exact generic evidence and safe output" {
   )
   assert_true(prepared.rubric.passed)
   assert_eq(
-    feasibility_safe_node_json(prepared.safe_node),
+    ToJson::to_json(prepared.safe_node).stringify(),
     "{\"type\":\"stack\",\"children\":[{\"type\":\"text\",\"value\":\"Pending orders requiring attention\"},{\"type\":\"panel\",\"children\":[{\"type\":\"text\",\"value\":\"Order: ord-1002\"},{\"type\":\"text\",\"value\":\"Customer: Northstar onboarding\"},{\"type\":\"text\",\"value\":\"Amount: 640\"}]},{\"type\":\"panel\",\"children\":[{\"type\":\"text\",\"value\":\"Order: ord-1006\"},{\"type\":\"text\",\"value\":\"Customer: Vertex renewal\"},{\"type\":\"text\",\"value\":\"Amount: 1540\"}]},{\"type\":\"text\",\"value\":\"sum amount: 2180\"}]}",
   )
   assert_eq(
@@ -419,9 +419,11 @@ test "all aggregations normalize number spelling and empty numeric sets" {
       feasibility_test_json_field(summary, "value").stringify(),
       expected_value,
     )
-    assert_false(feasibility_safe_node_json(prepared.safe_node).contains("1e0"))
     assert_false(
-      feasibility_safe_node_json(prepared.safe_node).contains("3.00"),
+      ToJson::to_json(prepared.safe_node).stringify().contains("1e0"),
+    )
+    assert_false(
+      ToJson::to_json(prepared.safe_node).stringify().contains("3.00"),
     )
   }
   let empty = feasibility_test_prepare(
@@ -659,10 +661,13 @@ test "evaluate-only and commit share preparation while rubric gates session effe
   let evaluated = evaluate_feasibility(eval_opts)
   assert_true(evaluated.get("session").is_nullish())
   assert_eq(evaluated.get("classification").to_str(), "success")
-  let (session_opt, _) = create_session_raw(
+  let created_session = @jsx_ffi.create_session(
     "<div>initial</div>", "session-root-a",
   )
-  let session = session_opt.unwrap()
+  let session_handle = created_session.get("session")
+  let session = extract_session_bridge(session_handle) catch {
+    _ => fail("expected valid session bridge")
+  }
   let committed = commit_feasibility_candidate(
     session,
     1,
@@ -707,8 +712,10 @@ test "evaluate-only and commit share preparation while rubric gates session effe
   )
   assert_eq(blocked.get("classification").to_str(), "rubric_failure")
   assert_true(blocked.get("session").is_nullish())
-  guard session.state is Live(live) else { fail("expected live session") }
-  assert_eq(live.baseline.revision, 2)
+  guard session.inspect() is Live(revision~, ..) else {
+    fail("expected live session")
+  }
+  assert_eq(revision, 2)
   let stale = commit_feasibility_candidate(
     session,
     1,
@@ -722,7 +729,7 @@ test "evaluate-only and commit share preparation while rubric gates session effe
     stale.get("session").get("error").get("code").to_str(),
     "BaseRevisionMismatch",
   )
-  dispose_session(session)
+  let _ = session_handle.call("dispose", [])
   let disposed = commit_feasibility_candidate(
     session,
     2,

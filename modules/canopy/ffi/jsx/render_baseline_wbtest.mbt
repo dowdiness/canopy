@@ -79,11 +79,11 @@ test "render baseline: initial source success preserves clean source origin" {
 ///|
 test "render baseline: candidate success always remounts" {
   let initial = SessionBaseline::initial()
-  let plan = plan_or_abort(initial, Candidate, false)
+  let plan = plan_or_abort(initial, Projected, false)
   assert_true(plan.must_remount)
   let (next, effect) = finish_render(plan, Success)
   assert_no_baseline_effect(effect)
-  assert_true(next.mounted_origin == Candidate)
+  assert_true(next.mounted_origin == Projected)
   assert_false(next.dirty)
   assert_eq(next.revision, 1)
 }
@@ -92,7 +92,7 @@ test "render baseline: candidate success always remounts" {
 test "render baseline: source success following candidate remounts" {
   let candidate = baseline_after_success(
     SessionBaseline::initial(),
-    Candidate,
+    Projected,
     false,
   )
   let plan = plan_or_abort(candidate, Source, false)
@@ -129,7 +129,7 @@ test "render baseline: DOM failure retains origin and marks dirty" {
 ///|
 test "render baseline: candidate failures never restore source" {
   let initial = SessionBaseline::initial()
-  let plan = plan_or_abort(initial, Candidate, false)
+  let plan = plan_or_abort(initial, Projected, false)
   let (after_dry_run, dry_run_effect) = finish_render(plan, DryRunFail)
   assert_no_baseline_effect(dry_run_effect)
   assert_true(after_dry_run.dirty)
@@ -148,7 +148,7 @@ test "render baseline: candidate failures never restore source" {
 test "render baseline: source projection failure requests source restoration" {
   let candidate = baseline_after_success(
     SessionBaseline::initial(),
-    Candidate,
+    Projected,
     false,
   )
   let plan = plan_or_abort(candidate, Source, false)
@@ -156,7 +156,7 @@ test "render baseline: source projection failure requests source restoration" {
   let (next, effect) = finish_render(plan, ProjectionFail)
   assert_source_restoration(effect)
   assert_true(baseline_matches(next, candidate))
-  assert_true(next.mounted_origin == Candidate)
+  assert_true(next.mounted_origin == Projected)
   assert_false(next.dirty)
   assert_eq(next.revision, 1)
 }
@@ -195,7 +195,7 @@ struct BaselineEvent {
 ///|
 fn generate_baseline_event(rs : @splitmix.RandomState) -> BaselineEvent {
   let bits = rs.next_positive_int()
-  let kind = if bits % 2 == 0 { Source } else { Candidate }
+  let kind = if bits % 2 == 0 { Source } else { Projected }
   let structural_transition = bits / 2 % 2 == 0
   let outcome = match bits / 4 % 4 {
     0 => Success
@@ -235,10 +235,10 @@ fn prop_baseline_preserves_reachable_lifecycle_invariants(
         event.structural_transition,
       )
       let (next, effect) = finish_render(plan, event.outcome)
-      let candidate_attempt_remounts = event.kind != Candidate ||
+      let candidate_attempt_remounts = event.kind != Projected ||
         plan.must_remount
       let dirty_baseline_remounts = !baseline.dirty || plan.must_remount
-      let source_after_candidate_remounts = baseline.mounted_origin != Candidate ||
+      let source_after_candidate_remounts = baseline.mounted_origin != Projected ||
         event.kind != Source ||
         plan.must_remount
       let expected_source_failure_effect = if event.kind == Source {

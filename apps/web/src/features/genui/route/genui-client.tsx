@@ -11,13 +11,16 @@ const loadGenuiMount = import.meta.env.SSR
 const loadJsxRuntime: GenuiMountRuntime['loadJsx'] | null = import.meta.env.SSR
   ? null
   : () => import('@moonbit/crdt-jsx');
+const loadGenuiRuntime: NonNullable<GenuiMountRuntime['loadGenui']> | null = import.meta.env.SSR
+  ? null
+  : () => import('@moonbit/crdt-genui');
 
 function mountGenuiRoute(
   container: HTMLElement,
   restoredSnapshot: unknown,
   reportRuntimeError: (error: unknown) => void,
 ): MountedImperativeSession {
-  if (loadGenuiMount === null || loadJsxRuntime === null) {
+  if (loadGenuiMount === null || loadJsxRuntime === null || loadGenuiRuntime === null) {
     throw new Error('The GenUI runtime is unavailable on the client');
   }
   let controller: MountedImperativeSession | null = null;
@@ -36,6 +39,7 @@ function mountGenuiRoute(
       if (disposed) return;
       controller = mountGenui(container, restoredSnapshot, {
         loadJsx: loadJsxRuntime,
+        loadGenui: loadGenuiRuntime,
         reportError: reportRuntimeError,
       });
       if (

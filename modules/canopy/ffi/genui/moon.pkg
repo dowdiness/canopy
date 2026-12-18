@@ -1,0 +1,17 @@
+import {
+  "dowdiness/cognition/generative_ui" @cognition_genui,
+  "dowdiness/canopy/ffi/genui/feasibility",
+  "dowdiness/js_ffi" @js,
+  "moonbitlang/async/js_async",
+  "moonbitlang/core/json",
+  "moonbitlang/core/queue",
+}
+
+import {
+  "dowdiness/canopy/ffi/jsx" @jsx_ffi,
+  "moonbitlang/async",
+} for "wbtest"
+
+supported_targets = "js"
+
+pkgtype(kind: "foreign_library")

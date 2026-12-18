@@ -47,8 +47,8 @@ priv enum AsyncPendingStatus {
 ///|
 priv struct AsyncPending {
   id : Int32
-  generation_id : @genui.GenerativeUiGenerationId
-  base_revision : @genui.GenerativeUiRevision
+  generation_id : @cognition_genui.GenerativeUiGenerationId
+  base_revision : @cognition_genui.GenerativeUiRevision
   sequence : Int32
   kind : AsyncPendingKind
   deferred : @js.Any
@@ -70,8 +70,8 @@ priv enum AsyncProviderStatus {
 /// `AsyncDriver`.
 priv struct AsyncProvider {
   driver : AsyncDriver
-  generation_id : @genui.GenerativeUiGenerationId
-  base_revision : @genui.GenerativeUiRevision
+  generation_id : @cognition_genui.GenerativeUiGenerationId
+  base_revision : @cognition_genui.GenerativeUiRevision
   sequence : Int32
   deferred : @js.Any
   promise : @js_async.Promise[Unit]
@@ -88,11 +88,11 @@ priv enum DriverPhase {
 ///|
 /// Opaque handle to an async generation driver bound to a `JsxSession`.
 priv struct AsyncDriver {
-  session : JsxSession
-  lifecycle : @genui.GenerativeUiLifecycle
-  mut generation_id : @genui.GenerativeUiGenerationId
-  generation_ids : Map[Int32, @genui.GenerativeUiGenerationId]
-  mut base_revision : @genui.GenerativeUiRevision
+  session : SessionBridge
+  lifecycle : @cognition_genui.GenerativeUiLifecycle
+  mut generation_id : @cognition_genui.GenerativeUiGenerationId
+  generation_ids : Map[Int32, @cognition_genui.GenerativeUiGenerationId]
+  mut base_revision : @cognition_genui.GenerativeUiRevision
   mut next_sequence : Int32
   mut next_pending_id : Int32
   pending : @queue.Queue[AsyncPending]
@@ -103,47 +103,49 @@ priv struct AsyncDriver {
 }
 
 ///|
-fn async_transition_js(transition : @genui.GenerativeUiTransition) -> @js.Any {
+fn async_transition_js(
+  transition : @cognition_genui.GenerativeUiTransition,
+) -> @js.Any {
   let json = match transition {
-    @genui.GenerativeUiTransition::Started(generation_id~) =>
+    @cognition_genui.GenerativeUiTransition::Started(generation_id~) =>
       Json::object({
         "kind": Json::string("started"),
         "generationId": Json::number(generation_id.to_int().to_double()),
       })
-    @genui.GenerativeUiTransition::ChunkAccepted(sequence~) =>
+    @cognition_genui.GenerativeUiTransition::ChunkAccepted(sequence~) =>
       Json::object({
         "kind": Json::string("chunk_accepted"),
         "sequence": Json::number(sequence.to_double()),
       })
-    @genui.GenerativeUiTransition::DuplicateChunk(sequence~) =>
+    @cognition_genui.GenerativeUiTransition::DuplicateChunk(sequence~) =>
       Json::object({
         "kind": Json::string("duplicate_chunk"),
         "sequence": Json::number(sequence.to_double()),
       })
-    @genui.GenerativeUiTransition::Finalized =>
+    @cognition_genui.GenerativeUiTransition::Finalized =>
       Json::object({ "kind": Json::string("finalized") })
-    @genui.GenerativeUiTransition::DryRunStarted =>
+    @cognition_genui.GenerativeUiTransition::DryRunStarted =>
       Json::object({ "kind": Json::string("dry_run_started") })
-    @genui.GenerativeUiTransition::ApplyStarted =>
+    @cognition_genui.GenerativeUiTransition::ApplyStarted =>
       Json::object({ "kind": Json::string("apply_started") })
-    @genui.GenerativeUiTransition::Committed(revision~) =>
+    @cognition_genui.GenerativeUiTransition::Committed(revision~) =>
       Json::object({
         "kind": Json::string("committed"),
         "revision": Json::number(revision.to_int().to_double()),
       })
-    @genui.GenerativeUiTransition::Cancelled =>
+    @cognition_genui.GenerativeUiTransition::Cancelled =>
       Json::object({ "kind": Json::string("cancelled") })
-    @genui.GenerativeUiTransition::Rejected(reason~) =>
+    @cognition_genui.GenerativeUiTransition::Rejected(reason~) =>
       Json::object({
         "kind": Json::string("rejected"),
         "reason": Json::string(async_rejection_code(reason)),
       })
-    @genui.GenerativeUiTransition::Failed(reason~) =>
+    @cognition_genui.GenerativeUiTransition::Failed(reason~) =>
       Json::object({
         "kind": Json::string("failed"),
         "reason": Json::string(async_rejection_code(reason)),
       })
-    @genui.GenerativeUiTransition::Ignored(reason~) =>
+    @cognition_genui.GenerativeUiTransition::Ignored(reason~) =>
       Json::object({
         "kind": Json::string("ignored"),
         "reason": Json::string(async_ignore_code(reason)),
@@ -190,32 +192,39 @@ fn async_driver_error_js(message : String) -> @js.Any {
 }
 
 ///|
-fn async_rejection_code(reason : @genui.GenerativeUiRejection) -> String {
+fn async_rejection_code(
+  reason : @cognition_genui.GenerativeUiRejection,
+) -> String {
   match reason {
-    @genui.GenerativeUiRejection::InvalidSequence(..) => "invalid_sequence"
-    @genui.GenerativeUiRejection::SequenceGap(..) => "sequence_gap"
-    @genui.GenerativeUiRejection::ConflictingDuplicate(..) =>
+    @cognition_genui.GenerativeUiRejection::InvalidSequence(..) =>
+      "invalid_sequence"
+    @cognition_genui.GenerativeUiRejection::SequenceGap(..) => "sequence_gap"
+    @cognition_genui.GenerativeUiRejection::ConflictingDuplicate(..) =>
       "conflicting_duplicate"
-    @genui.GenerativeUiRejection::InputLimitExceeded(..) =>
+    @cognition_genui.GenerativeUiRejection::InputLimitExceeded(..) =>
       "input_limit_exceeded"
-    @genui.GenerativeUiRejection::BaseRevisionMismatch(..) =>
+    @cognition_genui.GenerativeUiRejection::BaseRevisionMismatch(..) =>
       "base_revision_mismatch"
-    @genui.GenerativeUiRejection::InvalidCandidate(..) => "invalid_candidate"
-    @genui.GenerativeUiRejection::DryRunFailed(..) => "dry_run_failed"
-    @genui.GenerativeUiRejection::ApplyFailed(..) => "apply_failed"
-    @genui.GenerativeUiRejection::ApplyRevisionMismatch(..) =>
+    @cognition_genui.GenerativeUiRejection::InvalidCandidate(..) =>
+      "invalid_candidate"
+    @cognition_genui.GenerativeUiRejection::DryRunFailed(..) => "dry_run_failed"
+    @cognition_genui.GenerativeUiRejection::ApplyFailed(..) => "apply_failed"
+    @cognition_genui.GenerativeUiRejection::ApplyRevisionMismatch(..) =>
       "apply_revision_mismatch"
   }
 }
 
 ///|
-fn async_ignore_code(reason : @genui.GenerativeUiIgnoreReason) -> String {
+fn async_ignore_code(
+  reason : @cognition_genui.GenerativeUiIgnoreReason,
+) -> String {
   match reason {
-    @genui.GenerativeUiIgnoreReason::StaleGeneration => "stale_generation"
-    @genui.GenerativeUiIgnoreReason::TerminalState => "terminal_state"
-    @genui.GenerativeUiIgnoreReason::EventNotAcceptedInPhase =>
+    @cognition_genui.GenerativeUiIgnoreReason::StaleGeneration =>
+      "stale_generation"
+    @cognition_genui.GenerativeUiIgnoreReason::TerminalState => "terminal_state"
+    @cognition_genui.GenerativeUiIgnoreReason::EventNotAcceptedInPhase =>
       "event_not_accepted_in_phase"
-    @genui.GenerativeUiIgnoreReason::CancellationTooLate =>
+    @cognition_genui.GenerativeUiIgnoreReason::CancellationTooLate =>
       "cancellation_too_late"
   }
 }
@@ -223,8 +232,8 @@ fn async_ignore_code(reason : @genui.GenerativeUiIgnoreReason) -> String {
 ///|
 fn async_new_pending(
   driver : AsyncDriver,
-  generation_id : @genui.GenerativeUiGenerationId,
-  base_revision : @genui.GenerativeUiRevision,
+  generation_id : @cognition_genui.GenerativeUiGenerationId,
+  base_revision : @cognition_genui.GenerativeUiRevision,
   sequence : Int32,
   kind : AsyncPendingKind,
 ) -> AsyncPending {
@@ -248,19 +257,23 @@ fn async_new_pending(
 
 ///|
 fn async_start_driver(
-  session : JsxSession,
+  session : SessionBridge,
   base_revision : Int32,
 ) -> AsyncDriver {
-  let revision = @genui.GenerativeUiRevision::GenerativeUiRevision(
+  let revision = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
     base_revision,
   )
-  let lifecycle = @genui.GenerativeUiLifecycle::GenerativeUiLifecycle()
+  let lifecycle = @cognition_genui.GenerativeUiLifecycle::GenerativeUiLifecycle()
   let generation_id = match
-    lifecycle.dispatch(@genui.GenerativeUiEvent::Start(base_revision=revision)) {
-    @genui.GenerativeUiTransition::Started(generation_id~) => generation_id
+    lifecycle.dispatch(
+      @cognition_genui.GenerativeUiEvent::Start(base_revision=revision),
+    ) {
+    @cognition_genui.GenerativeUiTransition::Started(generation_id~) =>
+      generation_id
     _ => abort("async lifecycle did not start")
   }
-  let generation_ids : Map[Int32, @genui.GenerativeUiGenerationId] = Map([])
+  let generation_ids : Map[Int32, @cognition_genui.GenerativeUiGenerationId] = Map([],
+  )
   generation_ids[generation_id.to_int()] = generation_id
   {
     session,
@@ -395,7 +408,10 @@ fn async_provider_handle_js(provider : AsyncProvider) -> @js.Any {
 }
 
 ///|
-fn create_async_driver(session : JsxSession, base_revision : Int32) -> @js.Any {
+fn create_async_driver(
+  session : SessionBridge,
+  base_revision : Int32,
+) -> @js.Any {
   let driver = async_start_driver(session, base_revision)
   let result = @js.object()
   result.set("success", @js.any(true))
@@ -414,7 +430,7 @@ pub fn create_async_driver_js(
   base_revision : Int32,
 ) -> @js.Any {
   try {
-    let session = extract_session_internal(session_handle)
+    let session = extract_session_bridge(session_handle)
     create_async_driver(session, base_revision)
   } catch {
     OptionsError(message) => {
@@ -457,7 +473,7 @@ fn async_driver_queue_chunk(
   let pending = async_new_pending(
     driver,
     id,
-    @genui.GenerativeUiRevision::GenerativeUiRevision(base_revision),
+    @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(base_revision),
     sequence,
     Chunk(payload~),
   )
@@ -485,7 +501,7 @@ fn async_driver_queue_final(
   let pending = async_new_pending(
     driver,
     id,
-    @genui.GenerativeUiRevision::GenerativeUiRevision(base_revision),
+    @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(base_revision),
     sequence,
     Final,
   )
@@ -511,7 +527,7 @@ fn async_driver_queue_failure(
   let pending = async_new_pending(
     driver,
     id,
-    @genui.GenerativeUiRevision::GenerativeUiRevision(base_revision),
+    @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(base_revision),
     sequence,
     Failure(code~, message~),
   )
@@ -522,16 +538,18 @@ fn async_driver_queue_failure(
 ///|
 fn async_cancel_generation(
   driver : AsyncDriver,
-  generation_id : @genui.GenerativeUiGenerationId,
-  base_revision : @genui.GenerativeUiRevision,
+  generation_id : @cognition_genui.GenerativeUiGenerationId,
+  base_revision : @cognition_genui.GenerativeUiRevision,
   sequence : Int32,
 ) -> Unit {
-  let input = @genui.GenerativeUiInput::cancel(
+  let input = @cognition_genui.GenerativeUiInput::cancel(
     generation_id~,
     base_revision~,
     sequence~,
   )
-  let _ = driver.lifecycle.dispatch(@genui.GenerativeUiEvent::Input(input))
+  let _ = driver.lifecycle.dispatch(
+    @cognition_genui.GenerativeUiEvent::Input(input),
+  )
 }
 
 ///|
@@ -544,24 +562,28 @@ fn async_dispatch_pending(
   }
   match pending.kind {
     Chunk(payload~) => {
-      let input = @genui.GenerativeUiInput::chunk(
+      let input = @cognition_genui.GenerativeUiInput::chunk(
         generation_id=pending.generation_id,
         base_revision=pending.base_revision,
         sequence=pending.sequence,
         payload~,
       )
       async_transition_js(
-        driver.lifecycle.dispatch(@genui.GenerativeUiEvent::Input(input)),
+        driver.lifecycle.dispatch(
+          @cognition_genui.GenerativeUiEvent::Input(input),
+        ),
       )
     }
     Final => {
-      let input = @genui.GenerativeUiInput::finalize(
+      let input = @cognition_genui.GenerativeUiInput::finalize(
         generation_id=pending.generation_id,
         base_revision=pending.base_revision,
         sequence=pending.sequence,
       )
       async_transition_js(
-        driver.lifecycle.dispatch(@genui.GenerativeUiEvent::Input(input)),
+        driver.lifecycle.dispatch(
+          @cognition_genui.GenerativeUiEvent::Input(input),
+        ),
       )
     }
     Failure(code~, message~) => {
@@ -672,13 +694,13 @@ fn async_driver_cancel(driver : AsyncDriver) -> @js.Any {
   guard driver.phase is Active(..) else {
     return async_driver_error_js("async driver is disposed")
   }
-  let input = @genui.GenerativeUiInput::cancel(
+  let input = @cognition_genui.GenerativeUiInput::cancel(
     generation_id=driver.generation_id,
     base_revision=driver.base_revision,
     sequence=driver.next_sequence,
   )
   let transition = driver.lifecycle.dispatch(
-    @genui.GenerativeUiEvent::Input(input),
+    @cognition_genui.GenerativeUiEvent::Input(input),
   )
   if async_abort_current(driver) {
     driver.abort_observed = true
@@ -691,7 +713,7 @@ fn async_driver_restart(driver : AsyncDriver, base_revision : Int32) -> @js.Any 
   guard driver.phase is Active(..) else {
     return async_driver_error_js("async driver is disposed")
   }
-  let revision = @genui.GenerativeUiRevision::GenerativeUiRevision(
+  let revision = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
     base_revision,
   )
   if async_abort_current(driver) {
@@ -699,7 +721,7 @@ fn async_driver_restart(driver : AsyncDriver, base_revision : Int32) -> @js.Any 
   }
   let transition = driver.lifecycle.restart(revision)
   match transition {
-    @genui.GenerativeUiTransition::Started(generation_id~) => {
+    @cognition_genui.GenerativeUiTransition::Started(generation_id~) => {
       driver.generation_id = generation_id
       driver.generation_ids[generation_id.to_int()] = generation_id
       driver.base_revision = revision
@@ -721,7 +743,7 @@ fn async_driver_commit(driver : AsyncDriver, capabilities : Json) -> @js.Any {
   guard driver.phase is Active(..) else {
     return async_driver_error_js("async driver is disposed")
   }
-  guard driver.session.state is Live(_) else {
+  guard driver.session.inspect() is Live(_) else {
     return async_driver_error_js("JSX session is disposed")
   }
   let session_result = commit_candidate_with_lifecycle(
@@ -777,14 +799,16 @@ fn async_provider_outcome(
   }
   match provider.status {
     Resolved(payload~) => {
-      let input = @genui.GenerativeUiInput::chunk(
+      let input = @cognition_genui.GenerativeUiInput::chunk(
         generation_id=provider.generation_id,
         base_revision=provider.base_revision,
         sequence=provider.sequence,
         payload~,
       )
       async_transition_js(
-        driver.lifecycle.dispatch(@genui.GenerativeUiEvent::Input(input)),
+        driver.lifecycle.dispatch(
+          @cognition_genui.GenerativeUiEvent::Input(input),
+        ),
       )
     }
     Rejected(..) =>
@@ -824,7 +848,7 @@ fn create_async_provider(
   let provider : AsyncProvider = {
     driver,
     generation_id: id,
-    base_revision: @genui.GenerativeUiRevision::GenerativeUiRevision(
+    base_revision: @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
       base_revision,
     ),
     sequence,

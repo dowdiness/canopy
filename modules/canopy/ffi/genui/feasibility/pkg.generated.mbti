@@ -1,0 +1,104 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/canopy/ffi/genui/feasibility"
+
+import {
+  "dowdiness/cognition/generative_ui",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn decode_dataset(@json.Json) -> FeasibilityDataset raise FeasibilityError
+
+pub fn materialize(@generative_ui.GenerativeUiCandidate, FeasibilityDataset) -> MaterializedFeasibilityCandidate raise FeasibilityError
+
+pub fn score_evidence(FeasibilityEvidence) -> FeasibilityRubricResult
+
+// Errors
+pub suberror FeasibilityError {
+  DatasetDecode(String)
+  Materialization(String)
+}
+
+// Types and methods
+pub(all) struct FeasibilityDataset {
+  schema_version : Int32
+  case_id : String
+  source_format : String
+  binding : String
+  selection_key : String
+  fields : Array[String]
+  rows : Array[FeasibilityDatasetRow]
+  task_value : FeasibilityScalar
+}
+
+pub(all) struct FeasibilityDatasetRow {
+  stable_key : String
+  values : Array[(String, FeasibilityScalar)]
+}
+
+pub(all) struct FeasibilityEvidence {
+  schema_version : Int32
+  case_id : String
+  source_format : String
+  binding : String
+  filter_field : String
+  filter_operator : @generative_ui.GenerativeUiFilterOperator
+  filter_value : FeasibilityScalar
+  projected_fields : Array[String]
+  matched_stable_keys : Array[String]
+  summary : FeasibilitySummary
+  safe_output_sha256 : String
+}
+pub impl @json.ToJson for FeasibilityEvidence
+
+#derive(@json.ToJson)
+pub(all) struct FeasibilityRubricResult {
+  passed : Bool
+  reasons : Array[String]
+}
+
+#derive(@debug.Debug)
+pub(all) enum FeasibilitySafeNode {
+  Stack(Array[FeasibilitySafeNode])
+  Panel(Array[FeasibilitySafeNode])
+  Text(String)
+}
+pub impl @json.ToJson for FeasibilitySafeNode
+
+#derive(Eq)
+pub(all) enum FeasibilityScalar {
+  Text(String)
+  Number(Double)
+  Boolean(Bool)
+  Null
+}
+pub impl @json.ToJson for FeasibilityScalar
+
+pub(all) struct FeasibilitySummary {
+  field : String
+  aggregation : @generative_ui.GenerativeUiAggregation
+  value : FeasibilitySummaryValue
+}
+pub impl @json.ToJson for FeasibilitySummary
+
+pub(all) enum FeasibilitySummaryValue {
+  Numeric(Double)
+  Empty
+}
+pub impl @json.ToJson for FeasibilitySummaryValue
+
+pub(all) struct MaterializedFeasibilityCandidate {
+  candidate : @generative_ui.GenerativeUiCandidate
+  safe_node : FeasibilitySafeNode
+  safe_output_sha256 : String
+  filter_field : String
+  filter_operator : @generative_ui.GenerativeUiFilterOperator
+  matched_stable_keys : Array[String]
+  projected_fields : Array[String]
+  summary : FeasibilitySummary
+}
+
+// Type aliases
+
+// Traits

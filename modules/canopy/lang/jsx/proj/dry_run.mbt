@@ -24,20 +24,6 @@ pub fn DryRunModel::empty() -> DryRunModel {
 }
 
 ///|
-/// Normalize a string attribute exactly as the V1 DOM shell does.
-pub fn normalize_dom_attribute_value(name : String, value : String) -> String {
-  if name.has_prefix("data-genui-") {
-    value
-    .replace_all(old="&quot;", new="\"")
-    .replace_all(old="&gt;", new=">")
-    .replace_all(old="&lt;", new="<")
-    .replace_all(old="&amp;", new="&")
-  } else {
-    value
-  }
-}
-
-///|
 /// Keep the dry-run attribute state aligned with the V1 DOM shell: string
 /// values are materialized as-is, bare attributes become empty strings, and
 /// opaque expression values are omitted because V1 does not evaluate them.
@@ -71,9 +57,7 @@ fn normalize_dom_attr(attr : @jsx.JsxAttr) -> @jsx.JsxAttr? {
       Some(
         @jsx.JsxAttr::JsxAttr(
           name=attr.name,
-          value=@jsx.JsxAttrValue::StringLit(
-            normalize_dom_attribute_value(attr.name, value),
-          ),
+          value=@jsx.JsxAttrValue::StringLit(value),
         ),
       )
     @jsx.JsxAttrValue::Bare =>

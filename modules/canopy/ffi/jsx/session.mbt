@@ -3,9 +3,9 @@
 ///|
 /// Opaque handle to a stateful JSX rendering session.
 /// Callers receive a method-bearing JS handle from `createSession` exposing
-/// core JSX DOM operations (`render`, `dispose`, `replayCandidate`), and can
-/// pass that handle to decoupled top-level entrypoints (`createAsyncDriver`,
-/// `commitFeasibility`).
+/// core JSX DOM operations (`render`, `dispose`). External packages (such as
+/// `@moonbit/crdt-genui`) can inspect and commit typed projection trees via
+/// the non-enumerable `Symbol.for("canopy.jsx.session.bridge.v1")` bridge.
 priv struct JsxSession {
   mut state : SessionState
 }
@@ -23,11 +23,8 @@ priv enum SessionState {
 priv struct LiveSession {
   parser : @loom.Parser[@jsx_ast.JsxNode]
   proj_memo : @incr.Derived[@canopy_core.ProjNode[@jsx_ast.JsxNode]?]
-  registry_memo : @incr.Derived[
-    Map[@canopy_core.NodeId, @canopy_core.ProjNode[@jsx_ast.JsxNode]],
-  ]
-  source_map_memo : @incr.Derived[@canopy_core.SourceMap]
   proj_watch : @incr.Watch[@canopy_core.ProjNode[@jsx_ast.JsxNode]?]
+  diagnostics_watch : @incr.Watch[@loomcore.DiagnosticSet]
   registry : @js.Any
   root_id : String
   mut committed_source : String
@@ -47,28 +44,34 @@ priv enum SourceProjectionRead {
 ///|
 fn session_handle_js(session : JsxSession) -> @js.Any {
   let handle = @js.object()
-  attach_session_internal(handle, session)
+  attach_session_bridge(handle, session)
   handle.set(
     "render",
     @js.fn1((source : String) => render_session(session, source)),
   )
   handle.set("dispose", @js.fn0(() => dispose_session(session)))
-  handle.set(
-    "replayCandidate",
-    @js.fn1((options : @js.Any) => {
-      try {
-        let obj = js_require_object(options, "replayCandidate options")
-        let base_revision = js_require_int(obj, "baseRevision")
-        let chunks = js_require_string_array(obj, "chunks")
-        let capabilities = js_to_json(js_require_prop(obj, "capabilities"))
-        replay_candidate(session, base_revision, chunks, capabilities)
-      } catch {
-        OptionsError(message) =>
-          JsxSessionResult::err(0, [], [], "InvalidOptions", message).to_js()
-      }
-    }),
-  )
   handle
+}
+
+///|
+fn inspect_session_js(session : JsxSession) -> @js.Any {
+  let result = @js.object()
+  match session.state {
+    Live(live) => {
+      result.set("disposed", @js.any(false))
+      result.set("revision", @js.any(live.baseline.revision))
+      result.set(
+        "mountedIds",
+        @js.any(
+          FixedArray::makei(live.mounted_ids.length(), i => {
+            @js.any(live.mounted_ids[i].to_string())
+          }),
+        ),
+      )
+    }
+    Disposed => result.set("disposed", @js.any(true))
+  }
+  result
 }
 
 ///|
@@ -107,13 +110,15 @@ fn new_live_session(source : String, root_id : String) -> LiveSession raise {
   let (proj_memo, registry_memo, source_map_memo) = @jsx_proj.build_jsx_projection_memos(
     parser,
   )
+  source_map_memo.dispose()
+  registry_memo.dispose()
   let proj_watch = proj_memo.watch()
+  let diagnostics_watch = parser.diagnostics().watch()
   {
     parser,
     proj_memo,
-    registry_memo,
-    source_map_memo,
     proj_watch,
+    diagnostics_watch,
     registry: new_element_registry(),
     root_id,
     committed_source: source,
@@ -268,8 +273,7 @@ fn dispose_live_session(session : LiveSession) -> Unit {
   clear_session_registry(session.registry)
   // Dependents must go first. The parser-owned views are then collectable
   // after the session references disappear.
-  session.source_map_memo.dispose()
-  session.registry_memo.dispose()
+  session.diagnostics_watch.dispose()
   session.proj_watch.dispose()
   session.proj_memo.dispose()
   session.parser.runtime().gc()
@@ -281,6 +285,14 @@ fn read_source_projection(session : LiveSession) -> SourceProjectionRead {
     Ok(Some(proj)) => Available(proj)
     Ok(None) => Unavailable
     Err(_) => Failed
+  }
+}
+
+///|
+fn read_source_diagnostics(session : LiveSession) -> Array[String] {
+  match session.diagnostics_watch.read() {
+    Ok(diagnostics) => diagnostics.map(diagnostic => diagnostic.message())
+    Err(_) => []
   }
 }
 
@@ -297,7 +309,7 @@ fn render_live_session_with_projection_read(
       if update_source {
         session.parser.set_source(source)
       }
-      let diagnostics = get_or_empty_errors(session.parser.source_id(), source)
+      let diagnostics = read_source_diagnostics(session)
       let projection_read = match projection_read_override {
         Some(value) => value
         None => read_source_projection(session)
@@ -452,17 +464,17 @@ fn render_session(session : JsxSession, source : String) -> @js.Any {
 }
 
 ///|
-/// Lower one validated candidate through the same dry-run and DOM commit
+/// Commit one typed projected JSX tree through the same dry-run and DOM commit
 /// boundary as a regular JSX session render. The base revision is checked
 /// before the parser or DOM is touched.
-fn commit_candidate_to_session(
+fn commit_projection_to_session(
   session : JsxSession,
-  base_revision : @genui.GenerativeUiRevision,
-  candidate : @genui.GenerativeUiCandidate,
+  base_revision : Int32,
+  projection : @canopy_core.ProjNode[@jsx_ast.JsxNode],
 ) -> JsxSessionResult {
   match session.state {
     Live(live) => {
-      if live.baseline.revision != base_revision.to_int() {
+      if live.baseline.revision != base_revision {
         return JsxSessionResult::err(
           live.baseline.revision,
           live.mounted_ids,
@@ -474,8 +486,7 @@ fn commit_candidate_to_session(
       match begin_render(live.baseline) {
         Err(RevisionExhausted) => revision_exhausted_result(live)
         Ok(permit) => {
-          let projection = candidate_to_projection(candidate)
-          let plan = plan_render(permit, Candidate, false)
+          let plan = plan_render(permit, Projected, false)
           commit_projection(live, plan, projection, [], None) catch {
             Failure::Failure(_) => {
               let revision = live.baseline.revision
@@ -503,6 +514,30 @@ fn commit_candidate_to_session(
         }
       }
     }
+    Disposed => disposed_session_result()
+  }
+}
+
+///|
+fn commit_js_tree_to_session(
+  session : JsxSession,
+  base_revision : Int32,
+  tree : @js.Any,
+) -> JsxSessionResult {
+  match session.state {
+    Live(live) =>
+      match js_tree_to_projection(tree) {
+        Some(projection) =>
+          commit_projection_to_session(session, base_revision, projection)
+        None =>
+          JsxSessionResult::err(
+            live.baseline.revision,
+            live.mounted_ids,
+            [],
+            "InvalidTree",
+            "projected tree is invalid",
+          )
+      }
     Disposed => disposed_session_result()
   }
 }

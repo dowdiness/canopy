@@ -7,6 +7,7 @@ const generatedModules = [
   { id: '@moonbit/crdt-json', fingerprint: 'try_destroy_json_editor' },
   { id: '@moonbit/crdt-markdown', fingerprint: 'try_destroy_markdown_editor' },
   { id: '@moonbit/crdt-jsx', fingerprint: 'createSession' },
+  { id: '@moonbit/crdt-genui', fingerprint: 'replayCandidate' },
   { id: '@moonbit/graphviz', fingerprint: 'render_dot_to_svg' },
 ];
 

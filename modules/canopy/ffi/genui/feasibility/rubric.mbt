@@ -1,5 +1,5 @@
 ///|
-priv struct FeasibilityEvidence {
+pub(all) struct FeasibilityEvidence {
   schema_version : Int32
   case_id : String
   source_format : String
@@ -14,7 +14,18 @@ priv struct FeasibilityEvidence {
 }
 
 ///|
-impl ToJson for FeasibilityEvidence with fn to_json(self) {
+fn filter_operator_name(operator : @genui.GenerativeUiFilterOperator) -> String {
+  match operator {
+    Equal => "equals"
+    NotEqual => "not_equals"
+    Contains => "contains"
+    GreaterThan => "greater_than"
+    LessThan => "less_than"
+  }
+}
+
+///|
+pub impl ToJson for FeasibilityEvidence with fn to_json(self) {
   Json::object({
     "schemaVersion": Json(self.schema_version),
     "caseId": Json::string(self.case_id),
@@ -22,9 +33,7 @@ impl ToJson for FeasibilityEvidence with fn to_json(self) {
     "binding": Json::string(self.binding),
     "filter": Json::object({
       "field": Json::string(self.filter_field),
-      "operator": Json::string(
-        feasibility_filter_operator_name(self.filter_operator),
-      ),
+      "operator": Json::string(filter_operator_name(self.filter_operator)),
       "value": ToJson::to_json(self.filter_value),
     }),
     "projectedFields": Json(self.projected_fields),
@@ -47,7 +56,7 @@ priv struct FeasibilityRubricExpectation {
 
 ///|
 #derive(ToJson)
-priv struct FeasibilityRubricResult {
+pub(all) struct FeasibilityRubricResult {
   passed : Bool
   reasons : Array[String]
 }
@@ -94,7 +103,7 @@ fn feasibility_rubric_expectation(
 }
 
 ///|
-fn score_feasibility_evidence(
+pub fn score_evidence(
   evidence : FeasibilityEvidence,
 ) -> FeasibilityRubricResult {
   let reasons : Array[String] = []

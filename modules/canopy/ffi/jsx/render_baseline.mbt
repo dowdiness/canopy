@@ -4,7 +4,7 @@
 #warnings("-unused_value")
 priv enum RenderKind {
   Source
-  Candidate
+  Projected
 }
 
 ///|
@@ -103,8 +103,8 @@ fn plan_render(
   RenderPlan(
     baseline~,
     kind~,
-    must_remount=kind == Candidate ||
-      baseline.mounted_origin == Candidate ||
+    must_remount=kind == Projected ||
+      baseline.mounted_origin == Projected ||
       baseline.dirty ||
       structural_transition,
   )
@@ -118,7 +118,7 @@ fn finish_render(
   let baseline = plan.baseline
   let failure_effect = match plan.kind {
     Source => RestoreCommittedSource
-    Candidate => NoEffect
+    Projected => NoEffect
   }
   match outcome {
     Success =>

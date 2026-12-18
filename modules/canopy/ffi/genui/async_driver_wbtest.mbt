@@ -5,8 +5,21 @@ fn async_driver_int(value : @js.Any, key : String) -> Int32 {
 }
 
 ///|
-fn dummy_async_test_session() -> JsxSession {
-  { state: Disposed, }
+fn dummy_async_test_session() -> SessionBridge {
+  let raw = @js.object()
+  raw.set(
+    "inspect",
+    @js.fn0(() => {
+      let s = @js.object()
+      s.set("disposed", @js.any(true))
+      s
+    }),
+  )
+  raw.set(
+    "commitTree",
+    @js.fn2((_rev : Int32, _tree : @js.Any) => disposed_session_result().to_js()),
+  )
+  { raw, }
 }
 
 ///|
