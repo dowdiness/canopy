@@ -295,7 +295,6 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
         async_driver_queue_chunk(
           driver, generation_id, base_revision, sequence, payload,
         )
-        js_action_ok()
       } catch {
         OptionsError(message) => js_action_err(message)
       }
@@ -310,7 +309,6 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
         let base_revision = js_require_int(obj, "baseRevision")
         let sequence = js_require_int(obj, "sequence")
         async_driver_queue_final(driver, generation_id, base_revision, sequence)
-        js_action_ok()
       } catch {
         OptionsError(message) => js_action_err(message)
       }
@@ -329,7 +327,6 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
         async_driver_queue_failure(
           driver, generation_id, base_revision, sequence, code, message,
         )
-        js_action_ok()
       } catch {
         OptionsError(message) => js_action_err(message)
       }
@@ -450,9 +447,13 @@ fn async_driver_queue_chunk(
   base_revision : Int32,
   sequence : Int32,
   payload : String,
-) -> Unit {
-  guard driver.phase is Active(..) else { return }
-  guard driver.generation_ids.get(generation_id) is Some(id) else { return }
+) -> @js.Any {
+  guard driver.phase is Active(..) else {
+    return js_action_err("async driver is disposed")
+  }
+  guard driver.generation_ids.get(generation_id) is Some(id) else {
+    return js_action_err("async generation is unavailable")
+  }
   let pending = async_new_pending(
     driver,
     id,
@@ -465,6 +466,7 @@ fn async_driver_queue_chunk(
     sequence >= driver.next_sequence {
     driver.next_sequence = sequence + 1
   }
+  js_action_ok()
 }
 
 ///|
@@ -473,9 +475,13 @@ fn async_driver_queue_final(
   generation_id : Int32,
   base_revision : Int32,
   sequence : Int32,
-) -> Unit {
-  guard driver.phase is Active(..) else { return }
-  guard driver.generation_ids.get(generation_id) is Some(id) else { return }
+) -> @js.Any {
+  guard driver.phase is Active(..) else {
+    return js_action_err("async driver is disposed")
+  }
+  guard driver.generation_ids.get(generation_id) is Some(id) else {
+    return js_action_err("async generation is unavailable")
+  }
   let pending = async_new_pending(
     driver,
     id,
@@ -484,6 +490,7 @@ fn async_driver_queue_final(
     Final,
   )
   driver.pending.push(pending)
+  js_action_ok()
 }
 
 ///|
@@ -494,9 +501,13 @@ fn async_driver_queue_failure(
   sequence : Int32,
   code : String,
   message : String,
-) -> Unit {
-  guard driver.phase is Active(..) else { return }
-  guard driver.generation_ids.get(generation_id) is Some(id) else { return }
+) -> @js.Any {
+  guard driver.phase is Active(..) else {
+    return js_action_err("async driver is disposed")
+  }
+  guard driver.generation_ids.get(generation_id) is Some(id) else {
+    return js_action_err("async generation is unavailable")
+  }
   let pending = async_new_pending(
     driver,
     id,
@@ -505,6 +516,7 @@ fn async_driver_queue_failure(
     Failure(code~, message~),
   )
   driver.pending.push(pending)
+  js_action_ok()
 }
 
 ///|

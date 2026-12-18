@@ -1623,3 +1623,71 @@ test "strict JS boundary validation rejects missing/wrong-type options and inval
     true,
   )
 }
+
+///|
+test "async driver queueChunk/queueFinal/queueFailure reject unknown generationId and disposed state" {
+  let session : JsxSession = { state: Disposed, }
+  let handle = session_handle_js(session)
+  let created = create_async_driver_js(handle, 0)
+  let driver_handle = created.get("driver")
+  let gen_id : Int32 = created.get("generationId").cast()
+
+  // Unknown generationId returns explicit error instead of silent success
+  let unknown_chunk_opts = @js.object()
+  unknown_chunk_opts.set("generationId", @js.any(gen_id + 999))
+  unknown_chunk_opts.set("baseRevision", @js.any(0))
+  unknown_chunk_opts.set("sequence", @js.any(0))
+  unknown_chunk_opts.set("payload", @js.any("{}"))
+  let unknown_chunk : @js.Any = driver_handle.call("queueChunk", [
+    unknown_chunk_opts,
+  ])
+  assert_eq(unknown_chunk.get("success").cast(), false)
+  assert_eq(
+    (unknown_chunk.get("error").cast() : String),
+    "async generation is unavailable",
+  )
+
+  let unknown_final_opts = @js.object()
+  unknown_final_opts.set("generationId", @js.any(gen_id + 999))
+  unknown_final_opts.set("baseRevision", @js.any(0))
+  unknown_final_opts.set("sequence", @js.any(1))
+  let unknown_final : @js.Any = driver_handle.call("queueFinal", [
+    unknown_final_opts,
+  ])
+  assert_eq(unknown_final.get("success").cast(), false)
+  assert_eq(
+    (unknown_final.get("error").cast() : String),
+    "async generation is unavailable",
+  )
+
+  let unknown_fail_opts = @js.object()
+  unknown_fail_opts.set("generationId", @js.any(gen_id + 999))
+  unknown_fail_opts.set("baseRevision", @js.any(0))
+  unknown_fail_opts.set("sequence", @js.any(2))
+  unknown_fail_opts.set("code", @js.any("err"))
+  unknown_fail_opts.set("message", @js.any("boom"))
+  let unknown_fail : @js.Any = driver_handle.call("queueFailure", [
+    unknown_fail_opts,
+  ])
+  assert_eq(unknown_fail.get("success").cast(), false)
+  assert_eq(
+    (unknown_fail.get("error").cast() : String),
+    "async generation is unavailable",
+  )
+
+  // Dispose driver, then valid generationId must also fail explicitly
+  let _ : @js.Any = driver_handle.call("dispose", [])
+  let disposed_chunk_opts = @js.object()
+  disposed_chunk_opts.set("generationId", @js.any(gen_id))
+  disposed_chunk_opts.set("baseRevision", @js.any(0))
+  disposed_chunk_opts.set("sequence", @js.any(0))
+  disposed_chunk_opts.set("payload", @js.any("{}"))
+  let disposed_chunk : @js.Any = driver_handle.call("queueChunk", [
+    disposed_chunk_opts,
+  ])
+  assert_eq(disposed_chunk.get("success").cast(), false)
+  assert_eq(
+    (disposed_chunk.get("error").cast() : String),
+    "async driver is disposed",
+  )
+}
