@@ -9,15 +9,6 @@
 ///| serialized or reparsed as JSX source.
 
 ///|
-fn escape_attribute(value : String) -> String {
-  value
-  .replace_all(old="&", new="&amp;")
-  .replace_all(old="\"", new="&quot;")
-  .replace_all(old="<", new="&lt;")
-  .replace_all(old=">", new="&gt;")
-}
-
-///|
 fn filter_operator_name(
   operator : @cognition_genui.GenerativeUiFilterOperator,
 ) -> String {
@@ -62,7 +53,7 @@ fn js_tree_element(
   node.set("tag", @js.any(tag))
   let js_attrs = FixedArray::makei(attrs.length(), i => {
     let (k, v) = attrs[i]
-    @js.any(FixedArray::from_array([@js.any(k), @js.any(escape_attribute(v))]))
+    @js.any(FixedArray::from_array([@js.any(k), @js.any(v)]))
   })
   node.set("attrs", @js.any(js_attrs))
   node.set("children", @js.any(FixedArray::from_array(children)))

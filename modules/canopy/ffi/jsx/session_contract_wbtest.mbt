@@ -431,21 +431,15 @@ test "source projection failure after candidate restores and recovers" {
 }
 
 ///|
-test "DOM adapter decodes only generative UI metadata entities" {
+test "DOM adapter preserves string attributes verbatim" {
   install_session_test_document()
   let (handle, created_result) = session_test_create(
-    "<div data-genui-label=\"a&amp;b &quot;c&quot;\" data-other=\"&amp;\"/>", "session-root-a",
+    "<div data-label=\"a&amp;b\" data-other=\"&amp;\"/>", "session-root-a",
   )
-  let created = {
-    let o = @js.object()
-    o.set("success", created_result.get("success"))
-    o.set("result", created_result)
-    o
-  }
-  assert_true(created.get("success").cast())
+  assert_true(created_result.get("success").cast())
   assert_eq(
-    session_test_root_attribute("session-root-a", "data-genui-label"),
-    "a&b \"c\"",
+    session_test_root_attribute("session-root-a", "data-label"),
+    "a&amp;b",
   )
   assert_eq(
     session_test_root_attribute("session-root-a", "data-other"),

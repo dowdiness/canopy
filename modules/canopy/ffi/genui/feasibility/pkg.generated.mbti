@@ -92,6 +92,8 @@ pub(all) struct MaterializedFeasibilityCandidate {
   candidate : @generative_ui.GenerativeUiCandidate
   safe_node : FeasibilitySafeNode
   safe_output_sha256 : String
+  filter_field : String
+  filter_operator : @generative_ui.GenerativeUiFilterOperator
   matched_stable_keys : Array[String]
   projected_fields : Array[String]
   summary : FeasibilitySummary

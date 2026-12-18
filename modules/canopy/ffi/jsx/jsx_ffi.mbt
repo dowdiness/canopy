@@ -96,20 +96,3 @@ pub fn parse_jsx(text : String) -> @js.Any {
     }),
   )
 }
-
-///|
-/// Parse text just to extract diagnostic errors (side-channel from the shared
-/// parser's stream). Returns empty array on LexError.
-fn get_or_empty_errors(
-  source_id : @loomcore.SourceId,
-  text : String,
-) -> Array[String] raise {
-  try {
-    let (_, errors) = @jsx_proj.parse_to_proj_node(source_id, text)
-    errors
-  } catch {
-    Failure::Failure(_) as failure => raise failure
-    @loomcore.LexError(_) => []
-    error => raise error
-  }
-}

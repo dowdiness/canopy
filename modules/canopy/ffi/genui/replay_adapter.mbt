@@ -314,10 +314,6 @@ fn commit_validated_candidate_transaction(
           ),
         )
       }
-      "BaseRevisionMismatch"
-      | "CandidateLoweringError"
-      | "ProjectionUnavailable"
-      | "ProjectionError" => ()
       _ => ()
     }
   }

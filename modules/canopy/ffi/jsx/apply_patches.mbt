@@ -243,12 +243,8 @@ fn apply_attrs(el : @js.Any, attrs : Array[@jsx_ast.JsxAttr]) -> Unit {
   for attr in attrs {
     if attr.name != "data-node-id" {
       match attr.value {
-        StringLit(val) => {
-          let decoded = @jsx_proj.normalize_dom_attribute_value(attr.name, val)
-          ignore(
-            el.call("setAttribute", [@js.any(attr.name), @js.any(decoded)]),
-          )
-        }
+        StringLit(val) =>
+          ignore(el.call("setAttribute", [@js.any(attr.name), @js.any(val)]))
         Bare =>
           ignore(el.call("setAttribute", [@js.any(attr.name), @js.any("")]))
         ExprSpan(..) => ()

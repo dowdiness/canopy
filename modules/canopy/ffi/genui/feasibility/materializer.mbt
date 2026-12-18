@@ -294,6 +294,8 @@ pub(all) struct MaterializedFeasibilityCandidate {
   candidate : @genui.GenerativeUiCandidate
   safe_node : FeasibilitySafeNode
   safe_output_sha256 : String
+  filter_field : String
+  filter_operator : @genui.GenerativeUiFilterOperator
   matched_stable_keys : Array[String]
   projected_fields : Array[String]
   summary : FeasibilitySummary
@@ -427,6 +429,8 @@ fn feasibility_materialize_table(
   dataset : FeasibilityDataset,
 ) -> (
   Array[FeasibilitySafeNode],
+  String,
+  @genui.GenerativeUiFilterOperator,
   Array[String],
   Array[String],
   FeasibilitySummary,
@@ -528,6 +532,8 @@ fn feasibility_materialize_table(
   materialized.push(Text(feasibility_summary_text(summary)))
   (
     materialized,
+    filter_field,
+    filter_operator,
     matched_rows.map(row => row.stable_key),
     columns.map(column => column.0),
     summary,
@@ -540,6 +546,7 @@ fn feasibility_materialize_node(
   dataset : FeasibilityDataset,
 ) -> (
   Array[FeasibilitySafeNode],
+  (String, @genui.GenerativeUiFilterOperator)?,
   Array[String],
   Array[String],
   FeasibilitySummary?,
@@ -547,14 +554,19 @@ fn feasibility_materialize_node(
   match node {
     Stack(children~) | Panel(children~) => {
       let materialized_children : Array[FeasibilitySafeNode] = []
+      let mut filter : (String, @genui.GenerativeUiFilterOperator)? = None
       let matched_stable_keys : Array[String] = []
       let projected_fields : Array[String] = []
       let mut summary : FeasibilitySummary? = None
       for child in children {
-        let (nodes, keys, fields, child_summary) = feasibility_materialize_node(
+        let (nodes, child_filter, keys, fields, child_summary) = feasibility_materialize_node(
           child, dataset,
         )
         materialized_children.append(nodes)
+        match child_filter {
+          Some(value) => filter = Some(value)
+          None => ()
+        }
         matched_stable_keys.append(keys)
         projected_fields.append(fields)
         match child_summary {
@@ -567,14 +579,20 @@ fn feasibility_materialize_node(
       } else {
         Panel(materialized_children)
       }
-      ([container], matched_stable_keys, projected_fields, summary)
+      ([container], filter, matched_stable_keys, projected_fields, summary)
     }
-    Text(value~) => ([Text(value)], [], [], None)
+    Text(value~) => ([Text(value)], None, [], [], None)
     Table(binding~, selection_key~, children~) => {
-      let (nodes, keys, fields, summary) = feasibility_materialize_table(
+      let (nodes, filter_field, filter_operator, keys, fields, summary) = feasibility_materialize_table(
         binding, selection_key, children, dataset,
       )
-      (nodes, keys, fields, Some(summary))
+      (
+        nodes,
+        Some((filter_field, filter_operator)),
+        keys,
+        fields,
+        Some(summary),
+      )
     }
     Column(_) | Filter(_) | Summary(_) =>
       raise Materialization("table-only component appears outside a table")
@@ -632,11 +650,14 @@ pub fn materialize(
   guard children[1] is @genui.GenerativeUiCandidateNode::Table(children=_, ..) else {
     raise Materialization("candidate Stack must end with a table")
   }
-  let (nodes, matched_stable_keys, projected_fields, summary) = feasibility_materialize_node(
+  let (nodes, filter, matched_stable_keys, projected_fields, summary) = feasibility_materialize_node(
     root, dataset,
   )
   guard nodes.length() == 1 else {
     raise Materialization("candidate root materialized to more than one node")
+  }
+  guard filter is Some((filter_field, filter_operator)) else {
+    raise Materialization("candidate does not contain a filter")
   }
   guard summary is Some(summary) else {
     raise Materialization("candidate does not contain a summary")
@@ -662,6 +683,8 @@ pub fn materialize(
     candidate: safe_candidate,
     safe_node,
     safe_output_sha256,
+    filter_field,
+    filter_operator,
     matched_stable_keys,
     projected_fields,
     summary,

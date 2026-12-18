@@ -23,11 +23,8 @@ priv enum SessionState {
 priv struct LiveSession {
   parser : @loom.Parser[@jsx_ast.JsxNode]
   proj_memo : @incr.Derived[@canopy_core.ProjNode[@jsx_ast.JsxNode]?]
-  registry_memo : @incr.Derived[
-    Map[@canopy_core.NodeId, @canopy_core.ProjNode[@jsx_ast.JsxNode]],
-  ]
-  source_map_memo : @incr.Derived[@canopy_core.SourceMap]
   proj_watch : @incr.Watch[@canopy_core.ProjNode[@jsx_ast.JsxNode]?]
+  diagnostics_watch : @incr.Watch[@loomcore.DiagnosticSet]
   registry : @js.Any
   root_id : String
   mut committed_source : String
@@ -113,13 +110,15 @@ fn new_live_session(source : String, root_id : String) -> LiveSession raise {
   let (proj_memo, registry_memo, source_map_memo) = @jsx_proj.build_jsx_projection_memos(
     parser,
   )
+  source_map_memo.dispose()
+  registry_memo.dispose()
   let proj_watch = proj_memo.watch()
+  let diagnostics_watch = parser.diagnostics().watch()
   {
     parser,
     proj_memo,
-    registry_memo,
-    source_map_memo,
     proj_watch,
+    diagnostics_watch,
     registry: new_element_registry(),
     root_id,
     committed_source: source,
@@ -274,8 +273,7 @@ fn dispose_live_session(session : LiveSession) -> Unit {
   clear_session_registry(session.registry)
   // Dependents must go first. The parser-owned views are then collectable
   // after the session references disappear.
-  session.source_map_memo.dispose()
-  session.registry_memo.dispose()
+  session.diagnostics_watch.dispose()
   session.proj_watch.dispose()
   session.proj_memo.dispose()
   session.parser.runtime().gc()
@@ -287,6 +285,14 @@ fn read_source_projection(session : LiveSession) -> SourceProjectionRead {
     Ok(Some(proj)) => Available(proj)
     Ok(None) => Unavailable
     Err(_) => Failed
+  }
+}
+
+///|
+fn read_source_diagnostics(session : LiveSession) -> Array[String] {
+  match session.diagnostics_watch.read() {
+    Ok(diagnostics) => diagnostics.map(diagnostic => diagnostic.message())
+    Err(_) => []
   }
 }
 
@@ -303,7 +309,7 @@ fn render_live_session_with_projection_read(
       if update_source {
         session.parser.set_source(source)
       }
-      let diagnostics = get_or_empty_errors(session.parser.source_id(), source)
+      let diagnostics = read_source_diagnostics(session)
       let projection_read = match projection_read_override {
         Some(value) => value
         None => read_source_projection(session)

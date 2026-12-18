@@ -27,20 +27,6 @@ fn feasibility_bindings_match_dataset(
 }
 
 ///|
-fn feasibility_candidate_filter(
-  candidate : @cognition_genui.GenerativeUiCandidate,
-) -> (String, @cognition_genui.GenerativeUiFilterOperator)? {
-  guard candidate.root() is Stack(children~) else { return None }
-  guard children.length() == 2 else { return None }
-  guard children[1] is Table(children=table_children, ..) else { return None }
-  guard table_children.length() >= 2 else { return None }
-  match table_children[table_children.length() - 2] {
-    Filter(field~, operator~) => Some((field.to_string(), operator))
-    _ => None
-  }
-}
-
-///|
 fn prepare_feasibility_candidate(
   candidate_json~ : String,
   capabilities~ : Json,
@@ -73,20 +59,13 @@ fn prepare_feasibility_candidate(
     DatasetDecode(message) | Materialization(message) =>
       return Err({ classification: "materialization_error", message, })
   }
-  guard feasibility_candidate_filter(candidate)
-    is Some((filter_field, filter_operator)) else {
-    return Err({
-      classification: "materialization_error",
-      message: "candidate filter topology is invalid",
-    })
-  }
   let evidence : @feasibility.FeasibilityEvidence = {
     schema_version: dataset.schema_version,
     case_id: dataset.case_id,
     source_format: dataset.source_format,
     binding: dataset.binding,
-    filter_field,
-    filter_operator,
+    filter_field: materialized.filter_field,
+    filter_operator: materialized.filter_operator,
     filter_value: dataset.task_value,
     projected_fields: materialized.projected_fields.copy(),
     matched_stable_keys: materialized.matched_stable_keys.copy(),
@@ -160,54 +139,10 @@ fn feasibility_commit_session(
   base_revision : Int32,
   prepared : PreparedFeasibilityCandidate,
 ) -> SessionResult {
-  let mounted_ids = match session.inspect() {
-    Live(mounted_ids~, ..) => mounted_ids
-    Disposed => return disposed_session_result()
-  }
   let revision = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
     base_revision,
   )
-  let lifecycle = @cognition_genui.GenerativeUiLifecycle::GenerativeUiLifecycle()
-  let generation_id = match
-    lifecycle.dispatch(
-      @cognition_genui.GenerativeUiEvent::Start(base_revision=revision),
-    ) {
-    @cognition_genui.GenerativeUiTransition::Started(generation_id~) =>
-      generation_id
-    _ =>
-      return SessionResult::err(
-        base_revision,
-        mounted_ids,
-        [],
-        "ReplayError",
-        "failed to start generation",
-      )
-  }
-  let finalized = lifecycle.dispatch(
-    @cognition_genui.GenerativeUiEvent::Input(
-      @cognition_genui.GenerativeUiInput::finalize(
-        generation_id~,
-        base_revision=revision,
-        sequence=0,
-      ),
-    ),
-  )
-  guard finalized is @cognition_genui.GenerativeUiTransition::Finalized else {
-    return SessionResult::err(
-      base_revision,
-      mounted_ids,
-      [],
-      "ReplayError",
-      "failed to finalize generation",
-    )
-  }
-  commit_validated_candidate_transaction(
-    session,
-    revision,
-    lifecycle,
-    generation_id,
-    prepared.candidate,
-  )
+  session.commit_candidate(revision, prepared.candidate)
 }
 
 ///|

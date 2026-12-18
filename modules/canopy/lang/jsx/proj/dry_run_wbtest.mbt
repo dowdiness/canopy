@@ -89,7 +89,7 @@ test "dry run rejects an invalid parent without mutating the prior model" {
 }
 
 ///|
-test "dry run normalizes DOM attribute values and names" {
+test "dry run preserves string attributes verbatim and filters reserved/expr attrs" {
   let model = DryRunModel::empty()
     .apply([
       DomPatch::MakeElement(
@@ -98,8 +98,8 @@ test "dry run normalizes DOM attribute values and names" {
         "div",
         [
           @jsx.JsxAttr::JsxAttr(
-            name="data-genui-label",
-            value=@jsx.JsxAttrValue::StringLit("a&amp;b"),
+            name="data-label",
+            value=@jsx.JsxAttrValue::StringLit("a&b"),
           ),
           @jsx.JsxAttr::JsxAttr(
             name="data-other",
@@ -111,12 +111,12 @@ test "dry run normalizes DOM attribute values and names" {
           ),
           @jsx.JsxAttr::JsxAttr(name="hidden", value=@jsx.JsxAttrValue::Bare),
           @jsx.JsxAttr::JsxAttr(
-            name="data-genui-expression",
+            name="data-expression",
             value=@jsx.JsxAttrValue::ExprSpan(raw="value"),
           ),
           @jsx.JsxAttr::JsxAttr(
-            name="data-genui-label",
-            value=@jsx.JsxAttrValue::StringLit("last&amp;value"),
+            name="data-label",
+            value=@jsx.JsxAttrValue::StringLit("last&value"),
           ),
         ],
         0,
