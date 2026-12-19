@@ -1005,7 +1005,9 @@ test("model-driven fault coverage replays all Quint-derived sync plans", async (
       await page.getByRole("link", { name: /^Welcome to Loomark/ }).click()
       const editor = page.getByRole("textbox", { name: "Text" })
       await expect(editor).toBeVisible()
+      await expect(editor).toHaveValue(/Welcome to Loomark/)
       await editor.fill(typedText)
+      await expect(editor).toHaveValue(typedText)
 
       const toggle = page.getByRole("button", { name: "More actions" })
       if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click()
