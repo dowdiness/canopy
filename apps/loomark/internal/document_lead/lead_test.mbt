@@ -5,8 +5,8 @@ fn assert_lead(
   description~ : String = "",
 ) -> @document_lead.DocumentLead raise {
   let lead = @document_lead.extract(source)
-  assert_eq(lead.primary(), primary)
-  assert_eq(lead.description(), description)
+  assert_eq(lead.primary, primary)
+  assert_eq(lead.description, description)
   lead
 }
 
@@ -23,7 +23,7 @@ test "headings are recognized across syntax and line endings" {
     ] {
     let (source, primary) = fixture
     let lead = assert_lead(source, primary~)
-    assert_true(lead.form() is Heading)
+    assert_true(lead.form is Heading)
   }
 }
 
@@ -37,7 +37,7 @@ test "tasks retain their completion state after empty items" {
     ] {
     let (source, expected, primary) = fixture
     let lead = assert_lead(source, primary~)
-    guard lead.form() is Task(checked) else { fail("expected a task lead") }
+    guard lead.form is Task(checked) else { fail("expected a task lead") }
     assert_eq(checked, expected)
   }
 }
@@ -45,7 +45,7 @@ test "tasks retain their completion state after empty items" {
 ///|
 test "a quote retains its block form" {
   let lead = assert_lead("> quote\n", primary="quote")
-  assert_true(lead.form() is Quote)
+  assert_true(lead.form is Quote)
 }
 
 ///|
@@ -59,7 +59,7 @@ test "lists skip empty items without losing markers or later items" {
     ] {
     let (source, expected_marker, primary, description) = fixture
     let lead = assert_lead(source, primary~, description~)
-    guard lead.form() is List(marker) else { fail("expected a list lead") }
+    guard lead.form is List(marker) else { fail("expected a list lead") }
     assert_eq(marker, expected_marker)
   }
 }
@@ -78,7 +78,7 @@ test "plain leads flatten inline markup and skip unreadable content" {
     ] {
     let (source, primary) = fixture
     let lead = assert_lead(source, primary~)
-    assert_true(lead.form() is Plain)
+    assert_true(lead.form is Plain)
   }
 }
 
@@ -91,7 +91,7 @@ test "code leads preserve literal indentation and line breaks" {
     ] {
     let (source, primary) = fixture
     let lead = assert_lead(source, primary~)
-    assert_true(lead.form() is Code)
+    assert_true(lead.form is Code)
   }
 }
 
@@ -114,15 +114,15 @@ test "extract preserves readable structure in the description" {
     ] {
     let (source, primary, description) = fixture
     let lead = @document_lead.extract(source)
-    assert_eq(lead.primary(), primary)
-    assert_eq(lead.description(), description)
+    assert_eq(lead.primary, primary)
+    assert_eq(lead.description, description)
   }
 }
 
 ///|
 test "whitespace-only source has no readable lead" {
   let lead = assert_lead(" \t\r\n  \n", primary="")
-  assert_true(lead.form() is Empty)
+  assert_true(lead.form is Empty)
 }
 
 ///|
@@ -130,16 +130,16 @@ test "lead limits count Unicode scalars rather than UTF-16 units" {
   let primary = "😀".repeat(80)
   let description = "😀".repeat(160)
   let at_limit = @document_lead.extract("# \{primary}\n\n\{description}\n")
-  assert_eq(at_limit.primary(), primary)
-  assert_eq(at_limit.description(), description)
-  assert_false(at_limit.primary_truncated())
-  assert_false(at_limit.description_truncated())
+  assert_eq(at_limit.primary, primary)
+  assert_eq(at_limit.description, description)
+  assert_false(at_limit.primary_truncated)
+  assert_false(at_limit.description_truncated)
 
   let over_limit = @document_lead.extract("# \{primary}x\n\n\{description}x\n")
-  assert_eq(over_limit.primary(), primary)
-  assert_eq(over_limit.description(), description)
-  assert_true(over_limit.primary_truncated())
-  assert_true(over_limit.description_truncated())
+  assert_eq(over_limit.primary, primary)
+  assert_eq(over_limit.description, description)
+  assert_true(over_limit.primary_truncated)
+  assert_true(over_limit.description_truncated)
 }
 
 ///|
@@ -162,10 +162,10 @@ test "lead equality ignores clipped text but distinguishes truncation flags" {
   let clipped_description = @document_lead.extract(
     "# \{primary}\n\n\{description}x\n",
   )
-  assert_true(clipped_primary.primary_truncated())
-  assert_false(clipped_primary.description_truncated())
-  assert_false(clipped_description.primary_truncated())
-  assert_true(clipped_description.description_truncated())
+  assert_true(clipped_primary.primary_truncated)
+  assert_false(clipped_primary.description_truncated)
+  assert_false(clipped_description.primary_truncated)
+  assert_true(clipped_description.description_truncated)
   assert_true(at_limit != clipped_primary)
   assert_true(at_limit != clipped_description)
 }

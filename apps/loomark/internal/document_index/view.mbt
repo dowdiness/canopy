@@ -38,18 +38,18 @@ fn tidied_lines(text : String) -> String {
 
 ///|
 fn lead_view(lead : @document_lead.DocumentLead) -> (Array[Html], String) {
-  let text = marked(lead.primary(), lead.primary_truncated())
-  let (primary, name) = match lead.form() {
+  let text = marked(lead.primary, lead.primary_truncated)
+  let (primary, name) = match lead.form {
     Empty => (@html.nothing, "Empty document")
     Heading => (@html.div(class="lead lead-heading", text), text)
     Quote => (@html.div(class="lead lead-quote", text), text)
     Code => {
-      let lines = lead.primary().split("\n").map(l => l.to_owned()).collect()
+      let lines = lead.primary.split("\n").map(l => l.to_owned()).collect()
       let shown = lines.iter().take(CODE_LINES).collect()
       let last = shown.length() - 1
       shown[last] = marked(
         shown[last],
-        lines.length() > CODE_LINES || lead.primary_truncated(),
+        lines.length() > CODE_LINES || lead.primary_truncated,
       )
       (
         @html.div(
@@ -70,10 +70,10 @@ fn lead_view(lead : @document_lead.DocumentLead) -> (Array[Html], String) {
     }
     Plain => (@html.div(class="lead", text), text)
   }
-  match (lead.form(), lead.description()) {
+  match (lead.form, lead.description) {
     (Empty, _) | (_, "") => ([primary, @html.nothing], name)
     (_, description) => {
-      let desc = tidied_lines(marked(description, lead.description_truncated()))
+      let desc = tidied_lines(marked(description, lead.description_truncated))
       ([primary, @html.div(class="desc", desc)], "\{name} \{desc}")
     }
   }

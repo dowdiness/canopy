@@ -46,8 +46,8 @@ fn account_status(sync : @sync.State) -> AccountStatus {
     Current(_, _) if sync.observation() is @sync.Observation::Unavailable =>
       SyncUnavailable
     Current(_, name) => SignedIn(name)
-    Revoking(attempt) => SigningOut(attempt.name())
-    LogoutUnconfirmed(attempt) => SignOutUnconfirmed(attempt.name())
+    Revoking(attempt) => SigningOut(attempt.name)
+    LogoutUnconfirmed(attempt) => SignOutUnconfirmed(attempt.name)
     SessionUnavailable => Unavailable
   }
 }

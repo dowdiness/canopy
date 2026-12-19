@@ -100,7 +100,7 @@ priv struct PresentedRow[Id] {
 
 ///|
 fn[Id] row_base_label(row : Row[Id]) -> String {
-  let p = row.lead.primary()
+  let p = row.lead.primary
   if p == "" {
     "Empty document"
   } else {
@@ -203,22 +203,22 @@ fn[Id : Show] render_row(
   let attrs = @html.Attrs::build()
   let children = [
     @html.div(
-      class=if row.lead.form() is @document_lead.DocumentLeadForm::Code {
+      class=if row.lead.form is @document_lead.DocumentLeadForm::Code {
         "overflow-hidden whitespace-pre-wrap break-words rounded bg-lm-surface px-1 font-lm-mono text-xs leading-5 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]"
       } else {
         "overflow-hidden whitespace-pre-wrap break-words text-sm leading-5 font-medium text-lm-ink [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]"
       },
-      row.lead.primary(),
+      row.lead.primary,
     ),
   ]
-  if row.lead.description() != "" {
+  if row.lead.description != "" {
     children.push(
       @html.div(
         class="mt-1 overflow-hidden whitespace-pre-wrap break-words text-xs leading-5 text-lm-muted [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]",
-        row.lead.description(),
+        row.lead.description,
       ),
     )
-    ignore(attrs.aria_description(row.lead.description()))
+    ignore(attrs.aria_description(row.lead.description))
   }
   children.push(status_view(seed.status, seed.deletion))
   @sidebar.sidebar_menu_item([

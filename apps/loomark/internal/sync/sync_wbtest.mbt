@@ -350,8 +350,8 @@ test "durable deletion plans and delivers one delete operation" {
   guard state.advance(deleting) is (state, Some(CreateOperation(attempt))) else {
     fail("delete operation draft")
   }
-  assert_eq(attempt.account(), account)
-  assert_eq(attempt.document_id(), test_document_id())
+  assert_eq(attempt.account, account)
+  assert_eq(attempt.document_id, test_document_id())
   let (state, prepared) = state.prepared(attempt, deleting, test_operation_id()) catch {
     _ => abort("current delete draft")
   }
@@ -359,8 +359,8 @@ test "durable deletion plans and delivers one delete operation" {
   guard state.advance(pending) is (state, Some(Deliver(delivery, operation))) else {
     fail("delete delivery")
   }
-  assert_eq(delivery.account(), account)
-  assert_eq(delivery.document_id(), test_document_id())
+  assert_eq(delivery.account, account)
+  assert_eq(delivery.document_id, test_document_id())
   assert_eq(operation.content(), @source_repository.PendingContent::Delete)
   let (_, acknowledged) = state.acknowledged(pending, delivery, revision(2.0)) catch {
     _ => abort("delete acknowledgment")

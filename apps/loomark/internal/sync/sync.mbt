@@ -51,12 +51,7 @@ pub enum Session {
 pub struct LogoutAttempt {
   priv id : Int32
   priv account : AccountId
-  priv name : String
-}
-
-///|
-pub fn LogoutAttempt::name(self : Self) -> String {
-  self.name
+  name : String
 }
 
 ///|
@@ -67,37 +62,17 @@ pub struct DiscoveryId(Int32)
 #derive(Eq, Debug)
 pub struct OperationAttempt {
   priv id : Int32
-  priv account : AccountId
-  priv document_id : DocumentId
-}
-
-///|
-pub fn OperationAttempt::account(self : Self) -> AccountId {
-  self.account
-}
-
-///|
-pub fn OperationAttempt::document_id(self : Self) -> DocumentId {
-  self.document_id
+  account : AccountId
+  document_id : DocumentId
 }
 
 ///|
 #derive(Eq, Debug)
 pub struct DeliveryAttempt {
   priv id : Int32
-  priv account : AccountId
-  priv document_id : DocumentId
+  account : AccountId
+  document_id : DocumentId
   priv operation_id : OperationId
-}
-
-///|
-pub fn DeliveryAttempt::account(self : Self) -> AccountId {
-  self.account
-}
-
-///|
-pub fn DeliveryAttempt::document_id(self : Self) -> DocumentId {
-  self.document_id
 }
 
 ///|
@@ -111,37 +86,17 @@ priv enum ReplicaRead {
 #derive(Eq, Debug)
 pub struct ReadAttempt {
   priv id : Int32
-  priv account : AccountId
-  priv document_id : DocumentId
+  account : AccountId
+  document_id : DocumentId
   priv read : ReplicaRead
-}
-
-///|
-pub fn ReadAttempt::account(self : Self) -> AccountId {
-  self.account
-}
-
-///|
-pub fn ReadAttempt::document_id(self : Self) -> DocumentId {
-  self.document_id
 }
 
 ///|
 #derive(Eq, Debug)
 pub struct RecoveryAttempt {
   priv id : Int32
-  priv account : AccountId
-  priv document_id : DocumentId
-}
-
-///|
-pub fn RecoveryAttempt::account(self : Self) -> AccountId {
-  self.account
-}
-
-///|
-pub fn RecoveryAttempt::document_id(self : Self) -> DocumentId {
-  self.document_id
+  account : AccountId
+  document_id : DocumentId
 }
 
 ///|
@@ -151,19 +106,9 @@ pub struct SelectionIntent(Int32)
 ///|
 #derive(Eq, Debug)
 pub struct Retry {
-  priv account : AccountId
-  priv document_id : DocumentId
+  account : AccountId
+  document_id : DocumentId
   priv failed_attempt : Int32
-}
-
-///|
-pub fn Retry::account(self : Self) -> AccountId {
-  self.account
-}
-
-///|
-pub fn Retry::document_id(self : Self) -> DocumentId {
-  self.document_id
 }
 
 ///|

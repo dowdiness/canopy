@@ -627,15 +627,15 @@ fn run_sync_action(
       )
     Deliver(attempt, operation) =>
       @document_http.deliver(
-        attempt.account(),
-        attempt.document_id(),
+        attempt.account,
+        attempt.document_id,
         operation,
         emit.map(result => Sync(DeliveryCompleted(attempt, result))),
       )
     GetRemote(attempt) =>
       @document_http.get(
-        attempt.account(),
-        attempt.document_id(),
+        attempt.account,
+        attempt.document_id,
         emit.map(result => Sync(RemoteCompleted(attempt, result))),
       )
     OpenRemote(attempt) =>
@@ -1439,9 +1439,8 @@ fn reduce(
         }
         Some(operation_id) => {
           guard model.page.saved_documents() is Some(saved) &&
-            saved.replica(attempt.account(), attempt.document_id())
-            is Some(durable) &&
-            model.replication.status(attempt.account(), attempt.document_id())
+            saved.replica(attempt.account, attempt.document_id) is Some(durable) &&
+            model.replication.status(attempt.account, attempt.document_id)
             is @replica_persistence.Status::Current else {
             let sync = model.sync().planning_failed(attempt) catch {
                 _ => return (model, @cmd.none)
@@ -1457,7 +1456,7 @@ fn reduce(
         }
       }
     Sync(DeliveryCompleted(attempt, result)) => {
-      let account = attempt.account()
+      let account = attempt.account
       guard model.page.saved_documents() is Some(saved) else {
         return (model, @cmd.none)
       }
@@ -1503,8 +1502,8 @@ fn reduce(
       }
     }
     Sync(RemoteCompleted(attempt, result)) => {
-      let account = attempt.account()
-      let document_id = attempt.document_id()
+      let account = attempt.account
+      let document_id = attempt.document_id
       guard model.page.saved_documents() is Some(saved) &&
         saved.replica(account, document_id) is Some(durable) else {
         return (model, @cmd.none)
@@ -1535,7 +1534,7 @@ fn reduce(
     Sync(RecoveryCreated(attempt, result)) => {
       guard result is @source_repository.CreateResult::Created(recovery_id, _) &&
         model.page.saved_documents() is Some(saved) &&
-        saved.replica(attempt.account(), attempt.document_id()) is Some(durable) else {
+        saved.replica(attempt.account, attempt.document_id) is Some(durable) else {
         let sync = model.sync().recovery_failed(attempt) catch {
             _ => return (model, @cmd.none)
           }

@@ -56,19 +56,19 @@ pub enum Activity {
 
 #derive(Eq, @debug.Debug)
 pub struct DeliveryAttempt {
+  account : @source_repository.AccountId
+  document_id : @source_repository.DocumentId
   // private fields
 }
-pub fn DeliveryAttempt::account(Self) -> @source_repository.AccountId
-pub fn DeliveryAttempt::document_id(Self) -> @source_repository.DocumentId
 
 #derive(Eq, @debug.Debug)
 pub struct DiscoveryId(Int32)
 
 #derive(Eq, @debug.Debug)
 pub struct LogoutAttempt {
+  name : String
   // private fields
 }
-pub fn LogoutAttempt::name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Observation {
@@ -86,31 +86,31 @@ pub fn OpenAttempt::document_id(Self) -> @source_repository.DocumentId
 
 #derive(Eq, @debug.Debug)
 pub struct OperationAttempt {
+  account : @source_repository.AccountId
+  document_id : @source_repository.DocumentId
   // private fields
 }
-pub fn OperationAttempt::account(Self) -> @source_repository.AccountId
-pub fn OperationAttempt::document_id(Self) -> @source_repository.DocumentId
 
 #derive(Eq, @debug.Debug)
 pub struct ReadAttempt {
+  account : @source_repository.AccountId
+  document_id : @source_repository.DocumentId
   // private fields
 }
-pub fn ReadAttempt::account(Self) -> @source_repository.AccountId
-pub fn ReadAttempt::document_id(Self) -> @source_repository.DocumentId
 
 #derive(Eq, @debug.Debug)
 pub struct RecoveryAttempt {
+  account : @source_repository.AccountId
+  document_id : @source_repository.DocumentId
   // private fields
 }
-pub fn RecoveryAttempt::account(Self) -> @source_repository.AccountId
-pub fn RecoveryAttempt::document_id(Self) -> @source_repository.DocumentId
 
 #derive(Eq, @debug.Debug)
 pub struct Retry {
+  account : @source_repository.AccountId
+  document_id : @source_repository.DocumentId
   // private fields
 }
-pub fn Retry::account(Self) -> @source_repository.AccountId
-pub fn Retry::document_id(Self) -> @source_repository.DocumentId
 
 #derive(Eq, @debug.Debug)
 pub struct Selection {

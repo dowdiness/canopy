@@ -2180,7 +2180,7 @@ test "remote selection retries failed Replica durability before GET" {
     is Some(@replication.Network(@sync.GetRemote(open))) else {
     fail("GET after retry durability")
   }
-  assert_eq(open.document_id(), id)
+  assert_eq(open.document_id, id)
 }
 
 ///|

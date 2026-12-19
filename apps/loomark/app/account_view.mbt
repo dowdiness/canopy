@@ -129,7 +129,7 @@ fn account_controls(
       Revoking(attempt) | LogoutUnconfirmed(attempt) =>
         @html.span(
           class="min-w-0 flex-1 break-words text-sm text-lm-ink",
-          attempt.name(),
+          attempt.name,
         )
       _ => @html.nothing
     },

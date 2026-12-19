@@ -312,7 +312,7 @@ fn[K : Eq + Hash] cards_of(
 
 ///|
 fn[K] card_label(card : Card[K]) -> String {
-  match card.lead.primary() {
+  match card.lead.primary {
     "" => "Empty document"
     primary => primary
   }
@@ -320,10 +320,10 @@ fn[K] card_label(card : Card[K]) -> String {
 
 ///|
 fn is_wide(lead : @document_lead.DocumentLead) -> Bool {
-  if lead.form() is Code {
-    lead.primary().split("\n").any(line => line.length() > 44)
+  if lead.form is Code {
+    lead.primary.split("\n").any(line => line.length() > 44)
   } else {
-    lead.description().length() > 200
+    lead.description.length() > 200
   }
 }
 

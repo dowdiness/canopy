@@ -176,7 +176,7 @@ pub fn RemoteDocument::entry(
         RemoteEntry::Present(
           document_id,
           revision,
-          @document_lead.extract(content.text()).primary(),
+          @document_lead.extract(content.text()).primary,
           content.changed_at(),
         ),
       )

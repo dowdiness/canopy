@@ -179,9 +179,9 @@ pub fn State::retry_sync(
   saved : @source_repository.SavedDocuments,
   retry : @sync.Retry,
 ) -> (Self, Effect) raise ExpiredRetry {
-  guard self.persistence.status(retry.account(), retry.document_id())
+  guard self.persistence.status(retry.account, retry.document_id)
     is @replica_persistence.Status::Current &&
-    saved.replica(retry.account(), retry.document_id()) is Some(durable) else {
+    saved.replica(retry.account, retry.document_id) is Some(durable) else {
     raise ExpiredRetry
   }
   let (protocol, action) = self.protocol.retry(durable, retry) catch {
@@ -266,7 +266,7 @@ pub fn State::finish_delivery(
   attempt : @sync.DeliveryAttempt,
   result : DeliveryResult,
 ) -> (Self, Effect?) raise @sync.WorkError {
-  guard saved.replica(attempt.account(), attempt.document_id()) is Some(durable) else {
+  guard saved.replica(attempt.account, attempt.document_id) is Some(durable) else {
     raise @sync.WorkError::StaleWork
   }
   let base = self.head(durable)

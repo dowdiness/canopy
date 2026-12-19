@@ -19,37 +19,12 @@ pub enum DocumentLeadForm {
 
 ///|
 #derive(Eq, Hash, Debug)
-struct DocumentLead {
+pub struct DocumentLead {
   form : DocumentLeadForm
   primary : String
   description : String
   primary_truncated : Bool
   description_truncated : Bool
-}
-
-///|
-pub fn DocumentLead::form(self : DocumentLead) -> DocumentLeadForm {
-  self.form
-}
-
-///|
-pub fn DocumentLead::primary(self : DocumentLead) -> String {
-  self.primary
-}
-
-///|
-pub fn DocumentLead::description(self : DocumentLead) -> String {
-  self.description
-}
-
-///|
-pub fn DocumentLead::primary_truncated(self : DocumentLead) -> Bool {
-  self.primary_truncated
-}
-
-///|
-pub fn DocumentLead::description_truncated(self : DocumentLead) -> Bool {
-  self.description_truncated
 }
 
 ///|
@@ -371,4 +346,115 @@ pub fn extract(source : String) -> DocumentLead {
     }
     None => fallback_lead(source)
   }
+}
+
+///|
+/// Read the Markdown text represented by a node. When source is provided,
+/// source-backed recovery nodes retain their original spelling; otherwise they
+/// make the traversal fail closed.
+fn readable_text(node : @markdown.MarkdownIR, source : String?) -> String? {
+  let builder = StringBuilder()
+  if append_readable_text(node, builder, source) {
+    Some(builder.to_string())
+  } else {
+    None
+  }
+}
+
+///|
+fn append_readable_text(
+  node : @markdown.MarkdownIR,
+  builder : StringBuilder,
+  source : String?,
+) -> Bool {
+  match node.view() {
+    @markdown.Text(value~)
+    | @markdown.InlineCode(value~)
+    | @markdown.Autolink(display=value, ..)
+    | @markdown.CodeBlock(value~, ..) => builder.write_string(value)
+    @markdown.SoftBreak | @markdown.HardBreak(..) => builder.write_char('\n')
+    @markdown.Unsupported(..) =>
+      match source {
+        Some(source) => {
+          let origin = node.origin()
+          builder.write_string(source[origin.start():origin.end()].to_owned())
+        }
+        None => return false
+      }
+    @markdown.Document
+    | @markdown.BlockQuote
+    | @markdown.UnorderedList(..)
+    | @markdown.OrderedList(..)
+    | @markdown.ListItem(..)
+    | @markdown.OrderedListItem(..) => {
+      let mut first = true
+      for child in node.children() {
+        if !first {
+          builder.write_char('\n')
+        }
+        guard append_readable_text(child, builder, source) else { return false }
+        first = false
+      }
+    }
+    @markdown.Heading(..)
+    | @markdown.Paragraph
+    | @markdown.Bold
+    | @markdown.Italic
+    | @markdown.Link(..)
+    | @markdown.Image(..) =>
+      for child in node.children() {
+        guard append_readable_text(child, builder, source) else { return false }
+      }
+    @markdown.Raw(value~) | @markdown.Recovered(value~) =>
+      builder.write_string(value)
+    @markdown.ThematicBreak
+    | @markdown.HtmlBlock(..)
+    | @markdown.InlineHtml(..) => ()
+  }
+  true
+}
+
+///|
+let name_source_id : @loom.SourceId = @loom.SourceId(
+  "loomark-source-repository-name",
+)
+
+///|
+fn first_readable_line(text : String) -> String? {
+  text
+  .replace_all(old="\r\n", new="\n")
+  .replace_all(old="\r", new="\n")
+  .split("\n")
+  .map(line => line.trim())
+  .find_first(line => !line.is_empty())
+  .map(line => line.to_owned())
+}
+
+///|
+fn readable_name(node : @markdown.MarkdownIR, source : String) -> String {
+  readable_text(node, Some(source))
+  .map(text => first_readable_line(text).unwrap_or(""))
+  .unwrap_or("")
+}
+
+///|
+pub fn derive_name(source : String) -> String {
+  let (cst, diagnostics) = @markdown.parse_cst(name_source_id, source) catch {
+    _ => return ""
+  }
+  let root = @seam.SyntaxNode::from_cst(cst)
+  let document = @markdown.experimental_markdown_ir_from_syntax_with_diagnostics(
+    name_source_id,
+    root,
+    diagnostics,
+    extensions=@markdown.MarkdownExtensions::task_list(),
+  )
+  guard document.view() is @markdown.Document else { return "" }
+  for child in document.children() {
+    let name = readable_name(child, source)
+    if !name.is_empty() {
+      return name
+    }
+  }
+  ""
 }

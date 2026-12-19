@@ -114,8 +114,8 @@ test "remote work cannot start before its replica write commits" {
     is Some(Network(@sync.Action::CreateOperation(attempt))) else {
     fail("network effect")
   }
-  assert_eq(attempt.account(), account)
-  assert_eq(attempt.document_id(), test_document().id())
+  assert_eq(attempt.account, account)
+  assert_eq(attempt.document_id, test_document().id())
 }
 
 ///|
@@ -179,8 +179,8 @@ test "remote selection resumes ordinary sync after the matching commit" {
     is Some(Network(@sync.GetRemote(open))) else {
     fail("ordinary sync")
   }
-  assert_eq(open.account(), account)
-  assert_eq(open.document_id(), test_document().id())
+  assert_eq(open.account, account)
+  assert_eq(open.document_id, test_document().id())
 }
 
 ///|
@@ -265,8 +265,8 @@ test "selection retains an earlier failed refresh" {
     is (_, Some(Network(@sync.GetRemote(open)))) else {
     fail("refresh retry")
   }
-  assert_eq(open.account(), account)
-  assert_eq(open.document_id(), test_document().id())
+  assert_eq(open.account, account)
+  assert_eq(open.document_id, test_document().id())
 }
 
 ///|
@@ -376,7 +376,7 @@ test "remote refresh response from an old account persists without new network w
     is (_, Some(Network(@sync.Action::CreateOperation(next)))) else {
     fail("returning to the original account resumes network work")
   }
-  assert_eq(next.account(), durable.account())
+  assert_eq(next.account, durable.account())
 }
 
 ///|

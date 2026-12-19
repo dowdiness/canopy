@@ -137,7 +137,7 @@ test "a changed document is shown as it was until its new text is measured" {
   assert_eq(tab_stop(back), Some("c"))
   assert_true(slots.iter().all(s => s.rect is Some(_)))
   assert_eq(step(back, CardKey(MoveFocus(Left))).focused, Some("b"))
-  assert_eq(back.pending.map(request => request.lead.primary()), [
+  assert_eq(back.pending.map(request => request.lead.primary), [
     "Gamma, revised",
   ])
   assert_eq(shown(measured(back, 70).grid)[0], ("c", "# Gamma, revised"))
@@ -396,7 +396,7 @@ test "the focus follows the search when the focused card is filtered out" {
 test "the grid appears once every card is measured, and search does not wait" {
   let index = three_cards()
   assert_true(index.grid is None)
-  assert_eq(to_measure(index).map(request => request.lead.primary()), [
+  assert_eq(to_measure(index).map(request => request.lead.primary), [
     "Alpha", "Beta", "Gamma",
   ])
   let packed = measured(index, 50)

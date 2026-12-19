@@ -39,7 +39,7 @@ test "reuse agrees with a fresh grid after editing, changing keys, filtering and
     // Distinguish drawings, widths and font choices without depending on DOM metrics.
     let measured = index.pending.map(m => {
       let height = m.width +
-        m.lead.primary().length() +
+        m.lead.primary.length() +
         (if m.japanese { 103 } else { 0 })
       (m, height)
     })
