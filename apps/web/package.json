@@ -22,7 +22,8 @@
     "check:waku-bundles": "node scripts/check-waku-bundles.mjs",
     "test:waku:e2e": "playwright test --config=playwright.waku.config.ts",
     "test:waku:preview": "playwright test --config=playwright.waku-preview.config.ts && playwright test --config=playwright.waku-preload.config.ts",
-    "test:waku:workerd": "bash scripts/smoke-waku-worker.sh"
+    "test:waku:workerd": "bash scripts/smoke-waku-worker.sh",
+    "test:genui:veriss": "node --test server/genui/veriss-gate.test.mjs"
   },
   "dependencies": {
     "@ai-sdk/deepseek": "^3.0.12",
@@ -50,6 +51,7 @@
     "playwright": "^1.57.0",
     "tailwindcss": "^4.3.2",
     "typescript": "^6.0.3",
+    "veriss": "^0.3.0",
     "vite": "^8.1.5",
     "wrangler": "4.114.0"
   },
