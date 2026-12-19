@@ -60,6 +60,18 @@ across a mounted 2,500-block document. Chromium must expose explicit garbage
 collection and precise heap information; the dedicated Playwright configuration
 supplies both flags.
 
+After building a release, run the seeded `chaosbringer` fault-injection and
+UI-fuzzing suite:
+
+```bash
+npm --prefix apps/loomark/examples/vanilla run test:chaos
+```
+
+The chaos suite runs deterministic seeded interactions against `/` and
+`/about/index.html` with `dataSafety` and Loomark shell invariants, plus
+mid-session `indexedDB`/`localStorage` wipes, 4× CPU throttling with 1-hour
+clock skew, and `/api/*` 503 failure isolation.
+
 The same script also builds the test-only `examples/sidebar_fixture` entry into
 `apps/loomark/.sidebar-e2e-dist` and runs `sidebar.spec.ts`. This fixture imports
 Loomark's copied Sidebar with `mobile=true` to cover child-origin keyboard events,

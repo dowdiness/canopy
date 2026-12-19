@@ -5,6 +5,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.standalone.json",
     "test": "node ./run-standalone-tests.mjs",
+    "test:chaos": "LOOMARK_PLAYWRIGHT_CONFIG=playwright.chaos.config.ts node ./run-standalone-tests.mjs",
     "benchmark:index": "LOOMARK_PLAYWRIGHT_CONFIG=benchmarks/index.config.ts node ./run-standalone-tests.mjs",
     "benchmark:writing": "node benchmarks/writing.ts",
     "test:benchmark-report": "node --test benchmarks/writing-report.test.ts",
@@ -13,6 +14,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.61.1",
+    "chaosbringer": "^0.15.0",
     "typescript": "5.9.3"
   }
 }
