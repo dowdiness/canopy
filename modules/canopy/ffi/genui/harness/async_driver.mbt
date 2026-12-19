@@ -769,6 +769,7 @@ fn async_driver_commit(driver : AsyncDriver, capabilities : Json) -> @js.Any {
   let (current_revision, mounted_ids) = match driver.session.inspect() {
     Live(revision~, mounted_ids~) => (revision, mounted_ids)
     Disposed => return async_driver_error_js("JSX session is disposed")
+    Invalid(message) => return async_driver_error_js(message)
   }
   let outcome = @genui_internal.commit_candidate_with_lifecycle(
     driver.session,

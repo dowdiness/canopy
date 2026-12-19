@@ -48,6 +48,8 @@ pub fn replay_transition_message(@generative_ui.GenerativeUiTransition) -> Strin
 
 pub fn session_error_js(Int32, Array[String], Array[String], String, String) -> @js_ffi.Any
 
+pub fn session_protocol_error_js(String) -> @js_ffi.Any
+
 // Errors
 pub suberror OptionsError {
   OptionsError(String)
@@ -75,6 +77,7 @@ pub fn SessionHandle::inspect(Self) -> SessionSnapshot
 pub(all) enum SessionSnapshot {
   Live(revision~ : Int32, mounted_ids~ : Array[String])
   Disposed
+  Invalid(String)
 }
 
 // Type aliases

@@ -114,6 +114,12 @@ pub fn commit_validated_candidate_transaction(
         message="session has been disposed",
         raw=disposed_session_error_js(),
       )
+    Invalid(message) =>
+      return Rejected(
+        code="SessionProtocolError",
+        message~,
+        raw=session_protocol_error_js(message),
+      )
   }
   commit_validated_candidate_with_snapshot(
     session, revision, current_revision, mounted_ids, lifecycle, generation_id, candidate,

@@ -80,16 +80,27 @@ pub fn js_require_prop(
 }
 
 ///|
+fn parse_js_int32(value : @js.Any) -> Int32? {
+  if value.is_nullish() || value.type_of() != "number" {
+    return None
+  }
+  let num : Double = value.cast()
+  if num != num.trunc() || num < -2147483648.0 || num > 2147483647.0 {
+    return None
+  }
+  Some(num.to_int())
+}
+
+///|
 pub fn js_require_int(obj : @js.Any, key : String) -> Int32 raise OptionsError {
   let value = js_require_prop(obj, key)
   if value.type_of() != "number" {
     raise OptionsError("option '" + key + "' must be an integer")
   }
-  let num : Double = value.cast()
-  if num != num.trunc() || num < -2147483648.0 || num > 2147483647.0 {
-    raise OptionsError("option '" + key + "' must be a 32-bit integer")
+  match parse_js_int32(value) {
+    Some(n) => n
+    None => raise OptionsError("option '" + key + "' must be a 32-bit integer")
   }
-  num.to_int()
 }
 
 ///|
@@ -136,6 +147,7 @@ pub(all) struct SessionHandle {
 pub(all) enum SessionSnapshot {
   Live(revision~ : Int32, mounted_ids~ : Array[String])
   Disposed
+  Invalid(String)
 }
 
 ///|
@@ -170,19 +182,20 @@ pub fn extract_session_handle(
 }
 
 ///|
-fn js_string_array(value : @js.Any) -> Array[String] {
+fn parse_js_string_array(value : @js.Any) -> Array[String]? {
   if value.is_nullish() || !value.is_array() {
-    return []
+    return None
   }
   let len : Int32 = value.get("length").cast()
   let items : Array[String] = []
   for i in 0..<len {
     let item = value.at(i)
-    if !item.is_nullish() && item.type_of() == "string" {
-      items.push(item.cast())
+    if item.is_nullish() || item.type_of() != "string" {
+      return None
     }
+    items.push(item.cast())
   }
-  items
+  Some(items)
 }
 
 ///|
@@ -216,17 +229,43 @@ pub fn disposed_session_error_js() -> @js.Any {
 }
 
 ///|
+pub fn session_protocol_error_js(message : String) -> @js.Any {
+  session_error_js(0, [], [], "SessionProtocolError", message)
+}
+
+///|
+fn protocol_rejected(message : String) -> CommitOutcome {
+  Rejected(
+    code="SessionProtocolError",
+    message~,
+    raw=session_protocol_error_js(message),
+  )
+}
+
+///|
 pub fn SessionHandle::inspect(self : SessionHandle) -> SessionSnapshot {
   let snap = self.raw.call("inspect", [])
-  if snap.is_nullish() || snap.type_of() != "object" {
-    return Disposed
+  if snap.is_nullish() || snap.type_of() != "object" || snap.is_array() {
+    return Invalid("session inspect returned invalid snapshot")
   }
-  let disposed : Bool = snap.get("disposed").cast()
+  let disposed_val = snap.get("disposed")
+  if disposed_val.is_nullish() || disposed_val.type_of() != "boolean" {
+    return Invalid("session inspect snapshot missing boolean 'disposed'")
+  }
+  let disposed : Bool = disposed_val.cast()
   if disposed {
     Disposed
   } else {
-    let revision : Int32 = snap.get("revision").cast()
-    let mounted_ids = js_string_array(snap.get("mountedIds"))
+    guard parse_js_int32(snap.get("revision")) is Some(revision) else {
+      return Invalid(
+        "session inspect snapshot missing 32-bit integer 'revision'",
+      )
+    }
+    guard parse_js_string_array(snap.get("mountedIds")) is Some(mounted_ids) else {
+      return Invalid(
+        "session inspect snapshot missing string array 'mountedIds'",
+      )
+    }
     Live(revision~, mounted_ids~)
   }
 }
@@ -239,39 +278,42 @@ pub fn SessionHandle::commit_candidate(
 ) -> CommitOutcome {
   let tree = candidate_to_js_tree(candidate)
   let raw = self.raw.call("commitTree", [@js.any(base_revision.to_int()), tree])
-  if raw.is_nullish() || raw.type_of() != "object" {
-    let message = "session commitTree returned invalid result"
-    return Rejected(
-      code="SessionProtocolError",
-      message~,
-      raw=session_error_js(0, [], [], "SessionProtocolError", message),
+  if raw.is_nullish() || raw.type_of() != "object" || raw.is_array() {
+    return protocol_rejected("session commitTree returned invalid result")
+  }
+  let success_val = raw.get("success")
+  if success_val.is_nullish() || success_val.type_of() != "boolean" {
+    return protocol_rejected(
+      "session commitTree result missing boolean 'success'",
     )
   }
-  let success : Bool = raw.get("success").cast()
+  let success : Bool = success_val.cast()
   if success {
-    let revision : Int32 = raw.get("revision").cast()
+    guard parse_js_int32(raw.get("revision")) is Some(revision) else {
+      return protocol_rejected(
+        "session commitTree result missing 32-bit integer 'revision'",
+      )
+    }
     Committed(revision~, raw~)
   } else {
     let err_val = raw.get("error")
-    let (code, message) = if err_val.is_nullish() ||
-      err_val.type_of() != "object" {
-      ("SessionError", "session commit failed")
-    } else {
-      let c = err_val.get("code")
-      let m = err_val.get("message")
-      (
-        if !c.is_nullish() && c.type_of() == "string" {
-          c.cast()
-        } else {
-          "SessionError"
-        },
-        if !m.is_nullish() && m.type_of() == "string" {
-          m.cast()
-        } else {
-          "session commit failed"
-        },
+    if err_val.is_nullish() ||
+      err_val.type_of() != "object" ||
+      err_val.is_array() {
+      return protocol_rejected(
+        "session commitTree failure missing 'error' object",
       )
     }
-    Rejected(code~, message~, raw~)
+    let code_val = err_val.get("code")
+    let msg_val = err_val.get("message")
+    if code_val.is_nullish() ||
+      code_val.type_of() != "string" ||
+      msg_val.is_nullish() ||
+      msg_val.type_of() != "string" {
+      return protocol_rejected(
+        "session commitTree failure missing string 'error.code' or 'error.message'",
+      )
+    }
+    Rejected(code=code_val.cast(), message=msg_val.cast(), raw~)
   }
 }

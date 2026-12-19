@@ -42,6 +42,8 @@ fn replay_candidate(
   let (session_revision, mounted_ids) = match session.inspect() {
     Live(revision~, mounted_ids~) => (revision, mounted_ids)
     Disposed => return @genui_internal.disposed_session_error_js()
+    Invalid(message) =>
+      return @genui_internal.session_protocol_error_js(message)
   }
   guard session_revision == base_revision else {
     return @genui_internal.session_error_js(

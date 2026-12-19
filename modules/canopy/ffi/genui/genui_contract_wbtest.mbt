@@ -768,3 +768,94 @@ test "strict JS boundary validation rejects missing/wrong-type replayCandidate o
     "InvalidOptions",
   )
 }
+
+///|
+test "session handle protocol rejects malformed inspect and commitTree responses as SessionProtocolError" {
+  let valid_chunk = "{\"type\":\"component\",\"name\":\"text\",\"attributes\":[{\"name\":\"value\",\"value\":\"ok\"}],\"children\":[]}"
+  let valid_caps = wbtest_parse_json(
+    "{\"bindings\":[],\"filterOperators\":[],\"aggregations\":[]}",
+  )
+
+  // Malformed inspect() returning null must NOT silently fall back to DisposedSession.
+  let bad_inspect_raw = @js.object()
+  bad_inspect_raw.set("inspect", @js.fn0(() => @js.null_()))
+  bad_inspect_raw.set(
+    "commitTree",
+    @js.fn2((_rev : @js.Any, _tree : @js.Any) => @js.object()),
+  )
+  let bad_inspect_handle : @genui_internal.SessionHandle = {
+    raw: bad_inspect_raw,
+  }
+  let res_null_inspect = replay_candidate(
+    bad_inspect_handle,
+    1,
+    [valid_chunk],
+    valid_caps,
+  )
+  assert_false(res_null_inspect.get("success").cast())
+  assert_eq(
+    res_null_inspect.get("error").get("code").to_str(),
+    "SessionProtocolError",
+  )
+
+  // Malformed inspect() with non-string mountedIds element.
+  let bad_mounted_raw = @js.object()
+  bad_mounted_raw.set(
+    "inspect",
+    @js.fn0(() => {
+      let s = @js.object()
+      s.set("disposed", @js.any(false))
+      s.set("revision", @js.any(1))
+      s.set("mountedIds", @js.any(FixedArray::from_array([@js.any(42)])))
+      s
+    }),
+  )
+  bad_mounted_raw.set(
+    "commitTree",
+    @js.fn2((_rev : @js.Any, _tree : @js.Any) => @js.object()),
+  )
+  let res_bad_mounted = replay_candidate(
+    { raw: bad_mounted_raw, },
+    1,
+    [valid_chunk],
+    valid_caps,
+  )
+  assert_false(res_bad_mounted.get("success").cast())
+  assert_eq(
+    res_bad_mounted.get("error").get("code").to_str(),
+    "SessionProtocolError",
+  )
+
+  // Malformed commitTree() returning { success: false } without error object
+  // must produce a well-formed SessionProtocolError instead of returning broken raw.
+  let bad_commit_raw = @js.object()
+  bad_commit_raw.set(
+    "inspect",
+    @js.fn0(() => {
+      let s = @js.object()
+      s.set("disposed", @js.any(false))
+      s.set("revision", @js.any(1))
+      s.set("mountedIds", @js.any(([] : FixedArray[@js.Any])))
+      s
+    }),
+  )
+  bad_commit_raw.set(
+    "commitTree",
+    @js.fn2((_rev : @js.Any, _tree : @js.Any) => {
+      let r = @js.object()
+      r.set("success", @js.any(false))
+      r
+    }),
+  )
+  let res_bad_commit = replay_candidate(
+    { raw: bad_commit_raw, },
+    1,
+    [valid_chunk],
+    valid_caps,
+  )
+  assert_false(res_bad_commit.get("success").cast())
+  assert_eq(
+    res_bad_commit.get("error").get("code").to_str(),
+    "SessionProtocolError",
+  )
+}
