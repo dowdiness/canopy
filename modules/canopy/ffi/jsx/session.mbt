@@ -24,7 +24,7 @@ priv struct LiveSession {
   proj_watch : @incr.Watch[@canopy_core.ProjNode[@jsx_ast.JsxNode]?]
   diagnostics_watch : @incr.Watch[@loomcore.DiagnosticSet]
   registry : @js.Any
-  root_id : String
+  container : @js.Any
   mut committed_source : String
   mut baseline : SessionBaseline
   mut mounted_ids : Array[Int32]
@@ -44,7 +44,7 @@ fn session_handle_js(session : JsxSession) -> @js.Any {
   let handle = @js.object()
   handle.set(
     "render",
-    @js.fn1((source : String) => render_session(session, source)),
+    @js.fn1((source : @js.Any) => render_session_js(session, source)),
   )
   handle.set(
     "commitTree",
@@ -90,7 +90,7 @@ fn closed_session_result() -> JsxSessionResult {
 }
 
 ///|
-fn new_live_session(source : String, root_id : String) -> LiveSession raise {
+fn new_live_session(source : String, container : @js.Any) -> LiveSession raise {
   let parser = @loom.new_parser(
     allocate_jsx_source_id(),
     source,
@@ -109,7 +109,7 @@ fn new_live_session(source : String, root_id : String) -> LiveSession raise {
     proj_watch,
     diagnostics_watch,
     registry: new_element_registry(),
-    root_id,
+    container,
     committed_source: source,
     baseline: SessionBaseline::initial(),
     mounted_ids: [],
@@ -222,7 +222,11 @@ fn commit_projection(
         clear_element_registry(session.registry)
       }
       match
-        apply_patches_with_registry(patches, session.root_id, session.registry) {
+        apply_patches_with_registry(
+          patches,
+          session.container,
+          session.registry,
+        ) {
         Ok(_) => {
           let (baseline, effect) = finish_render(plan, Success)
           session.baseline = baseline
@@ -348,9 +352,9 @@ fn render_live_session(
 /// returned without a session handle.
 fn create_session_raw(
   source : String,
-  root_id : String,
+  container : @js.Any,
 ) -> (JsxSession?, JsxSessionResult) {
-  let live = new_live_session(source, root_id) catch {
+  let live = new_live_session(source, container) catch {
     Failure::Failure(_) =>
       return (
         None,
@@ -412,8 +416,38 @@ fn create_session_raw(
 
 ///|
 #export_name("createSession")
-pub fn create_session(source : String, root_id : String) -> @js.Any {
-  let (session, result) = create_session_raw(source, root_id)
+pub fn create_session(options : @js.Any) -> @js.Any {
+  if options.is_nullish() || options.type_of() != "object" || options.is_array() {
+    return JsxSessionResult::err(
+      0,
+      [],
+      [],
+      "InvalidOptions",
+      "createSession options must be a plain object",
+    ).to_js()
+  }
+  let source_val = options.get("source")
+  if source_val.is_nullish() || source_val.type_of() != "string" {
+    return JsxSessionResult::err(
+      0,
+      [],
+      [],
+      "InvalidOptions",
+      "option 'source' must be a string",
+    ).to_js()
+  }
+  let container = options.get("container")
+  if !is_dom_container(container) {
+    return JsxSessionResult::err(
+      0,
+      [],
+      [],
+      "InvalidOptions",
+      "option 'container' must be a DOM Element",
+    ).to_js()
+  }
+  let source : String = source_val.cast()
+  let (session, result) = create_session_raw(source, container)
   session_envelope_js(session, result)
 }
 
@@ -447,6 +481,25 @@ fn render_session(session : JsxSession, source : String) -> @js.Any {
         }
       }
       result.to_js()
+    }
+    Closed => closed_session_result().to_js()
+  }
+}
+
+///|
+fn render_session_js(session : JsxSession, source : @js.Any) -> @js.Any {
+  match session.state {
+    Open(live) => {
+      if source.is_nullish() || source.type_of() != "string" {
+        return JsxSessionResult::err(
+          live.baseline.revision,
+          live.mounted_ids,
+          [],
+          "InvalidOptions",
+          "source must be a string",
+        ).to_js()
+      }
+      render_session(session, source.cast())
     }
     Closed => closed_session_result().to_js()
   }

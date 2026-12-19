@@ -80,7 +80,7 @@ pub fn js_require_prop(
 }
 
 ///|
-fn parse_js_int32(value : @js.Any) -> Int32? {
+pub fn parse_js_int32(value : @js.Any) -> Int32? {
   if value.is_nullish() || value.type_of() != "number" {
     return None
   }

@@ -48,6 +48,8 @@ pub fn js_to_json(@js_ffi.Any) -> @json.Json
 
 pub fn json_to_js(@json.Json) -> @js_ffi.Any
 
+pub fn parse_js_int32(@js_ffi.Any) -> Int32?
+
 pub fn replay_transition_message(@generative_ui.GenerativeUiTransition) -> String
 
 pub fn session_error_js(Int32, Array[Int32], Array[String], String, String) -> @js_ffi.Any

@@ -14,6 +14,7 @@ extern "js" fn async_transport_deferred(
   #|    resolveNative = resolve;
   #|    rejectNative = reject;
   #|  });
+  #|  promise.catch(() => {});
   #|  if (signal && typeof signal.addEventListener === 'function') {
   #|    signal.addEventListener('abort', () => {
   #|      rejectNative(new Error('AbortError'));
@@ -103,82 +104,80 @@ priv struct AsyncDriver {
 }
 
 ///|
+fn async_started_js(
+  generation_id : @cognition_genui.GenerativeUiGenerationId,
+) -> @js.Any {
+  let obj = @js.object()
+  obj.set("kind", @js.any("started"))
+  obj.set("generationId", @js.any(generation_id.to_int()))
+  obj
+}
+
+///|
 fn async_transition_js(
   transition : @cognition_genui.GenerativeUiTransition,
 ) -> @js.Any {
-  let json = match transition {
-    @cognition_genui.GenerativeUiTransition::Started(generation_id~) =>
-      Json::object({
-        "kind": Json::string("started"),
-        "generationId": Json::number(generation_id.to_int().to_double()),
-      })
-    @cognition_genui.GenerativeUiTransition::ChunkAccepted(sequence~) =>
-      Json::object({
-        "kind": Json::string("chunk_accepted"),
-        "sequence": Json::number(sequence.to_double()),
-      })
-    @cognition_genui.GenerativeUiTransition::DuplicateChunk(sequence~) =>
-      Json::object({
-        "kind": Json::string("duplicate_chunk"),
-        "sequence": Json::number(sequence.to_double()),
-      })
+  let obj = @js.object()
+  match transition {
+    @cognition_genui.GenerativeUiTransition::Started(generation_id~) => {
+      obj.set("kind", @js.any("started"))
+      obj.set("generationId", @js.any(generation_id.to_int()))
+    }
+    @cognition_genui.GenerativeUiTransition::ChunkAccepted(sequence~) => {
+      obj.set("kind", @js.any("chunk_accepted"))
+      obj.set("sequence", @js.any(sequence))
+    }
+    @cognition_genui.GenerativeUiTransition::DuplicateChunk(sequence~) => {
+      obj.set("kind", @js.any("duplicate_chunk"))
+      obj.set("sequence", @js.any(sequence))
+    }
     @cognition_genui.GenerativeUiTransition::Finalized =>
-      Json::object({ "kind": Json::string("finalized") })
+      obj.set("kind", @js.any("finalized"))
     @cognition_genui.GenerativeUiTransition::DryRunStarted =>
-      Json::object({ "kind": Json::string("dry_run_started") })
+      obj.set("kind", @js.any("dry_run_started"))
     @cognition_genui.GenerativeUiTransition::ApplyStarted =>
-      Json::object({ "kind": Json::string("apply_started") })
-    @cognition_genui.GenerativeUiTransition::Committed(revision~) =>
-      Json::object({
-        "kind": Json::string("committed"),
-        "revision": Json::number(revision.to_int().to_double()),
-      })
+      obj.set("kind", @js.any("apply_started"))
+    @cognition_genui.GenerativeUiTransition::Committed(revision~) => {
+      obj.set("kind", @js.any("committed"))
+      obj.set("revision", @js.any(revision.to_int()))
+    }
     @cognition_genui.GenerativeUiTransition::Cancelled =>
-      Json::object({ "kind": Json::string("cancelled") })
-    @cognition_genui.GenerativeUiTransition::Rejected(reason~) =>
-      Json::object({
-        "kind": Json::string("rejected"),
-        "reason": Json::string(async_rejection_code(reason)),
-      })
-    @cognition_genui.GenerativeUiTransition::Failed(reason~) =>
-      Json::object({
-        "kind": Json::string("failed"),
-        "reason": Json::string(async_rejection_code(reason)),
-      })
-    @cognition_genui.GenerativeUiTransition::Ignored(reason~) =>
-      Json::object({
-        "kind": Json::string("ignored"),
-        "reason": Json::string(async_ignore_code(reason)),
-      })
+      obj.set("kind", @js.any("cancelled"))
+    @cognition_genui.GenerativeUiTransition::Rejected(reason~) => {
+      obj.set("kind", @js.any("rejected"))
+      obj.set("reason", @js.any(async_rejection_code(reason)))
+    }
+    @cognition_genui.GenerativeUiTransition::Failed(reason~) => {
+      obj.set("kind", @js.any("failed"))
+      obj.set("reason", @js.any(async_rejection_code(reason)))
+    }
+    @cognition_genui.GenerativeUiTransition::Ignored(reason~) => {
+      obj.set("kind", @js.any("ignored"))
+      obj.set("reason", @js.any(async_ignore_code(reason)))
+    }
   }
-  @genui_internal.json_to_js(json)
+  obj
 }
 
 ///|
 fn async_error_js(code : String, message : String) -> @js.Any {
-  @genui_internal.json_to_js(
-    Json::object({
-      "kind": Json::string("provider_failed"),
-      "code": Json::string(code),
-      "reason": Json::string(message),
-    }),
-  )
+  let obj = @js.object()
+  obj.set("kind", @js.any("provider_failed"))
+  obj.set("code", @js.any(code))
+  obj.set("reason", @js.any(message))
+  obj
 }
 
 ///|
 fn async_aborted_js() -> @js.Any {
-  @genui_internal.json_to_js(Json::object({ "kind": Json::string("aborted") }))
+  let obj = @js.object()
+  obj.set("kind", @js.any("aborted"))
+  obj
 }
 
 ///|
 fn async_unexpected_provider_js(message : String) -> @js.Any {
-  @genui_internal.json_to_js(
-    Json::object({
-      "kind": Json::string("provider_failed"),
-      "code": Json::string("unexpected_rejection"),
-      "reason": Json::string(message),
-    }),
-  )
+  async_error_js("unexpected_rejection", message)
 }
 
 ///|
@@ -360,8 +359,14 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
   handle.set("cancel", @js.fn0(() => async_driver_cancel(driver)))
   handle.set(
     "restart",
-    @js.fn1((base_revision : Int32) => {
-      async_driver_restart(driver, base_revision)
+    @js.fn1((base_revision : @js.Any) => {
+      match @genui_internal.parse_js_int32(base_revision) {
+        Some(rev) => async_driver_restart(driver, rev)
+        None =>
+          @genui_internal.api_error_js(
+            "InvalidOptions", "baseRevision must be a 32-bit integer",
+          )
+      }
     }),
   )
   handle.set(
@@ -398,12 +403,31 @@ fn async_provider_handle_js(provider : AsyncProvider) -> @js.Any {
   handle.set("wait", @js.fn0(() => async_provider_wait(provider)))
   handle.set(
     "resolve",
-    @js.fn1((payload : String) => async_provider_resolve(provider, payload)),
+    @js.fn1((payload : @js.Any) => {
+      if payload.is_nullish() || payload.type_of() != "string" {
+        return @genui_internal.api_error_js(
+          "InvalidOptions", "payload must be a string",
+        )
+      }
+      async_provider_resolve(provider, payload.cast())
+      async_action_ok()
+    }),
   )
   handle.set(
     "reject",
-    @js.fn2((code : String, message : String) => {
-      async_provider_reject(provider, code, message)
+    @js.fn2((code : @js.Any, message : @js.Any) => {
+      if code.is_nullish() || code.type_of() != "string" {
+        return @genui_internal.api_error_js(
+          "InvalidOptions", "code must be a string",
+        )
+      }
+      if message.is_nullish() || message.type_of() != "string" {
+        return @genui_internal.api_error_js(
+          "InvalidOptions", "message must be a string",
+        )
+      }
+      async_provider_reject(provider, code.cast(), message.cast())
+      async_action_ok()
     }),
   )
   handle.set("abort", @js.fn0(() => async_provider_abort(provider)))
@@ -428,12 +452,15 @@ fn create_async_driver(
 /// Exported JS entrypoint for creating an async generation driver attached to
 /// a `JsxSession` handle without coupling driver methods onto the session itself.
 #export_name("createAsyncDriver")
-pub fn create_async_driver_js(
-  session_handle : @js.Any,
-  base_revision : Int32,
-) -> @js.Any {
+pub fn create_async_driver_js(options : @js.Any) -> @js.Any {
   try {
-    let session = @genui_internal.extract_session_handle(session_handle)
+    let obj = @genui_internal.js_require_object(
+      options, "createAsyncDriver options",
+    )
+    let session = @genui_internal.extract_session_handle(
+      @genui_internal.js_require_prop(obj, "session"),
+    )
+    let base_revision = @genui_internal.js_require_int(obj, "baseRevision")
     create_async_driver(session, base_revision)
   } catch {
     @genui_internal.OptionsError(message) =>
@@ -448,12 +475,7 @@ fn async_driver_start(driver : AsyncDriver) -> @js.Any {
       "DriverClosed", "async driver is closed",
     )
   }
-  @genui_internal.json_to_js(
-    Json::object({
-      "kind": Json::string("started"),
-      "generationId": Json::number(driver.generation_id.to_int().to_double()),
-    }),
-  )
+  async_started_js(driver.generation_id)
 }
 
 ///|
@@ -749,12 +771,7 @@ fn async_driver_restart(driver : AsyncDriver, base_revision : Int32) -> @js.Any 
       driver.base_revision = revision
       driver.phase = Active(current_pending=None)
       driver.next_sequence = 0
-      @genui_internal.json_to_js(
-        Json::object({
-          "kind": Json::string("started"),
-          "generationId": Json::number(generation_id.to_int().to_double()),
-        }),
-      )
+      async_started_js(generation_id)
     }
     other => async_transition_js(other)
   }

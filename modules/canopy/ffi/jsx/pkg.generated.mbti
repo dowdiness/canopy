@@ -6,9 +6,9 @@ import {
 }
 
 // Values
-pub fn create_session(String, String) -> @js_ffi.Any
+pub fn create_session(@js_ffi.Any) -> @js_ffi.Any
 
-pub fn parse_jsx(String) -> @js_ffi.Any
+pub fn parse_jsx(@js_ffi.Any) -> @js_ffi.Any
 
 // Errors
 

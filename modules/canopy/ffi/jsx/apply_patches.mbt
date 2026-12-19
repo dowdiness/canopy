@@ -44,17 +44,17 @@ fn clear_session_registry(registry : @js.Any) -> Unit {
 }
 
 ///|
-/// Apply typed patches to a specific root and registry. All DOM state used by
-/// this function is supplied by the caller, so separate sessions cannot
-/// retrieve or release each other's nodes.
+/// Apply typed patches to a specific container element and registry. All DOM
+/// state used by this function is supplied by the caller, so separate sessions
+/// cannot retrieve or release each other's nodes.
 fn apply_patches_with_registry(
   patches : Array[@jsx_proj.DomPatch],
-  root_id : String,
+  container : @js.Any,
   registry : @js.Any,
 ) -> Result[Array[Int32], String] {
   let outcome = catch_js(
     @js.fn0(fn() {
-      @js.any(apply_patches_unchecked(patches, root_id, registry))
+      @js.any(apply_patches_unchecked(patches, container, registry))
     }),
   )
   if !outcome.get("ok").cast() {
@@ -65,18 +65,24 @@ fn apply_patches_with_registry(
 }
 
 ///|
+fn resolve_document(container : @js.Any) -> @js.Any {
+  let owner_doc = container.get("ownerDocument")
+  if !owner_doc.is_nullish() {
+    owner_doc
+  } else {
+    @js.global().get("document")
+  }
+}
+
+///|
 fn apply_patches_unchecked(
   patches : Array[@jsx_proj.DomPatch],
-  root_id : String,
+  container : @js.Any,
   registry : @js.Any,
 ) -> Result[Array[Int32], String] {
-  let document = @js.global().get("document")
+  let document = resolve_document(container)
   if document.is_nullish() {
     return Err("document is unavailable")
-  }
-  let container = document.call("getElementById", [@js.any(root_id)])
-  if container.is_nullish() {
-    return Err("root container is unavailable: " + root_id)
   }
   let ids : Array[Int32] = []
   // Release first so projected insertion indexes are evaluated against the
@@ -89,7 +95,7 @@ fn apply_patches_unchecked(
   for patch in patches {
     match patch {
       MakeElement(parent_id, node_id, tag_name, attrs, index) => {
-        let el = create_element(tag_name)
+        let el = document.call("createElement", [@js.any(tag_name)])
         // Stash before the first potentially-throwing DOM call. This makes a
         // partial application cleanable by the session's close path.
         stash_element(registry, node_id, el)
@@ -118,7 +124,7 @@ fn apply_patches_unchecked(
         ids.push(node_id)
       }
       MakeExprSpan(parent_id, node_id, raw, index) => {
-        let el = create_element("span")
+        let el = document.call("createElement", [@js.any("span")])
         stash_element(registry, node_id, el)
         el.set("textContent", @js.any("{" + raw + "}"))
         let parent = resolve_parent(container, registry, parent_id)
@@ -213,11 +219,6 @@ fn insert_child(parent : @js.Any, child : @js.Any, index : Int32) -> Unit {
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────
-
-///|
-fn create_element(tag : String) -> @js.Any {
-  @js.global().get("document").call("createElement", [@js.any(tag)])
-}
 
 ///|
 /// V1 applies string and bare attributes only. Opaque expression attributes
