@@ -1,5 +1,6 @@
 import { expect, test, chromium, type BrowserContext, type Page } from "@playwright/test"
 import { applyFaults, faults } from "chaosbringer"
+import { scanStoreRecords } from "./document-store"
 import { spawn, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
 import { mkdtemp, rm } from "node:fs/promises"
@@ -14,6 +15,8 @@ const DELETION_ACCOUNT = "55555555-5555-4555-8555-555555555555"
 const ACCOUNT_A = "44444444-4444-4444-8444-444444444444"
 const OTHER_ACCOUNT = "22222222-2222-4222-8222-222222222222"
 const CHAOS_ACCOUNT = "66666666-6666-4666-8666-666666666666"
+const CHAOS_DISCOVERY_ACCOUNT = "77777777-7777-4777-8777-777777777777"
+const CHAOS_CONFLICT_ACCOUNT = "88888888-8888-4888-8888-888888888888"
 const here = dirname(fileURLToPath(import.meta.url))
 const loomarkRoot = resolve(here, "../../..")
 const wrangler = join(loomarkRoot, "node_modules/.bin/wrangler")
@@ -96,7 +99,7 @@ async function closeProfile(context: BrowserContext): Promise<void> {
 
 async function signIn(
   context: BrowserContext,
-  account: "phone" | "conflict" | "deletion" | "accountA" | "other" | "chaos",
+  account: "phone" | "conflict" | "deletion" | "accountA" | "other" | "chaos" | "chaosDiscovery" | "chaosConflict",
 ) {
   const response = await context.request.post(`${ORIGIN}/__e2e__/session`, {
     data: { account },
@@ -622,5 +625,302 @@ test("delayed sync response does not clobber newer local edits typed in flight",
   } finally {
     await faultSession.dispose()
     await closeProfile(context)
+  }
+})
+
+test("corrupted 200 JSON receipt triggers retry and converges without error", async () => {
+  const context = await openProfile("chaos-corrupt-receipt")
+  await signIn(context, "chaos")
+  const page = context.pages()[0] ?? await context.newPage()
+  const pageErrors: string[] = []
+  page.on("pageerror", error => pageErrors.push(error.message))
+
+  const id = await createSynced(page, "# Corrupt receipt baseline\n")
+  const operationIds: string[] = []
+  captureMutationOperationIds(page, operationIds)
+
+  const docUrl = new RegExp(`/api/documents/${id}$`)
+  const faultSession = await applyFaults(page, {
+    network: [
+      faults.status(200, {
+        urlPattern: docUrl,
+        methods: ["PUT"],
+        body: "{truncated",
+        contentType: "application/json",
+        schedule: { decisions: ["inject", "pass"] },
+        name: "put-corrupt-200-once",
+      }),
+    ],
+  })
+
+  try {
+    const updated = "# Recovered from truncated 200 receipt\n"
+    await page.getByRole("textbox", { name: "Text" }).fill(updated)
+
+    const retry = page.locator(".loomark-footer").getByRole("button", { name: "Retry sync" })
+    await expect(retry).toBeVisible({ timeout: 15_000 })
+    await retry.click()
+
+    await expectSynced(page, id)
+    const remote = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
+      headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+    })
+    expect(await remote.json()).toMatchObject({ id, revision: 2, text: updated })
+    expect(operationIds.length).toBeGreaterThanOrEqual(2)
+    expect(new Set(operationIds).size).toBe(1)
+    expect(faultSession.stats()).toEqual([
+      expect.objectContaining({ rule: "put-corrupt-200-once", injected: 1 }),
+    ])
+    expect(pageErrors).toEqual([])
+  } finally {
+    await faultSession.dispose()
+    await closeProfile(context)
+  }
+})
+
+test("synchronized deletion retry stays idempotent when response body read fails after commit", async () => {
+  const context = await openProfile("chaos-delete-reject-body")
+  await signIn(context, "chaos")
+  const page = context.pages()[0] ?? await context.newPage()
+  const pageErrors: string[] = []
+  page.on("pageerror", error => pageErrors.push(error.message))
+
+  const faultSession = await applyFaults(page, {
+    runtime: [
+      faults.rejectBody({
+        urlPattern: /\/api\/documents\//,
+        methods: ["DELETE"],
+        consumers: ["arrayBuffer"],
+        schedule: { decisions: ["inject", "pass"] },
+        name: "delete-reject-body-once",
+      }),
+    ],
+  })
+
+  try {
+    const id = await createSynced(page, "# Delete reject-body proof\n")
+    const deleteOperationIds: string[] = []
+    page.on("request", request => {
+      if (request.method() !== "DELETE" || !request.url().endsWith(`/api/documents/${id}`)) return
+      const body = JSON.parse(request.postData() ?? "{}") as { operationId?: string }
+      if (body.operationId) deleteOperationIds.push(body.operationId)
+    })
+
+    await openDocuments(page)
+    const row = page.getByRole("button", { name: "Delete reject-body proof", exact: true }).locator("..")
+    await row.getByRole("button", { name: 'Delete "Delete reject-body proof"', exact: true }).click()
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete document" }).click()
+    await expect(page.getByRole("button", { name: "Delete reject-body proof", exact: true })).toHaveCount(0)
+
+    // Worker committed the deletion at revision 2 even though `arrayBuffer()` rejected.
+    await expect.poll(async () => {
+      const response = await page.request.get(`${ORIGIN}/api/documents`, {
+        headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+      })
+      const catalog = await response.json() as { documents: Array<{ id: string; revision: number; deleted: boolean }> }
+      return catalog.documents.find(doc => doc.id === id)
+    }).toMatchObject({ id, revision: 2, deleted: true })
+
+    expect(await faultSession.runtimeStats()).toEqual([
+      expect.objectContaining({ rule: "delete-reject-body-once", fired: 1 }),
+    ])
+
+    // Reloading replays the durable DELETE idempotently without bumping revision or resurrecting the doc.
+    await page.reload()
+    await openDocuments(page)
+    await expect(page.getByRole("button", { name: "Delete reject-body proof", exact: true })).toHaveCount(0)
+    await expect.poll(() => deleteOperationIds.length).toBeGreaterThanOrEqual(2)
+    expect(new Set(deleteOperationIds).size).toBe(1)
+
+    const afterReload = await page.request.get(`${ORIGIN}/api/documents`, {
+      headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+    })
+    const catalog = await afterReload.json() as { documents: Array<{ id: string; revision: number; deleted: boolean }> }
+    expect(catalog.documents.find(doc => doc.id === id)).toMatchObject({ id, revision: 2, deleted: true })
+    expect(pageErrors).toEqual([])
+  } finally {
+    await faultSession.dispose()
+    await closeProfile(context)
+  }
+})
+
+test("catalog discovery faults (503, corrupt JSON, timed-out hang) keep local documents usable and recover", async () => {
+  const seedContext = await openProfile("chaos-discovery-seed")
+  await signIn(seedContext, "chaosDiscovery")
+  const seedPage = seedContext.pages()[0] ?? await seedContext.newPage()
+  const remoteText = "# Remote discovery target\nサーバー上の文書\n"
+  await createSynced(seedPage, remoteText)
+  await closeProfile(seedContext)
+
+  const context = await openProfile("chaos-discovery-client")
+  await signIn(context, "chaosDiscovery")
+  const page = context.pages()[0] ?? await context.newPage()
+  const pageErrors: string[] = []
+  page.on("pageerror", error => pageErrors.push(error.message))
+
+  const catalogUrl = /\/api\/documents(?:\?.*)?$/
+  const fault503 = await applyFaults(page, {
+    network: [
+      faults.status(503, {
+        urlPattern: catalogUrl,
+        methods: ["GET"],
+        schedule: { decisions: ["inject", "pass"] },
+        name: "catalog-503-once",
+      }),
+    ],
+  })
+  let faultCorrupt: Awaited<ReturnType<typeof applyFaults>> | undefined
+  let faultHang: Awaited<ReturnType<typeof applyFaults>> | undefined
+
+  try {
+    // 1) Discovery 503 on startup: local editor remains usable without crashing.
+    await openWelcome(page)
+    const editor = page.getByRole("textbox", { name: "Text" })
+    const localNote = "# Local note during discovery outage\n"
+    await editor.fill(localNote)
+    await expect(editor).toHaveValue(localNote)
+    // Wait for debounced IndexedDB persistence before reloading.
+    await openDocuments(page)
+    await expect(page.getByRole("button", { name: "Local note during discovery outage", exact: true }))
+      .toBeVisible({ timeout: 10_000 })
+    await expect.poll(async () => {
+      const records = await scanStoreRecords(page)
+      return records.some(record =>
+        typeof record.value === "string" && record.value.includes("Local note during discovery outage"))
+    }, { timeout: 10_000 }).toBe(true)
+    expect(fault503.stats()).toEqual([
+      expect.objectContaining({ rule: "catalog-503-once", injected: 1 }),
+    ])
+    await fault503.dispose()
+
+    // 2) Reload with corrupted 200 JSON catalog response: local note is preserved.
+    faultCorrupt = await applyFaults(page, {
+      network: [
+        faults.status(200, {
+          urlPattern: catalogUrl,
+          methods: ["GET"],
+          body: "{not-valid-json",
+          contentType: "application/json",
+          schedule: { decisions: ["inject", "pass"] },
+          name: "catalog-corrupt-200-once",
+        }),
+      ],
+    })
+    await page.reload()
+    await expect(editor).toHaveValue(localNote)
+    expect(faultCorrupt.stats()).toEqual([
+      expect.objectContaining({ rule: "catalog-corrupt-200-once", injected: 1 }),
+    ])
+    await faultCorrupt.dispose()
+
+    // 3) Reload with hung catalog request that times out after 1.5s: still editable, no crash.
+    faultHang = await applyFaults(page, {
+      network: [
+        faults.hang({
+          urlPattern: catalogUrl,
+          methods: ["GET"],
+          releaseAfterMs: 1_500,
+          schedule: { decisions: ["inject", "pass"] },
+          name: "catalog-hang-once",
+        }),
+      ],
+    })
+    await page.reload()
+    await expect(editor).toHaveValue(localNote)
+    await expect.poll(() => faultHang!.stats()[0]?.injected ?? 0, { timeout: 10_000 }).toBe(1)
+    await faultHang.dispose()
+
+    // 4) Once catalog recovers, remote document is discovered cleanly alongside the local note.
+    await page.reload()
+    await openDocuments(page)
+    const remoteRow = page.getByRole("button", { name: "Remote discovery target", exact: true })
+    await expect(remoteRow).toBeVisible({ timeout: 20_000 })
+    await remoteRow.click()
+    await expect(editor).toHaveValue(remoteText)
+    expect(pageErrors).toEqual([])
+  } finally {
+    await fault503.dispose()
+    await faultCorrupt?.dispose()
+    await faultHang?.dispose()
+    await closeProfile(context)
+  }
+})
+
+test("two-device conflict under delayed and failing PUT preserves both branches", async () => {
+  const baseline = "# Conflict chaos baseline\n"
+  const deviceAText = "# Device A delayed branch\n"
+  const deviceBText = "# Device B fast winner\n"
+
+  const deviceA = await openProfile("chaos-conflict-a")
+  const deviceB = await openProfile("chaos-conflict-b")
+  await signIn(deviceA, "chaosConflict")
+  await signIn(deviceB, "chaosConflict")
+  const pageA = deviceA.pages()[0] ?? await deviceA.newPage()
+  const pageB = deviceB.pages()[0] ?? await deviceB.newPage()
+  const pageErrors: string[] = []
+  pageA.on("pageerror", error => pageErrors.push(error.message))
+  pageB.on("pageerror", error => pageErrors.push(error.message))
+
+  const id = await createSynced(pageA, baseline)
+  await openRemote(pageB, "Conflict chaos baseline", baseline)
+
+  const docUrl = new RegExp(`/api/documents/${id}$`)
+  const faultA = await applyFaults(pageA, {
+    network: [
+      faults.status(503, {
+        urlPattern: docUrl,
+        methods: ["PUT"],
+        schedule: { decisions: ["inject", "pass"] },
+        name: "conflict-a-503-once",
+      }),
+    ],
+  })
+  const faultB = await applyFaults(pageB, {
+    network: [
+      faults.delay(600, {
+        urlPattern: docUrl,
+        methods: ["PUT"],
+        schedule: { decisions: ["inject", "pass"] },
+        name: "conflict-b-delay-once",
+      }),
+    ],
+  })
+
+  try {
+    // Device A edits while its PUT hits 503; Device B concurrently commits revision 2 under delay.
+    await pageA.getByRole("textbox", { name: "Text" }).fill(deviceAText)
+    const retryA = pageA.locator(".loomark-footer").getByRole("button", { name: "Retry sync" })
+    await expect(retryA).toBeVisible({ timeout: 15_000 })
+
+    await pageB.getByRole("textbox", { name: "Text" }).fill(deviceBText)
+    await expectSynced(pageB, id)
+    await expect.poll(async () => {
+      const response = await pageB.request.get(`${ORIGIN}/api/documents/${id}`, {
+        headers: { "X-Loomark-Account": CHAOS_CONFLICT_ACCOUNT },
+      })
+      return response.json()
+    }).toMatchObject({ id, revision: 2, text: deviceBText })
+
+    // Device A retries into a real 409 conflict and must preserve both branches.
+    await retryA.click()
+    await openDocuments(pageA)
+    await expect(pageA.getByRole("button", { name: "Device B fast winner", exact: true }))
+      .toBeVisible({ timeout: 20_000 })
+    await expect(pageA.getByRole("button", { name: "Device A delayed branch", exact: true }))
+      .toBeVisible()
+    await expect(pageA.getByRole("textbox", { name: "Text" })).toHaveValue(deviceAText)
+
+    expect(faultA.stats()).toEqual([
+      expect.objectContaining({ rule: "conflict-a-503-once", injected: 1 }),
+    ])
+    expect(faultB.stats()).toEqual([
+      expect.objectContaining({ rule: "conflict-b-delay-once", injected: 1 }),
+    ])
+    expect(pageErrors).toEqual([])
+  } finally {
+    await faultA.dispose()
+    await faultB.dispose()
+    await closeProfile(deviceA)
+    await closeProfile(deviceB)
   }
 })
