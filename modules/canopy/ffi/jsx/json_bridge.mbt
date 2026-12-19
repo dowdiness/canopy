@@ -143,8 +143,25 @@ fn js_tree_node_to_projection(
 }
 
 ///|
+fn string_array_to_js(items : Array[String]) -> @js.Any {
+  @js.any(FixedArray::makei(items.length(), i => @js.any(items[i])))
+}
+
+///|
+fn int32_array_to_js(items : Array[Int32]) -> @js.Any {
+  @js.any(FixedArray::makei(items.length(), i => @js.any(items[i])))
+}
+
+///|
+fn error_object_js(code : String, message : String) -> @js.Any {
+  let err = @js.object()
+  err.set("code", @js.any(code))
+  err.set("message", @js.any(message))
+  err
+}
+
+///|
 #valtype
-#derive(ToJson)
 priv struct JsxSessionError {
   code : String
   message : String
@@ -154,24 +171,9 @@ priv struct JsxSessionError {
 priv struct JsxSessionResult {
   success : Bool
   revision : Int32
-  mounted_ids : Array[String]
+  mounted_ids : Array[Int32]
   diagnostics : Array[String]
   error : JsxSessionError?
-}
-
-///|
-impl ToJson for JsxSessionResult with fn to_json(self) {
-  let error_json = match self.error {
-    Some(error) => ToJson::to_json(error)
-    None => Json::null()
-  }
-  Json::object({
-    "success": Json(self.success),
-    "revision": Json(self.revision),
-    "mountedIds": Json(self.mounted_ids),
-    "diagnostics": Json(self.diagnostics),
-    "error": error_json,
-  })
 }
 
 ///|
@@ -183,7 +185,7 @@ fn JsxSessionResult::ok(
   {
     success: true,
     revision,
-    mounted_ids: mounted_ids.map(id => id.to_string()),
+    mounted_ids: mounted_ids.copy(),
     diagnostics,
     error: None,
   }
@@ -200,7 +202,7 @@ fn JsxSessionResult::err(
   {
     success: false,
     revision,
-    mounted_ids: mounted_ids.map(id => id.to_string()),
+    mounted_ids: mounted_ids.copy(),
     diagnostics,
     error: Some({ code, message, }),
   }
@@ -208,5 +210,14 @@ fn JsxSessionResult::err(
 
 ///|
 fn JsxSessionResult::to_js(self : JsxSessionResult) -> @js.Any {
-  json_to_js(ToJson::to_json(self))
+  let obj = @js.object()
+  obj.set("success", @js.any(self.success))
+  obj.set("revision", @js.any(self.revision))
+  obj.set("mountedIds", int32_array_to_js(self.mounted_ids))
+  obj.set("diagnostics", string_array_to_js(self.diagnostics))
+  match self.error {
+    Some(error) => obj.set("error", error_object_js(error.code, error.message))
+    None => ()
+  }
+  obj
 }

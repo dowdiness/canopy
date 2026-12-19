@@ -126,14 +126,13 @@ test "render result uses the versioned envelope and string mounted ids" {
   assert_true(json.get("success").cast())
   assert_eq(json.get("revision").cast(), 7)
   let mounted = json.get("mountedIds")
-  assert_eq(mounted.at(0).to_str(), "3")
-  assert_eq(mounted.at(1).to_str(), "21")
+  assert_eq(mounted.at(0).cast(), 3)
+  assert_eq(mounted.at(1).cast(), 21)
   assert_eq(
     json.get("diagnostics").at(0).to_str(),
     "recoverable JSX diagnostic",
   )
-  assert_true(json.get("error").is_nullish())
-  assert_true(session_test_has_own_key(json, "error"))
+  assert_false(session_test_has_own_key(json, "error"))
 }
 
 ///|
@@ -147,7 +146,7 @@ test "render result exposes structured errors" {
   ).to_js()
   assert_false(json.get("success").cast())
   assert_eq(json.get("revision").cast(), 2)
-  assert_eq(json.get("mountedIds").at(0).to_str(), "5")
+  assert_eq(json.get("mountedIds").at(0).cast(), 5)
   let error = json.get("error")
   assert_eq(error.get("code").to_str(), "SessionClosed")
   assert_eq(error.get("message").to_str(), "session is closed")
@@ -157,11 +156,19 @@ test "render result exposes structured errors" {
 test "failed initial DOM render does not publish a usable session" {
   let json = create_session("<div>hello</div>", "missing-jsx-session-root")
   assert_false(json.get("success").cast())
-  assert_true(json.get("session").is_nullish())
-  let render = json.get("result")
-  assert_false(render.get("success").cast())
-  assert_eq(render.get("revision").cast(), 0)
-  assert_eq(render.get("mountedIds").get("length").cast(), 0)
+  assert_false(session_test_has_own_key(json, "session"))
+  assert_eq(json.get("revision").cast(), 0)
+  assert_eq(json.get("mountedIds").get("length").cast(), 0)
+  assert_eq(json.get("error").get("code").to_str(), "DomApplyError")
+}
+
+///|
+test "parseJsx uses the unified result envelope with diagnostics" {
+  let ok = parse_jsx("<div>hello</div>")
+  assert_true(ok.get("success").cast())
+  assert_false(session_test_has_own_key(ok, "error"))
+  assert_true(ok.get("diagnostics").is_array())
+  assert_eq(ok.get("root").get("kindTag").to_str(), "Root")
 }
 
 ///|
@@ -190,19 +197,10 @@ test "mount-boundary detection is structural, not NodeId-dependent" {
 ///|
 test "live session commits revisions, preserves ids, and closes idempotently" {
   install_session_test_document()
-  let (handle, created_result) = session_test_create(
-    "<div>one</div>", "session-root-a",
-  )
-  assert_true(created_result.get("success").cast())
-  let created = {
-    let o = @js.object()
-    o.set("success", created_result.get("success"))
-    o.set("result", created_result)
-    o
-  }
-  let first = created.get("result")
+  let (handle, first) = session_test_create("<div>one</div>", "session-root-a")
+  assert_true(first.get("success").cast())
   assert_eq(first.get("revision").cast(), 1)
-  let first_id : String = first.get("mountedIds").at(0).cast()
+  let first_id : Int32 = first.get("mountedIds").at(0).cast()
   assert_eq(session_test_root_child_count("session-root-a"), 1)
 
   let second = render_session(handle, "<div>two</div>")
@@ -224,13 +222,7 @@ test "live session publishes the complete mounted ID baseline" {
   let (handle, created_result) = session_test_create(
     "<div><span>one</span><i>two</i></div>", "session-root-a",
   )
-  let created = {
-    let o = @js.object()
-    o.set("success", created_result.get("success"))
-    o.set("result", created_result)
-    o
-  }
-  assert_eq(created.get("result").get("mountedIds").get("length").cast(), 5)
+  assert_eq(created_result.get("mountedIds").get("length").cast(), 5)
 
   let second = render_session(handle, "<div><span>ONE</span><i>two</i></div>")
   assert_true(second.get("success").cast())
@@ -303,7 +295,7 @@ test "DOM failure keeps the committed revision and next success repairs dirty st
   let (handle, created_result) = session_test_create(
     "<div>one</div>", "session-root-a",
   )
-  let committed_id : String = created_result.get("mountedIds").at(0).cast()
+  let committed_id : Int32 = created_result.get("mountedIds").at(0).cast()
   set_session_test_append_failure(true)
   let failed = render_session(handle, "<div><p>two</p></div>")
   assert_false(failed.get("success").cast())
@@ -561,6 +553,8 @@ test "session handle exposes first-class render, commitTree, inspect, and close 
   install_session_test_document()
   let created = create_session("<div>initial</div>", "session-root-a")
   assert_true(created.get("success").cast())
+  assert_false(session_test_has_own_key(created, "error"))
+  assert_eq(created.get("revision").cast(), 1)
   let handle = created.get("session")
   assert_eq(handle.get("render").type_of(), "function")
   assert_eq(handle.get("commitTree").type_of(), "function")

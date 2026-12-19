@@ -74,7 +74,7 @@ fn genui_test_create_session(
   let bridge = @genui_internal.extract_session_handle(handle) catch {
     _ => abort("expected valid session bridge")
   }
-  (bridge, created.get("result"))
+  (bridge, created)
 }
 
 ///|
@@ -216,13 +216,7 @@ test "replay decode and validation errors keep precedence and payloads" {
   let (handle, created_result) = genui_test_create_session(
     "<div>initial</div>", "session-root-a",
   )
-  let created = {
-    let o = @js.object()
-    o.set("success", created_result.get("success"))
-    o.set("result", created_result)
-    o
-  }
-  let committed_ids = created.get("result").get("mountedIds")
+  let committed_ids = created_result.get("mountedIds")
   let invalid_capabilities = "{\"bindings\":\"nope\",\"filterOperators\":[],\"aggregations\":[]}"
 
   let malformed_candidate = session_test_replay_result(
@@ -275,13 +269,7 @@ test "replay semantic validation rejects unsafe nodes before dry run" {
   let (handle, created_result) = genui_test_create_session(
     "<div>initial</div>", "session-root-a",
   )
-  let created = {
-    let o = @js.object()
-    o.set("success", created_result.get("success"))
-    o.set("result", created_result)
-    o
-  }
-  let committed_ids = created.get("result").get("mountedIds")
+  let committed_ids = created_result.get("mountedIds")
   let capabilities = session_test_empty_capabilities_json()
   let cases = [
     (
@@ -346,13 +334,7 @@ test "validated replay transaction preserves stale fields" {
   let (stale_handle, stale_created_result) = genui_test_create_session(
     "<div>initial</div>", "session-root-a",
   )
-  let stale_created = {
-    let o = @js.object()
-    o.set("success", stale_created_result.get("success"))
-    o.set("result", stale_created_result)
-    o
-  }
-  let committed_ids = stale_created.get("result").get("mountedIds")
+  let committed_ids = stale_created_result.get("mountedIds")
   let stale_revision = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
     0,
   )
@@ -393,13 +375,7 @@ test "replay candidate adapter rejects a stale session revision before commit" {
   let (handle, created_result) = genui_test_create_session(
     "<div>initial</div>", "session-root-a",
   )
-  let created = {
-    let o = @js.object()
-    o.set("success", created_result.get("success"))
-    o.set("result", created_result)
-    o
-  }
-  let committed_ids = created.get("result").get("mountedIds")
+  let committed_ids = created_result.get("mountedIds")
   let candidate = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[{\"type\":\"component\",\"name\":\"text\",\"attributes\":[{\"name\":\"value\",\"value\":\"Orders\"}],\"children\":[]}]}"
   let capabilities = "{\"bindings\":[],\"filterOperators\":[],\"aggregations\":[]}"
   let result = replay_candidate(
@@ -466,13 +442,7 @@ test "replay candidate adapter decodes typed JSON errors without committing" {
   let (handle, created_result) = genui_test_create_session(
     "<div>initial</div>", "session-root-a",
   )
-  let created = {
-    let o = @js.object()
-    o.set("success", created_result.get("success"))
-    o.set("result", created_result)
-    o
-  }
-  let committed_ids = created.get("result").get("mountedIds")
+  let committed_ids = created_result.get("mountedIds")
   let malformed_candidate = "{\"type\":\"component\",\"name\":\"stack\",\"attributes\":[],\"children\":[{\"type\":\"text\"}]}"
   let capabilities = "{\"bindings\":[],\"filterOperators\":[],\"aggregations\":[]}"
   let result = replay_candidate(
@@ -798,7 +768,7 @@ test "session handle protocol rejects malformed inspect and commitTree responses
     "SessionProtocolError",
   )
 
-  // Malformed inspect() with non-string mountedIds element.
+  // Malformed inspect() with non-integer mountedIds element.
   let bad_mounted_raw = @js.object()
   bad_mounted_raw.set(
     "inspect",
@@ -806,7 +776,7 @@ test "session handle protocol rejects malformed inspect and commitTree responses
       let s = @js.object()
       s.set("closed", @js.any(false))
       s.set("revision", @js.any(1))
-      s.set("mountedIds", @js.any(FixedArray::from_array([@js.any(42)])))
+      s.set("mountedIds", @js.any(FixedArray::from_array([@js.any("bad")])))
       s
     }),
   )

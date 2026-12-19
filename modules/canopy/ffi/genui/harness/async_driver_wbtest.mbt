@@ -69,7 +69,8 @@ async test "property: closing an async driver rejects late input without affecti
   let late : @js.Any = @js_async.run_promise(_ => {
     driver_a.call("resolveNext", []).as_promise()
   })
-  assert_eq(late.get("kind").cast(), "driver_error")
+  assert_false(late.get("success").cast())
+  assert_eq(late.get("error").get("code").to_str(), "DriverClosed")
 
   let _ = driver_b.call("queueChunk", [
     chunk_opts(generation_b, 1, 0, "<div>active</div>"),
@@ -85,6 +86,7 @@ async test "property: closing an async driver rejects late input without affecti
   })
   assert_eq(active_final.get("kind").cast(), "finalized")
   let stats = driver_b.call("stats", [])
+  assert_true(stats.get("success").cast())
   assert_false(stats.get("abortObserved").cast())
   assert_eq(stats.get("commitCount").cast(), 0)
 
@@ -104,8 +106,9 @@ async test "closed settled continuation cannot dispatch late input" {
     .as_promise()
   let _ = driver.call("close", [])
   let late : @js.Any = @js_async.run_promise(_ => waiter)
-  assert_eq(late.get("kind").cast(), "driver_error")
-  assert_eq(late.get("reason").cast(), "async driver is closed")
+  assert_false(late.get("success").cast())
+  assert_eq(late.get("error").get("code").to_str(), "DriverClosed")
+  assert_eq(late.get("error").get("message").to_str(), "async driver is closed")
 }
 
 ///|

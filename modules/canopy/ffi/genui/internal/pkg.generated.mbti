@@ -18,15 +18,19 @@ pub const GENUI_MAX_CAPABILITY_OPERATORS : Int32 = 32
 
 pub const GENUI_MAX_CAPABILITY_SELECTION_KEYS : Int32 = 32
 
+pub fn api_error_js(String, String) -> @js_ffi.Any
+
 pub fn candidate_to_js_tree(@generative_ui.GenerativeUiCandidate) -> @js_ffi.Any
 
 pub fn closed_session_error_js() -> @js_ffi.Any
 
-pub fn commit_candidate_with_lifecycle(SessionHandle, @generative_ui.GenerativeUiRevision, current_revision~ : Int32, mounted_ids~ : Array[String], @generative_ui.GenerativeUiLifecycle, @generative_ui.GenerativeUiGenerationId, @json.Json) -> CommitOutcome
+pub fn commit_candidate_with_lifecycle(SessionHandle, @generative_ui.GenerativeUiRevision, current_revision~ : Int32, mounted_ids~ : Array[Int32], @generative_ui.GenerativeUiLifecycle, @generative_ui.GenerativeUiGenerationId, @json.Json) -> CommitOutcome
 
 pub fn commit_validated_candidate_transaction(SessionHandle, @generative_ui.GenerativeUiRevision, @generative_ui.GenerativeUiLifecycle, @generative_ui.GenerativeUiGenerationId, @generative_ui.GenerativeUiCandidate) -> CommitOutcome
 
 pub fn decode_validated_candidate(String, @json.Json) -> @generative_ui.GenerativeUiCandidate raise WireDecodeError
+
+pub fn error_object_js(String, String) -> @js_ffi.Any
 
 pub fn extract_session_handle(@js_ffi.Any) -> SessionHandle raise OptionsError
 
@@ -46,7 +50,7 @@ pub fn json_to_js(@json.Json) -> @js_ffi.Any
 
 pub fn replay_transition_message(@generative_ui.GenerativeUiTransition) -> String
 
-pub fn session_error_js(Int32, Array[String], Array[String], String, String) -> @js_ffi.Any
+pub fn session_error_js(Int32, Array[Int32], Array[String], String, String) -> @js_ffi.Any
 
 pub fn session_protocol_error_js(String) -> @js_ffi.Any
 
@@ -75,7 +79,7 @@ pub fn SessionHandle::commit_candidate(Self, @generative_ui.GenerativeUiRevision
 pub fn SessionHandle::inspect(Self) -> SessionSnapshot
 
 pub(all) enum SessionSnapshot {
-  Open(revision~ : Int32, mounted_ids~ : Array[String])
+  Open(revision~ : Int32, mounted_ids~ : Array[Int32])
   Closed
   Invalid(String)
 }
