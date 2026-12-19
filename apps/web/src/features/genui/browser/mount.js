@@ -658,12 +658,6 @@ async function asyncDriverNew(baseRevision) {
   };
 }
 
-function asyncDriverStart(driverHandle) {
-  const driver = asyncDrivers.get(driverHandle);
-  if (!driver) return { success: false, error: { code: 'DriverUnavailable', message: 'async driver handle is unavailable' } };
-  return driver.start();
-}
-
 function asyncDriverQueueChunk(driverHandle, generationId, baseRevision, sequence, payload) {
   const driver = asyncDrivers.get(driverHandle);
   if (driver) driver.queueChunk({ generationId, baseRevision, sequence, payload });
@@ -742,7 +736,7 @@ function asyncDriverRestart(driverHandle, baseRevision) {
 
 function asyncDriverCommit(driverHandle, capabilities) {
   const driver = asyncDrivers.get(driverHandle);
-  if (!driver) return { success: false, revision: 0, mountedIds: [], diagnostics: [], error: { code: 'DriverUnavailable', message: 'async driver handle is unavailable' } };
+  if (!driver) return { success: false, error: { code: 'DriverUnavailable', message: 'async driver handle is unavailable' } };
   const result = driver.commit(capabilities);
   if (result.success) {
     jsxSessionRevision = result.revision;
@@ -775,7 +769,6 @@ if (import.meta.env.DEV) {
     sessionRevision: () => jsxSessionRevision,
     resetSession: resetState,
     asyncDriverNew,
-    asyncDriverStart,
     asyncDriverQueueChunk,
     asyncDriverQueueFinal,
     asyncDriverQueueFailure,

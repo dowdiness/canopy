@@ -40,15 +40,19 @@ extern "js" fn install_session_test_document() -> Unit =
   #|    };
   #|    return node;
   #|  };
+  #|  let testDocument = null;
+  #|  const attachDoc = (node) => { node.ownerDocument = testDocument; return node; };
   #|  const roots = {
   #|    "session-root-a": makeNode("root"),
   #|    "session-root-b": makeNode("root"),
   #|  };
-  #|  const testDocument = {
+  #|  testDocument = {
   #|    getElementById(id) { return roots[id] || null; },
-  #|    createElement(tag) { return makeNode(tag); },
-  #|    createTextNode(text) { return makeNode("#text", text); },
+  #|    createElement(tag) { return attachDoc(makeNode(tag)); },
+  #|    createTextNode(text) { return attachDoc(makeNode("#text", text)); },
   #|  };
+  #|  roots["session-root-a"].ownerDocument = testDocument;
+  #|  roots["session-root-b"].ownerDocument = testDocument;
   #|  testDocument.__canopySessionState = state;
   #|  globalThis.document = testDocument;
   #|}
@@ -109,11 +113,11 @@ fn session_test_create(
   source : String,
   root_id : String,
 ) -> (JsxSession, @js.Any) {
-  let (session_opt, result) = create_session_raw(
-    source,
-    session_test_container(root_id),
-  )
-  (session_opt.unwrap(), result.to_js())
+  match create_session_raw(source, session_test_container(root_id)) {
+    Ok((session, result)) => (session, result.to_js())
+    Err((code, message, _)) =>
+      abort("unexpected create_session_raw failure: " + code + ": " + message)
+  }
 }
 
 ///|
@@ -183,8 +187,8 @@ test "failed initial DOM render does not publish a usable session" {
   set_session_test_append_failure(false)
   assert_false(json.get("success").cast())
   assert_false(session_test_has_own_key(json, "session"))
-  assert_eq(json.get("revision").cast(), 0)
-  assert_eq(json.get("mountedIds").get("length").cast(), 0)
+  assert_false(session_test_has_own_key(json, "revision"))
+  assert_false(session_test_has_own_key(json, "mountedIds"))
   assert_eq(json.get("error").get("code").to_str(), "DomApplyError")
 }
 
@@ -383,7 +387,10 @@ fn wbtest_js_tree_element(
   node.set("tag", @js.any(tag))
   let js_attrs = FixedArray::makei(attrs.length(), i => {
     let (k, v) = attrs[i]
-    @js.any(FixedArray::from_array([@js.any(k), @js.any(v)]))
+    let attr = @js.object()
+    attr.set("name", @js.any(k))
+    attr.set("value", @js.any(v))
+    attr
   })
   node.set("attrs", @js.any(js_attrs))
   node.set("children", @js.any(FixedArray::from_array(children)))
@@ -429,7 +436,7 @@ test "source projection failure after candidate restores and recovers" {
   let tree = wbtest_js_tree_element("div", [("data-genui-kind", "stack")], [
     wbtest_js_tree_text("candidate"),
   ])
-  let candidate = commit_js_tree_to_session(handle, @js.any(1), tree).to_js()
+  let candidate = commit_js_tree_to_session(handle, @js.any(1), tree)
   assert_true(candidate.get("success").cast())
   let candidate_root_identity = session_test_root_child_identity(
     "session-root-a",
@@ -437,11 +444,17 @@ test "source projection failure after candidate restores and recovers" {
   let session = session_test_live(handle)
   let candidate_mounted_ids = session.mounted_ids.copy()
 
-  let failed = render_live_session_with_projection_read(
+  let permit = match begin_render(session.baseline) {
+    Ok(p) => p
+    Err(_) => abort("expected render permit")
+  }
+  session.parser.set_source("<div>uncommitted</div>")
+  let failed = finish_source_render(
     session,
+    permit,
     "<div>uncommitted</div>",
-    true,
-    projection_read_override=Failed,
+    read_source_diagnostics(session),
+    Failed,
   ).to_js()
   assert_false(failed.get("success").cast())
   assert_eq(failed.get("revision").cast(), 2)
@@ -650,6 +663,9 @@ test "session handle exposes first-class render, commitTree, inspect, and close 
   let invalid = handle.call("commitTree", [@js.any(2), @js.object()])
   assert_false(invalid.get("success").cast())
   assert_eq(invalid.get("error").get("code").to_str(), "InvalidTree")
+  assert_true(
+    (invalid.get("error").get("message").cast() : String).contains("'kind'"),
+  )
 
   let _ = handle.call("close", [])
   let after_close = handle.call("inspect", [])

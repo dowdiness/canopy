@@ -13,6 +13,8 @@ import {
 }
 
 // Values
+pub fn build_jsx_projection_memo(@pipeline.Parser[@jsx.JsxNode]) -> @cells.Derived[@core.ProjNode[@jsx.JsxNode]?]
+
 pub fn build_jsx_projection_memos(@pipeline.Parser[@jsx.JsxNode]) -> (@cells.Derived[@core.ProjNode[@jsx.JsxNode]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@jsx.JsxNode]]], @cells.Derived[@core.SourceMap])
 
 pub fn dom_patches_to_json(Array[DomPatch]) -> String

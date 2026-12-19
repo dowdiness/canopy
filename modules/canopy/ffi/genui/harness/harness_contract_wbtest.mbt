@@ -40,15 +40,19 @@ extern "js" fn install_session_test_document() -> Unit =
   #|    };
   #|    return node;
   #|  };
+  #|  let testDocument = null;
+  #|  const attachDoc = (node) => { node.ownerDocument = testDocument; return node; };
   #|  const roots = {
   #|    "session-root-a": makeNode("root"),
   #|    "session-root-b": makeNode("root"),
   #|  };
-  #|  const testDocument = {
+  #|  testDocument = {
   #|    getElementById(id) { return roots[id] || null; },
-  #|    createElement(tag) { return makeNode(tag); },
-  #|    createTextNode(text) { return makeNode("#text", text); },
+  #|    createElement(tag) { return attachDoc(makeNode(tag)); },
+  #|    createTextNode(text) { return attachDoc(makeNode("#text", text)); },
   #|  };
+  #|  roots["session-root-a"].ownerDocument = testDocument;
+  #|  roots["session-root-b"].ownerDocument = testDocument;
   #|  testDocument.__canopySessionState = state;
   #|  globalThis.document = testDocument;
   #|}
@@ -209,7 +213,37 @@ test "strict JS boundary validation rejects missing/wrong-type options and inval
   ])
   assert_eq(bad_reject.get("success").cast(), false)
   assert_eq(bad_reject.get("error").get("code").to_str(), "InvalidOptions")
+  assert_eq(driver_handle.get("start").type_of(), "undefined")
+  let abort_res : @js.Any = provider.call("abort", [])
+  assert_eq(abort_res.get("success").cast(), true)
+  let second_abort : @js.Any = provider.call("abort", [])
+  assert_eq(second_abort.get("success").cast(), false)
+  assert_eq(second_abort.get("error").get("code").to_str(), "ProviderSettled")
+  let settled_resolve : @js.Any = provider.call("resolve", [@js.any("{}")])
+  assert_eq(settled_resolve.get("success").cast(), false)
+  assert_eq(
+    settled_resolve.get("error").get("code").to_str(),
+    "ProviderSettled",
+  )
+  let resolve_cur : @js.Any = driver_handle.call("resolveCurrent", [])
+  assert_eq(resolve_cur.get("success").cast(), false)
+  assert_eq(resolve_cur.get("error").get("code").to_str(), "NoPendingWait")
+  let ok_prov2 : @js.Any = driver_handle.call("createProvider", [ok_prov_opts])
+  assert_eq(ok_prov2.get("success").cast(), true)
+  let provider2 = ok_prov2.get("provider")
   let _ = driver_handle.call("close", [])
+  let closed_resolve_cur : @js.Any = driver_handle.call("resolveCurrent", [])
+  assert_eq(closed_resolve_cur.get("success").cast(), false)
+  assert_eq(
+    closed_resolve_cur.get("error").get("code").to_str(),
+    "DriverClosed",
+  )
+  let closed_prov_resolve : @js.Any = provider2.call("resolve", [@js.any("{}")])
+  assert_eq(closed_prov_resolve.get("success").cast(), false)
+  assert_eq(
+    closed_prov_resolve.get("error").get("code").to_str(),
+    "DriverClosed",
+  )
 }
 
 ///|

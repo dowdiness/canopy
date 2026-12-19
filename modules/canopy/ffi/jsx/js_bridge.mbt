@@ -6,11 +6,11 @@
 /// Text and attribute values stay typed and are never reparsed as JSX source.
 fn js_tree_to_projection(
   tree : @js.Any,
-) -> @canopy_core.ProjNode[@jsx_ast.JsxNode]? {
+) -> Result[@canopy_core.ProjNode[@jsx_ast.JsxNode], String] {
   let counter = Ref(-2)
   match js_tree_node_to_projection(tree, counter) {
-    Some((root_ast, root_projection)) =>
-      Some(
+    Ok((root_ast, root_projection)) =>
+      Ok(
         @canopy_core.ProjNode::ProjNode(
           @jsx_ast.JsxNode::Root(children=[root_ast]),
           0,
@@ -19,7 +19,7 @@ fn js_tree_to_projection(
           [root_projection],
         ),
       )
-    None => None
+    Err(message) => Err(message)
   }
 }
 
@@ -27,56 +27,56 @@ fn js_tree_to_projection(
 fn js_tree_node_to_projection(
   node : @js.Any,
   counter : Ref[Int32],
-) -> (@jsx_ast.JsxNode, @canopy_core.ProjNode[@jsx_ast.JsxNode])? {
+) -> Result[(@jsx_ast.JsxNode, @canopy_core.ProjNode[@jsx_ast.JsxNode]), String] {
   if node.is_nullish() || node.type_of() != "object" || node.is_array() {
-    return None
+    return Err("tree node must be a plain object")
   }
   let kind_val = node.get("kind")
   if kind_val.is_nullish() || kind_val.type_of() != "string" {
-    return None
+    return Err("tree node 'kind' must be a string")
   }
   let kind : String = kind_val.cast()
   match kind {
     "text" => {
       let val = node.get("value")
       if val.is_nullish() || val.type_of() != "string" {
-        return None
+        return Err("text node 'value' must be a string")
       }
       let text : String = val.cast()
       let node_id = counter.val
       counter.val = node_id - 1
       let ast = @jsx_ast.JsxNode::Text(text)
-      Some((ast, @canopy_core.ProjNode::ProjNode(ast, 0, 0, node_id, [])))
+      Ok((ast, @canopy_core.ProjNode::ProjNode(ast, 0, 0, node_id, [])))
     }
     "element" => {
       let tag_val = node.get("tag")
       if tag_val.is_nullish() || tag_val.type_of() != "string" {
-        return None
+        return Err("element node 'tag' must be a string")
       }
       let tag : String = tag_val.cast()
       let attrs_val = node.get("attrs")
       let jsx_attrs : Array[@jsx_ast.JsxAttr] = []
       if !attrs_val.is_nullish() {
         if !attrs_val.is_array() {
-          return None
+          return Err("element 'attrs' must be an array")
         }
         let attrs_len : Int32 = attrs_val.get("length").cast()
         for i in 0..<attrs_len {
-          let pair = attrs_val.at(i)
-          if pair.is_nullish() || !pair.is_array() {
-            return None
+          let attr = attrs_val.at(i)
+          if attr.is_nullish() || attr.type_of() != "object" || attr.is_array() {
+            return Err(
+              "element attr must be an object with string 'name' and 'value'",
+            )
           }
-          let pair_len : Int32 = pair.get("length").cast()
-          if pair_len != 2 {
-            return None
-          }
-          let k = pair.at(0)
-          let v = pair.at(1)
+          let k = attr.get("name")
+          let v = attr.get("value")
           if k.is_nullish() ||
             k.type_of() != "string" ||
             v.is_nullish() ||
             v.type_of() != "string" {
-            return None
+            return Err(
+              "element attr must be an object with string 'name' and 'value'",
+            )
           }
           let name : String = k.cast()
           let value : String = v.cast()
@@ -95,16 +95,16 @@ fn js_tree_node_to_projection(
       let child_projs : Array[@canopy_core.ProjNode[@jsx_ast.JsxNode]] = []
       if !children_val.is_nullish() {
         if !children_val.is_array() {
-          return None
+          return Err("element 'children' must be an array")
         }
         let children_len : Int32 = children_val.get("length").cast()
         for i in 0..<children_len {
           match js_tree_node_to_projection(children_val.at(i), counter) {
-            Some((c_ast, c_proj)) => {
+            Ok((c_ast, c_proj)) => {
               child_asts.push(c_ast)
               child_projs.push(c_proj)
             }
-            None => return None
+            Err(message) => return Err(message)
           }
         }
       }
@@ -113,11 +113,11 @@ fn js_tree_node_to_projection(
         attrs=jsx_attrs,
         children=child_asts,
       )
-      Some(
+      Ok(
         (ast, @canopy_core.ProjNode::ProjNode(ast, 0, 0, node_id, child_projs)),
       )
     }
-    _ => None
+    _ => Err("unknown tree node kind: " + kind)
   }
 }
 
@@ -140,13 +140,22 @@ fn error_object_js(code : String, message : String) -> @js.Any {
 }
 
 ///|
+fn api_error_js(code : String, message : String) -> @js.Any {
+  let res = @js.object()
+  res.set("success", @js.any(false))
+  res.set("error", error_object_js(code, message))
+  res
+}
+
+///|
 fn is_dom_container(value : @js.Any) -> Bool {
   !value.is_nullish() &&
   value.type_of() == "object" &&
   !value.is_array() &&
   value.get("appendChild").is_function() &&
   value.get("insertBefore").is_function() &&
-  !value.get("childNodes").is_nullish()
+  !value.get("childNodes").is_nullish() &&
+  !value.get("ownerDocument").is_nullish()
 }
 
 ///|
@@ -157,12 +166,18 @@ priv struct JsxSessionError {
 }
 
 ///|
-priv struct JsxSessionResult {
-  success : Bool
-  revision : Int32
-  mounted_ids : Array[Int32]
-  diagnostics : Array[String]
-  error : JsxSessionError?
+priv enum JsxSessionResult {
+  Ok(
+    revision~ : Int32,
+    mounted_ids~ : Array[Int32],
+    diagnostics~ : Array[String],
+  )
+  Err(
+    revision~ : Int32,
+    mounted_ids~ : Array[Int32],
+    diagnostics~ : Array[String],
+    error~ : JsxSessionError,
+  )
 }
 
 ///|
@@ -171,13 +186,7 @@ fn JsxSessionResult::ok(
   mounted_ids : Array[Int32],
   diagnostics : Array[String],
 ) -> JsxSessionResult {
-  {
-    success: true,
-    revision,
-    mounted_ids: mounted_ids.copy(),
-    diagnostics,
-    error: None,
-  }
+  Ok(revision~, mounted_ids=mounted_ids.copy(), diagnostics~)
 }
 
 ///|
@@ -188,25 +197,29 @@ fn JsxSessionResult::err(
   code : String,
   message : String,
 ) -> JsxSessionResult {
-  {
-    success: false,
-    revision,
-    mounted_ids: mounted_ids.copy(),
-    diagnostics,
-    error: Some({ code, message, }),
-  }
+  Err(revision~, mounted_ids=mounted_ids.copy(), diagnostics~, error={
+    code,
+    message,
+  })
 }
 
 ///|
 fn JsxSessionResult::to_js(self : JsxSessionResult) -> @js.Any {
   let obj = @js.object()
-  obj.set("success", @js.any(self.success))
-  obj.set("revision", @js.any(self.revision))
-  obj.set("mountedIds", int32_array_to_js(self.mounted_ids))
-  obj.set("diagnostics", string_array_to_js(self.diagnostics))
-  match self.error {
-    Some(error) => obj.set("error", error_object_js(error.code, error.message))
-    None => ()
+  match self {
+    Ok(revision~, mounted_ids~, diagnostics~) => {
+      obj.set("success", @js.any(true))
+      obj.set("revision", @js.any(revision))
+      obj.set("mountedIds", int32_array_to_js(mounted_ids))
+      obj.set("diagnostics", string_array_to_js(diagnostics))
+    }
+    Err(revision~, mounted_ids~, diagnostics~, error~) => {
+      obj.set("success", @js.any(false))
+      obj.set("revision", @js.any(revision))
+      obj.set("mountedIds", int32_array_to_js(mounted_ids))
+      obj.set("diagnostics", string_array_to_js(diagnostics))
+      obj.set("error", error_object_js(error.code, error.message))
+    }
   }
   obj
 }

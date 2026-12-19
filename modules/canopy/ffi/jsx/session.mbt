@@ -49,7 +49,7 @@ fn session_handle_js(session : JsxSession) -> @js.Any {
   handle.set(
     "commitTree",
     @js.fn2((base_revision : @js.Any, tree : @js.Any) => {
-      commit_js_tree_to_session(session, base_revision, tree).to_js()
+      commit_js_tree_to_session(session, base_revision, tree)
     }),
   )
   handle.set("inspect", @js.fn0(() => inspect_session_js(session)))
@@ -72,21 +72,31 @@ fn inspect_session_js(session : JsxSession) -> @js.Any {
 }
 
 ///|
-fn session_envelope_js(
-  session : JsxSession?,
+fn created_session_js(
+  session : JsxSession,
   result : JsxSessionResult,
 ) -> @js.Any {
   let envelope = result.to_js()
-  match session {
-    Some(value) => envelope.set("session", session_handle_js(value))
-    None => ()
-  }
+  envelope.set("session", session_handle_js(session))
   envelope
 }
 
 ///|
-fn closed_session_result() -> JsxSessionResult {
-  JsxSessionResult::err(0, [], [], "SessionClosed", "session is closed")
+fn create_session_error_js(
+  code : String,
+  message : String,
+  diagnostics : Array[String],
+) -> @js.Any {
+  let res = api_error_js(code, message)
+  if !diagnostics.is_empty() {
+    res.set("diagnostics", string_array_to_js(diagnostics))
+  }
+  res
+}
+
+///|
+fn closed_session_error_js() -> @js.Any {
+  api_error_js("SessionClosed", "session is closed")
 }
 
 ///|
@@ -96,11 +106,7 @@ fn new_live_session(source : String, container : @js.Any) -> LiveSession raise {
     source,
     @jsx_ast.jsx_grammar,
   )
-  let (proj_memo, registry_memo, source_map_memo) = @jsx_proj.build_jsx_projection_memos(
-    parser,
-  )
-  source_map_memo.dispose()
-  registry_memo.dispose()
+  let proj_memo = @jsx_proj.build_jsx_projection_memo(parser)
   let proj_watch = proj_memo.watch()
   let diagnostics_watch = parser.diagnostics().watch()
   {
@@ -263,7 +269,7 @@ fn commit_projection(
 
 ///|
 fn close_live_session(session : LiveSession) -> Unit {
-  clear_session_registry(session.registry)
+  clear_element_registry(session.registry)
   // Dependents must go first. The parser-owned views are then collectable
   // after the session references disappear.
   session.diagnostics_watch.dispose()
@@ -290,50 +296,38 @@ fn read_source_diagnostics(session : LiveSession) -> Array[String] {
 }
 
 ///|
-fn render_live_session_with_projection_read(
+fn finish_source_render(
   session : LiveSession,
+  permit : RenderPermit,
   source : String,
-  update_source : Bool,
-  projection_read_override? : SourceProjectionRead,
+  diagnostics : Array[String],
+  projection_read : SourceProjectionRead,
 ) -> JsxSessionResult raise {
-  match begin_render(session.baseline) {
-    Err(RevisionExhausted) => revision_exhausted_result(session)
-    Ok(permit) => {
-      if update_source {
-        session.parser.set_source(source)
+  match projection_read {
+    Available(proj) => {
+      let transition = match session.last_proj {
+        Some(old) => has_mount_boundary_transition(old, proj)
+        None => false
       }
-      let diagnostics = read_source_diagnostics(session)
-      let projection_read = match projection_read_override {
-        Some(value) => value
-        None => read_source_projection(session)
-      }
-      match projection_read {
-        Available(proj) => {
-          let transition = match session.last_proj {
-            Some(old) => has_mount_boundary_transition(old, proj)
-            None => false
-          }
-          let plan = plan_render(permit, Source, transition)
-          commit_projection(session, plan, proj, diagnostics, Some(source))
-        }
-        Unavailable =>
-          finish_projection_failure(
-            session,
-            plan_render(permit, Source, false),
-            diagnostics,
-            "ProjectionUnavailable",
-            "projection produced no root",
-          )
-        Failed =>
-          finish_projection_failure(
-            session,
-            plan_render(permit, Source, false),
-            diagnostics,
-            "ProjectionError",
-            "projection evaluation failed",
-          )
-      }
+      let plan = plan_render(permit, Source, transition)
+      commit_projection(session, plan, proj, diagnostics, Some(source))
     }
+    Unavailable =>
+      finish_projection_failure(
+        session,
+        plan_render(permit, Source, false),
+        diagnostics,
+        "ProjectionUnavailable",
+        "projection produced no root",
+      )
+    Failed =>
+      finish_projection_failure(
+        session,
+        plan_render(permit, Source, false),
+        diagnostics,
+        "ProjectionError",
+        "projection evaluation failed",
+      )
   }
 }
 
@@ -343,74 +337,53 @@ fn render_live_session(
   source : String,
   update_source : Bool,
 ) -> JsxSessionResult raise {
-  render_live_session_with_projection_read(session, source, update_source)
+  match begin_render(session.baseline) {
+    Err(RevisionExhausted) => revision_exhausted_result(session)
+    Ok(permit) => {
+      if update_source {
+        session.parser.set_source(source)
+      }
+      let diagnostics = read_source_diagnostics(session)
+      finish_source_render(
+        session,
+        permit,
+        source,
+        diagnostics,
+        read_source_projection(session),
+      )
+    }
+  }
 }
 
 ///|
 /// Create a session and perform its initial render. On failure, any partially
-/// created DOM nodes are cleaned up and `{ success: false, error, ... }` is
-/// returned without a session handle.
+/// created DOM nodes are cleaned up and `Err((code, message, diagnostics))` is
+/// returned without synthetic session state.
 fn create_session_raw(
   source : String,
   container : @js.Any,
-) -> (JsxSession?, JsxSessionResult) {
+) -> Result[(JsxSession, JsxSessionResult), (String, String, Array[String])] {
   let live = new_live_session(source, container) catch {
     Failure::Failure(_) =>
-      return (
-        None,
-        JsxSessionResult::err(
-          0,
-          [],
-          [],
-          "ParserFailure",
-          "parser session failed",
-        ),
-      )
-    _ =>
-      return (
-        None,
-        JsxSessionResult::err(
-          0,
-          [],
-          [],
-          "InternalFailure",
-          "session construction failed",
-        ),
-      )
+      return Err(("ParserFailure", "parser session failed", []))
+    _ => return Err(("InternalFailure", "session construction failed", []))
   }
   let result = render_live_session(live, source, false) catch {
     Failure::Failure(_) => {
       close_live_session(live)
-      return (
-        None,
-        JsxSessionResult::err(
-          0,
-          [],
-          [],
-          "ParserFailure",
-          "parser session failed",
-        ),
-      )
+      return Err(("ParserFailure", "parser session failed", []))
     }
     _ => {
       close_live_session(live)
-      return (
-        None,
-        JsxSessionResult::err(
-          0,
-          [],
-          [],
-          "InternalFailure",
-          "initial render failed",
-        ),
-      )
+      return Err(("InternalFailure", "initial render failed", []))
     }
   }
-  if result.success {
-    (Some({ state: Open(live), }), result)
-  } else {
-    close_live_session(live)
-    (None, result)
+  match result {
+    Ok(..) => Ok(({ state: Open(live), }, result))
+    Err(diagnostics~, error~, ..) => {
+      close_live_session(live)
+      Err((error.code, error.message, diagnostics))
+    }
   }
 }
 
@@ -418,37 +391,26 @@ fn create_session_raw(
 #export_name("createSession")
 pub fn create_session(options : @js.Any) -> @js.Any {
   if options.is_nullish() || options.type_of() != "object" || options.is_array() {
-    return JsxSessionResult::err(
-      0,
-      [],
-      [],
-      "InvalidOptions",
-      "createSession options must be a plain object",
-    ).to_js()
+    return api_error_js(
+      "InvalidOptions", "createSession options must be a plain object",
+    )
   }
   let source_val = options.get("source")
   if source_val.is_nullish() || source_val.type_of() != "string" {
-    return JsxSessionResult::err(
-      0,
-      [],
-      [],
-      "InvalidOptions",
-      "option 'source' must be a string",
-    ).to_js()
+    return api_error_js("InvalidOptions", "option 'source' must be a string")
   }
   let container = options.get("container")
   if !is_dom_container(container) {
-    return JsxSessionResult::err(
-      0,
-      [],
-      [],
-      "InvalidOptions",
-      "option 'container' must be a DOM Element",
-    ).to_js()
+    return api_error_js(
+      "InvalidOptions", "option 'container' must be a DOM Element",
+    )
   }
   let source : String = source_val.cast()
-  let (session, result) = create_session_raw(source, container)
-  session_envelope_js(session, result)
+  match create_session_raw(source, container) {
+    Ok((session, result)) => created_session_js(session, result)
+    Err((code, message, diagnostics)) =>
+      create_session_error_js(code, message, diagnostics)
+  }
 }
 
 ///|
@@ -482,7 +444,7 @@ fn render_session(session : JsxSession, source : String) -> @js.Any {
       }
       result.to_js()
     }
-    Closed => closed_session_result().to_js()
+    Closed => closed_session_error_js()
   }
 }
 
@@ -501,7 +463,7 @@ fn render_session_js(session : JsxSession, source : @js.Any) -> @js.Any {
       }
       render_session(session, source.cast())
     }
-    Closed => closed_session_result().to_js()
+    Closed => closed_session_error_js()
   }
 }
 
@@ -573,7 +535,7 @@ fn commit_js_tree_to_session(
   session : JsxSession,
   base_revision_js : @js.Any,
   tree : @js.Any,
-) -> JsxSessionResult {
+) -> @js.Any {
   match session.state {
     Open(live) =>
       match parse_js_int32(base_revision_js) {
@@ -584,22 +546,22 @@ fn commit_js_tree_to_session(
             [],
             "InvalidOptions",
             "baseRevision must be a 32-bit integer",
-          )
+          ).to_js()
         Some(base_revision) =>
           match js_tree_to_projection(tree) {
-            Some(projection) =>
-              commit_live_projection(session, live, base_revision, projection)
-            None =>
+            Ok(projection) =>
+              commit_live_projection(session, live, base_revision, projection).to_js()
+            Err(message) =>
               JsxSessionResult::err(
                 live.baseline.revision,
                 live.mounted_ids,
                 [],
                 "InvalidTree",
-                "projected tree is invalid",
-              )
+                message,
+              ).to_js()
           }
       }
-    Closed => closed_session_result()
+    Closed => closed_session_error_js()
   }
 }
 

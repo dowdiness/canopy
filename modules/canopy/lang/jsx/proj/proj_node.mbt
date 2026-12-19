@@ -186,3 +186,18 @@ pub fn build_jsx_projection_memos(
     label="jsx",
   )
 }
+
+///|
+/// Build only the `ProjNode[JsxNode]?` projection memo for callers (such as
+/// stateful DOM sessions) that do not need a registry or source-map memo.
+pub fn build_jsx_projection_memo(
+  parser : @loom.Parser[@jsx.JsxNode],
+) -> @incr.Derived[@core.ProjNode[@jsx.JsxNode]?] {
+  @core.build_projection_memo(
+    parser.runtime(),
+    parser.syntax_tree(),
+    syntax_to_proj_node,
+    reconcile_node=reconcile_jsx_projection,
+    label="jsx",
+  )
+}

@@ -32,6 +32,45 @@ extern "js" fn async_transport_reject(deferred : @js.Any) -> Unit =
   #|(deferred) => { deferred.reject(new Error('ProviderRejected')); }
 
 ///|
+
+///|
+/// Shared deferred Promise + AbortController transport primitive used by both
+/// queued driver deliveries and external provider handles.
+priv struct DeferredTransport {
+  deferred : @js.Any
+  promise : @js_async.Promise[Unit]
+  controller : @js_async.AbortController
+}
+
+///|
+fn DeferredTransport::new() -> DeferredTransport {
+  let controller = @js_async.AbortController::new()
+  let deferred = async_transport_deferred(controller.signal())
+  let promise : @js_async.Promise[Unit] = deferred.get("promise").cast()
+  { deferred, promise, controller, }
+}
+
+///|
+fn DeferredTransport::resolve(self : DeferredTransport) -> Unit {
+  async_transport_resolve(self.deferred)
+}
+
+///|
+fn DeferredTransport::reject(self : DeferredTransport) -> Unit {
+  async_transport_reject(self.deferred)
+}
+
+///|
+fn DeferredTransport::abort(self : DeferredTransport) -> Unit {
+  self.controller.abort()
+}
+
+///|
+async fn DeferredTransport::wait(self : DeferredTransport) -> Unit {
+  self.promise.wait(abort_controller=self.controller)
+}
+
+///|
 priv enum AsyncPendingKind {
   Chunk(payload~ : String)
   Final
@@ -52,9 +91,7 @@ priv struct AsyncPending {
   base_revision : @cognition_genui.GenerativeUiRevision
   sequence : Int32
   kind : AsyncPendingKind
-  deferred : @js.Any
-  promise : @js_async.Promise[Unit]
-  controller : @js_async.AbortController
+  transport : DeferredTransport
   mut status : AsyncPendingStatus
 }
 
@@ -74,9 +111,7 @@ priv struct AsyncProvider {
   generation_id : @cognition_genui.GenerativeUiGenerationId
   base_revision : @cognition_genui.GenerativeUiRevision
   sequence : Int32
-  deferred : @js.Any
-  promise : @js_async.Promise[Unit]
-  controller : @js_async.AbortController
+  transport : DeferredTransport
   mut status : AsyncProviderStatus
 }
 
@@ -101,16 +136,6 @@ priv struct AsyncDriver {
   providers : Array[AsyncProvider]
   mut commit_count : Int32
   mut abort_observed : Bool
-}
-
-///|
-fn async_started_js(
-  generation_id : @cognition_genui.GenerativeUiGenerationId,
-) -> @js.Any {
-  let obj = @js.object()
-  obj.set("kind", @js.any("started"))
-  obj.set("generationId", @js.any(generation_id.to_int()))
-  obj
 }
 
 ///|
@@ -160,24 +185,18 @@ fn async_transition_js(
 }
 
 ///|
-fn async_error_js(code : String, message : String) -> @js.Any {
-  let obj = @js.object()
-  obj.set("kind", @js.any("provider_failed"))
-  obj.set("code", @js.any(code))
-  obj.set("reason", @js.any(message))
-  obj
+fn async_transition_ok(transition : @js.Any) -> @js.Any {
+  let result = @js.object()
+  result.set("success", @js.any(true))
+  result.set("transition", transition)
+  result
 }
 
 ///|
 fn async_aborted_js() -> @js.Any {
-  let obj = @js.object()
-  obj.set("kind", @js.any("aborted"))
-  obj
-}
-
-///|
-fn async_unexpected_provider_js(message : String) -> @js.Any {
-  async_error_js("unexpected_rejection", message)
+  let transition = @js.object()
+  transition.set("kind", @js.any("aborted"))
+  async_transition_ok(transition)
 }
 
 ///|
@@ -235,18 +254,13 @@ fn async_new_pending(
 ) -> AsyncPending {
   let id = driver.next_pending_id
   driver.next_pending_id += 1
-  let controller = @js_async.AbortController::new()
-  let deferred = async_transport_deferred(controller.signal())
-  let promise : @js_async.Promise[Unit] = deferred.get("promise").cast()
   {
     id,
     generation_id,
     base_revision,
     sequence,
     kind,
-    deferred,
-    promise,
-    controller,
+    transport: DeferredTransport::new(),
     status: Open,
   }
 }
@@ -291,7 +305,6 @@ fn async_start_driver(
 /// Create a new async generation driver bound to a `JsxSession`.
 fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
   let handle = @js.object()
-  handle.set("start", @js.fn0(() => async_driver_start(driver)))
   handle.set(
     "queueChunk",
     @js.fn1((options : @js.Any) => {
@@ -372,7 +385,16 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
   handle.set(
     "commit",
     @js.fn1((capabilities : @js.Any) => {
-      async_driver_commit(driver, @genui_internal.js_to_json(capabilities))
+      try {
+        let caps = @genui_internal.js_to_json(
+          capabilities,
+          label="capabilities",
+        )
+        async_driver_commit(driver, caps)
+      } catch {
+        @genui_internal.OptionsError(message) =>
+          @genui_internal.api_error_js("InvalidOptions", message)
+      }
     }),
   )
   handle.set("stats", @js.fn0(() => async_driver_stats(driver)))
@@ -410,7 +432,6 @@ fn async_provider_handle_js(provider : AsyncProvider) -> @js.Any {
         )
       }
       async_provider_resolve(provider, payload.cast())
-      async_action_ok()
     }),
   )
   handle.set(
@@ -427,7 +448,6 @@ fn async_provider_handle_js(provider : AsyncProvider) -> @js.Any {
         )
       }
       async_provider_reject(provider, code.cast(), message.cast())
-      async_action_ok()
     }),
   )
   handle.set("abort", @js.fn0(() => async_provider_abort(provider)))
@@ -466,16 +486,6 @@ pub fn create_async_driver_js(options : @js.Any) -> @js.Any {
     @genui_internal.OptionsError(message) =>
       @genui_internal.api_error_js("InvalidOptions", message)
   }
-}
-
-///|
-fn async_driver_start(driver : AsyncDriver) -> @js.Any {
-  guard driver.phase is Active(..) else {
-    return @genui_internal.api_error_js(
-      "DriverClosed", "async driver is closed",
-    )
-  }
-  async_started_js(driver.generation_id)
 }
 
 ///|
@@ -604,9 +614,11 @@ fn async_dispatch_pending(
         sequence=pending.sequence,
         payload~,
       )
-      async_transition_js(
-        driver.lifecycle.dispatch(
-          @cognition_genui.GenerativeUiEvent::Input(input),
+      async_transition_ok(
+        async_transition_js(
+          driver.lifecycle.dispatch(
+            @cognition_genui.GenerativeUiEvent::Input(input),
+          ),
         ),
       )
     }
@@ -616,9 +628,11 @@ fn async_dispatch_pending(
         base_revision=pending.base_revision,
         sequence=pending.sequence,
       )
-      async_transition_js(
-        driver.lifecycle.dispatch(
-          @cognition_genui.GenerativeUiEvent::Input(input),
+      async_transition_ok(
+        async_transition_js(
+          driver.lifecycle.dispatch(
+            @cognition_genui.GenerativeUiEvent::Input(input),
+          ),
         ),
       )
     }
@@ -629,7 +643,7 @@ fn async_dispatch_pending(
         pending.base_revision,
         pending.sequence,
       )
-      async_error_js(code, message)
+      @genui_internal.api_error_js(code, message)
     }
   }
 }
@@ -673,11 +687,20 @@ fn async_start_next_pending(
       driver.phase = Active(current_pending=Some(pending))
       if auto_resolve {
         pending.status = Settled
-        async_transport_resolve(pending.deferred)
+        pending.transport.resolve()
       }
       @js_async.Promise::from_async(async fn() {
         defer async_clear_current_if_same(driver, pending)
-        pending.promise.wait(abort_controller=pending.controller)
+        pending.transport.wait() catch {
+          _ =>
+            return match pending.status {
+              Aborted => async_aborted_js()
+              _ =>
+                @genui_internal.api_error_js(
+                  "UnexpectedRejection", "pending transport rejected",
+                )
+            }
+        }
         async_dispatch_pending(driver, pending)
       })
     }
@@ -690,17 +713,26 @@ fn async_driver_wait_next(driver : AsyncDriver) -> @js_async.Promise[@js.Any] {
 }
 
 ///|
-fn async_driver_resolve_current(driver : AsyncDriver) -> Unit {
+fn async_driver_resolve_current(driver : AsyncDriver) -> @js.Any {
   match driver.phase {
+    Closed =>
+      @genui_internal.api_error_js("DriverClosed", "async driver is closed")
     Active(current_pending=Some(pending)) =>
       match pending.status {
         Open => {
           pending.status = Settled
-          async_transport_resolve(pending.deferred)
+          pending.transport.resolve()
+          async_action_ok()
         }
-        Settled | Aborted => ()
+        Settled | Aborted =>
+          @genui_internal.api_error_js(
+            "WaitAlreadySettled", "pending wait is already settled",
+          )
       }
-    _ => ()
+    Active(current_pending=None) =>
+      @genui_internal.api_error_js(
+        "NoPendingWait", "no pending wait to resolve",
+      )
   }
 }
 
@@ -719,7 +751,7 @@ fn async_abort_current(driver : AsyncDriver) -> Bool {
       match pending.status {
         Open => {
           pending.status = Aborted
-          pending.controller.abort()
+          pending.transport.abort()
           true
         }
         Settled | Aborted => false
@@ -747,7 +779,7 @@ fn async_driver_cancel(driver : AsyncDriver) -> @js.Any {
   if async_abort_current(driver) {
     driver.abort_observed = true
   }
-  async_transition_js(transition)
+  async_transition_ok(async_transition_js(transition))
 }
 
 ///|
@@ -771,21 +803,17 @@ fn async_driver_restart(driver : AsyncDriver, base_revision : Int32) -> @js.Any 
       driver.base_revision = revision
       driver.phase = Active(current_pending=None)
       driver.next_sequence = 0
-      async_started_js(generation_id)
+      async_transition_ok(async_transition_js(transition))
     }
-    other => async_transition_js(other)
+    other => async_transition_ok(async_transition_js(other))
   }
 }
 
 ///|
 fn async_driver_commit(driver : AsyncDriver, capabilities : Json) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return @genui_internal.session_error_js(
-      0,
-      [],
-      [],
-      "DriverClosed",
-      "async driver is closed",
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
     )
   }
   let (current_revision, mounted_ids) = match driver.session.inspect() {
@@ -832,7 +860,7 @@ fn close_async_driver(driver : AsyncDriver) -> Unit {
     match provider.status {
       Open => {
         provider.status = Aborted
-        provider.controller.abort()
+        provider.transport.abort()
       }
       _ => ()
     }
@@ -858,18 +886,23 @@ fn async_provider_outcome(
         sequence=provider.sequence,
         payload~,
       )
-      async_transition_js(
-        driver.lifecycle.dispatch(
-          @cognition_genui.GenerativeUiEvent::Input(input),
+      async_transition_ok(
+        async_transition_js(
+          driver.lifecycle.dispatch(
+            @cognition_genui.GenerativeUiEvent::Input(input),
+          ),
         ),
       )
     }
     Rejected(..) =>
-      async_unexpected_provider_js(
-        "provider rejection bypassed Promise::wait catch",
+      @genui_internal.api_error_js(
+        "UnexpectedRejection", "provider rejection bypassed Promise::wait catch",
       )
     Aborted => async_aborted_js()
-    Open => async_unexpected_provider_js("provider outcome was not settled")
+    Open =>
+      @genui_internal.api_error_js(
+        "UnexpectedRejection", "provider outcome was not settled",
+      )
   }
 }
 
@@ -891,9 +924,6 @@ fn create_async_provider(
       "GenerationUnavailable", "async generation is unavailable",
     )
   }
-  let controller = @js_async.AbortController::new()
-  let deferred = async_transport_deferred(controller.signal())
-  let promise : @js_async.Promise[Unit] = deferred.get("promise").cast()
   let provider : AsyncProvider = {
     driver,
     generation_id: id,
@@ -901,9 +931,7 @@ fn create_async_provider(
       base_revision,
     ),
     sequence,
-    deferred,
-    promise,
-    controller,
+    transport: DeferredTransport::new(),
     status: Open,
   }
   driver.providers.push(provider)
@@ -916,7 +944,7 @@ fn create_async_provider(
 ///|
 fn async_provider_wait(provider : AsyncProvider) -> @js_async.Promise[@js.Any] {
   @js_async.Promise::from_async(async fn() {
-    provider.promise.wait(abort_controller=provider.controller) catch {
+    provider.transport.wait() catch {
       _ =>
         match provider.status {
           Aborted => return async_aborted_js()
@@ -929,9 +957,12 @@ fn async_provider_wait(provider : AsyncProvider) -> @js_async.Promise[@js.Any] {
                 provider.sequence,
               )
             }
-            return async_error_js(code, message)
+            return @genui_internal.api_error_js(code, message)
           }
-          _ => return async_unexpected_provider_js("provider promise rejected")
+          _ =>
+            return @genui_internal.api_error_js(
+              "UnexpectedRejection", "provider promise rejected",
+            )
         }
     }
     async_provider_outcome(provider.driver, provider)
@@ -939,13 +970,25 @@ fn async_provider_wait(provider : AsyncProvider) -> @js_async.Promise[@js.Any] {
 }
 
 ///|
-fn async_provider_resolve(provider : AsyncProvider, payload : String) -> Unit {
+fn async_provider_resolve(
+  provider : AsyncProvider,
+  payload : String,
+) -> @js.Any {
+  guard provider.driver.phase is Active(..) else {
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
+  }
   match provider.status {
     Open => {
       provider.status = Resolved(payload~)
-      async_transport_resolve(provider.deferred)
+      provider.transport.resolve()
+      async_action_ok()
     }
-    _ => ()
+    _ =>
+      @genui_internal.api_error_js(
+        "ProviderSettled", "async provider is already settled",
+      )
   }
 }
 
@@ -954,26 +997,42 @@ fn async_provider_reject(
   provider : AsyncProvider,
   code : String,
   message : String,
-) -> Unit {
+) -> @js.Any {
+  guard provider.driver.phase is Active(..) else {
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
+  }
   match provider.status {
     Open => {
       provider.status = Rejected(code~, message~)
-      async_transport_reject(provider.deferred)
+      provider.transport.reject()
+      async_action_ok()
     }
-    _ => ()
+    _ =>
+      @genui_internal.api_error_js(
+        "ProviderSettled", "async provider is already settled",
+      )
   }
 }
 
 ///|
-fn async_provider_abort(provider : AsyncProvider) -> Unit {
+fn async_provider_abort(provider : AsyncProvider) -> @js.Any {
+  guard provider.driver.phase is Active(..) else {
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
+  }
   match provider.status {
     Open => {
       provider.status = Aborted
-      provider.controller.abort()
-      if provider.driver.phase is Active(..) {
-        provider.driver.abort_observed = true
-      }
+      provider.transport.abort()
+      provider.driver.abort_observed = true
+      async_action_ok()
     }
-    _ => ()
+    _ =>
+      @genui_internal.api_error_js(
+        "ProviderSettled", "async provider is already settled",
+      )
   }
 }

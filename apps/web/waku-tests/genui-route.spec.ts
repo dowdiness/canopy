@@ -268,7 +268,7 @@ test('route exit aborts stream, live fetch, provider wait, handles, timers, and 
   }).__genuiRouteResources?.fetchAborted)).toBe(true);
   expect(await page.evaluate(() => (window as Window & {
     __genuiProviderOutcome?: Promise<unknown>;
-  }).__genuiProviderOutcome)).toEqual({ kind: 'aborted' });
+  }).__genuiProviderOutcome)).toEqual({ success: true, transition: { kind: 'aborted' } });
   expect(await page.evaluate(() => {
     const typed = window as Window & {
       __canopyGenUiTest?: unknown;
