@@ -27,17 +27,13 @@ priv struct ToolbarInput {
 }
 
 ///|
-fn focus_mode_toggle(
-  active : Bool,
-  disabled : Bool,
-  toggle : @rabbita.Cmd,
-) -> @rabbita.Html {
+fn focus_mode_toggle(active : Bool, disabled : Bool, toggle : Cmd) -> Html {
   let label = if active { "Exit Focus Mode" } else { "Focus Mode" }
   @html.button(
     type_="button",
     id="loomark-focus-toggle",
     class="loomark-icon loomark-focus-toggle",
-    attrs=@html.Attrs::build()
+    attrs=Attrs::build()
       .aria_label(label)
       .aria_pressed(if active { "true" } else { "false" })
       .disabled(disabled),
@@ -45,17 +41,17 @@ fn focus_mode_toggle(
     [
       @html.span(
         class="loomark-focus-enter i-lucide-shrink block size-4",
-        attrs=@html.Attrs::build().aria_hidden("true"),
+        attrs=Attrs::build().aria_hidden("true"),
         @html.nothing,
       ),
       @html.span(
         class="loomark-focus-exit i-lucide-expand block size-4",
-        attrs=@html.Attrs::build().aria_hidden("true"),
+        attrs=Attrs::build().aria_hidden("true"),
         @html.nothing,
       ),
       @html.span(
         class="loomark-focus-tooltip",
-        attrs=@html.Attrs::build().aria_hidden("true"),
+        attrs=Attrs::build().aria_hidden("true"),
         label,
       ),
     ],
@@ -66,8 +62,8 @@ fn focus_mode_toggle(
 fn file_actions(
   input_id : String,
   import_disabled : Bool,
-  emit : @rabbita.Emit[DocumentIntent],
-) -> @rabbita.Html {
+  emit : Emit[DocumentIntent],
+) -> Html {
   let action_class = "flex min-h-9 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-md border border-lm-rule bg-lm-surface px-2 py-1.5 text-xs text-lm-muted transition-colors duration-150 hover:bg-lm-accent-soft hover:text-lm-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-lm-accent max-[641px]:min-h-11"
   @html.div(class="grid min-w-0 grid-cols-2 gap-2", [
     @html.label(
@@ -82,7 +78,7 @@ fn file_actions(
           id=input_id,
           class="sr-only",
           on_files=emit.map(files => ImportFilesSelected(files)),
-          attrs=@html.Attrs::build()
+          attrs=Attrs::build()
             .aria_label("Import Markdown")
             .disabled(import_disabled),
         ),
@@ -92,7 +88,7 @@ fn file_actions(
       type_="button",
       class=action_class,
       title="Export Markdown",
-      attrs=@html.Attrs::build().aria_label("Export Markdown"),
+      attrs=Attrs::build().aria_label("Export Markdown"),
       on_click=emit(ExportRequested),
       [
         @view.download_icon("pointer-events-none block size-4 shrink-0"),
@@ -105,9 +101,9 @@ fn file_actions(
 ///|
 fn sidebar_tools(
   input : DocumentToolsInput,
-  close_after_action : @rabbita.Cmd,
-  emit : @rabbita.Emit[DocumentIntent],
-) -> @rabbita.Html {
+  close_after_action : Cmd,
+  emit : Emit[DocumentIntent],
+) -> Html {
   @sidebar.sidebar_footer(class="border-t border-lm-rule", [
     @examples.examples_bar(
       emit.map(text => ExampleSelected(input.activation, text)),
@@ -121,21 +117,21 @@ fn sidebar_tools(
 ///|
 fn document_toolbar(
   input : ToolbarInput,
-  account : @rabbita.Html,
-  sync_status : @rabbita.Html,
+  account : Html,
+  sync_status : Html,
   focus_mode : Bool,
-  emit : @rabbita.Emit[DocumentIntent],
-) -> @rabbita.Html {
+  emit : Emit[DocumentIntent],
+) -> Html {
   @html.header(
     class="loomark-topbar flex h-12 shrink-0 items-center justify-end gap-1 px-6 max-[520px]:h-[52px] max-[520px]:px-3",
-    attrs=@html.Attrs::build().inert(focus_mode),
+    attrs=Attrs::build().inert(focus_mode),
     [
       if input.has_notes {
         @html.button(
           type_="button",
           class="loomark-icon loomark-notes mr-auto",
           title="Back to Notes",
-          attrs=@html.Attrs::build()
+          attrs=Attrs::build()
             .aria_label("Back to Notes")
             .on_click(_ => {
               emit(NotesRequested(@browser.has_notes_predecessor()))
@@ -149,7 +145,7 @@ fn document_toolbar(
         type_="button",
         class="loomark-icon",
         title="New document",
-        attrs=@html.Attrs::build()
+        attrs=Attrs::build()
           .aria_label("New document")
           .disabled(!input.can_create),
         on_click=emit(CreateRequested),
@@ -159,7 +155,7 @@ fn document_toolbar(
         type_="button",
         class="loomark-icon",
         title="More actions",
-        attrs=@html.Attrs::build()
+        attrs=Attrs::build()
           .id("loomark-more-actions")
           .aria_label("More actions")
           .aria_controls("loomark-more-actions-content")
@@ -188,11 +184,11 @@ fn document_footer(
   mode : @editor.Mode,
   durability : LocalDurability?,
   persistence : @replica_persistence.Status?,
-  attention : (@rabbita.Html, Bool),
+  attention : (Html, Bool),
   focus_mode : Bool,
   characters : Int32?,
-  on_mode : @rabbita.Emit[@editor.Mode],
-) -> @rabbita.Html {
+  on_mode : Emit[@editor.Mode],
+) -> Html {
   let (attention, has_attention) = attention
   let has_attention = has_attention ||
     durability == Some(NotStored) ||
@@ -200,7 +196,7 @@ fn document_footer(
   @html.footer(
     hidden=focus_mode && !has_attention,
     class="loomark-footer flex h-16 shrink-0 items-center justify-between gap-2 px-3 max-[520px]:px-2",
-    attrs=@html.Attrs::build()
+    attrs=Attrs::build()
       .inert(focus_mode && !has_attention)
       .data_set("attention", if has_attention { "true" } else { "false" }),
     [
@@ -213,7 +209,7 @@ fn document_footer(
       ),
       @html.div(
         class="loomark-bottom-actions flex shrink-0 items-center gap-2",
-        attrs=@html.Attrs::build().inert(focus_mode),
+        attrs=Attrs::build().inert(focus_mode),
         [
           // The measure stays mounted: inserting it during the first typing
           // burst would split Chromium's native Undo group.

@@ -88,7 +88,7 @@ fn editor_focus_target(
 }
 
 ///|
-fn focus_after_render(id : String) -> @cmd.Cmd {
+fn focus_after_render(id : String) -> Cmd {
   @cmd.custom_cmd(kind=AfterRender, _ => {
     if @dom.document().get_element_by_id(id).to_option() is Some(el) {
       focus_element(el)
@@ -97,7 +97,7 @@ fn focus_after_render(id : String) -> @cmd.Cmd {
 }
 
 ///|
-fn focus_editor_after_render(mode : EditorMode) -> @cmd.Cmd {
+fn focus_editor_after_render(mode : EditorMode) -> Cmd {
   @cmd.custom_cmd(kind=AfterRender, scheduler => {
     let doc = @dom.document()
     let mode_el = doc.get_element_by_id(editor_focus_id(mode)).to_option()
@@ -118,7 +118,7 @@ fn focus_editor_after_render(mode : EditorMode) -> @cmd.Cmd {
 }
 
 ///|
-fn retain_editor_focus_after_render() -> @cmd.Cmd {
+fn retain_editor_focus_after_render() -> Cmd {
   @cmd.custom_cmd(kind=AfterRender, scheduler => {
     if editor_is_inert(@dom.document()) {
       scheduler.queue_command(focus_recent_documents())
@@ -127,7 +127,7 @@ fn retain_editor_focus_after_render() -> @cmd.Cmd {
 }
 
 ///|
-fn focus_recent_documents() -> @cmd.Cmd {
+fn focus_recent_documents() -> Cmd {
   @sidebar.sidebar_focus("loomark-document-sidebar")
 }
 
@@ -154,7 +154,7 @@ fn focus_element(element : @dom.Element) -> Unit {
 }
 
 ///|
-fn caret_at_start_after_render() -> @cmd.Cmd {
+fn caret_at_start_after_render() -> Cmd {
   @cmd.custom_cmd(kind=AfterRender, _ => {
     if editor_text_area() is Some(area) {
       area.set_selection_range(0, 0)
@@ -362,8 +362,8 @@ fn editor_preview_scroll() -> @dom.Element? {
 ///|
 fn capture_reading_anchor(
   pane : ScrollPane,
-  anchored : @rabbita.Emit[@viewport.ReadingAnchor],
-) -> @rabbita.Cmd {
+  anchored : Emit[@viewport.ReadingAnchor],
+) -> Cmd {
   @cmd.custom_cmd(scheduler => {
     guard editor_text_area() is Some(area) else { return }
     let anchor = match pane {
@@ -387,7 +387,7 @@ priv suberror PreviewAnchorSubscription {
 ///|
 fn preview_anchor_subscription(
   anchor : @viewport.ReadingAnchor,
-  scrolled_away : @rabbita.Cmd,
+  scrolled_away : Cmd,
   activation : Int32,
   compact : Bool,
 ) -> @sub.Sub {
@@ -414,7 +414,7 @@ fn preview_anchor_subscription(
 }
 
 ///|
-fn notify(emit : @rabbita.Emit[Msg], message : String) -> @rabbita.Cmd {
+fn notify(emit : Emit[Msg], message : String) -> Cmd {
   emit(Notify(message))
 }
 
@@ -424,7 +424,7 @@ fn deletion_error(before : Page, after : Page, msg : Msg) -> String? {
     DocumentDeleteFailed(operation, _) => operation.key
     Sync(ReplicaWriteCompleted(attempt, Err(_))) => {
       let replica = attempt.write().replica()
-      @documents.Key::replica(replica.account(), replica.document_id())
+      Key::replica(replica.account(), replica.document_id())
     }
     _ => return None
   }

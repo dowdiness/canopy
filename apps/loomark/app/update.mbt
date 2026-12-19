@@ -24,18 +24,18 @@ fn editor_focus_id(mode : EditorMode) -> String {
 fn Model::change_editor_mode(
   self : Self,
   kind : @editor.Mode,
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-) -> (Self, @rabbita.Cmd) {
-  guard self.page is Editing(editing) else { return (self, @cmd.none) }
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+) -> (Self, Cmd) {
+  guard self.page is Editing(editing) else { return (self, none) }
   let previous = editing.mode
   let mode = previous.chosen(kind)
-  guard mode != previous else { return (self, @cmd.none) }
+  guard mode != previous else { return (self, none) }
   // A held anchor is still the reading position: measuring it again would
   // only add each pane's rounding. This includes one waiting for a Preview
   // that is still being prepared.
   let capture = match editing.reading_anchor {
-    Some(_) => @cmd.none
+    Some(_) => none
     None => {
       let generation = editing.activation.generation
       capture_reading_anchor(
@@ -54,7 +54,7 @@ fn Model::change_editor_mode(
   )
   (
     self.with_page(Editing({ ..editing, mode, preview, })),
-    @cmd.batch([capture, command]),
+    batch([capture, command]),
   )
 }
 
@@ -95,9 +95,9 @@ fn activate_surface(
   activation : Activation,
   text : String,
   mode : EditorMode,
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-) -> (@editor.EditorState, @rabbita.Cmd) {
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+) -> (@editor.EditorState, Cmd) {
   editor.activate(
     activation.generation,
     text,
@@ -110,9 +110,9 @@ fn activate_surface(
 fn EditingDocument::activate(
   self : Self,
   target : @documents.ActivationTarget,
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-) -> (EditingDocument, @rabbita.Cmd) {
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+) -> (EditingDocument, Cmd) {
   let document = target.document
   let activation = {
     key: target.key,
@@ -127,7 +127,7 @@ fn EditingDocument::activate(
   )
   let remember = match target.resume_hint {
     Some(hint) => hint.remember()
-    None => @cmd.none
+    None => none
   }
   let documents = self.documents.discard_untouched(self.activation.key)
   (
@@ -139,17 +139,17 @@ fn EditingDocument::activate(
       menu_open: false,
       reading_anchor: None,
     },
-    @cmd.batch([surface, remember]),
+    batch([surface, remember]),
   )
 }
 
 ///|
 fn activate_open(
   model : Model,
-  command : @rabbita.Cmd,
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-) -> (Model, @rabbita.Cmd) {
+  command : Cmd,
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+) -> (Model, Cmd) {
   guard model.page is Editing(editing) &&
     !model.sign_in.blocks_editing() &&
     editing.can_activate() &&
@@ -157,9 +157,9 @@ fn activate_open(
     return (model, command)
   }
   let (replication, opened, effect) = model.replication.take_selection(saved)
-  let command = @cmd.batch([
+  let command = batch([
     command,
-    effect.map_or(@cmd.none, value => run_replication_effect(saved, value, emit)),
+    effect.map_or(none, value => run_replication_effect(saved, value, emit)),
   ])
   guard opened is Some(opened) &&
     editing.documents.open_replica(opened.replica())
@@ -171,7 +171,7 @@ fn activate_open(
   )
   enter_editor(
     { ..model, page: Editing(editing), replication, },
-    @cmd.batch([command, activation_command]),
+    batch([command, activation_command]),
   )
 }
 
@@ -231,7 +231,7 @@ priv suberror CreationFault {
 /// An untouched New is ephemeral. Only the first edit can emit storage actions.
 fn create_with_text(
   documents : @documents.Model,
-  document_id : @source_repository.DocumentId,
+  document_id : DocumentId,
   text : String,
   changed_at : @source_repository.ChangeTime,
 ) -> @documents.Transition raise CreationFault {
@@ -241,11 +241,7 @@ fn create_with_text(
   if text == "" {
     return created
   }
-  let edit = created.model.edit(
-    @documents.Key::source(document_id),
-    text,
-    changed_at,
-  ) catch {
+  let edit = created.model.edit(Key::source(document_id), text, changed_at) catch {
     error => raise EditRejected(error)
   }
   match edit {
@@ -266,10 +262,10 @@ fn document_edit_notice(error : @documents.EditError) -> String {
 
 ///|
 fn initial_page(
-  emit : @rabbita.Emit[Msg],
+  emit : Emit[Msg],
   compact : Bool,
   first_document : CreationIntent,
-) -> (Page, @rabbita.Cmd) {
+) -> (Page, Cmd) {
   (
     Loading(compact, first_document),
     @source_repository.open(emit.map(result => Opened(result))),
@@ -280,18 +276,15 @@ fn initial_page(
 fn update_page(
   model : Page,
   msg : Msg,
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-) -> (Page, @rabbita.Cmd) {
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+) -> (Page, Cmd) {
   match (model, msg) {
     (Loading(compact, first_document), Opened(Ready(saved, initial))) =>
       match initial {
         Some(document) => {
           let documents = @documents.Model(saved)
-          let activation = {
-            key: @documents.Key::source(document.id()),
-            generation: 0,
-          }
+          let activation = { key: Key::source(document.id()), generation: 0, }
           let (preview, command) = activate_surface(
             activation,
             document.text(),
@@ -328,11 +321,11 @@ fn update_page(
           } else {
             NewDocument
           }
-          (OpeningNew(opening, intent), @cmd.none)
+          (OpeningNew(opening, intent), none)
         }
       }
     (Loading(compact, _), Opened(OpenFailed(failure))) =>
-      (Recovery(failure, compact), @cmd.none)
+      (Recovery(failure, compact), none)
     (Editing(editing), PaneEngaged(pane)) =>
       (
         Editing({
@@ -340,23 +333,23 @@ fn update_page(
           mode: editing.mode.engaged(pane),
           reading_anchor: None,
         }),
-        @cmd.none,
+        none,
       )
     (Editing(editing), ReadingAnchored(generation, anchor)) =>
       if generation == editing.activation.generation {
-        (Editing({ ..editing, reading_anchor: Some(anchor), }), @cmd.none)
+        (Editing({ ..editing, reading_anchor: Some(anchor), }), none)
       } else {
-        (Editing(editing), @cmd.none)
+        (Editing(editing), none)
       }
     (Editing(editing), MenuToggled) =>
-      (Editing({ ..editing, menu_open: !editing.menu_open, }), @cmd.none)
+      (Editing({ ..editing, menu_open: !editing.menu_open, }), none)
     (Editing(editing), EscapePressed) =>
       (
         Editing({ ..editing, menu_open: false, }),
         if editing.menu_open {
           focus_after_render("loomark-more-actions")
         } else {
-          @cmd.none
+          none
         },
       )
     (Editing(editing), ExportRequested) => {
@@ -374,14 +367,14 @@ fn update_page(
       (Editing({ ..editing, preview, }), command)
     }
     (Loading(_, first_document), ViewportChanged(width)) =>
-      (Loading(compact_viewport(width), first_document), @cmd.none)
+      (Loading(compact_viewport(width), first_document), none)
     (OpeningNew(opening, creation), ViewportChanged(width)) =>
       (
         OpeningNew({ ..opening, compact: compact_viewport(width), }, creation),
-        @cmd.none,
+        none,
       )
     (Recovery(failure, _), ViewportChanged(width)) =>
-      (Recovery(failure, compact_viewport(width)), @cmd.none)
+      (Recovery(failure, compact_viewport(width)), none)
     (Editing(editing), ViewportChanged(width)) => {
       let compact = compact_viewport(width)
       (
@@ -389,14 +382,14 @@ fn update_page(
         if compact {
           @sidebar.sidebar_focus("loomark-document-sidebar")
         } else {
-          @cmd.none
+          none
         },
       )
     }
     (Editing(editing), DeleteRequested(document_id)) =>
       if editing.deletion != NoDeletion ||
         editing.documents.text(document_id) is None {
-        (Editing(editing), @cmd.none)
+        (Editing(editing), none)
       } else {
         match editing.documents.delete_status(document_id) {
           Some(Deletable)
@@ -408,9 +401,9 @@ fn update_page(
                 deletion: DeleteConfirmation(document_id),
                 menu_open: false,
               }),
-              @cmd.none,
+              none,
             )
-          _ => (Editing(editing), @cmd.none)
+          _ => (Editing(editing), none)
         }
       }
     (Editing(editing), DeleteCancelled) =>
@@ -420,9 +413,9 @@ fn update_page(
             Editing({ ..editing, deletion: NoDeletion, }),
             focus_after_render("loomark-delete-\{target}"),
           )
-        NoDeletion => (Editing(editing), @cmd.none)
+        NoDeletion => (Editing(editing), none)
       }
-    _ => (model, @cmd.none)
+    _ => (model, none)
   }
 }
 
@@ -436,29 +429,21 @@ fn Page::documents_state(self : Self) -> @documents.Model? {
 }
 
 ///|
-fn Page::saved_documents(self : Self) -> @source_repository.SavedDocuments? {
+fn Page::saved_documents(self : Self) -> SavedDocuments? {
   self.documents_state().map(documents => documents.snapshot())
 }
 
 ///|
-fn Page::begin_fork(
-  self : Self,
-  write : @source_repository.ReplicaWrite,
-) -> Page? {
-  guard write is @source_repository.ReplicaWrite::Fork(replica, recovery) else {
-    return None
-  }
+fn Page::begin_fork(self : Self, write : ReplicaWrite) -> Page? {
+  guard write is ReplicaWrite::Fork(replica, recovery) else { return None }
   match self {
     Editing(editing) => {
       let documents = editing.documents.begin_fork(write) catch {
         _ => return None
       }
-      let original = @documents.Key::replica(
-        replica.account(),
-        replica.document_id(),
-      )
+      let original = Key::replica(replica.account(), replica.document_id())
       let activation = if editing.activation.key == original {
-        { ..editing.activation, key: @documents.Key::source(recovery.id()), }
+        { ..editing.activation, key: Key::source(recovery.id()), }
       } else {
         editing.activation
       }
@@ -475,10 +460,7 @@ fn Page::begin_fork(
 }
 
 ///|
-fn Page::project_account(
-  self : Self,
-  account : @source_repository.AccountId,
-) -> Self {
+fn Page::project_account(self : Self, account : AccountId) -> Self {
   match self {
     Editing(editing) =>
       Editing({
@@ -510,10 +492,10 @@ fn Page::hide_accounts(self : Self) -> Self {
 
 ///|
 fn persist_replica(
-  saved : @source_repository.SavedDocuments,
+  saved : SavedDocuments,
   attempt : @replica_persistence.Attempt,
-  emit : @rabbita.Emit[Msg],
-) -> @rabbita.Cmd {
+  emit : Emit[Msg],
+) -> Cmd {
   @source_repository.persist_replica_write(
     saved,
     attempt.write(),
@@ -524,11 +506,11 @@ fn persist_replica(
 ///|
 fn submit_replica(
   model : Model,
-  write : @source_repository.ReplicaWrite,
-  emit : @rabbita.Emit[Msg],
-) -> (Model, @rabbita.Cmd) {
+  write : ReplicaWrite,
+  emit : Emit[Msg],
+) -> (Model, Cmd) {
   guard model.page.saved_documents() is Some(saved) else {
-    return (model, @cmd.none)
+    return (model, none)
   }
   apply_replication(model, saved, model.replication.submit(write), emit)
 }
@@ -536,14 +518,14 @@ fn submit_replica(
 ///|
 fn apply_replication(
   model : Model,
-  saved : @source_repository.SavedDocuments,
+  saved : SavedDocuments,
   transition : (@replication.State, @replication.Effect?),
-  emit : @rabbita.Emit[Msg],
-) -> (Model, @rabbita.Cmd) {
+  emit : Emit[Msg],
+) -> (Model, Cmd) {
   let (replication, effect) = transition
   (
     { ..model, replication, },
-    effect.map_or(@cmd.none, value => run_replication_effect(saved, value, emit)),
+    effect.map_or(none, value => run_replication_effect(saved, value, emit)),
   )
 }
 
@@ -553,10 +535,10 @@ fn apply_replication(
 fn apply_document_actions(
   model : Model,
   actions : ArrayView[@documents.Action],
-  emit : @rabbita.Emit[Msg],
-) -> (Model, @rabbita.Cmd) {
+  emit : Emit[Msg],
+) -> (Model, Cmd) {
   guard !actions.is_empty() && model.page.saved_documents() is Some(saved) else {
-    return (model, @cmd.none)
+    return (model, none)
   }
   let commands = []
   let replication = actions.fold(init=model.replication, (state, action) => {
@@ -611,15 +593,15 @@ fn apply_document_actions(
     }
     next
   })
-  ({ ..model, replication, }, @cmd.batch(commands))
+  ({ ..model, replication, }, batch(commands))
 }
 
 ///|
 fn run_sync_action(
   action : @sync.Action,
-  saved : @source_repository.SavedDocuments,
-  emit : @rabbita.Emit[Msg],
-) -> @rabbita.Cmd {
+  saved : SavedDocuments,
+  emit : Emit[Msg],
+) -> Cmd {
   match action {
     CreateOperation(attempt) =>
       @source_repository.operation_id(
@@ -651,10 +633,10 @@ fn run_sync_action(
 
 ///|
 fn run_replication_effect(
-  saved : @source_repository.SavedDocuments,
+  saved : SavedDocuments,
   effect : @replication.Effect,
-  emit : @rabbita.Emit[Msg],
-) -> @rabbita.Cmd {
+  emit : Emit[Msg],
+) -> Cmd {
   match effect {
     Persist(attempt) => persist_replica(saved, attempt, emit)
     Network(action) => run_sync_action(action, saved, emit)
@@ -663,19 +645,19 @@ fn run_replication_effect(
 
 ///|
 fn run_replication_effects(
-  saved : @source_repository.SavedDocuments,
+  saved : SavedDocuments,
   effects : Array[@replication.Effect],
-  emit : @rabbita.Emit[Msg],
-) -> @rabbita.Cmd {
-  @cmd.batch(effects.map(effect => run_replication_effect(saved, effect, emit)))
+  emit : Emit[Msg],
+) -> Cmd {
+  batch(effects.map(effect => run_replication_effect(saved, effect, emit)))
 }
 
 ///|
 fn discover(
   sync : @sync.State,
-  account : @source_repository.AccountId,
-  emit : @rabbita.Emit[Msg],
-) -> (@sync.State, @rabbita.Cmd) {
+  account : AccountId,
+  emit : Emit[Msg],
+) -> (@sync.State, Cmd) {
   let (sync, discovery) = sync.begin_discovery()
   match discovery {
     Some(id) =>
@@ -686,18 +668,18 @@ fn discover(
           emit.map(result => Sync(DiscoveryCompleted(account, id, result))),
         ),
       )
-    None => (sync, @cmd.none)
+    None => (sync, none)
   }
 }
 
 ///|
 fn settle_replica(
   model : Model,
-  replica : @source_repository.DocumentReplica,
-  emit : @rabbita.Emit[Msg],
-) -> (Model, @rabbita.Cmd) {
+  replica : DocumentReplica,
+  emit : Emit[Msg],
+) -> (Model, Cmd) {
   guard model.page.saved_documents() is Some(saved) else {
-    return (model, @cmd.none)
+    return (model, none)
   }
   apply_replication(
     model,
@@ -710,12 +692,12 @@ fn settle_replica(
 ///|
 fn settle_account(
   model : Model,
-  account : @source_repository.AccountId,
-  emit : @rabbita.Emit[Msg],
+  account : AccountId,
+  emit : Emit[Msg],
   retry_failed~ : Bool,
-) -> (Model, @rabbita.Cmd) {
+) -> (Model, Cmd) {
   guard model.page.saved_documents() is Some(saved) else {
-    return (model, @cmd.none)
+    return (model, none)
   }
   let (replication, effects) = model.replication.settle_account(
     saved,
@@ -729,16 +711,16 @@ fn settle_account(
 ///|
 fn resolve_changed_account(
   sync : @sync.State,
-  account : @source_repository.AccountId,
-  emit : @rabbita.Emit[Msg],
-) -> (@sync.State, @rabbita.Cmd) {
+  account : AccountId,
+  emit : Emit[Msg],
+) -> (@sync.State, Cmd) {
   guard sync.session() is @sync.Session::Current(current, _) &&
     current == account else {
-    return (sync, @cmd.none)
+    return (sync, none)
   }
   let result = Some(sync.begin_lookup()) catch { _ => None }
   match result {
-    None => (sync, @cmd.none)
+    None => (sync, none)
     Some((sync, lookup_id)) =>
       (
         sync,
@@ -751,11 +733,11 @@ fn resolve_changed_account(
 
 ///|
 fn initial_state(
-  emit : @rabbita.Emit[Msg],
+  emit : Emit[Msg],
   compact : Bool,
   first_document : CreationIntent,
   screen : Screen,
-) -> (Model, @rabbita.Cmd) {
+) -> (Model, Cmd) {
   let (page, page_command) = initial_page(emit, compact, first_document)
   (
     {
@@ -773,7 +755,7 @@ fn initial_state(
       imports_pending: 0,
       navigation_epoch: 0,
     },
-    @cmd.batch([
+    batch([
       page_command,
       @cmd.perform(failed => emit(AuthenticationReturned(failed)), () => {
         consume_authentication_error()
@@ -785,10 +767,10 @@ fn initial_state(
 ///|
 fn update_delete(
   model : Model,
-  key : @documents.Key,
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-) -> (Model, @rabbita.Cmd) {
+  key : Key,
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+) -> (Model, Cmd) {
   match model.page {
     Editing(editing) =>
       try {
@@ -796,16 +778,16 @@ fn update_delete(
           Accepted(transition) => {
             let editing = install_document_transition(editing, transition)
             let (model, activation) = model.reconcile_active(
-              editing, emit, editor, @cmd.none,
+              editing, emit, editor, none,
             )
             let (model, persistence) = apply_document_actions(
               model,
               transition.effects,
               emit,
             )
-            (model, @cmd.batch([activation, persistence]))
+            (model, batch([activation, persistence]))
           }
-          AlreadyPending => (model, @cmd.none)
+          AlreadyPending => (model, none)
         }
       } catch {
         @documents.DeleteError::DocumentMissing(_) =>
@@ -830,17 +812,14 @@ fn update_delete(
             ),
           )
       }
-    _ => (model, @cmd.none)
+    _ => (model, none)
   }
 }
 
 ///|
-fn begin_logout(
-  model : Model,
-  emit : @rabbita.Emit[Msg],
-) -> (Model, @rabbita.Cmd) {
+fn begin_logout(model : Model, emit : Emit[Msg]) -> (Model, Cmd) {
   let result = Some(model.sync().begin_logout()) catch { _ => None }
-  guard result is Some((sync, attempt)) else { return (model, @cmd.none) }
+  guard result is Some((sync, attempt)) else { return (model, none) }
   let model = model.with_sync(sync)
   (
     model,
@@ -849,12 +828,9 @@ fn begin_logout(
 }
 
 ///|
-fn begin_account_lookup(
-  model : Model,
-  emit : @rabbita.Emit[Msg],
-) -> (Model, @rabbita.Cmd) {
+fn begin_account_lookup(model : Model, emit : Emit[Msg]) -> (Model, Cmd) {
   let result = Some(model.sync().begin_lookup()) catch { _ => None }
-  guard result is Some((sync, lookup_id)) else { return (model, @cmd.none) }
+  guard result is Some((sync, lookup_id)) else { return (model, none) }
   (
     model.with_sync(sync),
     @account_http.resolve(
@@ -926,10 +902,10 @@ fn Model::navigated(self : Self) -> Self {
 fn create_document(
   model : Model,
   intent : CreationIntent,
-  fresh : (@source_repository.SavedDocuments) -> @source_repository.CreateResult,
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-) -> (Model, @rabbita.Cmd) {
+  fresh : (SavedDocuments) -> @source_repository.CreateResult,
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+) -> (Model, Cmd) {
   let opening = match model.page {
     OpeningNew(context, _) => context
     Editing(editing) if editing.can_activate() =>
@@ -939,7 +915,7 @@ fn create_document(
         mode: editing.mode,
         next_activation_generation: editing.activation.generation + 1,
       }
-    _ => return (model, @cmd.none)
+    _ => return (model, none)
   }
   guard fresh(opening.documents.snapshot()) is Created(id, time) else {
     return (model, notify(emit, "A new document could not be created."))
@@ -960,7 +936,7 @@ fn create_document(
       return (model, notify(emit, document_edit_notice(error)))
   }
   let activation = {
-    key: @documents.Key::source(id),
+    key: Key::source(id),
     generation: opening.next_activation_generation,
   }
   let (preview, surface) = activate_surface(
@@ -988,13 +964,13 @@ fn create_document(
     created.effects,
     emit,
   )
-  let command = @cmd.batch([
+  let command = batch([
     surface,
     save,
     if intent is Example(_) {
       caret_at_start_after_render()
     } else {
-      @cmd.none
+      none
     },
   ])
   if model.page is Editing(_) {
@@ -1039,15 +1015,15 @@ fn EditingDocument::accept_input(
 fn reduce(
   model : Model,
   msg : Msg,
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-  fresh : (@source_repository.SavedDocuments) -> @source_repository.CreateResult,
-) -> (Model, @rabbita.Cmd) {
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+  fresh : (SavedDocuments) -> @source_repository.CreateResult,
+) -> (Model, Cmd) {
   let model = interrupt_sign_in(model, msg)
   let msg = match msg {
     InputChanged(generation, input, time) =>
       match editor.admit(input) {
-        None => return (model, @cmd.none)
+        None => return (model, none)
         Some(change) => TextChanged(generation, change, time)
       }
     _ => msg
@@ -1055,13 +1031,13 @@ fn reduce(
   match msg {
     TextChanged(generation, change, time) if model.page is Editing(editing) =>
       match editing.accept_input(generation, change, time) {
-        Ignore => (model, @cmd.none)
+        Ignore => (model, none)
         Restore(text, reason) =>
           (
             model,
-            @cmd.batch([
+            batch([
               editor.restore(text),
-              reason.map_or(@cmd.none, message => notify(emit, message)),
+              reason.map_or(none, message => notify(emit, message)),
             ]),
           )
         Accepted(transition, text, accepted) => {
@@ -1082,7 +1058,7 @@ fn reduce(
             transition.effects,
             emit,
           )
-          (model, @cmd.batch([render, save]))
+          (model, batch([render, save]))
         }
       }
     CompositionStarted(generation) if model.page is Editing(editing) &&
@@ -1119,7 +1095,7 @@ fn reduce(
         decode_import(bytes) is Some(text) &&
         model.page.documents_state() is Some(documents) &&
         fresh(documents.snapshot()) is Created(id, time) &&
-        documents.document(@documents.Key::source(id)) is None else {
+        documents.document(Key::source(id)) is None else {
         return (model, notify(emit, "The Markdown file could not be imported."))
       }
       let (model, save) = update_documents(
@@ -1132,15 +1108,11 @@ fn reduce(
         model.page is Editing(editing) &&
         editing.deletion is NoDeletion &&
         editing.can_activate() &&
-        editing.documents.selectable_document(@documents.Key::source(id))
-        is Some(target) else {
+        editing.documents.selectable_document(Key::source(id)) is Some(target) else {
         return (model, save)
       }
       let (editing, surface) = editing.activate(target, emit, editor)
-      enter_editor(
-        model.with_page(Editing(editing)),
-        @cmd.batch([save, surface]),
-      )
+      enter_editor(model.with_page(Editing(editing)), batch([save, surface]))
     }
     ModeSelected(kind) => model.change_editor_mode(kind, emit, editor)
     FocusModeToggled | EscapePressed if msg is FocusModeToggled ||
@@ -1149,7 +1121,7 @@ fn reduce(
         editing.can_activate() &&
         editing.deletion is NoDeletion &&
         !model.sign_in.blocks_editing() else {
-        return (model, @cmd.none)
+        return (model, none)
       }
       let model = {
         ..model,
@@ -1170,9 +1142,7 @@ fn reduce(
       let transition = Some(model.sync().logged_out(attempt, confirmed)) catch {
         _ => None
       }
-      guard transition is Some((sync, selection)) else {
-        return (model, @cmd.none)
-      }
+      guard transition is Some((sync, selection)) else { return (model, none) }
       let page = match selection {
         Some(@sync.AccountSelection::NoAccountSelected) =>
           model.page.hide_accounts()
@@ -1181,7 +1151,7 @@ fn reduce(
       (
         model.with_sync(sync).with_page(page),
         if confirmed {
-          @cmd.none
+          none
         } else {
           notify(emit, "Couldn’t confirm sign-out. Retry sign-out.")
         },
@@ -1233,7 +1203,7 @@ fn reduce(
             emit,
             editor,
           )
-        _ => (model, @cmd.none)
+        _ => (model, none)
       }
     DeleteConfirmed(document_id) =>
       match model.page {
@@ -1244,7 +1214,7 @@ fn reduce(
             emit,
             editor,
           )
-        _ => (model, @cmd.none)
+        _ => (model, none)
       }
     VisibilityChanged(true) =>
       match model.page {
@@ -1255,17 +1225,17 @@ fn reduce(
             emit,
             editor,
           )
-        _ => (model, @cmd.none)
+        _ => (model, none)
       }
     RetryAccount => begin_account_lookup(model, emit)
     StartSync(action) => {
       guard model.sync().session() is @sync.Session::Current(current, _) &&
         current == action.account() &&
         model.page is Editing(editing) else {
-        return (model, @cmd.none)
+        return (model, none)
       }
       let (documents, effects) = editing.documents.start_sync(action) catch {
-        _ => return (model, @cmd.none)
+        _ => return (model, none)
       }
       let editing = { ..editing, documents, }
       apply_document_actions(
@@ -1276,14 +1246,14 @@ fn reduce(
     }
     AcceptRemote(action) => {
       guard model.page is Editing(editing) &&
-        editing.activation.key is @documents.Key::Replica(account, document_id) &&
+        editing.activation.key is Key::Replica(account, document_id) &&
         model.sync().session() is @sync.Session::Current(current, _) &&
         current == account &&
         model.replication.status(account, document_id)
         is @replica_persistence.Status::Current &&
         editing.documents.snapshot().replica(account, document_id)
         is Some(replica) else {
-        return (model, @cmd.none)
+        return (model, none)
       }
       let known_remote = model.sync().remote_head(document_id)
       let accepted = Some(
@@ -1291,7 +1261,7 @@ fn reduce(
       ) catch {
         _ => None
       }
-      guard accepted is Some(accepted) else { return (model, @cmd.none) }
+      guard accepted is Some(accepted) else { return (model, none) }
       match accepted {
         @documents.RemoteAcceptance::Opened(documents, target, write) => {
           let (editing, activate) = { ..editing, documents, }.activate(
@@ -1302,43 +1272,39 @@ fn reduce(
             write,
             emit,
           )
-          (model, @cmd.batch([activate, persist]))
+          (model, batch([activate, persist]))
         }
         Removed(documents, write) => {
           let (model, activate) = model.reconcile_active(
             { ..editing, documents, },
             emit,
             editor,
-            @cmd.none,
+            none,
           )
           let (model, persist) = submit_replica(model, write, emit)
-          (model, @cmd.batch([activate, persist]))
+          (model, batch([activate, persist]))
         }
       }
     }
     RetrySync(action) => {
       guard model.page.saved_documents() is Some(saved) else {
-        return (model, @cmd.none)
+        return (model, none)
       }
       let result = Some(model.replication.retry_sync(saved, action)) catch {
         _ => None
       }
-      guard result is Some((replication, effect)) else {
-        return (model, @cmd.none)
-      }
+      guard result is Some((replication, effect)) else { return (model, none) }
       let model = { ..model, replication, }
       (model, run_replication_effect(saved, effect, emit))
     }
     RetrySelection(action) => {
       guard model.page.saved_documents() is Some(saved) else {
-        return (model, @cmd.none)
+        return (model, none)
       }
       let result = Some(model.replication.retry_selection(saved, action)) catch {
         _ => None
       }
-      guard result is Some((replication, effect)) else {
-        return (model, @cmd.none)
-      }
+      guard result is Some((replication, effect)) else { return (model, none) }
       ({ ..model, replication, }, run_replication_effect(saved, effect, emit))
     }
     Sync(AccountResolved(lookup_id, result)) => {
@@ -1355,11 +1321,11 @@ fn reduce(
             retry_failed=true,
           )
           let (sync, discovery) = discover(model.sync(), account, emit)
-          return (model.with_sync(sync), @cmd.batch([schedule, discovery]))
+          return (model.with_sync(sync), batch([schedule, discovery]))
         }
         Some(@sync.AccountSelection::NoAccountSelected) =>
-          (model.page.hide_accounts(), sync, @cmd.none)
-        None => (model.page, sync, @cmd.none)
+          (model.page.hide_accounts(), sync, none)
+        None => (model.page, sync, none)
       }
       (model.with_sync(sync).with_page(page), command)
     }
@@ -1369,7 +1335,7 @@ fn reduce(
         AccountChanged | Unavailable => None
       }
       let (sync, accepted) = model.sync().discovered(account, id, entries)
-      guard accepted else { return (model, @cmd.none) }
+      guard accepted else { return (model, none) }
       match result {
         @document_http.DiscoveryResult::Discovered(_) =>
           settle_account(
@@ -1382,17 +1348,17 @@ fn reduce(
           let (sync, command) = resolve_changed_account(sync, account, emit)
           (model.with_sync(sync), command)
         }
-        Unavailable => (model.with_sync(sync), @cmd.none)
+        Unavailable => (model.with_sync(sync), none)
       }
     }
     Sync(ReplicaWriteCompleted(attempt, result)) => {
       guard model.page.documents_state() is Some(_) else {
-        return (model, @cmd.none)
+        return (model, none)
       }
       let (replication, completion) = model.replication.complete(
         attempt, result,
       ) catch {
-        _ => return (model, @cmd.none)
+        _ => return (model, none)
       }
       let mounted = match model.page {
         Editing(editing) => Some(editing.activation.key)
@@ -1406,7 +1372,7 @@ fn reduce(
       let model = { ..model, replication, }
       let (model, page_command) = match document_message {
         Some(event) => update_documents(model, event, emit, editor)
-        None => (model, @cmd.none)
+        None => (model, none)
       }
       let (model, continuation) = match completion {
         @replica_persistence.Completion::Current(write) => {
@@ -1415,27 +1381,27 @@ fn reduce(
             Some(saved) =>
               match saved.replica(replica.account(), replica.document_id()) {
                 Some(durable) => settle_replica(model, durable, emit)
-                None => (model, @cmd.none)
+                None => (model, none)
               }
-            None => (model, @cmd.none)
+            None => (model, none)
           }
         }
         Superseded(_, next) =>
           match model.page.saved_documents() {
             Some(saved) => (model, persist_replica(saved, next, emit))
-            None => (model, @cmd.none)
+            None => (model, none)
           }
-        Retryable(_, _, _) | Failed(_, _) => (model, @cmd.none)
+        Retryable(_, _, _) | Failed(_, _) => (model, none)
       }
-      (model, @cmd.batch([page_command, continuation]))
+      (model, batch([page_command, continuation]))
     }
     Sync(OperationPrepared(attempt, result)) =>
       match result {
         None => {
           let sync = model.sync().planning_failed(attempt) catch {
-              _ => return (model, @cmd.none)
+              _ => return (model, none)
             }
-          (model.with_sync(sync), @cmd.none)
+          (model.with_sync(sync), none)
         }
         Some(operation_id) => {
           guard model.page.saved_documents() is Some(saved) &&
@@ -1443,14 +1409,14 @@ fn reduce(
             model.replication.status(attempt.account, attempt.document_id)
             is @replica_persistence.Status::Current else {
             let sync = model.sync().planning_failed(attempt) catch {
-                _ => return (model, @cmd.none)
+                _ => return (model, none)
               }
-            return (model.with_sync(sync), @cmd.none)
+            return (model.with_sync(sync), none)
           }
           let (sync, write) = model
             .sync()
             .prepared(attempt, durable, operation_id) catch {
-              _ => return (model, @cmd.none)
+              _ => return (model, none)
             }
           submit_replica(model.with_sync(sync), write, emit)
         }
@@ -1458,11 +1424,11 @@ fn reduce(
     Sync(DeliveryCompleted(attempt, result)) => {
       let account = attempt.account
       guard model.page.saved_documents() is Some(saved) else {
-        return (model, @cmd.none)
+        return (model, none)
       }
       let transition = model.replication.finish_delivery(saved, attempt, result) catch {
         // A delayed response cannot complete a different durable operation.
-        _ => return (model, @cmd.none)
+        _ => return (model, none)
       }
       let (model, command) = apply_replication(model, saved, transition, emit)
       if result is @replication.DeliveryResult::AccountChanged {
@@ -1481,22 +1447,22 @@ fn reduce(
       match result {
         @document_http.RemoteResult::Found(remote) => {
           guard model.page.saved_documents() is Some(saved) else {
-            return (model, @cmd.none)
+            return (model, none)
           }
           let transition = model.replication.opened(saved, attempt, remote) catch {
-            _ => return (model, @cmd.none)
+            _ => return (model, none)
           }
           apply_replication(model, saved, transition, emit)
         }
         AccountChanged | Unavailable => {
           let sync = model.sync().open_failed(attempt) catch {
-              _ => return (model, @cmd.none)
+              _ => return (model, none)
             }
           if result is AccountChanged {
             let (sync, lookup) = resolve_changed_account(sync, account, emit)
             (model.with_sync(sync), lookup)
           } else {
-            (model.with_sync(sync), @cmd.none)
+            (model.with_sync(sync), none)
           }
         }
       }
@@ -1506,27 +1472,27 @@ fn reduce(
       let document_id = attempt.document_id
       guard model.page.saved_documents() is Some(saved) &&
         saved.replica(account, document_id) is Some(durable) else {
-        return (model, @cmd.none)
+        return (model, none)
       }
       match result {
         @document_http.RemoteResult::Found(remote) => {
           let transition = model.replication.receive_remote(
             durable, attempt, remote,
           ) catch {
-            _ => return (model, @cmd.none)
+            _ => return (model, none)
           }
           apply_replication(model, saved, transition, emit)
         }
         AccountChanged | Unavailable => {
           let base = model.replication.head(durable)
           let sync = model.sync().remote_failed(base, attempt) catch {
-              _ => return (model, @cmd.none)
+              _ => return (model, none)
             }
           if result is AccountChanged {
             let (sync, command) = resolve_changed_account(sync, account, emit)
             (model.with_sync(sync), command)
           } else {
-            (model.with_sync(sync), @cmd.none)
+            (model.with_sync(sync), none)
           }
         }
       }
@@ -1536,19 +1502,19 @@ fn reduce(
         model.page.saved_documents() is Some(saved) &&
         saved.replica(attempt.account, attempt.document_id) is Some(durable) else {
         let sync = model.sync().recovery_failed(attempt) catch {
-            _ => return (model, @cmd.none)
+            _ => return (model, none)
           }
-        return (model.with_sync(sync), @cmd.none)
+        return (model.with_sync(sync), none)
       }
       let (sync, fork) = model
         .sync()
         .recover(model.replication.head(durable), attempt, recovery_id) catch {
-          _ => return (model, @cmd.none)
+          _ => return (model, none)
         }
       // Consume the ID request even if deletion still owns the working copy.
       let model = model.with_sync(sync)
       guard model.page.begin_fork(fork) is Some(page) else {
-        return (model, @cmd.none)
+        return (model, none)
       }
       submit_replica({ ..model, page, }, fork, emit)
     }
@@ -1558,7 +1524,7 @@ fn reduce(
       let model = model.with_page(page)
       if message is (Opened(_) | VisibilityChanged(false)) {
         let (model, account_command) = begin_account_lookup(model, emit)
-        (model, @cmd.batch([command, account_command]))
+        (model, batch([command, account_command]))
       } else {
         (model, command)
       }
@@ -1569,12 +1535,12 @@ fn reduce(
 ///|
 fn select_document(
   model : Model,
-  key : @documents.Key,
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-) -> (Model, @rabbita.Cmd) {
+  key : Key,
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+) -> (Model, Cmd) {
   guard model.page is Editing(editing) && editing.can_activate() else {
-    return (model.cancel_selection(), @cmd.none)
+    return (model.cancel_selection(), none)
   }
   if key is Replica(account, id) &&
     editing.documents.text(key) is None &&
@@ -1591,7 +1557,7 @@ fn select_document(
   }
   guard key != editing.activation.key &&
     editing.documents.selectable_document(key) is Some(target) else {
-    return (model.cancel_selection(), @cmd.none)
+    return (model.cancel_selection(), none)
   }
   let (editing, command) = editing.activate(target, emit, editor)
   enter_editor(model.with_page(Editing(editing)), command)
@@ -1619,10 +1585,10 @@ fn release_anchor_on_text_change(previous : Model, model : Model) -> Model {
 fn update(
   model : Model,
   msg : Msg,
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-  fresh~ : (@source_repository.SavedDocuments) -> @source_repository.CreateResult = @source_repository.create,
-) -> (Model, @rabbita.Cmd) {
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+  fresh~ : (SavedDocuments) -> @source_repository.CreateResult = @source_repository.create,
+) -> (Model, Cmd) {
   // Index events cannot change the document listing. New re-enters as CreateRequested.
   if msg is IndexMsg(event) {
     let (index, command) = model.index.update(
@@ -1630,7 +1596,7 @@ fn update(
       on_new=if model.screen is Browsing(_) {
         emit(CreateRequested)
       } else {
-        @cmd.none
+        none
       },
     )
     return ({ ..model, index, }, command)
@@ -1644,7 +1610,7 @@ fn update(
     OpeningNew(_, intent) if !(previous.page is OpeningNew(_, _)) ||
       msg is RetryOpeningNewCreation => {
       let (next, open) = create_document(model, intent, fresh, emit, editor)
-      (next, @cmd.batch([command, open]))
+      (next, batch([command, open]))
     }
     _ => (model, command)
   }
@@ -1659,20 +1625,20 @@ fn update(
   let deletion_notification = match
     deletion_error(previous.page, model.page, msg) {
     Some(message) => notify(emit, message)
-    None => @cmd.none
+    None => none
   }
   let (model, screen_command) = settle_screen(model)
   let focus = match (model.screen, model.page) {
-    (Browsing(_), _) => @cmd.none
+    (Browsing(_), _) => none
     (_, Editing(editing)) if previous.screen is Browsing(_) ||
       !(previous.page is Editing(before) &&
       before.activation.generation == editing.activation.generation) =>
       focus_editor_after_render(editing.mode)
-    _ => @cmd.none
+    _ => none
   }
   (
     model,
-    @cmd.batch([
+    batch([
       command, route, sign_in_command, deletion_notification, screen_command, focus,
     ]),
   )
@@ -1682,9 +1648,9 @@ fn update(
 fn update_documents(
   model : Model,
   event : @documents.Msg,
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-) -> (Model, @rabbita.Cmd) {
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+) -> (Model, Cmd) {
   match model.page {
     Editing(editing) => {
       let active = editing.activation
@@ -1696,14 +1662,10 @@ fn update_documents(
         | DocumentUpdate::Fault(_) => []
       }
       let updated = match event {
-        @documents.Msg::Promoted(write) if active.key
-          is @documents.Key::Source(id) &&
+        @documents.Msg::Promoted(write) if active.key is Key::Source(id) &&
           id == write.replica().document_id() => {
           let replica = write.replica()
-          let key = @documents.Key::replica(
-            replica.account(),
-            replica.document_id(),
-          )
+          let key = Key::replica(replica.account(), replica.document_id())
           if updated.documents.text(active.key) is None &&
             updated.documents.text(key) is Some(_) {
             { ..updated, activation: { ..active, key, }, }
@@ -1715,13 +1677,13 @@ fn update_documents(
       }
       let notification = match outcome {
         DocumentUpdate::Fault(message) => notify(emit, message)
-        _ => @cmd.none
+        _ => none
       }
       let (model, command) = model.reconcile_active(
         updated, emit, editor, notification,
       )
       let (model, save) = apply_document_actions(model, actions, emit)
-      (model, @cmd.batch([command, save]))
+      (model, batch([command, save]))
     }
     OpeningNew(opening, creation) =>
       try {
@@ -1737,12 +1699,12 @@ fn update_documents(
               transition.effects,
               emit,
             )
-          Unchanged | Superseded => (model, @cmd.none)
+          Unchanged | Superseded => (model, none)
         }
       } catch {
         error => (model, notify(emit, document_update_notice(error)))
       }
-    Loading(_, _) | Recovery(_, _) => (model, @cmd.none)
+    Loading(_, _) | Recovery(_, _) => (model, none)
   }
 }
 
@@ -1750,10 +1712,10 @@ fn update_documents(
 fn Model::reconcile_active(
   self : Self,
   editing : EditingDocument,
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-  prior : @rabbita.Cmd,
-) -> (Self, @rabbita.Cmd) {
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+  prior : Cmd,
+) -> (Self, Cmd) {
   let active_id = editing.activation.key
   if editing.documents.text(active_id) is Some(_) {
     (self.with_page(Editing(editing)), prior)
@@ -1763,7 +1725,7 @@ fn Model::reconcile_active(
     match editing.documents.next_document(active_id) {
       Some(target) => {
         let (editing, command) = editing.activate(target, emit, editor)
-        (model.with_page(Editing(editing)), @cmd.batch([prior, command]))
+        (model.with_page(Editing(editing)), batch([prior, command]))
       }
       None => {
         let opening : OpeningNewContext = {

@@ -39,10 +39,7 @@ fn interrupt_sign_in(model : Model, msg : Msg) -> Model {
 }
 
 ///|
-fn save_changes(
-  model : Model,
-  emit : @rabbita.Emit[Msg],
-) -> (Model, @cmd.Cmd, Bool) {
+fn save_changes(model : Model, emit : Emit[Msg]) -> (Model, Cmd, Bool) {
   guard model.page is Editing(editing) else {
     abort("sign-in requested saving without an editor")
   }
@@ -94,29 +91,25 @@ fn save_changes(
       }
     }
   }
-  (model, @cmd.batch(commands), true)
+  (model, batch(commands), true)
 }
 
 ///|
-fn update_sign_in(
-  model : Model,
-  msg : Msg,
-  emit : @rabbita.Emit[Msg],
-) -> (Model, @cmd.Cmd) {
+fn update_sign_in(model : Model, msg : Msg, emit : Emit[Msg]) -> (Model, Cmd) {
   let event : @sign_in.Event = match msg {
     SignIn(event) => event
     AuthenticationReturned(true) => AuthenticationFailed
     PageRestored => PageRestored
-    _ => return (model, @cmd.none)
+    _ => return (model, none)
   }
   // Idle sign-in does not need to scan all local writes after each editor event.
   if event is @sign_in.Refresh && !model.sign_in.blocks_editing() {
-    return (model, @cmd.none)
+    return (model, none)
   }
   let was_active = model.sign_in.blocks_editing()
   let transition = model.sign_in.update(event, sign_in_readiness(model))
   let mut model = { ..model, sign_in: transition.state, }
-  let commands : Array[@cmd.Cmd] = []
+  let commands : Array[Cmd] = []
   // Refresh may discover a failed sign-in save, but releasing an obsolete
   // authorization request while already failed must not replay its notice.
   if was_active || event is @sign_in.AuthenticationFailed {
@@ -173,5 +166,5 @@ fn update_sign_in(
       }
     }
   }
-  (model, @cmd.batch(commands))
+  (model, batch(commands))
 }

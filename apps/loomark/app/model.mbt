@@ -1,4 +1,29 @@
 ///|
+using @rabbita {type Cmd, type Emit, type Html, type Val}
+
+///|
+using @html {type Attrs}
+
+///|
+using @documents {type Key}
+
+///|
+using @editor {type MarkdownEditor}
+
+///|
+using @source_repository {
+  type AccountId,
+  type DocumentId,
+  type DocumentReplica,
+  type IndexKey,
+  type ReplicaWrite,
+  type SavedDocuments,
+}
+
+///|
+using @cmd {batch, none}
+
+///|
 #derive(Eq)
 priv enum Page {
   /// Compact viewport, and what to open when nothing is stored yet.
@@ -17,7 +42,7 @@ priv struct Model {
   /// The Document index, kept while the Editor is in front so Back returns
   /// to the same search, scroll position, and card. An embedded Loomark
   /// never draws it.
-  index : @document_index.DocumentIndex[@documents.Key]
+  index : @document_index.DocumentIndex[Key]
   replication : @replication.State
   sign_in : @sign_in.SignIn
   focus_mode : Bool
@@ -44,7 +69,7 @@ priv struct Browsing {
   position : Position
   /// The document whose deletion was asked for from its card, so focus
   /// returns to the card rather than to Recent documents.
-  card_deletion : @documents.Key?
+  card_deletion : Key?
 }
 
 ///|
@@ -53,8 +78,8 @@ priv struct Browsing {
 #derive(Eq)
 priv enum Position {
   AtIndex
-  OpeningLink(@documents.Key)
-  AtDocument(@documents.Key)
+  OpeningLink(Key)
+  AtDocument(Key)
 }
 
 ///|
@@ -91,7 +116,7 @@ priv struct OpeningNewContext {
 ///|
 #derive(Eq)
 priv struct Activation {
-  key : @documents.Key
+  key : Key
   generation : Int32
 }
 
@@ -145,7 +170,7 @@ priv enum DocumentUpdate {
 #derive(Eq)
 priv enum DocumentDeletion {
   NoDeletion
-  DeleteConfirmation(@documents.Key)
+  DeleteConfirmation(Key)
 }
 
 ///|
@@ -181,12 +206,12 @@ priv enum Msg {
   DocumentMaximumElapsed(Int32)
   DocumentSaved(@documents.SaveOperation, @source_repository.Document)
   DocumentSaveFailed(@documents.SaveOperation, @source_repository.SaveFailure)
-  DocumentDeleted(@documents.DeleteOperation, @source_repository.DocumentId)
+  DocumentDeleted(@documents.DeleteOperation, DocumentId)
   DocumentDeleteFailed(
     @documents.DeleteOperation,
     @source_repository.DeleteFailure,
   )
-  ApplyPendingEdit(@documents.Key, Int32)
+  ApplyPendingEdit(Key, Int32)
   VisibilityChanged(Bool)
   PageRestored
   RetryAccount
@@ -194,31 +219,31 @@ priv enum Msg {
   AcceptRemote(@documents.AcceptRemote)
   RetrySync(@sync.Retry)
   RetrySelection(@sync.SelectionRetry)
-  DocumentSelected(@documents.Key)
+  DocumentSelected(Key)
   CreateRequested
   RetryOpeningNewCreation
-  DeleteRequested(@documents.Key)
+  DeleteRequested(Key)
   DeleteCancelled
-  DeleteConfirmed(@documents.Key)
+  DeleteConfirmed(Key)
   SignIn(@sign_in.Event)
   LogoutRequested
   LogoutCompleted(@sync.LogoutAttempt, @account_http.LogoutResult)
   Sync(SyncMsg)
-  IndexMsg(@document_index.Msg[@documents.Key])
+  IndexMsg(@document_index.Msg[Key])
   /// A card or New was followed in the Document index.
   UrlRequested(@url.UrlRequest)
   UrlChanged(@url.Url)
   /// `Notes` was chosen in the Editor toolbar.
   NotesRequested(Bool)
   /// Delete document was chosen on this document's card.
-  IndexDeleteRequested(@documents.Key)
+  IndexDeleteRequested(Key)
 }
 
 ///|
 priv enum SyncMsg {
   AccountResolved(Int32, @sync.AccountResult)
   DiscoveryCompleted(
-    @source_repository.AccountId,
+    AccountId,
     @sync.DiscoveryId,
     @document_http.DiscoveryResult,
   )

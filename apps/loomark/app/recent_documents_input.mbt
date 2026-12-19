@@ -1,9 +1,9 @@
 ///|
 #derive(Eq)
 priv struct RemoteDocuments {
-  account : @source_repository.AccountId
+  account : AccountId
   entries : Array[@source_repository.RemoteEntry]
-  excluded : Array[@source_repository.DocumentId]
+  excluded : Array[DocumentId]
   can_activate : Bool
 }
 
@@ -28,9 +28,7 @@ fn remote_documents(model : Model) -> RemoteDocuments? {
 ///|
 fn remote_document_seeds(
   remote : RemoteDocuments?,
-) -> Array[
-  (@source_repository.IndexKey, @recent_documents.Seed[@documents.Key]),
-] {
+) -> Array[(IndexKey, @recent_documents.Seed[Key])] {
   guard remote is Some(remote) else { return [] }
   // Build the hash index only after the reactive input has changed.
   let excluded = Set(remote.excluded[:])
@@ -42,9 +40,9 @@ fn remote_document_seeds(
     guard !excluded.contains(id) else { return None }
     Some(
       (
-        @source_repository.IndexKey(changed_at, id),
+        IndexKey(changed_at, id),
         @recent_documents.Seed::Seed(
-          docid=@documents.Key::replica(remote.account, id),
+          docid=Key::replica(remote.account, id),
           source=preview,
           selection=if remote.can_activate {
             @recent_documents.Selection::Selectable
@@ -65,10 +63,8 @@ fn remote_document_seeds(
 /// until it is gone.
 fn recent_document_seeds(
   editing : EditingDocument,
-  remote : Array[
-    (@source_repository.IndexKey, @recent_documents.Seed[@documents.Key]),
-  ],
-) -> @vector.Vector[@recent_documents.Seed[@documents.Key]] {
+  remote : Array[(IndexKey, @recent_documents.Seed[Key])],
+) -> @vector.Vector[@recent_documents.Seed[Key]] {
   @vector.Vector(
     listed_rows(editing, remote, item => item.source).map(row => row.1)[:],
   )
@@ -78,13 +74,9 @@ fn recent_document_seeds(
 /// Every listed document with its index key, most recently changed first.
 fn listed_rows(
   editing : EditingDocument,
-  remote : Array[
-    (@source_repository.IndexKey, @recent_documents.Seed[@documents.Key]),
-  ],
+  remote : Array[(IndexKey, @recent_documents.Seed[Key])],
   text : (@documents.ListedDocument) -> String,
-) -> Array[
-  (@source_repository.IndexKey, @recent_documents.Seed[@documents.Key]),
-] {
+) -> Array[(IndexKey, @recent_documents.Seed[Key])] {
   let can_activate = editing.can_activate()
   let saved = editing.documents
     .recent()
@@ -105,10 +97,8 @@ fn listed_rows(
       }
       let deletion = {
         let scope = match id {
-          @documents.Key::Source(_) =>
-            @recent_documents.DeletionScope::ThisBrowser
-          @documents.Key::Replica(_, _) =>
-            @recent_documents.DeletionScope::AllDevices
+          Key::Source(_) => @recent_documents.DeletionScope::ThisBrowser
+          Key::Replica(_, _) => @recent_documents.DeletionScope::AllDevices
         }
         match deletion_status {
           @documents.DeleteStatus::Deletable =>

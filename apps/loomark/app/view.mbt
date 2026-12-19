@@ -1,9 +1,9 @@
 ///|
 fn view(
-  model : @rabbita.Val[Model],
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-) -> @rabbita.Val[@rabbita.Html] {
+  model : Val[Model],
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+) -> Val[Html] {
   let page = model.map(model => model.page)
   let focus_mode = model.map(model => model.focus_mode)
   // Profiles follow the settled Recent documents source, not each keystroke.
@@ -14,10 +14,7 @@ fn view(
     })
     .map(source => source.map(text_profile))
   let japanese = profile.map(profile => profile is Some({ japanese: true, .. }))
-  let editor_input : @rabbita.Val[EditorInput?] = model.map2(japanese, (
-    model,
-    japanese,
-  ) => {
+  let editor_input : Val[EditorInput?] = model.map2(japanese, (model, japanese) => {
     match model.page {
       Editing(editing) =>
         Some({
@@ -45,7 +42,7 @@ fn view(
       Recovery(_, compact) => compact
     }
   })
-  let on_editor : @rabbita.Emit[EditorUiEvent] = emit.map(event => {
+  let on_editor : Emit[EditorUiEvent] = emit.map(event => {
     match event {
       // Runs when the event is dispatched, so the edit carries its own time.
       InputChanged(generation, input) =>
@@ -60,7 +57,7 @@ fn view(
     }
   })
   let editor_panes = build_editor_view(editor_input, compact, editor, on_editor)
-  let on_sync : @rabbita.Emit[SyncIntent] = emit.map(intent => {
+  let on_sync : Emit[SyncIntent] = emit.map(intent => {
     match intent {
       RetryAccount => Msg::RetryAccount
       StartSync(action) => Msg::StartSync(action)
@@ -69,14 +66,14 @@ fn view(
       RetrySelection(action) => Msg::RetrySelection(action)
     }
   })
-  let on_account : @rabbita.Emit[AccountIntent] = emit.map(intent => {
+  let on_account : Emit[AccountIntent] = emit.map(intent => {
     match intent {
       RetryAccount => Msg::RetryAccount
       SignIn(action) => Msg::SignIn(@sign_in.Invoke(action))
       LogoutRequested => Msg::LogoutRequested
     }
   })
-  let on_document : @rabbita.Emit[DocumentIntent] = emit.map(intent => {
+  let on_document : Emit[DocumentIntent] = emit.map(intent => {
     match intent {
       CreateRequested => Msg::CreateRequested
       MenuToggled => Msg::MenuToggled
@@ -265,7 +262,7 @@ fn view(
           emit.map(msg => IndexMsg(msg)),
         )
       } else {
-        @rabbita.Val::constant(@html.nothing)
+        Val::constant(@html.nothing)
       }
     },
     by=has_index => if has_index { "index" } else { "none" },

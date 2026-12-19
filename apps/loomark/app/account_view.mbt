@@ -23,11 +23,11 @@ extern "js" fn listen_for_page_restore(callback : () -> Unit) -> () -> Unit =
 
 ///|
 priv suberror PageRestoreSubscription {
-  OnRestore(@cmd.Cmd)
+  OnRestore(Cmd)
 }
 
 ///|
-fn page_restore_subscription(command : @cmd.Cmd) -> @sub.Sub {
+fn page_restore_subscription(command : Cmd) -> @sub.Sub {
   @sub.custom_sub(
     "loomark.page-restored",
     @sub.Scope::Local,
@@ -67,8 +67,8 @@ priv enum AccountIntent {
 ///|
 fn account_controls(
   input : AccountControlsInput,
-  emit : @rabbita.Emit[AccountIntent],
-) -> @rabbita.Html {
+  emit : Emit[AccountIntent],
+) -> Html {
   if input.session is SessionUnavailable {
     return @html.div(class="flex flex-col gap-2", [
       @html.p(
@@ -86,7 +86,7 @@ fn account_controls(
   let (label, disabled, command) = match input.sign_in {
     @sign_in.InProgress(cancel) =>
       ("Cancel sign-in", false, emit(SignIn(cancel)))
-    Leaving => ("Signing in…", true, @cmd.none)
+    Leaving => ("Signing in…", true, none)
     Available(start) => ("Login with Google", false, emit(SignIn(start)))
     Failed(_, retry=Some(retry)) =>
       ("Retry sign-in", false, emit(SignIn(retry)))
@@ -100,12 +100,12 @@ fn account_controls(
               "Login with Google"
             },
             true,
-            @cmd.none,
+            none,
           )
         Current(_, _) => ("Sign out", false, emit(LogoutRequested))
-        Revoking(_) => ("Signing out…", true, @cmd.none)
+        Revoking(_) => ("Signing out…", true, none)
         LogoutUnconfirmed(_) => ("Retry sign-out", false, emit(LogoutRequested))
-        Resolving(_) => ("Checking account…", true, @cmd.none)
+        Resolving(_) => ("Checking account…", true, none)
         SessionUnavailable => return @html.nothing
       }
   }
@@ -120,7 +120,7 @@ fn account_controls(
     @html.span(
       hidden=progress == "",
       class="text-xs text-lm-muted",
-      attrs=@html.Attrs::build().role("status"),
+      attrs=Attrs::build().role("status"),
       @html.text(progress),
     ),
     match input.session {

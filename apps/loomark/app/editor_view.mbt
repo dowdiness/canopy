@@ -21,14 +21,12 @@ priv enum EditorUiEvent {
 
 ///|
 fn build_editor_view(
-  input : @rabbita.Val[EditorInput?],
-  compact : @rabbita.Val[Bool],
-  editor : @editor.MarkdownEditor,
-  on_event : @rabbita.Emit[EditorUiEvent],
-) -> @rabbita.Val[@rabbita.Html] {
-  fn editor_panels(
-    orientation : @rui.SeparatorOrientation,
-  ) -> @rabbita.Val[@rabbita.Html] {
+  input : Val[EditorInput?],
+  compact : Val[Bool],
+  editor : MarkdownEditor,
+  on_event : Emit[EditorUiEvent],
+) -> Val[Html] {
+  fn editor_panels(orientation : @rui.SeparatorOrientation) -> Val[Html] {
     @rui.resizable_panel_group_with_input(
       id="loomark-editor-panels",
       input~,
@@ -49,7 +47,7 @@ fn build_editor_view(
                 scope~,
                 side=@rui.FirstPanel,
                 class="flex min-h-0 min-w-0 overflow-hidden bg-lm-paper",
-                attrs=@html.Attrs::build()
+                attrs=Attrs::build()
                   .id("loomark-text-pane")
                   .on_wheel(_ => on_event(PaneEngaged(TextPane)))
                   .on_pointerdown(_ => on_event(PaneEngaged(TextPane)))
@@ -91,7 +89,7 @@ fn build_editor_view(
                 with_handle=true,
                 aria_label="Resize editor and preview",
                 class="loomark-divider",
-                attrs=@html.Attrs::build().hidden(!split),
+                attrs=Attrs::build().hidden(!split),
                 style=if split { [] } else { ["display:none"] },
               ),
               @rui.resizable_panel(
@@ -120,11 +118,11 @@ fn build_editor_view(
     )
   }
 
-  fn wide_editor_panels() -> @rabbita.Val[@rabbita.Html] {
+  fn wide_editor_panels() -> Val[Html] {
     editor_panels(@rui.Horizontal)
   }
 
-  fn compact_editor_panels() -> @rabbita.Val[@rabbita.Html] {
+  fn compact_editor_panels() -> Val[Html] {
     editor_panels(@rui.Vertical)
   }
 
@@ -158,8 +156,8 @@ fn mode_dom_id(mode : @editor.Mode) -> String {
 fn mode_tab(
   mode : @editor.Mode,
   selected_mode : @editor.Mode,
-  on_select : @rabbita.Emit[@editor.Mode],
-) -> @rabbita.Html {
+  on_select : Emit[@editor.Mode],
+) -> Html {
   let name = mode_name(mode)
   let icon_class = "pointer-events-none block size-4"
   let icon = match mode {
@@ -175,7 +173,7 @@ fn mode_tab(
     on_value_change=@cmd.Emit(_ => on_select(mode)),
     title=name,
     class="loomark-mode-button",
-    attrs=@html.Attrs::build().aria_label(name),
+    attrs=Attrs::build().aria_label(name),
     style=[
       "width:2.25rem;height:2.25rem;min-height:2.25rem;flex:none;padding:0",
     ],
@@ -184,7 +182,7 @@ fn mode_tab(
 }
 
 ///|
-fn mode_content(mode : @editor.Mode, content : @rabbita.Html) -> @rabbita.Html {
+fn mode_content(mode : @editor.Mode, content : Html) -> Html {
   @rui.tabs_content(
     value=mode_name(mode).to_lower(),
     selected=true,
@@ -198,14 +196,14 @@ fn mode_content(mode : @editor.Mode, content : @rabbita.Html) -> @rabbita.Html {
 
 ///|
 fn text_area_view(
-  on_event : @rabbita.Emit[EditorUiEvent],
-  editor : @editor.MarkdownEditor,
+  on_event : Emit[EditorUiEvent],
+  editor : MarkdownEditor,
   activation : Activation,
   show_new_document_hint~ : Bool,
   japanese~ : Bool,
   disabled? : Bool,
   read_only? : Bool,
-) -> @rabbita.Html {
+) -> Html {
   @html.div(
     class="loomark-source-frame h-full min-h-0 w-full min-w-0",
     attrs=content_language(japanese)
@@ -245,8 +243,8 @@ fn text_area_view(
         @html.div(
           id=WRITING_FOCUS_LAYER_ID,
           class="loomark-writing-dimming",
-          attrs=@html.Attrs::build().aria_hidden("true").inert(true),
-          ([] : Array[@rabbita.Html]),
+          attrs=Attrs::build().aria_hidden("true").inert(true),
+          ([] : Array[Html]),
         ),
       ),
     ]),
@@ -255,8 +253,8 @@ fn text_area_view(
 
 ///|
 /// The interface stays English; only document content declares Japanese.
-fn content_language(japanese : Bool) -> @html.Attrs {
-  let attrs = @html.Attrs::build()
+fn content_language(japanese : Bool) -> Attrs {
+  let attrs = Attrs::build()
   if japanese {
     attrs.lang("ja")
   } else {

@@ -53,10 +53,7 @@ fn account_status(sync : @sync.State) -> AccountStatus {
 }
 
 ///|
-fn local_durability(
-  editing : EditingDocument,
-  key : @documents.Key,
-) -> LocalDurability? {
+fn local_durability(editing : EditingDocument, key : Key) -> LocalDurability? {
   match editing.documents.save_status(key) {
     Some(Clean) if editing.documents.is_ephemeral_new(key) => Some(NotStarted)
     Some(Clean) => Some(Stored)
@@ -87,7 +84,7 @@ fn document_sync(model : Model) -> DocumentSync? {
   guard model.page is Editing(editing) else { return None }
   let key = editing.activation.key
   match key {
-    @documents.Key::Source(_) =>
+    Key::Source(_) =>
       Some(
         match model.sync().session() {
           @sync.Session::Current(account, _) =>
@@ -113,13 +110,9 @@ fn document_sync(model : Model) -> DocumentSync? {
 ///|
 fn current_replica(
   model : Model,
-) -> (
-  EditingDocument,
-  @source_repository.DocumentId,
-  @source_repository.DocumentReplica,
-)? {
+) -> (EditingDocument, DocumentId, DocumentReplica)? {
   guard model.page is Editing(editing) &&
-    editing.activation.key is @documents.Key::Replica(account, document_id) &&
+    editing.activation.key is Key::Replica(account, document_id) &&
     editing.documents.snapshot().replica(account, document_id) is Some(durable) &&
     model.sync().session() is @sync.Session::Current(current, _) &&
     current == account else {
@@ -153,7 +146,7 @@ fn selection_activity(model : Model) -> @sync.SelectionActivity {
 }
 
 ///|
-fn sync_status_label(text : String) -> @rabbita.Html {
+fn sync_status_label(text : String) -> Html {
   @html.span(hidden=text.is_empty(), class="min-w-0 px-1.5 py-1", text)
 }
 
@@ -161,8 +154,8 @@ fn sync_status_label(text : String) -> @rabbita.Html {
 fn sync_status_button(
   text : String,
   message : SyncIntent?,
-  emit : @rabbita.Emit[SyncIntent],
-) -> @rabbita.Html {
+  emit : Emit[SyncIntent],
+) -> Html {
   @html.button(
     type_="button",
     hidden=message is None,
@@ -173,10 +166,7 @@ fn sync_status_button(
 }
 
 ///|
-fn account_status_view(
-  status : AccountStatus,
-  emit : @rabbita.Emit[SyncIntent],
-) -> @rabbita.Html {
+fn account_status_view(status : AccountStatus, emit : Emit[SyncIntent]) -> Html {
   match status {
     SyncUnavailable =>
       sync_status_button("Retry document connection", Some(RetryAccount), emit)
@@ -185,7 +175,7 @@ fn account_status_view(
 }
 
 ///|
-fn local_durability_view(durability : LocalDurability?) -> @rabbita.Html {
+fn local_durability_view(durability : LocalDurability?) -> Html {
   match durability {
     Some(NotStored) => sync_status_label("Not saved on this device")
     _ => @html.nothing
@@ -196,14 +186,14 @@ fn local_durability_view(durability : LocalDurability?) -> @rabbita.Html {
 fn save_indicator(
   durability : LocalDurability?,
   persistence : @replica_persistence.Status?,
-) -> @rabbita.Html {
+) -> Html {
   let (label, icon) = match durability {
     None | Some(NotStarted) =>
       (
         "",
         @html.span(
           hidden=true,
-          attrs=@html.Attrs::build().aria_hidden("true"),
+          attrs=Attrs::build().aria_hidden("true"),
           @html.nothing,
         ),
       )
@@ -216,7 +206,7 @@ fn save_indicator(
   @html.span(
     class="loomark-save-status inline-flex h-9 shrink-0 items-center",
     title=label,
-    attrs=@html.Attrs::build()
+    attrs=Attrs::build()
       .role("status")
       .aria_live("polite")
       .aria_atomic("true")
@@ -228,8 +218,8 @@ fn save_indicator(
 ///|
 fn remote_state_view(
   remote : @documents.RemoteState?,
-  emit : @rabbita.Emit[SyncIntent],
-) -> @rabbita.Html {
+  emit : Emit[SyncIntent],
+) -> Html {
   match remote {
     Some(Diverged) => sync_status_label("Conflicting changes")
     Some(DeletedRemotely) => sync_status_label("Deletion pending")
@@ -246,9 +236,7 @@ fn remote_state_view(
 }
 
 ///|
-fn replica_persistence_view(
-  persistence : @replica_persistence.Status?,
-) -> @rabbita.Html {
+fn replica_persistence_view(persistence : @replica_persistence.Status?) -> Html {
   match persistence {
     Some(Retryable(_, _)) =>
       sync_status_label("Sync information was not saved on this device.")
@@ -260,8 +248,8 @@ fn replica_persistence_view(
 fn activity_view(
   activity : @sync.Activity?,
   durability : LocalDurability?,
-  emit : @rabbita.Emit[SyncIntent],
-) -> @rabbita.Html {
+  emit : Emit[SyncIntent],
+) -> Html {
   match activity {
     Some(Retryable(action)) =>
       @html.div(class="flex flex-col items-start gap-1", [
@@ -282,8 +270,8 @@ fn activity_view(
 ///|
 fn selection_activity_view(
   activity : @sync.SelectionActivity,
-  emit : @rabbita.Emit[SyncIntent],
-) -> @rabbita.Html {
+  emit : Emit[SyncIntent],
+) -> Html {
   match activity {
     Retryable(action) =>
       sync_status_button("Retry opening", Some(RetrySelection(action)), emit)
@@ -292,10 +280,7 @@ fn selection_activity_view(
 }
 
 ///|
-fn render_document_sync(
-  sync : DocumentSync?,
-  emit : @rabbita.Emit[SyncIntent],
-) -> @rabbita.Html {
+fn render_document_sync(sync : DocumentSync?, emit : Emit[SyncIntent]) -> Html {
   match sync {
     Some(SyncAvailable(action)) =>
       sync_status_button("Sync", Some(StartSync(action)), emit)
@@ -308,8 +293,8 @@ fn sync_attention_view(
   remote : @documents.RemoteState?,
   persistence : @replica_persistence.Status?,
   activity : @sync.Activity?,
-  emit : @rabbita.Emit[SyncIntent],
-) -> (@rabbita.Html, Bool) {
+  emit : Emit[SyncIntent],
+) -> (Html, Bool) {
   let (notice, action) : (String, (String, SyncIntent)?) = match remote {
     Some(@documents.RemoteState::UpdateAvailable(action)) =>
       ("", Some(("Open update", AcceptRemote(action))))
@@ -340,17 +325,17 @@ fn sync_attention_view(
 
 ///|
 fn sync_status_view(
-  account : @rabbita.Html,
-  durability : @rabbita.Html,
-  persistence : @rabbita.Html,
-  sync : @rabbita.Html,
-  remote : @rabbita.Html,
-  activity : @rabbita.Html,
-  opening : @rabbita.Html,
-) -> @rabbita.Html {
+  account : Html,
+  durability : Html,
+  persistence : Html,
+  sync : Html,
+  remote : Html,
+  activity : Html,
+  opening : Html,
+) -> Html {
   @html.div(
     class="loomark-menu-attention flex min-w-0 flex-col items-start gap-1 text-xs text-lm-muted empty:hidden",
-    attrs=@html.Attrs::build().role("status").aria_live("polite"),
+    attrs=Attrs::build().role("status").aria_live("polite"),
     [account, durability, persistence, sync, remote, activity, opening],
   )
 }

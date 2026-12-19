@@ -12,29 +12,26 @@ priv enum ScreenPhase {
 priv struct LayoutInput {
   phase : ScreenPhase
   focus_mode : Bool
-  focus_toggle : @rabbita.Html
+  focus_toggle : Html
   compact : Bool
-  navigation : @rabbita.Html
-  tools : @rabbita.Html
-  toolbar : @rabbita.Html
-  editor : @rabbita.Html
-  footer : @rabbita.Html
-  dialog : @rabbita.Html
-  creation_action : @rabbita.Html
+  navigation : Html
+  tools : Html
+  toolbar : Html
+  editor : Html
+  footer : Html
+  dialog : Html
+  creation_action : Html
   /// The Document index, shown over the Editor while `browsing`.
-  index : @rabbita.Html
+  index : Html
   browsing : Bool
 }
 
 ///|
-fn screen_layout(
-  sidebar : @sidebar.SidebarScope,
-  input : LayoutInput,
-) -> @rabbita.Html {
+fn screen_layout(sidebar : @sidebar.SidebarScope, input : LayoutInput) -> Html {
   @html.div(
     id="loomark-root",
     class="flex h-full min-h-0 w-full min-w-0 overflow-hidden bg-lm-foundation font-lm-ui text-lm-ink scheme-light-dark selection:bg-lm-accent-soft",
-    attrs=@html.Attrs::build()
+    attrs=Attrs::build()
       .role("region")
       .data_set("focus-mode", if input.focus_mode { "true" } else { "false" })
       .aria_label("Loomark Markdown Editor"),
@@ -84,9 +81,7 @@ fn screen_layout(
                 @html.div(
                   id="loomark-editor",
                   class="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-lm-paper",
-                  attrs=@html.Attrs::build().inert(
-                    editor_inert || input.browsing,
-                  ),
+                  attrs=Attrs::build().inert(editor_inert || input.browsing),
                   [
                     input.toolbar,
                     input.editor,
@@ -103,9 +98,7 @@ fn screen_layout(
                   } else {
                     "loomark-index-layer covered absolute inset-0 z-40 overflow-y-auto bg-lm-foundation"
                   },
-                  attrs=@html.Attrs::build().inert(
-                    editor_inert || !input.browsing,
-                  ),
+                  attrs=Attrs::build().inert(editor_inert || !input.browsing),
                   input.index,
                 ),
               ]),
@@ -123,7 +116,7 @@ fn document_sidebar_trigger(
   scope : @sidebar.SidebarScope,
   compact : Bool,
   focus_mode : Bool,
-) -> @rabbita.Html {
+) -> Html {
   let focus = compact && @sidebar.sidebar_is_collapsed(scope)
   @sidebar.sidebar_trigger(
     scope,
@@ -131,11 +124,11 @@ fn document_sidebar_trigger(
     controls="loomark-document-sidebar",
     aria_label="Toggle documents",
     class="loomark-sidebar-trigger fixed left-3 z-50 active:opacity-50 max-[520px]:left-2",
-    attrs=@html.Attrs::build().inert(focus_mode),
+    attrs=Attrs::build().inert(focus_mode),
     on_click=if focus {
       @sidebar.sidebar_focus("loomark-document-sidebar")
     } else {
-      @cmd.none
+      none
     },
     @view.panel_icon("block size-4 shrink-0"),
   )

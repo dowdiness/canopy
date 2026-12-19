@@ -1,6 +1,6 @@
 ///|
-pub fn app() -> @rabbita.Val[@rabbita.Html] {
-  let editor = @editor.MarkdownEditor::MarkdownEditor(EDITOR_TEXT_ID)
+pub fn app() -> Val[Html] {
+  let editor = MarkdownEditor::MarkdownEditor(EDITOR_TEXT_ID)
   // Resolve stable browser handles once at the composition boundary.
   let window = @dom.window()
   let initial_compact = compact_viewport(window.inner_width())
@@ -55,7 +55,7 @@ pub fn app() -> @rabbita.Val[@rabbita.Html] {
                 model,
                 match model.page {
                   Editing(editing) => focus_editor_after_render(editing.mode)
-                  _ => @cmd.none
+                  _ => none
                 },
               )
             _ => update(model, msg, emit, editor)

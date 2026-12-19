@@ -1,7 +1,7 @@
 ///|
 fn subscriptions(
   model : Model,
-  emit : @rabbita.Emit[Msg],
+  emit : Emit[Msg],
   window : @dom.Window,
   font_faces : @browser.FontFaceSet,
   fonts : @dom.EventTarget,
@@ -58,7 +58,7 @@ fn subscriptions(
       if key.key() == "Escape" && !key.is_composing() {
         emit(EscapePressed)
       } else {
-        @cmd.none
+        none
       }
     }),
     page_restore_subscription(emit(PageRestored)),
@@ -115,7 +115,7 @@ priv struct PlacedText {
 /// and scroll exposure.
 fn text_placement_subscription(
   placement : @viewport.TextPlacement,
-  scrolled_away : @rabbita.Cmd,
+  scrolled_away : Cmd,
   activation : Int32,
   compact : Bool,
 ) -> @sub.Sub {
@@ -227,7 +227,7 @@ fn split_follow_subscription(
 const LEAD_DELAY_MS : Int32 = 250
 
 ///|
-fn lead_subscriptions(model : Page, emit : @rabbita.Emit[Msg]) -> @sub.Sub {
+fn lead_subscriptions(model : Page, emit : Emit[Msg]) -> @sub.Sub {
   let pending = match model {
     Editing(editing) => editing.documents.pending_edits()
     OpeningNew(preparing, _) => preparing.documents.pending_edits()
