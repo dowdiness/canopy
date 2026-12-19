@@ -123,6 +123,14 @@ pub fn SignIn::is_saving_changes(self : Self) -> Bool {
 }
 
 ///|
+pub fn SignIn::connecting_request(self : Self) -> Request? {
+  match self.phase {
+    Connecting(request) => Some(request)
+    _ => None
+  }
+}
+
+///|
 pub fn SignIn::blocks_editing(self : Self) -> Bool {
   self.in_flight() || self.phase is Leaving
 }

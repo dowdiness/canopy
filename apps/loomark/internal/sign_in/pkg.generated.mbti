@@ -72,6 +72,7 @@ pub struct SignIn {
 }
 pub fn SignIn::SignIn() -> Self
 pub fn SignIn::blocks_editing(Self) -> Bool
+pub fn SignIn::connecting_request(Self) -> Request?
 pub fn SignIn::is_saving_changes(Self) -> Bool
 pub fn SignIn::update(Self, Event, Readiness) -> Transition
 pub fn SignIn::view(Self, Readiness) -> View

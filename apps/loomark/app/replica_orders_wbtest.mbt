@@ -180,7 +180,7 @@ test "return to in-flight text persists the latest change time and releases sign
   let reopened = @documents.Model(documents.snapshot())
   assert_eq(reopened.document(key).unwrap().changed_at(), test_change_time(3))
   assert_true(documents.save_status(key) is Some(Clean))
-  assert_true(done.sign_in is @sign_in.Connecting(..))
+  assert_true(done.sign_in.connecting_request() is Some(_))
 }
 
 ///|
@@ -214,7 +214,7 @@ test "an offered sign-in cannot replay deletion during newer composition" {
     @documents.Model(done.page.saved_documents().unwrap()).text(key),
     Some("変更中"),
   )
-  assert_true(done.sign_in is @sign_in.Connecting(..))
+  assert_true(done.sign_in.connecting_request() is Some(_))
 }
 
 ///|
@@ -785,7 +785,7 @@ test "every save completion order preserves the last edit across sign-in" {
       assert_true(
         done.replication.persistence().pending_writes().next() is None,
       )
-      assert_true(done.sign_in is @sign_in.Connecting(..))
+      assert_true(done.sign_in.connecting_request() is Some(_))
     }
   }
 }

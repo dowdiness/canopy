@@ -25,7 +25,7 @@ fn cancel_sign_in_action(model : Model) -> @sign_in.Action {
 
 ///|
 fn sign_in_request(model : Model) -> @sign_in.Request {
-  guard model.sign_in is @sign_in.Connecting(request~, ..) else {
+  guard model.sign_in.connecting_request() is Some(request) else {
     abort("authorization URL was not requested")
   }
   request
@@ -64,7 +64,7 @@ test "sign-in advances on the final local save completion" {
     waiting,
     DocumentSaved(operation, operation.document),
   )
-  assert_true(ready.sign_in is @sign_in.Connecting(..))
+  assert_true(ready.sign_in.connecting_request() is Some(_))
   assert_eq(
     ready.page
     .saved_documents()
@@ -537,7 +537,7 @@ test "an offered sign-in waits for composition accepted before the click is proc
   let (waiting, _) = test_root_update(composing, SignIn(@sign_in.Invoke(start)))
   assert_true(waiting.sign_in.is_saving_changes())
   let (ready, _) = test_root_update(waiting, CompositionEnded(0))
-  assert_true(ready.sign_in is @sign_in.Connecting(..))
+  assert_true(ready.sign_in.connecting_request() is Some(_))
 }
 
 ///|

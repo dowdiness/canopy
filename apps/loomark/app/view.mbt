@@ -99,21 +99,21 @@ fn view(
     account_status_view(account, on_sync)
   })
   let durability_view = durability.view(durability => {
-    local_durability_option_view(durability)
+    local_durability_view(durability)
   })
   let replica_persistence_view = replica_persistence.view(persistence => {
-    replica_persistence_option_view(persistence)
+    replica_persistence_view(persistence)
   })
   let document_sync_view = document_sync.view(sync => {
-    document_sync_option_view(sync, on_sync)
+    render_document_sync(sync, on_sync)
   })
   let document_remote_view = document_remote.view(remote => {
-    remote_state_option_view(remote, on_sync)
+    remote_state_view(remote, on_sync)
   })
   let document_activity_view = document_activity.view2(durability, (
     activity,
     durability,
-  ) => activity_option_view(activity, durability, on_sync))
+  ) => activity_view(activity, durability, on_sync))
   let selection_view = selection.view(activity => {
     selection_activity_view(activity, on_sync)
   })
