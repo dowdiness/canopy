@@ -26,9 +26,7 @@ pub fn closed_session_error_js() -> @js_ffi.Any
 
 pub fn commit_candidate_with_lifecycle(SessionHandle, @generative_ui.GenerativeUiRevision, current_revision~ : Int32, mounted_ids~ : Array[Int32], @generative_ui.GenerativeUiLifecycle, @generative_ui.GenerativeUiGenerationId, @json.Json) -> CommitOutcome
 
-pub fn commit_validated_candidate_transaction(SessionHandle, @generative_ui.GenerativeUiRevision, @generative_ui.GenerativeUiLifecycle, @generative_ui.GenerativeUiGenerationId, @generative_ui.GenerativeUiCandidate) -> CommitOutcome
-
-pub fn decode_validated_candidate(String, @json.Json) -> @generative_ui.GenerativeUiCandidate raise WireDecodeError
+pub fn decode_validated_candidate(String, @json.Json) -> (@generative_ui.GenerativeUiCandidate, Array[@generative_ui.GenerativeUiBindingCapabilities]) raise WireDecodeError
 
 pub fn error_object_js(String, String) -> @js_ffi.Any
 
@@ -44,7 +42,7 @@ pub fn js_require_string(@js_ffi.Any, String) -> String raise OptionsError
 
 pub fn js_require_string_array(@js_ffi.Any, String) -> Array[String] raise OptionsError
 
-pub fn js_to_json(@js_ffi.Any) -> @json.Json
+pub fn js_to_json(@js_ffi.Any, label? : String) -> @json.Json raise OptionsError
 
 pub fn json_to_js(@json.Json) -> @js_ffi.Any
 

@@ -96,11 +96,7 @@ fn new_live_session(source : String, container : @js.Any) -> LiveSession raise {
     source,
     @jsx_ast.jsx_grammar,
   )
-  let (proj_memo, registry_memo, source_map_memo) = @jsx_proj.build_jsx_projection_memos(
-    parser,
-  )
-  source_map_memo.dispose()
-  registry_memo.dispose()
+  let proj_memo = @jsx_proj.build_jsx_projection_memo(parser)
   let proj_watch = proj_memo.watch()
   let diagnostics_watch = parser.diagnostics().watch()
   {
@@ -263,7 +259,7 @@ fn commit_projection(
 
 ///|
 fn close_live_session(session : LiveSession) -> Unit {
-  clear_session_registry(session.registry)
+  clear_element_registry(session.registry)
   // Dependents must go first. The parser-owned views are then collectable
   // after the session references disappear.
   session.diagnostics_watch.dispose()
@@ -290,50 +286,38 @@ fn read_source_diagnostics(session : LiveSession) -> Array[String] {
 }
 
 ///|
-fn render_live_session_with_projection_read(
+fn finish_source_render(
   session : LiveSession,
+  permit : RenderPermit,
   source : String,
-  update_source : Bool,
-  projection_read_override? : SourceProjectionRead,
+  diagnostics : Array[String],
+  projection_read : SourceProjectionRead,
 ) -> JsxSessionResult raise {
-  match begin_render(session.baseline) {
-    Err(RevisionExhausted) => revision_exhausted_result(session)
-    Ok(permit) => {
-      if update_source {
-        session.parser.set_source(source)
+  match projection_read {
+    Available(proj) => {
+      let transition = match session.last_proj {
+        Some(old) => has_mount_boundary_transition(old, proj)
+        None => false
       }
-      let diagnostics = read_source_diagnostics(session)
-      let projection_read = match projection_read_override {
-        Some(value) => value
-        None => read_source_projection(session)
-      }
-      match projection_read {
-        Available(proj) => {
-          let transition = match session.last_proj {
-            Some(old) => has_mount_boundary_transition(old, proj)
-            None => false
-          }
-          let plan = plan_render(permit, Source, transition)
-          commit_projection(session, plan, proj, diagnostics, Some(source))
-        }
-        Unavailable =>
-          finish_projection_failure(
-            session,
-            plan_render(permit, Source, false),
-            diagnostics,
-            "ProjectionUnavailable",
-            "projection produced no root",
-          )
-        Failed =>
-          finish_projection_failure(
-            session,
-            plan_render(permit, Source, false),
-            diagnostics,
-            "ProjectionError",
-            "projection evaluation failed",
-          )
-      }
+      let plan = plan_render(permit, Source, transition)
+      commit_projection(session, plan, proj, diagnostics, Some(source))
     }
+    Unavailable =>
+      finish_projection_failure(
+        session,
+        plan_render(permit, Source, false),
+        diagnostics,
+        "ProjectionUnavailable",
+        "projection produced no root",
+      )
+    Failed =>
+      finish_projection_failure(
+        session,
+        plan_render(permit, Source, false),
+        diagnostics,
+        "ProjectionError",
+        "projection evaluation failed",
+      )
   }
 }
 
@@ -343,7 +327,22 @@ fn render_live_session(
   source : String,
   update_source : Bool,
 ) -> JsxSessionResult raise {
-  render_live_session_with_projection_read(session, source, update_source)
+  match begin_render(session.baseline) {
+    Err(RevisionExhausted) => revision_exhausted_result(session)
+    Ok(permit) => {
+      if update_source {
+        session.parser.set_source(source)
+      }
+      let diagnostics = read_source_diagnostics(session)
+      finish_source_render(
+        session,
+        permit,
+        source,
+        diagnostics,
+        read_source_projection(session),
+      )
+    }
+  }
 }
 
 ///|

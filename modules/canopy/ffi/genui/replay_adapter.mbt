@@ -19,6 +19,7 @@ pub fn replay_candidate_js(options : @js.Any) -> @js.Any {
     let chunks = @genui_internal.js_require_string_array(obj, "chunks")
     let capabilities = @genui_internal.js_to_json(
       @genui_internal.js_require_prop(obj, "capabilities"),
+      label="option 'capabilities'",
     )
     replay_candidate(session, base_revision, chunks, capabilities)
   } catch {
@@ -70,57 +71,19 @@ fn replay_candidate(
         "failed to start generation",
       )
   }
-  guard chunks.length() <= @cognition_genui.GENERATIVE_UI_MAX_CHUNKS else {
-    return @genui_internal.session_error_js(
-      base_revision,
-      mounted_ids,
-      [],
-      "InputRejected",
-      "chunk count exceeds the generation limit",
-    )
-  }
-  let mut total_length = 0
-  for chunk in chunks {
-    total_length += chunk.length()
-    guard total_length <= @cognition_genui.GENERATIVE_UI_MAX_SOURCE_LENGTH else {
-      return @genui_internal.session_error_js(
-        base_revision,
-        mounted_ids,
-        [],
-        "InputRejected",
-        "replay input exceeds the generation limit",
-      )
-    }
-  }
-  let events : Array[@cognition_genui.GenerativeUiInput] = [
-    for sequence, payload in chunks => {
-      @cognition_genui.GenerativeUiInput::chunk(
-        generation_id~,
-        base_revision=revision,
-        sequence~,
-        payload~,
-      )
-    }
-  ]
-  events.push(
-    @cognition_genui.GenerativeUiInput::finalize(
+  for sequence, payload in chunks {
+    let input = @cognition_genui.GenerativeUiInput::chunk(
       generation_id~,
       base_revision=revision,
-      sequence=chunks.length(),
-    ),
-  )
-  let source = @cognition_genui.GenerativeUiReplaySource::GenerativeUiReplaySource(
-    events~,
-  )
-  let mut saw_final = false
-  while source.next() is Some(input) {
+      sequence~,
+      payload~,
+    )
     match lifecycle.dispatch(@cognition_genui.GenerativeUiEvent::Input(input)) {
       @cognition_genui.GenerativeUiTransition::ChunkAccepted(_)
       | @cognition_genui.GenerativeUiTransition::DuplicateChunk(_) => ()
-      @cognition_genui.GenerativeUiTransition::Finalized => saw_final = true
       transition =>
         return @genui_internal.session_error_js(
-          base_revision,
+          session_revision,
           mounted_ids,
           [],
           "InputRejected",
@@ -128,14 +91,24 @@ fn replay_candidate(
         )
     }
   }
-  guard saw_final else {
-    return @genui_internal.session_error_js(
-      base_revision,
-      mounted_ids,
-      [],
-      "InputRejected",
-      "replay did not finalize",
-    )
+  let finalize_input = @cognition_genui.GenerativeUiInput::finalize(
+    generation_id~,
+    base_revision=revision,
+    sequence=chunks.length(),
+  )
+  match
+    lifecycle.dispatch(
+      @cognition_genui.GenerativeUiEvent::Input(finalize_input),
+    ) {
+    @cognition_genui.GenerativeUiTransition::Finalized => ()
+    transition =>
+      return @genui_internal.session_error_js(
+        session_revision,
+        mounted_ids,
+        [],
+        "InputRejected",
+        @genui_internal.replay_transition_message(transition),
+      )
   }
   @genui_internal.commit_candidate_with_lifecycle(
     session,

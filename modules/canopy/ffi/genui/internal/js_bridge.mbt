@@ -28,31 +28,44 @@ pub fn json_to_js(json : Json) -> @js.Any {
 
 ///|
 /// Convert a plain JavaScript value directly into a MoonBit `Json` value
-/// without an intermediate stringify/parse round-trip.
-pub fn js_to_json(value : @js.Any) -> Json {
+/// without an intermediate stringify/parse round-trip, rejecting non-JSON
+/// values (functions, symbols, bigints, NaN, Infinity).
+pub fn js_to_json(
+  value : @js.Any,
+  label~ : String = "value",
+) -> Json raise OptionsError {
   if value.is_nullish() {
     return Json::null()
   }
   match value.type_of() {
     "boolean" => Json::boolean(value.cast())
-    "number" => Json::number(value.cast())
+    "number" => {
+      let num : Double = value.cast()
+      if num.is_nan() || num.is_inf() {
+        raise OptionsError(label + " must contain only finite JSON numbers")
+      }
+      Json::number(num)
+    }
     "string" => Json::string(value.cast())
     "object" =>
       if value.is_array() {
         let len : Int32 = value.get("length").cast()
-        let items : Array[Json] = Array::makei(len, i => js_to_json(value.at(i)))
+        let items : Array[Json] = []
+        for i in 0..<len {
+          items.push(js_to_json(value.at(i), label~))
+        }
         Json::array(items)
       } else {
         let fields : Map[String, Json] = Map([])
         for key in value.keys() {
           let prop = value.get(key)
           if prop.type_of() != "undefined" {
-            fields[key] = js_to_json(prop)
+            fields[key] = js_to_json(prop, label~)
           }
         }
         Json::object(fields)
       }
-    _ => Json::null()
+    _ => raise OptionsError(label + " must be a JSON-compatible value")
   }
 }
 

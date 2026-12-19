@@ -16,35 +16,12 @@ priv struct PreparedFeasibilityCandidate {
 }
 
 ///|
-fn feasibility_capabilities_match_dataset(
-  capabilities : Json,
-  dataset : @feasibility.FeasibilityDataset,
-) -> Bool {
-  guard capabilities is { "bindings": Array(bindings), .. } &&
-    bindings.length() == 1 else {
-    return false
-  }
-  guard bindings[0]
-    is {
-      "name": String(name),
-      "fields": Array(raw_fields),
-      "selectionKeys": Array(raw_keys),
-      ..
-    } else {
-    return false
-  }
-  name == dataset.binding &&
-  raw_fields == dataset.fields.map(Json::string) &&
-  raw_keys == [Json::string(dataset.selection_key)]
-}
-
-///|
 fn prepare_feasibility_candidate(
   candidate_json~ : String,
   capabilities~ : Json,
   dataset~ : Json,
 ) -> Result[PreparedFeasibilityCandidate, FeasibilityPreparationError] {
-  let candidate = @genui_internal.decode_validated_candidate(
+  let (candidate, bindings) = @genui_internal.decode_validated_candidate(
     candidate_json, capabilities,
   ) catch {
     CandidateDecode(message) =>
@@ -74,7 +51,14 @@ fn prepare_feasibility_candidate(
         message,
       })
   }
-  guard feasibility_capabilities_match_dataset(capabilities, dataset) else {
+  let expected_bindings = [
+    @cognition_genui.GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(
+      name=dataset.binding,
+      fields=dataset.fields,
+      selection_keys=[dataset.selection_key],
+    ),
+  ]
+  guard bindings == expected_bindings else {
     return Err({
       code: "CapabilityDecodeError",
       classification: "capability_decode_error",
@@ -207,9 +191,11 @@ pub fn evaluate_feasibility(options : @js.Any) -> @js.Any {
       @genui_internal.js_require_string(obj, "rawCandidate"),
       @genui_internal.js_to_json(
         @genui_internal.js_require_prop(obj, "capabilities"),
+        label="option 'capabilities'",
       ),
       @genui_internal.js_to_json(
         @genui_internal.js_require_prop(obj, "dataset"),
+        label="option 'dataset'",
       ),
     )
   } catch {
@@ -240,9 +226,11 @@ pub fn commit_feasibility(options : @js.Any) -> @js.Any {
       @genui_internal.js_require_string(obj, "rawCandidate"),
       @genui_internal.js_to_json(
         @genui_internal.js_require_prop(obj, "capabilities"),
+        label="option 'capabilities'",
       ),
       @genui_internal.js_to_json(
         @genui_internal.js_require_prop(obj, "dataset"),
+        label="option 'dataset'",
       ),
     )
   } catch {

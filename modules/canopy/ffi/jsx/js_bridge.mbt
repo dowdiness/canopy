@@ -62,16 +62,12 @@ fn js_tree_node_to_projection(
         }
         let attrs_len : Int32 = attrs_val.get("length").cast()
         for i in 0..<attrs_len {
-          let pair = attrs_val.at(i)
-          if pair.is_nullish() || !pair.is_array() {
+          let attr = attrs_val.at(i)
+          if attr.is_nullish() || attr.type_of() != "object" || attr.is_array() {
             return None
           }
-          let pair_len : Int32 = pair.get("length").cast()
-          if pair_len != 2 {
-            return None
-          }
-          let k = pair.at(0)
-          let v = pair.at(1)
+          let k = attr.get("name")
+          let v = attr.get("value")
           if k.is_nullish() ||
             k.type_of() != "string" ||
             v.is_nullish() ||
@@ -146,7 +142,8 @@ fn is_dom_container(value : @js.Any) -> Bool {
   !value.is_array() &&
   value.get("appendChild").is_function() &&
   value.get("insertBefore").is_function() &&
-  !value.get("childNodes").is_nullish()
+  !value.get("childNodes").is_nullish() &&
+  !value.get("ownerDocument").is_nullish()
 }
 
 ///|

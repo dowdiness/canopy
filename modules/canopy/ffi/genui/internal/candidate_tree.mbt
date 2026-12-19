@@ -53,7 +53,10 @@ fn js_tree_element(
   node.set("tag", @js.any(tag))
   let js_attrs = FixedArray::makei(attrs.length(), i => {
     let (k, v) = attrs[i]
-    @js.any(FixedArray::from_array([@js.any(k), @js.any(v)]))
+    let attr = @js.object()
+    attr.set("name", @js.any(k))
+    attr.set("value", @js.any(v))
+    attr
   })
   node.set("attrs", @js.any(js_attrs))
   node.set("children", @js.any(FixedArray::from_array(children)))

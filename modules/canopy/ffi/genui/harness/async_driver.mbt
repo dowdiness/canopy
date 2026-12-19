@@ -160,24 +160,18 @@ fn async_transition_js(
 }
 
 ///|
-fn async_error_js(code : String, message : String) -> @js.Any {
-  let obj = @js.object()
-  obj.set("kind", @js.any("provider_failed"))
-  obj.set("code", @js.any(code))
-  obj.set("reason", @js.any(message))
-  obj
+fn async_transition_ok(transition : @js.Any) -> @js.Any {
+  let result = @js.object()
+  result.set("success", @js.any(true))
+  result.set("transition", transition)
+  result
 }
 
 ///|
 fn async_aborted_js() -> @js.Any {
-  let obj = @js.object()
-  obj.set("kind", @js.any("aborted"))
-  obj
-}
-
-///|
-fn async_unexpected_provider_js(message : String) -> @js.Any {
-  async_error_js("unexpected_rejection", message)
+  let transition = @js.object()
+  transition.set("kind", @js.any("aborted"))
+  async_transition_ok(transition)
 }
 
 ///|
@@ -372,7 +366,16 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
   handle.set(
     "commit",
     @js.fn1((capabilities : @js.Any) => {
-      async_driver_commit(driver, @genui_internal.js_to_json(capabilities))
+      try {
+        let caps = @genui_internal.js_to_json(
+          capabilities,
+          label="capabilities",
+        )
+        async_driver_commit(driver, caps)
+      } catch {
+        @genui_internal.OptionsError(message) =>
+          @genui_internal.session_error_js(0, [], [], "InvalidOptions", message)
+      }
     }),
   )
   handle.set("stats", @js.fn0(() => async_driver_stats(driver)))
@@ -475,7 +478,7 @@ fn async_driver_start(driver : AsyncDriver) -> @js.Any {
       "DriverClosed", "async driver is closed",
     )
   }
-  async_started_js(driver.generation_id)
+  async_transition_ok(async_started_js(driver.generation_id))
 }
 
 ///|
@@ -604,9 +607,11 @@ fn async_dispatch_pending(
         sequence=pending.sequence,
         payload~,
       )
-      async_transition_js(
-        driver.lifecycle.dispatch(
-          @cognition_genui.GenerativeUiEvent::Input(input),
+      async_transition_ok(
+        async_transition_js(
+          driver.lifecycle.dispatch(
+            @cognition_genui.GenerativeUiEvent::Input(input),
+          ),
         ),
       )
     }
@@ -616,9 +621,11 @@ fn async_dispatch_pending(
         base_revision=pending.base_revision,
         sequence=pending.sequence,
       )
-      async_transition_js(
-        driver.lifecycle.dispatch(
-          @cognition_genui.GenerativeUiEvent::Input(input),
+      async_transition_ok(
+        async_transition_js(
+          driver.lifecycle.dispatch(
+            @cognition_genui.GenerativeUiEvent::Input(input),
+          ),
         ),
       )
     }
@@ -629,7 +636,7 @@ fn async_dispatch_pending(
         pending.base_revision,
         pending.sequence,
       )
-      async_error_js(code, message)
+      @genui_internal.api_error_js(code, message)
     }
   }
 }
@@ -747,7 +754,7 @@ fn async_driver_cancel(driver : AsyncDriver) -> @js.Any {
   if async_abort_current(driver) {
     driver.abort_observed = true
   }
-  async_transition_js(transition)
+  async_transition_ok(async_transition_js(transition))
 }
 
 ///|
@@ -771,9 +778,9 @@ fn async_driver_restart(driver : AsyncDriver, base_revision : Int32) -> @js.Any 
       driver.base_revision = revision
       driver.phase = Active(current_pending=None)
       driver.next_sequence = 0
-      async_started_js(generation_id)
+      async_transition_ok(async_started_js(generation_id))
     }
-    other => async_transition_js(other)
+    other => async_transition_ok(async_transition_js(other))
   }
 }
 
@@ -858,18 +865,23 @@ fn async_provider_outcome(
         sequence=provider.sequence,
         payload~,
       )
-      async_transition_js(
-        driver.lifecycle.dispatch(
-          @cognition_genui.GenerativeUiEvent::Input(input),
+      async_transition_ok(
+        async_transition_js(
+          driver.lifecycle.dispatch(
+            @cognition_genui.GenerativeUiEvent::Input(input),
+          ),
         ),
       )
     }
     Rejected(..) =>
-      async_unexpected_provider_js(
-        "provider rejection bypassed Promise::wait catch",
+      @genui_internal.api_error_js(
+        "UnexpectedRejection", "provider rejection bypassed Promise::wait catch",
       )
     Aborted => async_aborted_js()
-    Open => async_unexpected_provider_js("provider outcome was not settled")
+    Open =>
+      @genui_internal.api_error_js(
+        "UnexpectedRejection", "provider outcome was not settled",
+      )
   }
 }
 
@@ -929,9 +941,12 @@ fn async_provider_wait(provider : AsyncProvider) -> @js_async.Promise[@js.Any] {
                 provider.sequence,
               )
             }
-            return async_error_js(code, message)
+            return @genui_internal.api_error_js(code, message)
           }
-          _ => return async_unexpected_provider_js("provider promise rejected")
+          _ =>
+            return @genui_internal.api_error_js(
+              "UnexpectedRejection", "provider promise rejected",
+            )
         }
     }
     async_provider_outcome(provider.driver, provider)

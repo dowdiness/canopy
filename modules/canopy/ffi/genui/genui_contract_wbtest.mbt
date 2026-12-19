@@ -40,15 +40,19 @@ extern "js" fn install_session_test_document() -> Unit =
   #|    };
   #|    return node;
   #|  };
+  #|  let testDocument = null;
+  #|  const attachDoc = (node) => { node.ownerDocument = testDocument; return node; };
   #|  const roots = {
   #|    "session-root-a": makeNode("root"),
   #|    "session-root-b": makeNode("root"),
   #|  };
-  #|  const testDocument = {
+  #|  testDocument = {
   #|    getElementById(id) { return roots[id] || null; },
-  #|    createElement(tag) { return makeNode(tag); },
-  #|    createTextNode(text) { return makeNode("#text", text); },
+  #|    createElement(tag) { return attachDoc(makeNode(tag)); },
+  #|    createTextNode(text) { return attachDoc(makeNode("#text", text)); },
   #|  };
+  #|  roots["session-root-a"].ownerDocument = testDocument;
+  #|  roots["session-root-b"].ownerDocument = testDocument;
   #|  testDocument.__canopySessionState = state;
   #|  globalThis.document = testDocument;
   #|}
@@ -109,56 +113,6 @@ fn session_test_replay_result(
 ) -> @js.Any {
   let caps_json = @json.parse(capabilities) catch { _ => Json::null() }
   replay_candidate(session, base_revision, [candidate], caps_json)
-}
-
-///|
-fn session_test_validating_lifecycle(
-  revision : @cognition_genui.GenerativeUiRevision,
-) -> (
-  @cognition_genui.GenerativeUiLifecycle,
-  @cognition_genui.GenerativeUiGenerationId,
-) {
-  let lifecycle = @cognition_genui.GenerativeUiLifecycle::GenerativeUiLifecycle()
-  let generation_id = match
-    lifecycle.dispatch(
-      @cognition_genui.GenerativeUiEvent::Start(base_revision=revision),
-    ) {
-    @cognition_genui.GenerativeUiTransition::Started(generation_id~) =>
-      generation_id
-    _ => abort("expected Started")
-  }
-  let _ = lifecycle.dispatch(
-    @cognition_genui.GenerativeUiEvent::Input(
-      @cognition_genui.GenerativeUiInput::finalize(
-        generation_id~,
-        base_revision=revision,
-        sequence=0,
-      ),
-    ),
-  )
-  (lifecycle, generation_id)
-}
-
-///|
-fn session_test_text_candidate(
-  texts : Array[String],
-) -> @cognition_genui.GenerativeUiCandidate {
-  let capabilities = @cognition_genui.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
-    bindings=[],
-    filter_operators=[],
-    aggregations=[],
-  )
-  let raw = @cognition_genui.GenerativeUiRawNode::Component(
-    name="stack",
-    attributes=[],
-    children=texts.map(value => {
-      @cognition_genui.GenerativeUiRawNode::Text(value~)
-    }),
-  )
-  match @cognition_genui.GenerativeUiCandidate::validate(raw~, capabilities~) {
-    Ok(candidate) => candidate
-    Err(_) => abort("text candidate fixture must validate")
-  }
 }
 
 ///|
@@ -314,72 +268,31 @@ test "replay semantic validation rejects unsafe nodes before dry run" {
 }
 
 ///|
-test "validated replay transaction accepts an opaque candidate without JSON decode" {
+test "replayCandidate rejects non-JSON capabilities values at the JS boundary" {
   install_session_test_document()
   let (handle, _) = genui_test_create_session(
     "<div>initial</div>", "session-root-a",
   )
-  let revision = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(1)
-  let (lifecycle, generation_id) = session_test_validating_lifecycle(revision)
-  let result = @genui_internal.commit_validated_candidate_transaction(
-    handle,
-    revision,
-    lifecycle,
-    generation_id,
-    session_test_text_candidate(["safe"]),
-  ).raw()
-  assert_true(result.get("success").cast())
-  assert_eq(result.get("revision").cast(), 2)
-  assert_eq(session_test_nested_texts("session-root-a"), "safe")
-  assert_true(
-    lifecycle.phase() == @cognition_genui.GenerativeUiPhase::Committed,
-  )
-  assert_true(
-    lifecycle.committed_revision() ==
-    Some(@cognition_genui.GenerativeUiRevision::GenerativeUiRevision(2)),
-  )
-  close_session(handle)
-}
+  let fn_opts = @js.object()
+  fn_opts.set("session", handle.raw)
+  fn_opts.set("baseRevision", @js.any(1))
+  fn_opts.set("chunks", @js.any(FixedArray::from_array([@js.any("{}")])))
+  fn_opts.set("capabilities", @js.fn0(() => ()))
+  let fn_res = replay_candidate_js(fn_opts)
+  assert_false(fn_res.get("success").cast())
+  assert_eq(fn_res.get("error").get("code").to_str(), "InvalidOptions")
 
-///|
-test "validated replay transaction preserves stale fields" {
-  install_session_test_document()
-  let (stale_handle, stale_created_result) = genui_test_create_session(
-    "<div>initial</div>", "session-root-a",
-  )
-  let committed_ids = stale_created_result.get("mountedIds")
-  let stale_revision = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
-    0,
-  )
-  let (stale_lifecycle, stale_generation_id) = session_test_validating_lifecycle(
-    stale_revision,
-  )
-  let stale_result = @genui_internal.commit_validated_candidate_transaction(
-    stale_handle,
-    stale_revision,
-    stale_lifecycle,
-    stale_generation_id,
-    session_test_text_candidate(["stale"]),
-  ).raw()
-  assert_false(stale_result.get("success").cast())
-  assert_eq(stale_result.get("revision").cast(), 1)
-  assert_eq(
-    stale_result.get("mountedIds").stringify(),
-    committed_ids.stringify(),
-  )
-  assert_eq(
-    stale_result.get("error").get("code").to_str(),
-    "BaseRevisionMismatch",
-  )
-  assert_eq(
-    stale_result.get("error").get("message").to_str(),
-    "candidate base revision is stale",
-  )
-  assert_true(
-    stale_lifecycle.phase() == @cognition_genui.GenerativeUiPhase::Rejected,
-  )
-  assert_eq(session_test_nested_texts("session-root-a"), "initial")
-  close_session(stale_handle)
+  let nan_caps = @js.object()
+  nan_caps.set("bad", @js.any(0.0 / 0.0))
+  let nan_opts = @js.object()
+  nan_opts.set("session", handle.raw)
+  nan_opts.set("baseRevision", @js.any(1))
+  nan_opts.set("chunks", @js.any(FixedArray::from_array([@js.any("{}")])))
+  nan_opts.set("capabilities", nan_caps)
+  let nan_res = replay_candidate_js(nan_opts)
+  assert_false(nan_res.get("success").cast())
+  assert_eq(nan_res.get("error").get("code").to_str(), "InvalidOptions")
+  close_session(handle)
 }
 
 ///|

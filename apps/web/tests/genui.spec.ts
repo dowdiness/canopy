@@ -58,13 +58,16 @@ type GenUiBrowserApi = {
 }
 
 type AsyncDriverTransition = {
-  kind?: string;
-  success?: boolean;
-  error?: { code: string; message: string };
+  kind: string;
   reason?: string | null;
+  sequence?: number | null;
   generationId?: number | null;
   revision?: number | null;
 };
+
+type AsyncDriverTransitionResult =
+  | { success: true; transition: AsyncDriverTransition }
+  | { success: false; error: { code: string; message: string } };
 
 type AsyncDriverStart = {
   driver_handle: number;
@@ -81,7 +84,7 @@ type AsyncDriverStats = {
 
 type GenUiAsyncDriverApi = {
   asyncDriverNew(baseRevision: number): Promise<AsyncDriverStart>;
-  asyncDriverStart(driverHandle: number): AsyncDriverTransition & { generationId: number };
+  asyncDriverStart(driverHandle: number): AsyncDriverTransitionResult;
   asyncDriverQueueChunk(
     driverHandle: number,
     generationId: number,
@@ -103,8 +106,8 @@ type GenUiAsyncDriverApi = {
     code: string,
     message: string,
   ): void;
-  asyncDriverResolveNext(driverHandle: number): Promise<AsyncDriverTransition>;
-  asyncDriverWaitNext(driverHandle: number): Promise<AsyncDriverTransition>;
+  asyncDriverResolveNext(driverHandle: number): Promise<AsyncDriverTransitionResult>;
+  asyncDriverWaitNext(driverHandle: number): Promise<AsyncDriverTransitionResult>;
   asyncDriverResolveCurrent(driverHandle: number): void;
   asyncDriverProviderNew(
     driverHandle: number,
@@ -112,11 +115,11 @@ type GenUiAsyncDriverApi = {
     baseRevision: number,
     sequence: number,
   ): { provider_handle: number };
-  asyncDriverProviderWait(providerHandle: number): Promise<AsyncDriverTransition>;
+  asyncDriverProviderWait(providerHandle: number): Promise<AsyncDriverTransitionResult>;
   asyncDriverProviderReject(providerHandle: number, code: string, message: string): void;
   asyncDriverProviderAbort(providerHandle: number): void;
-  asyncDriverCancel(driverHandle: number): AsyncDriverTransition;
-  asyncDriverRestart(driverHandle: number, baseRevision: number): AsyncDriverTransition & { generationId: number };
+  asyncDriverCancel(driverHandle: number): AsyncDriverTransitionResult;
+  asyncDriverRestart(driverHandle: number, baseRevision: number): AsyncDriverTransitionResult;
   asyncDriverCommit(driverHandle: number, capabilities: Record<string, unknown>): GenUiSessionResult;
   asyncDriverStats(driverHandle: number): AsyncDriverStats;
   asyncDriverClose(driverHandle: number): void;
@@ -582,7 +585,7 @@ test.describe('Generative UI Demo', () => {
     }, start.driver_handle);
     await page.evaluate(() => Promise.resolve());
     const cancelled = await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverCancel(handle), start.driver_handle);
-    expect(cancelled.kind).toBe('cancelled');
+    expect(cancelled).toEqual({ success: true, transition: { kind: 'cancelled' } });
     expect(await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverStats(handle), start.driver_handle)).toEqual({
       success: true,
       abortObserved: true,
@@ -594,7 +597,11 @@ test.describe('Generative UI Demo', () => {
       ({ handle, revision }) => window.__canopyGenUiTest!.asyncDriverRestart(handle, revision),
       { handle: start.driver_handle, revision: initial.revision },
     );
-    expect(restarted.generationId).not.toBe(generationA);
+    expect(restarted.success).toBe(true);
+    if (!restarted.success || typeof restarted.transition.generationId !== 'number') {
+      throw new Error('expected restarted generationId');
+    }
+    expect(restarted.transition.generationId).not.toBe(generationA);
 
     await page.evaluate(
       ({ handle, generationId, revision, payload }) =>
@@ -610,7 +617,7 @@ test.describe('Generative UI Demo', () => {
       (handle) => window.__canopyGenUiTest!.asyncDriverResolveNext(handle),
       start.driver_handle,
     );
-    expect(late.kind).toBe('ignored');
+    expect(late.success && late.transition.kind).toBe('ignored');
     expect(await page.evaluate(() => window.__canopyGenUiTest?.sessionRevision() ?? null)).toBe(beforeRevision);
     expect(await committedMarkup(page)).toBe(beforeMarkup);
     await page.evaluate(
@@ -634,14 +641,16 @@ test.describe('Generative UI Demo', () => {
       start.driver_handle,
     );
     expect(lateFailure).toEqual({
-      kind: 'provider_failed',
-      code: 'ProviderFailure',
-      reason: 'late A failure',
+      success: false,
+      error: {
+        code: 'ProviderFailure',
+        message: 'late A failure',
+      },
     });
     expect(await page.evaluate(() => window.__canopyGenUiTest?.sessionRevision() ?? null)).toBe(beforeRevision);
     expect(await committedMarkup(page)).toBe(beforeMarkup);
 
-    const generationB = restarted.generationId;
+    const generationB = restarted.transition.generationId;
     await page.evaluate(
       ({ handle, generationId, revision, payload }) =>
         window.__canopyGenUiTest!.asyncDriverQueueChunk(handle, generationId, revision, 0, payload),
@@ -675,7 +684,7 @@ test.describe('Generative UI Demo', () => {
     const activeTransport = await page.evaluate(() => window.__genuiPendingTransport);
     expect(activeTransport).toEqual({
       status: 'resolved',
-      value: { kind: 'chunk_accepted', sequence: 0 },
+      value: { success: true, transition: { kind: 'chunk_accepted', sequence: 0 } },
     });
     await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverResolveNext(handle), start.driver_handle);
     const committed = await page.evaluate(
@@ -746,11 +755,11 @@ test.describe('Generative UI Demo', () => {
       },
     });
     const cancelled = await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverCancel(handle), start.driver_handle);
-    expect(cancelled.kind).toBe('cancelled');
+    expect(cancelled).toEqual({ success: true, transition: { kind: 'cancelled' } });
     expect((await page.evaluate(() => window.__genuiPendingTransport))?.status).toBe('rejected');
     expect(await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverResolveNext(handle), start.driver_handle)).toEqual({
-      kind: 'ignored',
-      reason: 'terminal_state',
+      success: true,
+      transition: { kind: 'ignored', reason: 'terminal_state' },
     });
     await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverClose(handle), start.driver_handle);
   });
@@ -771,7 +780,10 @@ test.describe('Generative UI Demo', () => {
         api.asyncDriverResolveCurrent(handle);
         const cancelled = api.asyncDriverCancel(handle);
         const restarted = api.asyncDriverRestart(handle, revision);
-        api.asyncDriverQueueChunk(handle, restarted.generationId, revision, 0, payload);
+        if (!restarted.success || typeof restarted.transition.generationId !== 'number') {
+          throw new Error('expected restarted generationId');
+        }
+        api.asyncDriverQueueChunk(handle, restarted.transition.generationId, revision, 0, payload);
         const second = api.asyncDriverWaitNext(handle).then(
           (value) => ({ status: 'resolved' as const, value }),
           (error) => ({ status: 'rejected' as const, error: String(error) }),
@@ -791,14 +803,14 @@ test.describe('Generative UI Demo', () => {
         payload: VALID_CANDIDATE,
       },
     );
-    expect(race.cancelled.kind).toBe('cancelled');
+    expect(race.cancelled).toEqual({ success: true, transition: { kind: 'cancelled' } });
     expect(race.first).toEqual({
       status: 'resolved',
-      value: { kind: 'ignored', reason: 'stale_generation' },
+      value: { success: true, transition: { kind: 'ignored', reason: 'stale_generation' } },
     });
     expect(race.second).toEqual({
       status: 'resolved',
-      value: { kind: 'chunk_accepted', sequence: 0 },
+      value: { success: true, transition: { kind: 'chunk_accepted', sequence: 0 } },
     });
     await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverClose(handle), start.driver_handle);
   });
@@ -817,7 +829,10 @@ test.describe('Generative UI Demo', () => {
         const first = api.asyncDriverResolveNext(handle);
         const cancelled = api.asyncDriverCancel(handle);
         const restarted = api.asyncDriverRestart(handle, revision);
-        api.asyncDriverQueueChunk(handle, restarted.generationId, revision, 0, payload);
+        if (!restarted.success || typeof restarted.transition.generationId !== 'number') {
+          throw new Error('expected restarted generationId');
+        }
+        api.asyncDriverQueueChunk(handle, restarted.transition.generationId, revision, 0, payload);
         const second = api.asyncDriverWaitNext(handle).then(
           (value) => ({ status: 'resolved' as const, value }),
           (error) => ({ status: 'rejected' as const, error: String(error) }),
@@ -837,11 +852,11 @@ test.describe('Generative UI Demo', () => {
         payload: VALID_CANDIDATE,
       },
     );
-    expect(race.cancelled.kind).toBe('cancelled');
-    expect(race.first).toEqual({ kind: 'ignored', reason: 'stale_generation' });
+    expect(race.cancelled).toEqual({ success: true, transition: { kind: 'cancelled' } });
+    expect(race.first).toEqual({ success: true, transition: { kind: 'ignored', reason: 'stale_generation' } });
     expect(race.second).toEqual({
       status: 'resolved',
-      value: { kind: 'chunk_accepted', sequence: 0 },
+      value: { success: true, transition: { kind: 'chunk_accepted', sequence: 0 } },
     });
     await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverClose(handle), start.driver_handle);
   });
@@ -873,7 +888,7 @@ test.describe('Generative UI Demo', () => {
     );
     expect(await page.evaluate(() => window.__genuiPendingTransport)).toEqual({
       status: 'resolved',
-      value: { kind: 'aborted' },
+      value: { success: true, transition: { kind: 'aborted' } },
     });
     expect(await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverStats(handle), start.driver_handle)).toEqual({
       success: true,
@@ -905,9 +920,11 @@ test.describe('Generative UI Demo', () => {
       return pending;
     }, provider.provider_handle);
     expect(failure).toEqual({
-      kind: 'provider_failed',
-      code: 'quota',
-      reason: 'provider quota',
+      success: false,
+      error: {
+        code: 'quota',
+        message: 'provider quota',
+      },
     });
 
     await page.evaluate(
@@ -929,7 +946,7 @@ test.describe('Generative UI Demo', () => {
     expect(await page.evaluate(
       (handle) => window.__canopyGenUiTest!.asyncDriverResolveNext(handle),
       start.driver_handle,
-    )).toEqual({ kind: 'ignored', reason: 'terminal_state' });
+    )).toEqual({ success: true, transition: { kind: 'ignored', reason: 'terminal_state' } });
 
     await page.evaluate(
       ({ handle, generationId, revision }) =>
@@ -948,7 +965,7 @@ test.describe('Generative UI Demo', () => {
     expect(await page.evaluate(
       (handle) => window.__canopyGenUiTest!.asyncDriverResolveNext(handle),
       start.driver_handle,
-    )).toEqual({ kind: 'ignored', reason: 'terminal_state' });
+    )).toEqual({ success: true, transition: { kind: 'ignored', reason: 'terminal_state' } });
 
     const commit = await page.evaluate(
       ({ handle, capabilities }) => window.__canopyGenUiTest!.asyncDriverCommit(handle, capabilities),
@@ -993,9 +1010,11 @@ test.describe('Generative UI Demo', () => {
       start.driver_handle,
     );
     expect(failure).toEqual({
-      kind: 'provider_failed',
-      code: 'ProviderFailure',
-      reason: 'scripted provider failure',
+      success: false,
+      error: {
+        code: 'ProviderFailure',
+        message: 'scripted provider failure',
+      },
     });
     expect(await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverStats(handle), start.driver_handle)).toEqual({
       success: true,
@@ -1068,7 +1087,8 @@ test.describe('Generative UI Demo', () => {
       drivers[0].driver_handle,
     );
     expect(lateDisposed.success).toBe(false);
-    expect(lateDisposed.error?.code).toBe('DriverClosed');
+    if (lateDisposed.success) throw new Error('expected DriverClosed error');
+    expect(lateDisposed.error.code).toBe('DriverClosed');
 
     await page.evaluate(
       ({ driver, generationId, revision, payload }) =>
@@ -1087,8 +1107,8 @@ test.describe('Generative UI Demo', () => {
       },
     );
     expect(await page.evaluate((driver) => window.__canopyGenUiTest!.asyncDriverResolveNext(driver), drivers[1].driver_handle)).toEqual({
-      kind: 'chunk_accepted',
-      sequence: 0,
+      success: true,
+      transition: { kind: 'chunk_accepted', sequence: 0 },
     });
     await page.evaluate(
       ({ driver, generationId, revision }) =>
@@ -1100,7 +1120,8 @@ test.describe('Generative UI Demo', () => {
       },
     );
     expect(await page.evaluate((driver) => window.__canopyGenUiTest!.asyncDriverResolveNext(driver), drivers[1].driver_handle)).toEqual({
-      kind: 'finalized',
+      success: true,
+      transition: { kind: 'finalized' },
     });
     const committedB = await page.evaluate(
       ({ driver, capabilities }) => window.__canopyGenUiTest!.asyncDriverCommit(driver, capabilities),

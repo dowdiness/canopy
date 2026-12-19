@@ -30,11 +30,18 @@ pub suberror WireDecodeError {
 pub fn decode_validated_candidate(
   candidate_source : String,
   capabilities : Json,
-) -> @cognition_genui.GenerativeUiCandidate raise WireDecodeError {
+) -> (
+  @cognition_genui.GenerativeUiCandidate,
+  Array[@cognition_genui.GenerativeUiBindingCapabilities],
+) raise WireDecodeError {
   let raw = decode_candidate_json(candidate_source)
-  let capabilities = decode_capabilities(capabilities)
-  match @cognition_genui.GenerativeUiCandidate::validate(raw~, capabilities~) {
-    Ok(candidate) => candidate
+  let (decoded_capabilities, bindings) = decode_capabilities(capabilities)
+  match
+    @cognition_genui.GenerativeUiCandidate::validate(
+      raw~,
+      capabilities=decoded_capabilities,
+    ) {
+    Ok(candidate) => (candidate, bindings)
     Err(diagnostics) => {
       let messages = diagnostics.map(diagnostic => {
         "\{diagnostic.path()}: \{diagnostic.detail()}"
@@ -58,7 +65,7 @@ pub fn commit_candidate_with_lifecycle(
   generation_id : @cognition_genui.GenerativeUiGenerationId,
   capabilities : Json,
 ) -> CommitOutcome {
-  let candidate = decode_validated_candidate(
+  let (candidate, _) = decode_validated_candidate(
     lifecycle.candidate_source(),
     capabilities,
   ) catch {
@@ -84,58 +91,11 @@ pub fn commit_candidate_with_lifecycle(
         code=error_code,
         message=error_message,
         raw=session_error_js(
-          revision.to_int(),
-          mounted_ids,
-          diagnostics,
-          error_code,
-          error_message,
+          current_revision, mounted_ids, diagnostics, error_code, error_message,
         ),
       )
     }
   }
-  commit_validated_candidate_with_snapshot(
-    session, revision, current_revision, mounted_ids, lifecycle, generation_id, candidate,
-  )
-}
-
-///|
-pub fn commit_validated_candidate_transaction(
-  session : SessionHandle,
-  revision : @cognition_genui.GenerativeUiRevision,
-  lifecycle : @cognition_genui.GenerativeUiLifecycle,
-  generation_id : @cognition_genui.GenerativeUiGenerationId,
-  candidate : @cognition_genui.GenerativeUiCandidate,
-) -> CommitOutcome {
-  let (current_revision, mounted_ids) = match session.inspect() {
-    Open(revision~, mounted_ids~) => (revision, mounted_ids)
-    Closed =>
-      return Rejected(
-        code="SessionClosed",
-        message="session is closed",
-        raw=closed_session_error_js(),
-      )
-    Invalid(message) =>
-      return Rejected(
-        code="SessionProtocolError",
-        message~,
-        raw=session_protocol_error_js(message),
-      )
-  }
-  commit_validated_candidate_with_snapshot(
-    session, revision, current_revision, mounted_ids, lifecycle, generation_id, candidate,
-  )
-}
-
-///|
-fn commit_validated_candidate_with_snapshot(
-  session : SessionHandle,
-  revision : @cognition_genui.GenerativeUiRevision,
-  current_revision : Int32,
-  mounted_ids : Array[Int32],
-  lifecycle : @cognition_genui.GenerativeUiLifecycle,
-  generation_id : @cognition_genui.GenerativeUiGenerationId,
-  candidate : @cognition_genui.GenerativeUiCandidate,
-) -> CommitOutcome {
   let current_revision_value = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
     current_revision,
   )
@@ -169,7 +129,7 @@ fn commit_validated_candidate_with_snapshot(
         code="CandidateRejected",
         message~,
         raw=session_error_js(
-          revision.to_int(),
+          current_revision,
           mounted_ids,
           [],
           "CandidateRejected",
@@ -413,7 +373,10 @@ fn decode_capability_binding(
 ///|
 fn decode_capabilities(
   json : Json,
-) -> @cognition_genui.GenerativeUiHostCapabilities raise WireDecodeError {
+) -> (
+  @cognition_genui.GenerativeUiHostCapabilities,
+  Array[@cognition_genui.GenerativeUiBindingCapabilities],
+) raise WireDecodeError {
   guard json is Json::Object(fields) else {
     raise CapabilityDecode("capabilities must be an object")
   }
@@ -447,10 +410,13 @@ fn decode_capabilities(
   )
   let filter_operators = decode_filter_operators(operator_names)
   let aggregations = decode_aggregations(aggregation_names)
-  @cognition_genui.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
-    bindings~,
-    filter_operators~,
-    aggregations~,
+  (
+    @cognition_genui.GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(
+      bindings~,
+      filter_operators~,
+      aggregations~,
+    ),
+    bindings,
   )
 }
 

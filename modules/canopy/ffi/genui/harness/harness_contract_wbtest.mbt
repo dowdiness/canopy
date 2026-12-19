@@ -40,15 +40,19 @@ extern "js" fn install_session_test_document() -> Unit =
   #|    };
   #|    return node;
   #|  };
+  #|  let testDocument = null;
+  #|  const attachDoc = (node) => { node.ownerDocument = testDocument; return node; };
   #|  const roots = {
   #|    "session-root-a": makeNode("root"),
   #|    "session-root-b": makeNode("root"),
   #|  };
-  #|  const testDocument = {
+  #|  testDocument = {
   #|    getElementById(id) { return roots[id] || null; },
-  #|    createElement(tag) { return makeNode(tag); },
-  #|    createTextNode(text) { return makeNode("#text", text); },
+  #|    createElement(tag) { return attachDoc(makeNode(tag)); },
+  #|    createTextNode(text) { return attachDoc(makeNode("#text", text)); },
   #|  };
+  #|  roots["session-root-a"].ownerDocument = testDocument;
+  #|  roots["session-root-b"].ownerDocument = testDocument;
   #|  testDocument.__canopySessionState = state;
   #|  globalThis.document = testDocument;
   #|}

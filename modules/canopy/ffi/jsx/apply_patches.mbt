@@ -37,13 +37,6 @@ fn clear_element_registry(registry : @js.Any) -> Unit {
 }
 
 ///|
-/// Clear every node owned by one session. The caller must drop the registry
-/// after this call; the DOM nodes are removed before the JS Map is cleared.
-fn clear_session_registry(registry : @js.Any) -> Unit {
-  clear_element_registry(registry)
-}
-
-///|
 /// Apply typed patches to a specific container element and registry. All DOM
 /// state used by this function is supplied by the caller, so separate sessions
 /// cannot retrieve or release each other's nodes.
@@ -65,22 +58,12 @@ fn apply_patches_with_registry(
 }
 
 ///|
-fn resolve_document(container : @js.Any) -> @js.Any {
-  let owner_doc = container.get("ownerDocument")
-  if !owner_doc.is_nullish() {
-    owner_doc
-  } else {
-    @js.global().get("document")
-  }
-}
-
-///|
 fn apply_patches_unchecked(
   patches : Array[@jsx_proj.DomPatch],
   container : @js.Any,
   registry : @js.Any,
 ) -> Result[Array[Int32], String] {
-  let document = resolve_document(container)
+  let document = container.get("ownerDocument")
   if document.is_nullish() {
     return Err("document is unavailable")
   }
