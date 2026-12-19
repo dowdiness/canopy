@@ -20,23 +20,6 @@ export interface JsxAttr {
   readonly value: JsxAttrValue;
 }
 
-export type JsxKindTag =
-  | "Root"
-  | "Element"
-  | "Fragment"
-  | "Text"
-  | "ExprSpan"
-  | "Error";
-
-export type JsxNodeKind =
-  | { readonly tag: "Root" | "Fragment"; readonly childrenCount: number }
-  | {
-      readonly tag: string;
-      readonly attrs: readonly JsxAttr[];
-      readonly childrenCount: number;
-    }
-  | { readonly tag: "Text" | "ExprSpan" | "Error"; readonly value: string };
-
 interface JsxProjNodeBase {
   readonly nodeId: number;
   readonly children: readonly JsxProjNode[];
@@ -74,6 +57,10 @@ export type JsxProjNode =
       readonly kindTag: "Error";
       readonly kind: { readonly tag: "Error"; readonly value: string };
     });
+
+export type JsxKindTag = JsxProjNode["kindTag"];
+
+export type JsxNodeKind = JsxProjNode["kind"];
 
 export interface JsxTreeAttr {
   readonly name: string;
