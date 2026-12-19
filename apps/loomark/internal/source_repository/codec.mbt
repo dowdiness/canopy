@@ -20,6 +20,11 @@ const REPLICA_KEY_PREFIX : String = "replica/"
 const REPLICA_FRAME_PREFIX : String = "loomark-replica\n"
 
 ///|
+priv suberror CodecError {
+  Invalid
+}
+
+///|
 fn source_key(document_id : DocumentId) -> String {
   SOURCE_KEY_PREFIX + document_id.value()
 }
@@ -32,46 +37,37 @@ fn replica_key(account : AccountId, document_id : DocumentId) -> String {
 
 ///|
 fn encode_document(document : Document) -> String {
-  Json::object({
-    "document_id": Json(document.id().value()),
-    "text": Json(document.text()),
-    "changed_at": Json(document.changed_at().value()),
-  }).stringify()
-}
-
-///|
-fn decode_change_time(value : Json?) -> ChangeTime? {
-  guard value is Some(Json::Number(t, ..)) else { return None }
-  Some(ChangeTime::parse(t)) catch {
-    _ => None
-  }
-}
-
-///|
-fn decode_revision(value : Json?) -> SavedRevision? {
-  guard value is Some(Json::Number(r, ..)) else { return None }
-  Some(SavedRevision::parse(r)) catch {
-    _ => None
-  }
+  (
+    {
+      "document_id": Json(document.id().value()),
+      "text": Json(document.text()),
+      "changed_at": Json(document.changed_at().value()),
+    } : Json).stringify()
 }
 
 ///|
 fn decode_document(storage_key : String, encoded : String) -> Document? {
-  guard storage_key.strip_prefix(SOURCE_KEY_PREFIX) is Some(identity) &&
-    !identity.is_empty() else {
-    return None
+  try {
+    guard storage_key.strip_prefix(SOURCE_KEY_PREFIX) is Some(identity) &&
+      !identity.is_empty() else {
+      raise Invalid
+    }
+    guard @json.parse(encoded) is Object(f) &&
+      f.length() == 3 &&
+      f
+      is {
+        "document_id": String(id),
+        "text": String(text),
+        "changed_at": Number(t, ..),
+        ..
+      } &&
+      identity.equal_to_string(id) else {
+      raise Invalid
+    }
+    Some(Document::create(DocumentId::parse(id), text, ChangeTime::parse(t)))
+  } catch {
+    _ => None
   }
-  let v = @json.parse(encoded) catch { _ => return None }
-  guard v is Json::Object(f) &&
-    f.length() == 3 &&
-    f.get("document_id") is Some(Json::String(id)) &&
-    f.get("text") is Some(Json::String(text)) &&
-    decode_change_time(f.get("changed_at")) is Some(changed_at) &&
-    identity.equal_to_string(id) else {
-    return None
-  }
-  let id = DocumentId::parse(id) catch { _ => return None }
-  Some(Document::create(id, text, changed_at))
 }
 
 ///|
@@ -86,96 +82,108 @@ fn intern_text(texts : Array[String], text : String) -> Int32 {
 }
 
 ///|
-fn decode_text(value : Json?, texts : Array[String]) -> String? {
-  guard value is Some(Json::Number(i, ..)) &&
-    i >= 0.0 &&
-    i < texts.length().to_double() &&
-    @double.floor(i) == i else {
-    return None
+fn decode_text(i : Double, texts : Array[String]) -> String raise {
+  guard i >= 0.0 && i < texts.length().to_double() && @double.floor(i) == i else {
+    raise Invalid
   }
-  Some(texts[i.to_int()])
+  texts[i.to_int()]
 }
 
 ///|
 fn encode_remote(remote : RemoteDocument, texts : Array[String]) -> Json {
   match remote {
-    Missing => Json::object({ "kind": "missing" })
+    Missing => { "kind": "missing" }
     Present(rev, c) =>
-      Json::object({
+      {
         "kind": "present",
-        "revision": rev.value(),
-        "text": intern_text(texts, c.text()),
-        "changed_at": c.changed_at().value(),
-      })
-    Deleted(rev) => Json::object({ "kind": "deleted", "revision": rev.value() })
+        "revision": Json(rev.value()),
+        "text": Json(intern_text(texts, c.text())),
+        "changed_at": Json(c.changed_at().value()),
+      }
+    Deleted(rev) => { "kind": "deleted", "revision": Json(rev.value()) }
   }
 }
 
 ///|
-fn decode_remote(value : Json?, texts : Array[String]) -> RemoteDocument? {
-  guard value is Some(Json::Object(f)) else { return None }
-  match (f.get("kind"), f.length()) {
-    (Some(Json::String("missing")), 1) => Some(RemoteDocument::Missing)
-    (Some(Json::String("present")), 4) => {
-      guard decode_revision(f.get("revision")) is Some(rev) &&
-        decode_text(f.get("text"), texts) is Some(text) &&
-        decode_change_time(f.get("changed_at")) is Some(at) else {
-        return None
-      }
-      Some(RemoteDocument::Present(rev, Content(text, at)))
-    }
-    (Some(Json::String("deleted")), 2) =>
-      decode_revision(f.get("revision")).map(r => RemoteDocument::Deleted(r))
-    _ => None
+fn decode_remote(value : Json, texts : Array[String]) -> RemoteDocument raise {
+  guard value is Object(f) else { raise Invalid }
+  match f {
+    { "kind": "missing", .. } if f.length() == 1 => Missing
+    {
+      "kind": "present",
+      "revision": Number(r, ..),
+      "text": Number(t, ..),
+      "changed_at": Number(at, ..),
+      ..
+    } if f.length() == 4 =>
+      Present(
+        SavedRevision::parse(r),
+        Content(decode_text(t, texts), ChangeTime::parse(at)),
+      )
+    { "kind": "deleted", "revision": Number(r, ..), .. } if f.length() == 2 =>
+      Deleted(SavedRevision::parse(r))
+    _ => raise Invalid
   }
 }
 
 ///|
 fn encode_operation(op : PendingOperation, texts : Array[String]) -> Json {
-  let f : Map[String, Json] = {
-    "operation_id": op.operation_id.value(),
-    "base_revision": op.base_revision,
-  }
   match op.content {
-    Save(c) => {
-      f["kind"] = "save"
-      f["text"] = Json(intern_text(texts, c.text()))
-      f["changed_at"] = Json(c.changed_at().value())
-    }
-    Delete => f["kind"] = "delete"
+    Save(c) =>
+      {
+        "operation_id": Json(op.operation_id.value()),
+        "base_revision": Json(op.base_revision),
+        "kind": "save",
+        "text": Json(intern_text(texts, c.text())),
+        "changed_at": Json(c.changed_at().value()),
+      }
+    Delete =>
+      {
+        "operation_id": Json(op.operation_id.value()),
+        "base_revision": Json(op.base_revision),
+        "kind": "delete",
+      }
   }
-  Json::object(f)
 }
 
 ///|
-fn decode_operation(value : Json?, texts : Array[String]) -> PendingOperation? {
-  guard value is Some(Json::Object(f)) &&
-    f.get("operation_id") is Some(Json::String(op_id)) &&
-    f.get("base_revision") is Some(Json::Number(base_revision, ..)) &&
-    base_revision >= 0.0 &&
-    base_revision <= 9007199254740990.0 &&
-    @double.floor(base_revision) == base_revision else {
-    return None
-  }
-  let operation_id = OperationId::parse(op_id) catch { _ => return None }
-  match (f.get("kind"), f.length()) {
-    (Some(Json::String("save")), 5) =>
-      match
-        (
-          decode_text(f.get("text"), texts),
-          decode_change_time(f.get("changed_at")),
-        ) {
-        (Some(text), Some(at)) =>
-          Some({
-            operation_id,
-            base_revision,
-            content: Save(Content(text, at)),
-          })
-        _ => None
+fn decode_operation(
+  value : Json,
+  texts : Array[String],
+) -> PendingOperation raise {
+  guard value is Object(f) else { raise Invalid }
+  match f {
+    {
+      "operation_id": String(op_id),
+      "base_revision": Number(base_revision, ..),
+      "kind": "save",
+      "text": Number(t, ..),
+      "changed_at": Number(at, ..),
+      ..
+    } if f.length() == 5 &&
+      base_revision >= 0.0 &&
+      base_revision <= 9007199254740990.0 &&
+      @double.floor(base_revision) == base_revision =>
+      {
+        operation_id: OperationId::parse(op_id),
+        base_revision,
+        content: Save(Content(decode_text(t, texts), ChangeTime::parse(at))),
       }
-    (Some(Json::String("delete")), 3) =>
-      Some({ operation_id, base_revision, content: Delete, })
-    _ => None
+    {
+      "operation_id": String(op_id),
+      "base_revision": Number(base_revision, ..),
+      "kind": "delete",
+      ..
+    } if f.length() == 3 &&
+      base_revision >= 0.0 &&
+      base_revision <= 9007199254740990.0 &&
+      @double.floor(base_revision) == base_revision =>
+      {
+        operation_id: OperationId::parse(op_id),
+        base_revision,
+        content: Delete,
+      }
+    _ => raise Invalid
   }
 }
 
@@ -183,52 +191,39 @@ fn decode_operation(value : Json?, texts : Array[String]) -> PendingOperation? {
 fn encode_state(state : ReplicaState, texts : Array[String]) -> Json {
   match state {
     Live(v) =>
-      Json::object({
+      {
         "kind": "live",
-        "current": intern_text(texts, v.document.text()),
-        "changed_at": v.document.changed_at().value(),
+        "current": Json(intern_text(texts, v.document.text())),
+        "changed_at": Json(v.document.changed_at().value()),
         "baseline": encode_remote(v.baseline.remote(), texts),
         "phase": match v.phase {
-          Ready => Json::object({ "kind": "ready" })
+          Ready => { "kind": "ready" }
           Sending(op) =>
-            Json::object({
-              "kind": "sending",
-              "operation": encode_operation(op, texts),
-            })
+            { "kind": "sending", "operation": encode_operation(op, texts) }
           Available(r) =>
-            Json::object({
-              "kind": "available",
-              "remote": encode_remote(r, texts),
-            })
+            { "kind": "available", "remote": encode_remote(r, texts) }
           Diverged(r) =>
-            Json::object({
-              "kind": "diverged",
-              "remote": encode_remote(r, texts),
-            })
+            { "kind": "diverged", "remote": encode_remote(r, texts) }
         },
-      })
+      }
     Deleting(v) =>
-      Json::object({
+      {
         "kind": "deleting",
-        "current": intern_text(texts, v.document.text()),
-        "changed_at": v.document.changed_at().value(),
+        "current": Json(intern_text(texts, v.document.text())),
+        "changed_at": Json(v.document.changed_at().value()),
         "baseline": encode_remote(v.baseline.remote(), texts),
         "phase": match v.phase {
-          DeletionPhase::Ready => Json::object({ "kind": "ready" })
+          DeletionPhase::Ready => { "kind": "ready" }
           ResolvingSave(op) =>
-            Json::object({
+            {
               "kind": "resolving_save",
               "operation": encode_operation(op, texts),
-            })
-          Sending(op) =>
-            Json::object({
-              "kind": "sending",
-              "operation": encode_operation(op, texts),
-            })
+            }
+          DeletionPhase::Sending(op) =>
+            { "kind": "sending", "operation": encode_operation(op, texts) }
         },
-      })
-    Tombstone(rev) =>
-      Json::object({ "kind": "tombstone", "revision": rev.value() })
+      }
+    Tombstone(rev) => { "kind": "tombstone", "revision": Json(rev.value()) }
   }
 }
 
@@ -236,16 +231,17 @@ fn encode_state(state : ReplicaState, texts : Array[String]) -> Json {
 fn encode_replica(replica : DocumentReplica) -> String {
   let texts : Array[String] = []
   let state = encode_state(replica.state, texts)
-  let header = Json::object({
-    "account_id": replica.account.value(),
-    "document_id": replica.document_id.value(),
-    "generation": replica.generation,
-    "state": state,
-    "recovery_document_id": replica.recovery.map_or(Json::null(), r => {
-      Json(r.id().value())
-    }),
-    "text_lengths": Json::array(texts.map(t => Json(t.length()))),
-  }).stringify()
+  let header = (
+    {
+      "account_id": Json(replica.account.value()),
+      "document_id": Json(replica.document_id.value()),
+      "generation": Json(replica.generation),
+      "state": state,
+      "recovery_document_id": replica.recovery.map_or(Json::null(), r => {
+        Json(r.id().value())
+      }),
+      "text_lengths": Json::array(texts.map(t => Json(t.length()))),
+    } : Json).stringify()
   let out = StringBuilder()
   out
   ..write_string(REPLICA_FRAME_PREFIX)
@@ -282,150 +278,153 @@ fn decode_header_length(encoded : String) -> (Int32, Int32)? {
 
 ///|
 fn decode_texts(
-  value : Json?,
+  value : Json,
   encoded : String,
   start : Int32,
-) -> Array[String]? {
-  guard value is Some(Json::Array(lens)) && lens.length() <= 4 else {
-    return None
-  }
+) -> Array[String] raise {
+  guard value is Array(lens) && lens.length() <= 4 else { raise Invalid }
   let texts : Array[String] = []
   let mut cursor = start
   for v in lens {
-    guard v is Json::Number(n, ..) &&
+    guard v is Number(n, ..) &&
       n >= 0.0 &&
       n <= (encoded.length() - cursor).to_double() &&
       @double.floor(n) == n else {
-      return None
+      raise Invalid
     }
     let end = cursor + n.to_int()
     let text = encoded[cursor:end].to_owned()
-    guard texts.iter().all(x => x != text) else { return None }
+    guard texts.iter().all(x => x != text) else { raise Invalid }
     texts.push(text)
     cursor = end
   }
-  if cursor == encoded.length() {
-    Some(texts)
-  } else {
-    None
-  }
-}
-
-///|
-fn decode_baseline(value : Json?, texts : Array[String]) -> LiveBaseline? {
-  match decode_remote(value, texts) {
-    Some(RemoteDocument::Missing) => Some(Unpublished)
-    Some(RemoteDocument::Present(rev, c)) => Some(Saved(rev, c))
-    _ => None
-  }
+  guard cursor == encoded.length() else { raise Invalid }
+  texts
 }
 
 ///|
 fn decode_state(
-  value : Json?,
+  value : Json,
   texts : Array[String],
   doc_id : DocumentId,
-) -> ReplicaState? {
-  guard value is Some(Json::Object(f)) else { return None }
-  match (f.get("kind"), f.length()) {
-    (Some(Json::String("tombstone")), 2) =>
-      decode_revision(f.get("revision")).map(r => ReplicaState::Tombstone(r))
-    (Some(Json::String("live" | "deleting" as kind)), 5) => {
-      guard decode_text(f.get("current"), texts) is Some(text) &&
-        decode_change_time(f.get("changed_at")) is Some(at) &&
-        decode_baseline(f.get("baseline"), texts) is Some(baseline) &&
-        f.get("phase") is Some(Json::Object(pf)) else {
-        return None
+) -> ReplicaState raise {
+  guard value is Object(f) else { raise Invalid }
+  match f {
+    { "kind": "tombstone", "revision": Number(r, ..), .. } if f.length() == 2 =>
+      Tombstone(SavedRevision::parse(r))
+    {
+      "kind": String("live" | "deleting" as kind),
+      "current": Number(cur, ..),
+      "changed_at": Number(at, ..),
+      "baseline": baseline_json,
+      "phase": Object(pf),
+      ..
+    } if f.length() == 5 => {
+      let text = decode_text(cur, texts)
+      let document = Document::create(doc_id, text, ChangeTime::parse(at))
+      let baseline : LiveBaseline = match decode_remote(baseline_json, texts) {
+        Missing => Unpublished
+        Present(rev, c) => Saved(rev, c)
+        Deleted(_) => raise Invalid
       }
-      let document = Document::create(doc_id, text, at)
       if kind == "live" {
-        let phase : LivePhase? = match (pf.get("kind"), pf.length()) {
-          (Some(Json::String("ready")), 1) => Some(Ready)
-          (Some(Json::String("sending")), 2) =>
-            match decode_operation(pf.get("operation"), texts) {
-              Some(op) if op.base_revision == baseline.revision() &&
-                op.content is PendingContent::Save(_) => Some(Sending(op))
-              _ => None
+        let phase : LivePhase = match pf {
+          { "kind": "ready", .. } if pf.length() == 1 => Ready
+          { "kind": "sending", "operation": op_json, .. } if pf.length() == 2 => {
+            let op = decode_operation(op_json, texts)
+            guard op.base_revision == baseline.revision() &&
+              op.content is Save(_) else {
+              raise Invalid
             }
-          (Some(Json::String("available")), 2) =>
-            match decode_remote(pf.get("remote"), texts) {
-              Some(r) if r.revision() > baseline.revision() &&
-                baseline.same_text(text) => Some(Available(r))
-              _ => None
+            LivePhase::Sending(op)
+          }
+          { "kind": "available", "remote": r_json, .. } if pf.length() == 2 => {
+            let r = decode_remote(r_json, texts)
+            guard r.revision() > baseline.revision() && baseline.same_text(text) else {
+              raise Invalid
             }
-          (Some(Json::String("diverged")), 2) =>
-            match decode_remote(pf.get("remote"), texts) {
-              Some(r) if r.revision() > baseline.revision() &&
-                !baseline.same_text(text) &&
-                !r.same_present_text(text) => Some(Diverged(r))
-              _ => None
+            Available(r)
+          }
+          { "kind": "diverged", "remote": r_json, .. } if pf.length() == 2 => {
+            let r = decode_remote(r_json, texts)
+            guard r.revision() > baseline.revision() &&
+              !baseline.same_text(text) &&
+              !r.same_present_text(text) else {
+              raise Invalid
             }
-          _ => None
+            Diverged(r)
+          }
+          _ => raise Invalid
         }
-        phase.map(p => ReplicaState::Live({ document, baseline, phase: p, }))
+        Live({ document, baseline, phase, })
       } else {
-        let phase : DeletionPhase? = match (pf.get("kind"), pf.length()) {
-          (Some(Json::String("ready")), 1) if baseline is Saved(_, _) =>
-            Some(DeletionPhase::Ready)
-          (Some(Json::String("resolving_save")), 2) =>
-            match decode_operation(pf.get("operation"), texts) {
-              Some(op) if op.base_revision == baseline.revision() &&
-                op.content is PendingContent::Save(_) => Some(ResolvingSave(op))
-              _ => None
+        let phase : DeletionPhase = match pf {
+          { "kind": "ready", .. } if pf.length() == 1 && baseline is Saved(_, _) =>
+            DeletionPhase::Ready
+          { "kind": "resolving_save", "operation": op_json, .. } if pf.length() ==
+            2 => {
+            let op = decode_operation(op_json, texts)
+            guard op.base_revision == baseline.revision() &&
+              op.content is Save(_) else {
+              raise Invalid
             }
-          (Some(Json::String("sending")), 2) if baseline is Saved(_, _) =>
-            match decode_operation(pf.get("operation"), texts) {
-              Some(op) if op.base_revision == baseline.revision() &&
-                op.content is PendingContent::Delete => Some(Sending(op))
-              _ => None
+            ResolvingSave(op)
+          }
+          { "kind": "sending", "operation": op_json, .. } if pf.length() == 2 &&
+            baseline is Saved(_, _) => {
+            let op = decode_operation(op_json, texts)
+            guard op.base_revision == baseline.revision() &&
+              op.content is Delete else {
+              raise Invalid
             }
-          _ => None
+            DeletionPhase::Sending(op)
+          }
+          _ => raise Invalid
         }
-        phase.map(p => ReplicaState::Deleting({ document, baseline, phase: p, }))
+        Deleting({ document, baseline, phase, })
       }
     }
-    _ => None
+    _ => raise Invalid
   }
 }
 
 ///|
 fn decode_replica(storage_key : String, encoded : String) -> DocumentReplica? {
-  guard storage_key.strip_prefix(REPLICA_KEY_PREFIX) is Some(_) &&
-    decode_header_length(encoded) is Some((len, start)) &&
-    len <= encoded.length() - start else {
-    return None
-  }
-  let payload_start = start + len
-  let header = @json.parse(encoded[start:payload_start].to_owned()) catch {
-    _ => return None
-  }
-  guard header is Json::Object(f) &&
-    f.length() == 6 &&
-    decode_texts(f.get("text_lengths"), encoded, payload_start) is Some(texts) &&
-    f.get("account_id") is Some(Json::String(acc_raw)) &&
-    f.get("document_id") is Some(Json::String(doc_raw)) &&
-    f.get("generation") is Some(Json::Number(gen, ..)) else {
-    return None
-  }
-  let doc_id = DocumentId::parse(doc_raw) catch { _ => return None }
-  guard decode_state(f.get("state"), texts, doc_id) is Some(state) else {
-    return None
-  }
-  let recovery = match f.get("recovery_document_id") {
-    Some(Json::Null) => None
-    Some(Json::String(v)) => {
-      let rid = DocumentId::parse(v) catch { _ => return None }
-      Some(recovery_identity(doc_id, rid) catch { _ => return None })
+  try {
+    guard storage_key.has_prefix(REPLICA_KEY_PREFIX) else { raise Invalid }
+    guard decode_header_length(encoded) is Some((len, start)) &&
+      len <= encoded.length() - start else {
+      raise Invalid
     }
-    _ => return None
+    let payload_start = start + len
+    guard @json.parse(encoded[start:payload_start].to_owned()) is Object(f) &&
+      f.length() == 6 &&
+      f
+      is {
+        "account_id": String(acc_raw),
+        "document_id": String(doc_raw),
+        "generation": Number(gen, ..),
+        "state": state_json,
+        "recovery_document_id": recovery_json,
+        "text_lengths": lengths_json,
+        ..
+      } else {
+      raise Invalid
+    }
+    let texts = decode_texts(lengths_json, encoded, payload_start)
+    let doc_id = DocumentId::parse(doc_raw)
+    let state = decode_state(state_json, texts, doc_id)
+    let recovery = match recovery_json {
+      Null => None
+      String(v) => Some(recovery_identity(doc_id, DocumentId::parse(v)))
+      _ => raise Invalid
+    }
+    let acc = AccountId::parse(acc_raw)
+    guard replica_key(acc, doc_id) == storage_key else { raise Invalid }
+    Some(replica_from_storage(acc, doc_id, gen, state, recovery))
+  } catch {
+    _ => None
   }
-  let acc = AccountId::parse(acc_raw) catch { _ => return None }
-  guard replica_key(acc, doc_id) == storage_key else { return None }
-  Some(
-    replica_from_storage(acc, doc_id, gen, state, recovery) catch {
-      _ => return None
-    },
-  )
 }
 
 ///|
@@ -475,71 +474,60 @@ fn upgrade_storage() -> @js_async.Promise[Bool] {
 
 ///|
 fn at_epoch(value : Json) -> Json {
-  guard value is Json::Object(f) else { return value }
+  guard value is Object(f) else { return value }
   let u = f.copy()
   u["changed_at"] = 0
   Json::object(u)
 }
 
 ///|
-fn json_kind(value : Json) -> String {
-  if value is Json::Object(f) && f.get("kind") is Some(Json::String(k)) {
-    k
-  } else {
-    ""
-  }
-}
-
-///|
 fn upgrade_record(old_version : Int32, key : String, value : String) -> String? {
   guard old_version < 2 else { return None }
-  if key.has_prefix(SOURCE_KEY_PREFIX) {
-    let json = @json.parse(value) catch { _ => return None }
-    guard json is Json::Object(f) &&
-      f.length() == 2 &&
-      f.contains("document_id") &&
-      f.contains("text") else {
-      return None
-    }
-    Some(at_epoch(json).stringify())
-  } else if key.has_prefix(REPLICA_KEY_PREFIX) {
-    guard decode_header_length(value) is Some((len, start)) &&
-      len <= value.length() - start else {
-      return None
-    }
-    let header = @json.parse(value[start:start + len].to_owned()) catch {
-      _ => return None
-    }
-    guard header is Json::Object(f) && f.get("state") is Some(state) else {
-      return None
-    }
-    let u = f.copy()
-    u["state"] = if state is Json::Object(sf) &&
-      sf.get("kind") is Some(Json::String("live" | "deleting")) {
-      let su = sf.copy()
-      su["changed_at"] = 0
-      if sf.get("baseline") is Some(b) && json_kind(b) == "present" {
-        su["baseline"] = at_epoch(b)
+  try {
+    if key.has_prefix(SOURCE_KEY_PREFIX) {
+      guard @json.parse(value) is Object(f) &&
+        f.length() == 2 &&
+        f is { "document_id": _, "text": _, .. } else {
+        raise Invalid
       }
-      if sf.get("phase") is Some(Json::Object(pf)) {
-        let pu = pf.copy()
-        if pf.get("remote") is Some(r) && json_kind(r) == "present" {
-          pu["remote"] = at_epoch(r)
-        }
-        if pf.get("operation") is Some(op) && json_kind(op) == "save" {
-          pu["operation"] = at_epoch(op)
-        }
-        su["phase"] = Json::object(pu)
+      Some(at_epoch(Json::object(f)).stringify())
+    } else if key.has_prefix(REPLICA_KEY_PREFIX) {
+      guard decode_header_length(value) is Some((len, start)) &&
+        len <= value.length() - start &&
+        @json.parse(value[start:start + len].to_owned()) is Object(f) &&
+        f is { "state": state, .. } else {
+        raise Invalid
       }
-      Json::object(su)
+      let u = f.copy()
+      u["state"] = match state {
+        Object(sf) if sf is { "kind": "live" | "deleting", .. } => {
+          let su = sf.copy()
+          su["changed_at"] = 0
+          if sf.get("baseline") is Some({ "kind": "present", .. } as b) {
+            su["baseline"] = at_epoch(b)
+          }
+          if sf.get("phase") is Some(Object(pf)) {
+            let pu = pf.copy()
+            if pf.get("remote") is Some({ "kind": "present", .. } as r) {
+              pu["remote"] = at_epoch(r)
+            }
+            if pf.get("operation") is Some({ "kind": "save", .. } as op) {
+              pu["operation"] = at_epoch(op)
+            }
+            su["phase"] = Json::object(pu)
+          }
+          Json::object(su)
+        }
+        _ => state
+      }
+      let next = Json::object(u).stringify()
+      Some(
+        "\{REPLICA_FRAME_PREFIX}\{next.length()}\n\{next}\{value[start + len:].to_owned()}",
+      )
     } else {
-      state
+      None
     }
-    let next = Json::object(u).stringify()
-    Some(
-      "\{REPLICA_FRAME_PREFIX}\{next.length()}\n\{next}\{value[start + len:].to_owned()}",
-    )
-  } else {
-    None
+  } catch {
+    _ => None
   }
 }
