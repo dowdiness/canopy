@@ -147,13 +147,17 @@ export function staticImports(sourceText, fileName = 'file.ts') {
   const imports = new Set();
   function visit(node) {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-      imports.add(node.moduleSpecifier.text);
+      if (!node.importClause?.isTypeOnly) {
+        imports.add(node.moduleSpecifier.text);
+      }
     } else if (
       ts.isExportDeclaration(node) &&
       node.moduleSpecifier &&
       ts.isStringLiteral(node.moduleSpecifier)
     ) {
-      imports.add(node.moduleSpecifier.text);
+      if (!node.isTypeOnly) {
+        imports.add(node.moduleSpecifier.text);
+      }
     } else if (
       ts.isCallExpression(node) &&
       node.arguments.length === 1 &&

@@ -84,6 +84,29 @@ function parseWrapperFns(rel) {
   return names;
 }
 
+// Parse `export function <name>(` declarations out of a hand-authored `.d.ts` file.
+function parseDtsExports(rel) {
+  const src = read(rel)
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\/.*$/gm, "");
+  const names = [...src.matchAll(/^export\s+function\s+([A-Za-z0-9_]+)\s*\(/gm)].map(
+    (m) => m[1],
+  );
+  if (names.length === 0) {
+    throw new Error(`${rel}: parsed zero \`export function\` declarations`);
+  }
+  return names;
+}
+
+const HAND_AUTHORED_DTS_PACKAGES = [
+  { dir: "modules/canopy/ffi/jsx", dts: "modules/canopy/ffi/jsx/jsx.d.ts" },
+  { dir: "modules/canopy/ffi/genui", dts: "modules/canopy/ffi/genui/genui.d.ts" },
+  {
+    dir: "modules/canopy/ffi/genui/harness",
+    dts: "modules/canopy/ffi/genui/harness/harness.d.ts",
+  },
+];
+
 function diffSets(label, declared, declaredName, live, liveName) {
   const declaredSet = new Set(declared);
   const liveSet = new Set(live);
@@ -152,16 +175,38 @@ for (const s of manifest.app_reexports) {
   }
 }
 
+let dtsExportCount = 0;
+for (const { dir, dts } of HAND_AUTHORED_DTS_PACKAGES) {
+  const live = parseExportNameAttrs(dir);
+  const declared = parseDtsExports(dts);
+  dtsExportCount += declared.length;
+  for (const [name, list] of [
+    [`${dir}/*.mbt`, live],
+    [dts, declared],
+  ]) {
+    for (const s of dupes(list)) {
+      console.error(`FAIL [duplicate] ${s}: listed more than once in ${name}`);
+      failed = true;
+    }
+  }
+  failed = diffSets(
+    `dts<->ffi #export_name (${dir})`,
+    declared, dts,
+    live, `${dir}/*.mbt`,
+  ) || failed;
+}
+
 if (failed) {
   console.error(
     "\nexport-manifest check FAILED. Fix the live file if the symbol is a real" +
-    " discrepancy, or update apps/ideal/export-manifest.json if the seam" +
-    " intentionally changed. Do not weaken this check.",
+    " discrepancy, or update apps/ideal/export-manifest.json / hand-authored .d.ts" +
+    " if the seam intentionally changed. Do not weaken this check.",
   );
   process.exit(1);
 }
 
 console.log(
   `export-manifest check OK: ${manifest.ffi_exports.length} ffi exports, ` +
-  `${manifest.app_reexports.length} app re-exports, 3 layers consistent.`,
+  `${manifest.app_reexports.length} app re-exports, 3 layers consistent; ` +
+  `${HAND_AUTHORED_DTS_PACKAGES.length} hand-authored .d.ts packages (${dtsExportCount} exports) aligned.`,
 );

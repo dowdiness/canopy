@@ -18,12 +18,9 @@
       "@moonbit/crdt-json/moonbit": ["../../_build/js/release/build/dowdiness/canopy/ffi/json/moonbit.d.ts"],
       "@moonbit/crdt-markdown": ["../../_build/js/release/build/dowdiness/canopy/ffi/markdown/markdown.d.ts"],
       "@moonbit/crdt-markdown/moonbit": ["../../_build/js/release/build/dowdiness/canopy/ffi/markdown/moonbit.d.ts"],
-      "@moonbit/crdt-jsx": ["../../_build/js/release/build/dowdiness/canopy/ffi/jsx/jsx.d.ts"],
-      "@moonbit/crdt-jsx/moonbit": ["../../_build/js/release/build/dowdiness/canopy/ffi/jsx/moonbit.d.ts"],
-      "@moonbit/crdt-genui": ["../../_build/js/release/build/dowdiness/canopy/ffi/genui/genui.d.ts"],
-      "@moonbit/crdt-genui/moonbit": ["../../_build/js/release/build/dowdiness/canopy/ffi/genui/moonbit.d.ts"],
-      "@moonbit/crdt-genui-harness": ["../../_build/js/release/build/dowdiness/canopy/ffi/genui/harness/harness.d.ts"],
-      "@moonbit/crdt-genui-harness/moonbit": ["../../_build/js/release/build/dowdiness/canopy/ffi/genui/harness/moonbit.d.ts"],
+      "@moonbit/crdt-jsx": ["../../modules/canopy/ffi/jsx/jsx.d.ts"],
+      "@moonbit/crdt-genui": ["../../modules/canopy/ffi/genui/genui.d.ts"],
+      "@moonbit/crdt-genui-harness": ["../../modules/canopy/ffi/genui/harness/harness.d.ts"],
       "@moonbit/graphviz": ["../../_build/js/release/build/dowdiness/graphviz/browser/browser.d.ts"]
     }
   },
