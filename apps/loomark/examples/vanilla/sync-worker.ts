@@ -31,6 +31,11 @@ const accounts = {
     name: "Other account",
     email: "other@loomark.test",
   },
+  chaos: {
+    id: "66666666-6666-4666-8666-666666666666",
+    name: "Chaos account",
+    email: "chaos@loomark.test",
+  },
 } as const
 
 let loseNextMutationResponse = false

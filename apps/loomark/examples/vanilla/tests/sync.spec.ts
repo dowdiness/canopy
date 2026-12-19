@@ -1,4 +1,5 @@
 import { expect, test, chromium, type BrowserContext, type Page } from "@playwright/test"
+import { applyFaults, faults } from "chaosbringer"
 import { spawn, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
 import { mkdtemp, rm } from "node:fs/promises"
@@ -12,6 +13,7 @@ const CONFLICT_ACCOUNT = "33333333-3333-4333-8333-333333333333"
 const DELETION_ACCOUNT = "55555555-5555-4555-8555-555555555555"
 const ACCOUNT_A = "44444444-4444-4444-8444-444444444444"
 const OTHER_ACCOUNT = "22222222-2222-4222-8222-222222222222"
+const CHAOS_ACCOUNT = "66666666-6666-4666-8666-666666666666"
 const here = dirname(fileURLToPath(import.meta.url))
 const loomarkRoot = resolve(here, "../../..")
 const wrangler = join(loomarkRoot, "node_modules/.bin/wrangler")
@@ -94,7 +96,7 @@ async function closeProfile(context: BrowserContext): Promise<void> {
 
 async function signIn(
   context: BrowserContext,
-  account: "phone" | "conflict" | "deletion" | "accountA" | "other",
+  account: "phone" | "conflict" | "deletion" | "accountA" | "other" | "chaos",
 ) {
   const response = await context.request.post(`${ORIGIN}/__e2e__/session`, {
     data: { account },
@@ -443,4 +445,182 @@ test("switching accounts hides retained replicas and isolates guessed identities
   })
   expect(await unchanged.json()).toMatchObject({ revision: 2, text: pendingA })
   await closeProfile(context)
+})
+
+test("sync recovers from transient 503 and connection abort with a stable operationId", async () => {
+  const context = await openProfile("chaos-transient-faults")
+  await signIn(context, "chaos")
+  const page = context.pages()[0] ?? await context.newPage()
+  const pageErrors: string[] = []
+  page.on("pageerror", error => pageErrors.push(error.message))
+
+  const id = await createSynced(page, "# Transient fault baseline\n")
+  const operationIds: string[] = []
+  captureMutationOperationIds(page, operationIds)
+
+  const docUrl = new RegExp(`/api/documents/${id}$`)
+  const statusFault = await applyFaults(page, {
+    network: [
+      faults.status(503, {
+        urlPattern: docUrl,
+        methods: ["PUT"],
+        schedule: { decisions: ["inject", "pass"] },
+        name: "put-503-once",
+      }),
+    ],
+  })
+  let abortFault: Awaited<ReturnType<typeof applyFaults>> | undefined
+
+  try {
+    const updated = "# Transient fault recovered\n503と切断を越えて同期\n"
+    await page.getByRole("textbox", { name: "Text" }).fill(updated)
+
+    const retry = page.locator(".loomark-footer").getByRole("button", { name: "Retry sync" })
+    await expect(retry).toBeVisible({ timeout: 15_000 })
+    expect(statusFault.stats()).toEqual([
+      expect.objectContaining({ rule: "put-503-once", injected: 1 }),
+    ])
+    await statusFault.dispose()
+
+    abortFault = await applyFaults(page, {
+      network: [
+        faults.abort({
+          urlPattern: docUrl,
+          methods: ["PUT"],
+          errorCode: "connectionreset",
+          schedule: { decisions: ["inject", "pass"] },
+          name: "put-abort-once",
+        }),
+      ],
+    })
+    await retry.click()
+    await expect(retry).toBeVisible({ timeout: 15_000 })
+    expect(abortFault.stats()).toEqual([
+      expect.objectContaining({ rule: "put-abort-once", injected: 1 }),
+    ])
+
+    await retry.click()
+    await expectSynced(page, id)
+    const remote = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
+      headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+    })
+    expect(await remote.json()).toMatchObject({ id, revision: 2, text: updated })
+    expect(operationIds.length).toBeGreaterThanOrEqual(3)
+    expect(new Set(operationIds).size).toBe(1)
+    expect(pageErrors).toEqual([])
+  } finally {
+    await statusFault.dispose()
+    await abortFault?.dispose()
+    await closeProfile(context)
+  }
+})
+
+test("sync retry stays idempotent when response body parsing fails after server commit", async () => {
+  const context = await openProfile("chaos-reject-body")
+  await signIn(context, "chaos")
+  const page = context.pages()[0] ?? await context.newPage()
+  const pageErrors: string[] = []
+  page.on("pageerror", error => pageErrors.push(error.message))
+
+  // Occurrence 0: initial create PUT passes; occurrence 1: edit PUT commits on
+  // the Worker then rejects `response.arrayBuffer()`; occurrence 2: retry PUT passes.
+  const faultSession = await applyFaults(page, {
+    runtime: [
+      faults.rejectBody({
+        urlPattern: /\/api\/documents\//,
+        methods: ["PUT"],
+        consumers: ["arrayBuffer"],
+        schedule: { decisions: ["pass", "inject", "pass"] },
+        name: "put-reject-body-once",
+      }),
+    ],
+  })
+
+  try {
+    const id = await createSynced(page, "# Reject-body baseline\n")
+    const operationIds: string[] = []
+    captureMutationOperationIds(page, operationIds)
+
+    const updated = "# Committed before body rejection\n"
+    await page.getByRole("textbox", { name: "Text" }).fill(updated)
+
+    const retry = page.locator(".loomark-footer").getByRole("button", { name: "Retry sync" })
+    await expect(retry).toBeVisible({ timeout: 15_000 })
+
+    // Server already committed revision 2 even though `response.arrayBuffer()` rejected.
+    await expect.poll(async () => {
+      const response = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
+        headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+      })
+      return response.json()
+    }).toMatchObject({ id, revision: 2, text: updated })
+
+    await retry.click()
+    await expectSynced(page, id)
+
+    // Idempotent replay keeps revision at 2 with the same operationId.
+    const afterRetry = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
+      headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+    })
+    expect(await afterRetry.json()).toMatchObject({ id, revision: 2, text: updated })
+    expect(operationIds.length).toBeGreaterThanOrEqual(2)
+    expect(new Set(operationIds).size).toBe(1)
+    expect(await faultSession.runtimeStats()).toEqual([
+      expect.objectContaining({ rule: "put-reject-body-once", fired: 1 }),
+    ])
+    expect(pageErrors).toEqual([])
+  } finally {
+    await faultSession.dispose()
+    await closeProfile(context)
+  }
+})
+
+test("delayed sync response does not clobber newer local edits typed in flight", async () => {
+  const context = await openProfile("chaos-delayed-put")
+  await signIn(context, "chaos")
+  const page = context.pages()[0] ?? await context.newPage()
+  const pageErrors: string[] = []
+  page.on("pageerror", error => pageErrors.push(error.message))
+
+  const id = await createSynced(page, "# Delay baseline\n")
+  const docUrl = new RegExp(`/api/documents/${id}$`)
+  const faultSession = await applyFaults(page, {
+    network: [
+      faults.delay(1_500, {
+        urlPattern: docUrl,
+        methods: ["PUT"],
+        schedule: { decisions: ["inject", "pass"] },
+        name: "put-delay-once",
+      }),
+    ],
+  })
+
+  try {
+    const editor = page.getByRole("textbox", { name: "Text" })
+    const firstEdit = "# Slow in-flight edit\n"
+    const secondEdit = "# Newer edit typed while slow PUT is in flight\n"
+
+    const slowPutStarted = page.waitForRequest(request =>
+      request.method() === "PUT" && request.url() === `${ORIGIN}/api/documents/${id}`)
+    await editor.fill(firstEdit)
+    await slowPutStarted
+
+    // Type newer content before the 1.5s delayed PUT response arrives.
+    await editor.fill(secondEdit)
+    await expect(editor).toHaveValue(secondEdit)
+
+    await expectSynced(page, id)
+    await expect(editor).toHaveValue(secondEdit)
+    const remote = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
+      headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+    })
+    expect(await remote.json()).toMatchObject({ id, text: secondEdit })
+    expect(faultSession.stats()).toEqual([
+      expect.objectContaining({ rule: "put-delay-once", injected: 1 }),
+    ])
+    expect(pageErrors).toEqual([])
+  } finally {
+    await faultSession.dispose()
+    await closeProfile(context)
+  }
 })
