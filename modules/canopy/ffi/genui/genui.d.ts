@@ -1,13 +1,25 @@
 /**
  * Hand-authored TypeScript declarations for `@moonbit/crdt-genui`.
  *
- * Keep exports aligned with `#export_name(...)` attributes in
- * `modules/canopy/ffi/genui/*.mbt`.
+ * Export parity with `#export_name(...)` in `modules/canopy/ffi/genui/*.mbt`
+ * is verified by `scripts/check-export-manifest.mjs`.
  */
 
-import type { ApiError, JsxSession, JsxSessionResult } from "../jsx/jsx.d.ts";
+import type {
+  ApiError,
+  JsxSession,
+  JsxSessionFailure,
+  JsxSessionResult,
+  JsxSessionSuccess,
+} from "../jsx/jsx.d.ts";
 
-export type { ApiError, JsxSession, JsxSessionResult };
+export type {
+  ApiError,
+  JsxSession,
+  JsxSessionFailure,
+  JsxSessionResult,
+  JsxSessionSuccess,
+};
 
 export type GenUiFilterOperator = "eq" | "neq" | "contains" | "gt" | "lt";
 

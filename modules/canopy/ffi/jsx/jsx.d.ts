@@ -1,8 +1,8 @@
 /**
  * Hand-authored TypeScript declarations for `@moonbit/crdt-jsx`.
  *
- * Keep exports aligned with `#export_name(...)` attributes in
- * `modules/canopy/ffi/jsx/*.mbt`.
+ * Export parity with `#export_name(...)` in `modules/canopy/ffi/jsx/*.mbt`
+ * is verified by `scripts/check-export-manifest.mjs`.
  */
 
 export interface ApiError {
@@ -20,21 +20,60 @@ export interface JsxAttr {
   readonly value: JsxAttrValue;
 }
 
+export type JsxKindTag =
+  | "Root"
+  | "Element"
+  | "Fragment"
+  | "Text"
+  | "ExprSpan"
+  | "Error";
+
 export type JsxNodeKind =
   | { readonly tag: "Root" | "Fragment"; readonly childrenCount: number }
   | {
       readonly tag: string;
-      readonly attrs: JsxAttr[];
+      readonly attrs: readonly JsxAttr[];
       readonly childrenCount: number;
     }
   | { readonly tag: "Text" | "ExprSpan" | "Error"; readonly value: string };
 
-export interface JsxProjNode {
+interface JsxProjNodeBase {
   readonly nodeId: number;
-  readonly kindTag: string;
-  readonly kind: JsxNodeKind;
-  readonly children: JsxProjNode[];
+  readonly children: readonly JsxProjNode[];
 }
+
+export type JsxProjNode =
+  | (JsxProjNodeBase & {
+      readonly kindTag: "Root";
+      readonly kind: { readonly tag: "Root"; readonly childrenCount: number };
+    })
+  | (JsxProjNodeBase & {
+      readonly kindTag: "Fragment";
+      readonly kind: {
+        readonly tag: "Fragment";
+        readonly childrenCount: number;
+      };
+    })
+  | (JsxProjNodeBase & {
+      readonly kindTag: "Element";
+      readonly kind: {
+        readonly tag: string;
+        readonly attrs: readonly JsxAttr[];
+        readonly childrenCount: number;
+      };
+    })
+  | (JsxProjNodeBase & {
+      readonly kindTag: "Text";
+      readonly kind: { readonly tag: "Text"; readonly value: string };
+    })
+  | (JsxProjNodeBase & {
+      readonly kindTag: "ExprSpan";
+      readonly kind: { readonly tag: "ExprSpan"; readonly value: string };
+    })
+  | (JsxProjNodeBase & {
+      readonly kindTag: "Error";
+      readonly kind: { readonly tag: "Error"; readonly value: string };
+    });
 
 export interface JsxTreeAttr {
   readonly name: string;
@@ -54,30 +93,32 @@ export type ParseJsxResult =
   | {
       readonly success: true;
       readonly root: JsxProjNode;
-      readonly diagnostics: string[];
+      readonly diagnostics: readonly string[];
     }
   | { readonly success: false; readonly error: ApiError };
 
-export type JsxSessionResult =
-  | {
-      readonly success: true;
-      readonly revision: number;
-      readonly mountedIds: number[];
-      readonly diagnostics: string[];
-    }
-  | {
-      readonly success: false;
-      readonly error: ApiError;
-      readonly revision?: number;
-      readonly mountedIds?: number[];
-      readonly diagnostics?: string[];
-    };
+export interface JsxSessionSuccess {
+  readonly success: true;
+  readonly revision: number;
+  readonly mountedIds: readonly number[];
+  readonly diagnostics: readonly string[];
+}
+
+export interface JsxSessionFailure {
+  readonly success: false;
+  readonly error: ApiError;
+  readonly revision?: number;
+  readonly mountedIds?: readonly number[];
+  readonly diagnostics?: readonly string[];
+}
+
+export type JsxSessionResult = JsxSessionSuccess | JsxSessionFailure;
 
 export type JsxSessionSnapshot =
   | {
       readonly closed: false;
       readonly revision: number;
-      readonly mountedIds: number[];
+      readonly mountedIds: readonly number[];
     }
   | { readonly closed: true };
 
@@ -98,13 +139,13 @@ export type CreateSessionResult =
       readonly success: true;
       readonly session: JsxSession;
       readonly revision: number;
-      readonly mountedIds: number[];
-      readonly diagnostics: string[];
+      readonly mountedIds: readonly number[];
+      readonly diagnostics: readonly string[];
     }
   | {
       readonly success: false;
       readonly error: ApiError;
-      readonly diagnostics?: string[];
+      readonly diagnostics?: readonly string[];
     };
 
 export function parseJsx(source: string): ParseJsxResult;

@@ -1,18 +1,28 @@
 /**
  * Hand-authored TypeScript declarations for `@moonbit/crdt-genui-harness`.
  *
- * Keep exports aligned with `#export_name(...)` attributes in
- * `modules/canopy/ffi/genui/harness/*.mbt`.
+ * Export parity with `#export_name(...)` in
+ * `modules/canopy/ffi/genui/harness/*.mbt` is verified by
+ * `scripts/check-export-manifest.mjs`.
  */
 
 import type {
   ApiError,
   JsxSession,
+  JsxSessionFailure,
   JsxSessionResult,
+  JsxSessionSuccess,
 } from "../../jsx/jsx.d.ts";
 import type { GenUiCapabilities } from "../genui.d.ts";
 
-export type { ApiError, GenUiCapabilities, JsxSession, JsxSessionResult };
+export type {
+  ApiError,
+  GenUiCapabilities,
+  JsxSession,
+  JsxSessionFailure,
+  JsxSessionResult,
+  JsxSessionSuccess,
+};
 
 export type ActionResult =
   | { readonly success: true }
@@ -161,29 +171,29 @@ export interface FeasibilitySummary {
 }
 
 export type FeasibilitySafeNode =
-  | { readonly type: "stack"; readonly children: FeasibilitySafeNode[] }
-  | { readonly type: "panel"; readonly children: FeasibilitySafeNode[] }
+  | { readonly type: "stack"; readonly children: readonly FeasibilitySafeNode[] }
+  | { readonly type: "panel"; readonly children: readonly FeasibilitySafeNode[] }
   | { readonly type: "text"; readonly value: string };
 
 export interface FeasibilityEvidence {
-  readonly schemaVersion: number;
+  readonly schemaVersion: 1;
   readonly caseId: string;
-  readonly sourceFormat: string;
+  readonly sourceFormat: FeasibilitySourceFormat;
   readonly binding: string;
   readonly filter: {
     readonly field: string;
     readonly operator: FeasibilityFilterOperator;
     readonly value: FeasibilityScalar;
   };
-  readonly projectedFields: string[];
-  readonly matchedStableKeys: string[];
+  readonly projectedFields: readonly string[];
+  readonly matchedStableKeys: readonly string[];
   readonly summary: FeasibilitySummary;
   readonly safeOutputSha256: string;
 }
 
 export interface FeasibilityRubricResult {
   readonly passed: boolean;
-  readonly reasons: string[];
+  readonly reasons: readonly string[];
 }
 
 export type FeasibilityPreparationErrorClassification =
@@ -232,13 +242,13 @@ export type FeasibilityCommitResult =
   | (FeasibilityPreparedPayload & {
       readonly success: true;
       readonly classification: "success";
-      readonly session: JsxSessionResult;
+      readonly session: JsxSessionSuccess;
     })
   | (FeasibilityPreparedPayload & {
       readonly success: false;
       readonly classification: "replay_mismatch" | "commit_failure";
       readonly error: ApiError;
-      readonly session: JsxSessionResult;
+      readonly session: JsxSessionFailure;
     })
   | (FeasibilityPreparedPayload & {
       readonly success: false;

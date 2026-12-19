@@ -14,7 +14,9 @@ test('parses static and literal dynamic imports with the TypeScript AST', () => 
   assert.deepEqual(
     staticImports([
       "import { x } from './x.js'",
+      "import type * as T from '@moonbit/crdt-jsx'",
       "export { y } from './y.js'",
+      "export type { U } from './types.js'",
       "const z = import('./dynamic.js')",
       "const legacy = require('./legacy.cjs')",
       "const ignored = import(variable)",
