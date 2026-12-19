@@ -105,26 +105,12 @@ fn ui_bool(v : Bool) -> String {
 
 ///|
 fn ui_attrs(attrs : @html.Attrs?) -> @html.Attrs {
-  match attrs {
-    Some(a) => a.copy()
-    None => @html.Attrs::build()
-  }
+  attrs.map_or(@html.Attrs::build(), a => a.copy())
 }
 
 ///|
 fn ui_styles(parts : Array[String], extra : Array[String]) -> Array[String] {
-  let out : Array[String] = []
-  for p in parts {
-    if p != "" {
-      out.push(p)
-    }
-  }
-  for p in extra {
-    if p != "" {
-      out.push(p)
-    }
-  }
-  out
+  parts.iter().concat(extra.iter()).filter(p => p != "").collect()
 }
 
 ///|
@@ -153,19 +139,19 @@ pub fn SidebarProviderState::SidebarProviderState(
         },
       )
     },
-    update=(state, msg, _) => {
+    update=(s, msg, _) => {
       match msg {
         ToggleCollapsed | SetCollapsed(_) => {
           let collapsed = match msg {
-            ToggleCollapsed => !state.collapsed
+            ToggleCollapsed => !s.collapsed
             SetCollapsed(v) => v
-            _ => state.collapsed
+            _ => s.collapsed
           }
-          if collapsed == state.collapsed {
-            (state, @cmd.none)
+          if collapsed == s.collapsed {
+            (s, @cmd.none)
           } else {
             (
-              { ..state, collapsed, },
+              { ..s, collapsed, },
               if collapsed {
                 sidebar_desktop_collapse_focus_cmd()
               } else {
@@ -176,15 +162,15 @@ pub fn SidebarProviderState::SidebarProviderState(
         }
         ToggleMobile | SetMobile(_) => {
           let mobile_open = match msg {
-            ToggleMobile => !state.mobile_open
+            ToggleMobile => !s.mobile_open
             SetMobile(v) => v
-            _ => state.mobile_open
+            _ => s.mobile_open
           }
-          if mobile_open == state.mobile_open {
-            (state, @cmd.none)
+          if mobile_open == s.mobile_open {
+            (s, @cmd.none)
           } else {
             (
-              { ..state, mobile_open, },
+              { ..s, mobile_open, },
               sidebar_mobile_effect_cmd(mobile_open, true),
             )
           }
@@ -197,7 +183,7 @@ pub fn SidebarProviderState::SidebarProviderState(
 
 ///|
 pub fn SidebarProviderState::visible(self : Self) -> @rabbita.Val[Bool] {
-  self.state.map(state => !state.collapsed)
+  self.state.map(s => !s.collapsed)
 }
 
 ///|
@@ -212,24 +198,24 @@ pub fn[T : Eq] sidebar_provider_with_state(
   class? : String,
   children : (SidebarScope, T) -> @html.Html,
 ) -> @rabbita.Val[@html.Html] {
-  state.state.view2(input, (current, input) => {
+  state.state.view2(input, (cur, inp) => {
     let scope : SidebarScope = {
-      collapsed: current.collapsed,
-      mobile_open: current.mobile_open,
+      collapsed: cur.collapsed,
+      mobile_open: cur.mobile_open,
       toggle_collapsed: (state.emit)(ToggleCollapsed),
       toggle_mobile: (state.emit)(ToggleMobile),
       close_mobile: (state.emit)(SetMobile(false)),
     }
     let attrs = @html.Attrs::build()
       .data_set("slot", "sidebar-wrapper")
-      .data_set("state", if scope.collapsed { "collapsed" } else { "expanded" })
-      .data_set("mobile", if scope.mobile_open { "open" } else { "closed" })
+      .data_set("state", if cur.collapsed { "collapsed" } else { "expanded" })
+      .data_set("mobile", if cur.mobile_open { "open" } else { "closed" })
       .data_set("width", "auto")
     @html.div(
       style=[UiBase, SidebarProviderStyle],
       class?,
       attrs~,
-      children(scope, input),
+      children(scope, inp),
     )
   })
 }
@@ -239,14 +225,14 @@ pub fn sidebar_provider(
   default_mobile_open~ : Bool = false,
   children : (SidebarScope) -> @html.Html,
 ) -> @rabbita.Val[@html.Html] {
-  let state = SidebarProviderState::SidebarProviderState(
-    false,
-    default_mobile_open~,
+  sidebar_provider_with_state(
+    state=SidebarProviderState::SidebarProviderState(
+      false,
+      default_mobile_open~,
+    ),
+    input=@rabbita.Val::constant(()),
+    (scope, _) => children(scope),
   )
-  sidebar_provider_with_state(state~, input=@rabbita.Val::constant(()), (
-    scope,
-    _,
-  ) => children(scope))
 }
 
 ///|
@@ -261,18 +247,7 @@ pub fn sidebar_close_mobile(scope : SidebarScope) -> @cmd.Cmd {
 
 ///|
 pub fn sidebar_focus(id : String) -> @cmd.Cmd {
-  @cmd.custom_cmd(kind=AfterRender, _ => {
-    guard ui_has_global("document") &&
-      @dom.document().get_element_by_id(id).to_option() is Some(root) &&
-      root.get_attribute("aria-hidden").unwrap_or("") != "true" else {
-      return
-    }
-    if @dom.document().get_active_element() is Some(active) &&
-      root.contains(active.as_node()) {
-      return
-    }
-    sidebar_focus_edge(root, false)
-  })
+  @cmd.custom_cmd(kind=AfterRender, _ => js_sidebar_focus_id(id))
 }
 
 ///|
@@ -285,10 +260,10 @@ pub fn[C : @html.IsChildren] sidebar(
   children : C,
 ) -> @html.Html {
   let collapsed = !mobile && scope.collapsed
-  let mobile_open = scope.mobile_open
+  let open = scope.mobile_open
   let state_str = if collapsed { "collapsed" } else { "expanded" }
-  let mob_str = if mobile_open { "open" } else { "closed" }
-  let element_attrs = @html.Attrs::build()
+  let mob_str = if open { "open" } else { "closed" }
+  let attrs = @html.Attrs::build()
     .data_set("slot", "sidebar")
     .data_set("side", "left")
     .data_set("variant", "sidebar")
@@ -299,25 +274,39 @@ pub fn[C : @html.IsChildren] sidebar(
     .aria_label(aria_label)
   if mobile {
     ignore(
-      element_attrs
+      attrs
       .role("dialog")
       .aria_modal("true")
-      .aria_hidden(ui_bool(!mobile_open))
-      .inert(!mobile_open)
-      .autofocus(mobile_open)
+      .aria_hidden(ui_bool(!open))
+      .inert(!open)
+      .autofocus(open)
       .tabindex(-1),
     )
-    sidebar_bind_mobile_dismiss(element_attrs, scope.close_mobile)
-    if mobile_open {
+    ignore(
+      attrs.on_keydown(ev => {
+        if ev.key() == "Escape" {
+          ev.prevent_default()
+          scope.close_mobile
+        } else if js_sidebar_trap_focus(ev, (n, i, b) => {
+            sidebar_focus_index(n, i, b).unwrap_or(-1)
+          }) {
+          ev.prevent_default()
+          @cmd.none
+        } else {
+          @cmd.none
+        }
+      }),
+    )
+    if open {
       ignore(
-        element_attrs.on_focus(_ => {
-          ignore(sidebar_focus_open())
+        attrs.on_focus(_ => {
+          ignore(js_sidebar_focus_open())
           @cmd.none
         }),
       )
     }
   } else {
-    ignore(element_attrs.aria_hidden(ui_bool(collapsed)).inert(collapsed))
+    ignore(attrs.aria_hidden(ui_bool(collapsed)).inert(collapsed))
   }
   let surface = @html.aside(
     style=[
@@ -329,7 +318,7 @@ pub fn[C : @html.IsChildren] sidebar(
         SidebarDesktopStyle
       },
       if mobile {
-        if mobile_open {
+        if open {
           "transform:translateX(0);opacity:1"
         } else {
           "transform:translateX(-100%);opacity:0"
@@ -342,7 +331,7 @@ pub fn[C : @html.IsChildren] sidebar(
     ],
     id?,
     class?,
-    attrs=element_attrs,
+    attrs~,
     children,
   )
   if mobile {
@@ -362,7 +351,7 @@ pub fn[C : @html.IsChildren] sidebar(
           style=[
             UiBox,
             SidebarOverlayStyle,
-            if mobile_open {
+            if open {
               SidebarOverlayOpenStyle
             } else {
               SidebarOverlayClosedStyle
@@ -398,34 +387,34 @@ pub fn[C : @html.IsChildren] sidebar(
 
 ///|
 fn[C : @html.IsChildren] control_button(
-  slot~ : String,
-  size_attr~ : String,
-  command~ : @cmd.Cmd,
-  disabled~ : Bool,
-  id~ : String?,
-  class~ : String?,
-  title~ : String?,
-  aria_label~ : String?,
-  on_click~ : @cmd.Cmd?,
-  attrs~ : @html.Attrs?,
-  style~ : Array[String],
+  slot : String,
+  size_attr : String,
+  command : @cmd.Cmd,
+  disabled : Bool,
+  id : String?,
+  class : String?,
+  title : String?,
+  aria_label : String?,
+  on_click : @cmd.Cmd?,
+  attrs : @html.Attrs?,
+  style : Array[String],
   children : C,
 ) -> @html.Html {
-  let control_attrs = ui_attrs(attrs)
+  let a = ui_attrs(attrs)
     .data_set("slot", slot)
     .data_set("variant", "ghost")
     .data_set("size", size_attr)
     .aria_disabled(ui_bool(disabled))
-  if aria_label is Some(label) {
-    ignore(control_attrs.aria_label(label))
+  if aria_label is Some(l) {
+    ignore(a.aria_label(l))
   }
   if disabled {
-    ignore(control_attrs.data_set("disabled", ""))
+    ignore(a.data_set("disabled", ""))
   } else {
-    if on_click is Some(cmd) {
-      ignore(control_attrs.on_click(_ => cmd))
+    if on_click is Some(c) {
+      ignore(a.on_click(_ => c))
     }
-    ignore(control_attrs.on_click(_ => command))
+    ignore(a.on_click(_ => command))
   }
   @html.button(
     style=ui_styles(
@@ -446,7 +435,7 @@ fn[C : @html.IsChildren] control_button(
     title?,
     type_="button",
     disabled~,
-    attrs=control_attrs,
+    attrs=a,
     children,
   )
 }
@@ -463,37 +452,37 @@ pub fn[C : @html.IsChildren] sidebar_trigger(
   children : C,
 ) -> @html.Html {
   let expanded = if mobile { scope.mobile_open } else { !scope.collapsed }
-  let trigger_attrs = ui_attrs(attrs)
+  let a = ui_attrs(attrs)
     .data_set("slot", "sidebar-trigger")
     .data_set("state", if expanded { "open" } else { "closed" })
     .aria_expanded(ui_bool(expanded))
-  if controls is Some(value) {
-    ignore(trigger_attrs.aria_controls(value))
+  if controls is Some(v) {
+    ignore(a.aria_controls(v))
   }
   if mobile && !scope.mobile_open {
     ignore(
-      trigger_attrs.on_click(event => {
-        if event.current_target().to_option() is Some(c) &&
-          c.to_element() is Some(t) &&
-          t.to_html_element() is Some(_) {
-          sidebar_restore_trigger.val = Some(t)
-        }
+      a.on_click(ev => {
+        js_sidebar_capture_trigger(ev)
         @cmd.none
       }),
     )
   }
   control_button(
-    slot="sidebar-trigger",
-    size_attr="icon-sm",
-    command=if mobile { scope.toggle_mobile } else { scope.toggle_collapsed },
-    disabled=false,
-    id=None,
-    class~,
-    title=None,
-    aria_label=Some(aria_label),
-    on_click~,
-    attrs=Some(trigger_attrs),
-    style=["width:1.75rem;height:1.75rem;--rui-button-base-shadow:0 0 #0000"],
+    "sidebar-trigger",
+    "icon-sm",
+    if mobile {
+      scope.toggle_mobile
+    } else {
+      scope.toggle_collapsed
+    },
+    false,
+    None,
+    class,
+    None,
+    Some(aria_label),
+    on_click,
+    Some(a),
+    ["width:1.75rem;height:1.75rem;--rui-button-base-shadow:0 0 #0000"],
     children,
   )
 }
@@ -580,21 +569,19 @@ pub fn[C : @html.IsChildren] sidebar_menu_button(
   style~ : Array[String] = [],
   children : C,
 ) -> @html.Html {
-  let element_attrs = ui_attrs(attrs)
+  let a = ui_attrs(attrs)
     .data_set("slot", "sidebar-menu-button")
     .data_set("variant", "default")
     .data_set("size", "default")
     .data_set("active", ui_bool(is_active))
     .data_set("state", if is_active { "active" } else { "inactive" })
-  if aria_label is Some(label) {
-    ignore(element_attrs.aria_label(label))
+  if aria_label is Some(l) {
+    ignore(a.aria_label(l))
   }
   if disabled {
-    ignore(
-      element_attrs.aria_disabled("true").data_set("disabled", "").tabindex(-1),
-    )
-  } else if on_click is Some(command) {
-    ignore(element_attrs.on_click(_ => command))
+    ignore(a.aria_disabled("true").data_set("disabled", "").tabindex(-1))
+  } else if on_click is Some(c) {
+    ignore(a.on_click(_ => c))
   }
   @html.button(
     style=ui_styles(
@@ -619,7 +606,7 @@ pub fn[C : @html.IsChildren] sidebar_menu_button(
     title?,
     type_="button",
     disabled~,
-    attrs=element_attrs,
+    attrs=a,
     children,
   )
 }
@@ -636,21 +623,21 @@ pub fn[C : @html.IsChildren] sidebar_menu_action(
   style~ : Array[String] = [],
   children : C,
 ) -> @html.Html {
-  let element_attrs = ui_attrs(attrs)
+  let a = ui_attrs(attrs)
     .data_set("slot", "sidebar-menu-action")
     .data_set("show-on-hover", "false")
   control_button(
-    slot="sidebar-menu-action",
-    size_attr="icon-xs",
-    command=@cmd.none,
-    disabled~,
-    id~,
-    class~,
-    title~,
-    aria_label~,
-    on_click~,
-    attrs=Some(element_attrs),
-    style=ui_styles([SidebarMenuActionStyle], style),
+    "sidebar-menu-action",
+    "icon-xs",
+    @cmd.none,
+    disabled,
+    id,
+    class,
+    title,
+    aria_label,
+    on_click,
+    Some(a),
+    ui_styles([SidebarMenuActionStyle], style),
     children,
   )
 }
