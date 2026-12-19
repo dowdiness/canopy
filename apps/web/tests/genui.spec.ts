@@ -456,14 +456,14 @@ test.describe('Generative UI Demo', () => {
 
     const invalid = await runFeasibilitySlot(page, 'orders-pending-attention', 0);
     expect(invalid.classification).toMatch(/^candidate_(decode|validation)_error$/);
-    expect(invalid.session).toBeNull();
+    expect(invalid.session).toBeUndefined();
     expect(await feasibilityMarkup(page)).toBe(baselineMarkup);
     expect(await hostState(page)).toEqual(beforeHostState);
 
     const wrong = await runFeasibilitySlot(page, 'orders-pending-attention', 1);
     expect(wrong.classification).toBe('rubric_failure');
     expect(wrong.rubric?.passed).toBe(false);
-    expect(wrong.session).toBeNull();
+    expect(wrong.session).toBeUndefined();
     expect(await feasibilityMarkup(page)).toBe(baselineMarkup);
     expect(await hostState(page)).toEqual(beforeHostState);
   });
