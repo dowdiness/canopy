@@ -1,6 +1,6 @@
 ///| Lower a validated `GenerativeUiCandidate` to a typed JS projection tree
 
-///| consumed by `@moonbit/crdt-jsx`'s cross-bundle session bridge.
+///| consumed by `@moonbit/crdt-jsx`'s `session.commitTree` protocol.
 
 ///|
 

@@ -12,7 +12,7 @@ pub fn replay_candidate_js(options : @js.Any) -> @js.Any {
     let obj = @genui_internal.js_require_object(
       options, "replayCandidate options",
     )
-    let session = @genui_internal.extract_session_bridge(
+    let session = @genui_internal.extract_session_handle(
       @genui_internal.js_require_prop(obj, "session"),
     )
     let base_revision = @genui_internal.js_require_int(obj, "baseRevision")
@@ -23,7 +23,7 @@ pub fn replay_candidate_js(options : @js.Any) -> @js.Any {
     replay_candidate(session, base_revision, chunks, capabilities)
   } catch {
     @genui_internal.OptionsError(message) =>
-      @genui_internal.SessionResult::err(0, [], [], "InvalidOptions", message).to_js()
+      @genui_internal.session_error_js(0, [], [], "InvalidOptions", message)
   }
 }
 
@@ -31,7 +31,7 @@ pub fn replay_candidate_js(options : @js.Any) -> @js.Any {
 /// Replay a sequence of candidate JSON chunks against a live session and commit
 /// the validated candidate if the base revision matches.
 fn replay_candidate(
-  session : @genui_internal.SessionBridge,
+  session : @genui_internal.SessionHandle,
   base_revision : Int32,
   chunks : Array[String],
   capabilities : Json,
@@ -40,17 +40,19 @@ fn replay_candidate(
     base_revision,
   )
   let (session_revision, mounted_ids) = match session.inspect() {
-    Live(revision~, mounted_ids~) => (revision, mounted_ids)
-    Disposed => return @genui_internal.disposed_session_result().to_js()
+    Open(revision~, mounted_ids~) => (revision, mounted_ids)
+    Closed => return @genui_internal.closed_session_error_js()
+    Invalid(message) =>
+      return @genui_internal.session_protocol_error_js(message)
   }
   guard session_revision == base_revision else {
-    return @genui_internal.SessionResult::err(
+    return @genui_internal.session_error_js(
       session_revision,
       mounted_ids,
       [],
       "BaseRevisionMismatch",
       "candidate base revision does not match the session revision",
-    ).to_js()
+    )
   }
   let lifecycle = @cognition_genui.GenerativeUiLifecycle::GenerativeUiLifecycle()
   let generation_id = match
@@ -60,34 +62,34 @@ fn replay_candidate(
     @cognition_genui.GenerativeUiTransition::Started(generation_id~) =>
       generation_id
     _ =>
-      return @genui_internal.SessionResult::err(
+      return @genui_internal.session_error_js(
         base_revision,
         mounted_ids,
         [],
         "ReplayError",
         "failed to start generation",
-      ).to_js()
+      )
   }
   guard chunks.length() <= @cognition_genui.GENERATIVE_UI_MAX_CHUNKS else {
-    return @genui_internal.SessionResult::err(
+    return @genui_internal.session_error_js(
       base_revision,
       mounted_ids,
       [],
       "InputRejected",
       "chunk count exceeds the generation limit",
-    ).to_js()
+    )
   }
   let mut total_length = 0
   for chunk in chunks {
     total_length += chunk.length()
     guard total_length <= @cognition_genui.GENERATIVE_UI_MAX_SOURCE_LENGTH else {
-      return @genui_internal.SessionResult::err(
+      return @genui_internal.session_error_js(
         base_revision,
         mounted_ids,
         [],
         "InputRejected",
         "replay input exceeds the generation limit",
-      ).to_js()
+      )
     }
   }
   let events : Array[@cognition_genui.GenerativeUiInput] = [
@@ -117,23 +119,23 @@ fn replay_candidate(
       | @cognition_genui.GenerativeUiTransition::DuplicateChunk(_) => ()
       @cognition_genui.GenerativeUiTransition::Finalized => saw_final = true
       transition =>
-        return @genui_internal.SessionResult::err(
+        return @genui_internal.session_error_js(
           base_revision,
           mounted_ids,
           [],
           "InputRejected",
           @genui_internal.replay_transition_message(transition),
-        ).to_js()
+        )
     }
   }
   guard saw_final else {
-    return @genui_internal.SessionResult::err(
+    return @genui_internal.session_error_js(
       base_revision,
       mounted_ids,
       [],
       "InputRejected",
       "replay did not finalize",
-    ).to_js()
+    )
   }
   @genui_internal.commit_candidate_with_lifecycle(
     session,
@@ -143,5 +145,5 @@ fn replay_candidate(
     lifecycle,
     generation_id,
     capabilities,
-  ).to_js()
+  ).raw()
 }

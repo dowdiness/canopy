@@ -103,8 +103,8 @@ fn session_test_create(
 ///|
 fn session_test_live(session : JsxSession) -> LiveSession {
   match session.state {
-    Live(live) => live
-    Disposed => abort("expected live session")
+    Open(live) => live
+    Closed => abort("expected open session")
   }
 }
 
@@ -116,8 +116,8 @@ test "JSX sessions own distinct stable source identities" {
   inspect(source_a == session_b.parser.source_id(), content="false")
   session_a.parser.set_source("<span />")
   inspect(session_a.parser.source_id() == source_a, content="true")
-  dispose_live_session(session_a)
-  dispose_live_session(session_b)
+  close_live_session(session_a)
+  close_live_session(session_b)
 }
 
 ///|
@@ -142,15 +142,15 @@ test "render result exposes structured errors" {
     2,
     [5],
     [],
-    "DisposedSession",
-    "session handle has been disposed",
+    "SessionClosed",
+    "session is closed",
   ).to_js()
   assert_false(json.get("success").cast())
   assert_eq(json.get("revision").cast(), 2)
   assert_eq(json.get("mountedIds").at(0).to_str(), "5")
   let error = json.get("error")
-  assert_eq(error.get("code").to_str(), "DisposedSession")
-  assert_eq(error.get("message").to_str(), "session handle has been disposed")
+  assert_eq(error.get("code").to_str(), "SessionClosed")
+  assert_eq(error.get("message").to_str(), "session is closed")
 }
 
 ///|
@@ -188,7 +188,7 @@ test "mount-boundary detection is structural, not NodeId-dependent" {
 }
 
 ///|
-test "live session commits revisions, preserves ids, and disposes idempotently" {
+test "live session commits revisions, preserves ids, and closes idempotently" {
   install_session_test_document()
   let (handle, created_result) = session_test_create(
     "<div>one</div>", "session-root-a",
@@ -210,12 +210,12 @@ test "live session commits revisions, preserves ids, and disposes idempotently" 
   assert_eq(second.get("revision").cast(), 2)
   assert_eq(second.get("mountedIds").at(0).cast(), first_id)
 
-  dispose_session(handle)
-  dispose_session(handle)
+  close_session(handle)
+  close_session(handle)
   assert_eq(session_test_root_child_count("session-root-a"), 0)
-  let disposed = render_session(handle, "<div>three</div>")
-  assert_false(disposed.get("success").cast())
-  assert_eq(disposed.get("error").get("code").to_str(), "DisposedSession")
+  let closed = render_session(handle, "<div>three</div>")
+  assert_false(closed.get("success").cast())
+  assert_eq(closed.get("error").get("code").to_str(), "SessionClosed")
 }
 
 ///|
@@ -239,7 +239,7 @@ test "live session publishes the complete mounted ID baseline" {
   let third = render_session(handle, "<div><span>ONE</span><i>TWO</i></div>")
   assert_true(third.get("success").cast())
   assert_eq(third.get("mountedIds").get("length").cast(), 5)
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -249,12 +249,12 @@ test "live sessions isolate DOM ownership" {
   let (handle_b, _) = session_test_create("<div>b</div>", "session-root-b")
   assert_eq(session_test_root_child_count("session-root-a"), 1)
   assert_eq(session_test_root_child_count("session-root-b"), 1)
-  dispose_session(handle_a)
+  close_session(handle_a)
   assert_eq(session_test_root_child_count("session-root-a"), 0)
   assert_eq(session_test_root_child_count("session-root-b"), 1)
   let b_update = render_session(handle_b, "<div>bb</div>")
   assert_true(b_update.get("success").cast())
-  dispose_session(handle_b)
+  close_session(handle_b)
 }
 
 ///|
@@ -266,7 +266,7 @@ test "changed element tags remount descendants across the parent boundary" {
   let updated = render_session(handle, "<div><span>x</span></div>")
   assert_true(updated.get("success").cast())
   assert_eq(session_test_first_nested_tag("session-root-a"), "span")
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -280,7 +280,7 @@ test "DOM adapter honors sibling indexes for inserted children" {
   )
   assert_true(updated.get("success").cast())
   assert_eq(session_test_nested_texts("session-root-a"), "x|a|b")
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -294,7 +294,7 @@ test "DOM adapter releases removed siblings before inserting replacements" {
   )
   assert_true(updated.get("success").cast())
   assert_eq(session_test_nested_texts("session-root-a"), "b|c|{e}")
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -316,7 +316,7 @@ test "DOM failure keeps the committed revision and next success repairs dirty st
   assert_true(repaired.get("success").cast())
   assert_eq(repaired.get("revision").cast(), 2)
   assert_eq(session_test_root_child_count("session-root-a"), 1)
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -374,7 +374,7 @@ test "exhausted revision rejects source before parser or DOM work" {
   assert_eq(rejected.get("error").get("code").to_str(), "RevisionExhausted")
   assert_eq(session.committed_source, "<div>initial</div>")
   assert_eq(session_test_nested_texts("session-root-a"), "initial")
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -384,7 +384,7 @@ test "source projection failure after candidate restores and recovers" {
   let tree = wbtest_js_tree_element("div", [("data-genui-kind", "stack")], [
     wbtest_js_tree_text("candidate"),
   ])
-  let candidate = commit_js_tree_to_session(handle, 1, tree).to_js()
+  let candidate = commit_js_tree_to_session(handle, @js.any(1), tree).to_js()
   assert_true(candidate.get("success").cast())
   let candidate_root_identity = session_test_root_child_identity(
     "session-root-a",
@@ -427,7 +427,7 @@ test "source projection failure after candidate restores and recovers" {
     session_test_root_child_identity("session-root-a") !=
     candidate_root_identity,
   )
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -445,7 +445,7 @@ test "DOM adapter preserves string attributes verbatim" {
     session_test_root_attribute("session-root-a", "data-other"),
     "&amp;",
   )
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -465,7 +465,7 @@ test "DOM adapter removes attributes absent from SetAttrs" {
     session_test_root_attribute("session-root-a", "data-node-id").length() > 0,
   )
   assert_true(session_test_has_root_attribute("session-root-a", "data-node-id"))
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -490,7 +490,7 @@ test "DOM adapter reserves the renderer node identity attribute" {
     session_test_root_attribute("session-root-a", "data-node-id") !=
     "spoof-again",
   )
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -510,7 +510,7 @@ test "DOM adapter uses the last applicable duplicate attribute" {
     session_test_root_attribute("session-root-a", "data-genui-label"),
     "second",
   )
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -532,7 +532,7 @@ test "DOM adapter normalizes bare and opaque expression attributes" {
   assert_false(
     session_test_has_root_attribute("session-root-a", "data-genui-label"),
   )
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -553,49 +553,48 @@ test "dry-run failure leaves the candidate uncommitted and repairs next time" {
   assert_true(repaired.get("success").cast())
   assert_eq(repaired.get("revision").cast(), 2)
   assert_eq(session_test_nested_texts("session-root-a"), "two")
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
-test "session handle exposes only core render/dispose methods and cross-bundle Symbol.for bridge" {
+test "session handle exposes first-class render, commitTree, inspect, and close methods" {
   install_session_test_document()
   let created = create_session("<div>initial</div>", "session-root-a")
   assert_true(created.get("success").cast())
   let handle = created.get("session")
   assert_eq(handle.get("render").type_of(), "function")
-  assert_eq(handle.get("dispose").type_of(), "function")
+  assert_eq(handle.get("commitTree").type_of(), "function")
+  assert_eq(handle.get("inspect").type_of(), "function")
+  assert_eq(handle.get("close").type_of(), "function")
   assert_eq(handle.get("replayCandidate").type_of(), "undefined")
   assert_eq(handle.get("createAsyncDriver").type_of(), "undefined")
   assert_eq(handle.get("commitFeasibility").type_of(), "undefined")
 
-  let bridge : @js.Any = handle.get("constructor") // dummy check ignored below
-  let _ = bridge
-  let sym = js_symbol_for("canopy.jsx.session.bridge.v1")
-  let get_sym : (@js.Any, @js.Any) -> @js.Any = fn(o, s) {
-    @js.global().get("Reflect").call("get", [o, s])
-  }
-  let b = get_sym(handle, sym)
-  let snap = b.call("inspect", [])
-  assert_false(snap.get("disposed").cast())
+  let snap = handle.call("inspect", [])
+  assert_false(snap.get("closed").cast())
   assert_eq(snap.get("revision").cast(), 1)
 
   let tree = wbtest_js_tree_element("div", [("data-genui-kind", "stack")], [
     wbtest_js_tree_text("unsafe <tag> {expr}"),
   ])
-  let committed = b.call("commitTree", [@js.any(1), tree])
+  let bad_rev = handle.call("commitTree", [@js.any("1"), tree])
+  assert_false(bad_rev.get("success").cast())
+  assert_eq(bad_rev.get("error").get("code").to_str(), "InvalidOptions")
+
+  let committed = handle.call("commitTree", [@js.any(1), tree])
   assert_true(committed.get("success").cast())
   assert_eq(committed.get("revision").cast(), 2)
   assert_eq(session_test_nested_texts("session-root-a"), "unsafe <tag> {expr}")
 
-  let stale = b.call("commitTree", [@js.any(1), tree])
+  let stale = handle.call("commitTree", [@js.any(1), tree])
   assert_false(stale.get("success").cast())
   assert_eq(stale.get("error").get("code").to_str(), "BaseRevisionMismatch")
 
-  let invalid = b.call("commitTree", [@js.any(2), @js.object()])
+  let invalid = handle.call("commitTree", [@js.any(2), @js.object()])
   assert_false(invalid.get("success").cast())
   assert_eq(invalid.get("error").get("code").to_str(), "InvalidTree")
 
-  let _ = handle.call("dispose", [])
-  let after_dispose = b.call("inspect", [])
-  assert_true(after_dispose.get("disposed").cast())
+  let _ = handle.call("close", [])
+  let after_close = handle.call("inspect", [])
+  assert_true(after_close.get("closed").cast())
 }

@@ -91,7 +91,7 @@ fn apply_patches_unchecked(
       MakeElement(parent_id, node_id, tag_name, attrs, index) => {
         let el = create_element(tag_name)
         // Stash before the first potentially-throwing DOM call. This makes a
-        // partial application cleanable by the session's disposal path.
+        // partial application cleanable by the session's close path.
         stash_element(registry, node_id, el)
         ignore(
           el.call("setAttribute", [

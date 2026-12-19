@@ -54,11 +54,11 @@ extern "js" fn install_session_test_document() -> Unit =
   #|}
 
 ///|
-fn dummy_disposed_session_handle() -> @js.Any {
+fn dummy_closed_session_handle() -> @js.Any {
   install_session_test_document()
   let created = @jsx_ffi.create_session("<div>initial</div>", "session-root-a")
   let handle = created.get("session")
-  let _ = handle.call("dispose", [])
+  let _ = handle.call("close", [])
   handle
 }
 
@@ -107,11 +107,11 @@ test "strict JS boundary validation rejects missing/wrong-type options and inval
   )
 
   // JsxSession handle is decoupled from driver/feasibility methods
-  let handle = dummy_disposed_session_handle()
+  let handle = dummy_closed_session_handle()
   assert_eq(handle.get("createAsyncDriver").type_of(), "undefined")
   assert_eq(handle.get("commitFeasibility").type_of(), "undefined")
   assert_eq(handle.get("render").type_of(), "function")
-  assert_eq(handle.get("dispose").type_of(), "function")
+  assert_eq(handle.get("close").type_of(), "function")
   assert_eq(handle.get("replayCandidate").type_of(), "undefined")
 
   // Decoupled createAsyncDriver accepts real session handle
@@ -139,8 +139,8 @@ test "strict JS boundary validation rejects missing/wrong-type options and inval
 }
 
 ///|
-test "async driver queueChunk/queueFinal/queueFailure reject unknown generationId and disposed state" {
-  let handle = dummy_disposed_session_handle()
+test "async driver queueChunk/queueFinal/queueFailure reject unknown generationId and closed state" {
+  let handle = dummy_closed_session_handle()
   let created = create_async_driver_js(handle, 0)
   let driver_handle = created.get("driver")
   let gen_id : Int32 = created.get("generationId").cast()
@@ -188,19 +188,19 @@ test "async driver queueChunk/queueFinal/queueFailure reject unknown generationI
     "async generation is unavailable",
   )
 
-  // Dispose driver, then valid generationId must also fail explicitly
-  let _ : @js.Any = driver_handle.call("dispose", [])
-  let disposed_chunk_opts = @js.object()
-  disposed_chunk_opts.set("generationId", @js.any(gen_id))
-  disposed_chunk_opts.set("baseRevision", @js.any(0))
-  disposed_chunk_opts.set("sequence", @js.any(0))
-  disposed_chunk_opts.set("payload", @js.any("{}"))
-  let disposed_chunk : @js.Any = driver_handle.call("queueChunk", [
-    disposed_chunk_opts,
+  // Close driver, then valid generationId must also fail explicitly
+  let _ : @js.Any = driver_handle.call("close", [])
+  let closed_chunk_opts = @js.object()
+  closed_chunk_opts.set("generationId", @js.any(gen_id))
+  closed_chunk_opts.set("baseRevision", @js.any(0))
+  closed_chunk_opts.set("sequence", @js.any(0))
+  closed_chunk_opts.set("payload", @js.any("{}"))
+  let closed_chunk : @js.Any = driver_handle.call("queueChunk", [
+    closed_chunk_opts,
   ])
-  assert_eq(disposed_chunk.get("success").cast(), false)
+  assert_eq(closed_chunk.get("success").cast(), false)
   assert_eq(
-    (disposed_chunk.get("error").cast() : String),
-    "async driver is disposed",
+    (closed_chunk.get("error").cast() : String),
+    "async driver is closed",
   )
 }

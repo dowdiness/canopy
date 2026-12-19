@@ -68,19 +68,20 @@ extern "js" fn session_test_nested_texts(root_id : String) -> String =
 fn genui_test_create_session(
   source : String,
   root_id : String,
-) -> (@genui_internal.SessionBridge, @js.Any) {
+) -> (@genui_internal.SessionHandle, @js.Any) {
   let created = @jsx_ffi.create_session(source, root_id)
   let handle = created.get("session")
-  let bridge = @genui_internal.extract_session_bridge(handle) catch {
+  let bridge = @genui_internal.extract_session_handle(handle) catch {
     _ => abort("expected valid session bridge")
   }
   (bridge, created.get("result"))
 }
 
 ///|
-fn dispose_session(_bridge : @genui_internal.SessionBridge) -> Unit {
-  // No-op in cross-bundle tests; mock DOM is reinstalled per test.
-  ()
+fn close_session(session : @genui_internal.SessionHandle) -> Unit {
+  if session.raw.get("close").is_function() {
+    let _ = session.raw.call("close", [])
+  }
 }
 
 ///|
@@ -90,7 +91,7 @@ fn session_test_empty_capabilities_json() -> String {
 
 ///|
 fn session_test_replay_result(
-  session : @genui_internal.SessionBridge,
+  session : @genui_internal.SessionHandle,
   base_revision : Int32,
   candidate : String,
   capabilities : String,
@@ -150,11 +151,11 @@ fn session_test_text_candidate(
 }
 
 ///|
-fn dummy_disposed_session_handle() -> @js.Any {
+fn dummy_closed_session_handle() -> @js.Any {
   install_session_test_document()
   let created = @jsx_ffi.create_session("<div>initial</div>", "session-root-a")
   let handle = created.get("session")
-  let _ = handle.call("dispose", [])
+  let _ = handle.call("close", [])
   handle
 }
 
@@ -166,20 +167,20 @@ fn wbtest_parse_json(source : String) -> Json {
 }
 
 ///|
-fn dummy_async_test_session() -> @genui_internal.SessionBridge {
+fn dummy_async_test_session() -> @genui_internal.SessionHandle {
   let raw = @js.object()
   raw.set(
     "inspect",
     @js.fn0(() => {
       let s = @js.object()
-      s.set("disposed", @js.any(true))
+      s.set("closed", @js.any(true))
       s
     }),
   )
   raw.set(
     "commitTree",
     @js.fn2((_rev : Int32, _tree : @js.Any) => {
-      @genui_internal.disposed_session_result().to_js()
+      @genui_internal.closed_session_error_js()
     }),
   )
   { raw, }
@@ -206,7 +207,7 @@ test "replay candidate adapter validates and commits through the JSX session" {
     session_test_root_attribute("session-root-a", "data-genui-kind"),
     "stack",
   )
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -265,7 +266,7 @@ test "replay decode and validation errors keep precedence and payloads" {
     0,
   )
   assert_eq(session_test_nested_texts("session-root-a"), "initial")
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -308,7 +309,7 @@ test "replay semantic validation rejects unsafe nodes before dry run" {
     assert_eq(result.get("mountedIds").stringify(), committed_ids.stringify())
     assert_eq(session_test_nested_texts("session-root-a"), "initial")
   }
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -325,7 +326,7 @@ test "validated replay transaction accepts an opaque candidate without JSON deco
     lifecycle,
     generation_id,
     session_test_text_candidate(["safe"]),
-  ).to_js()
+  ).raw()
   assert_true(result.get("success").cast())
   assert_eq(result.get("revision").cast(), 2)
   assert_eq(session_test_nested_texts("session-root-a"), "safe")
@@ -336,7 +337,7 @@ test "validated replay transaction accepts an opaque candidate without JSON deco
     lifecycle.committed_revision() ==
     Some(@cognition_genui.GenerativeUiRevision::GenerativeUiRevision(2)),
   )
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -364,7 +365,7 @@ test "validated replay transaction preserves stale fields" {
     stale_lifecycle,
     stale_generation_id,
     session_test_text_candidate(["stale"]),
-  ).to_js()
+  ).raw()
   assert_false(stale_result.get("success").cast())
   assert_eq(stale_result.get("revision").cast(), 1)
   assert_eq(
@@ -383,7 +384,7 @@ test "validated replay transaction preserves stale fields" {
     stale_lifecycle.phase() == @cognition_genui.GenerativeUiPhase::Rejected,
   )
   assert_eq(session_test_nested_texts("session-root-a"), "initial")
-  dispose_session(stale_handle)
+  close_session(stale_handle)
 }
 
 ///|
@@ -412,7 +413,7 @@ test "replay candidate adapter rejects a stale session revision before commit" {
   assert_eq(result.get("revision").cast(), 1)
   assert_eq(result.get("mountedIds").stringify(), committed_ids.stringify())
   assert_eq(session_test_nested_texts("session-root-a"), "initial")
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -432,7 +433,7 @@ test "replay candidate adapter commits JSX-significant text exactly" {
   assert_true(result.get("success").cast())
   assert_eq(result.get("revision").cast(), 2)
   assert_eq(session_test_nested_texts("session-root-a"), "unsafe <tag>")
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -456,7 +457,7 @@ test "replay candidate adapter rejects excessive empty chunks before splitting" 
   assert_eq(result.get("error").get("code").to_str(), "InputRejected")
   assert_eq(result.get("revision").cast(), 1)
   assert_eq(session_test_nested_texts("session-root-a"), "initial")
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -485,7 +486,7 @@ test "replay candidate adapter decodes typed JSON errors without committing" {
   assert_eq(result.get("revision").cast(), 1)
   assert_eq(result.get("mountedIds").stringify(), committed_ids.stringify())
   assert_eq(session_test_nested_texts("session-root-a"), "initial")
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -512,7 +513,7 @@ test "replay candidate adapter rejects too-deep JSON before typed recursion" {
   assert_eq(result.get("error").get("code").to_str(), "CandidateDecodeError")
   assert_eq(result.get("revision").cast(), 1)
   assert_eq(session_test_nested_texts("session-root-a"), "initial")
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -544,7 +545,7 @@ test "replay candidate adapter rejects children attached to a leaf" {
   assert_eq(result.get("error").get("code").to_str(), "CandidateDecodeError")
   assert_eq(result.get("revision").cast(), 1)
   assert_eq(session_test_nested_texts("session-root-a"), "initial")
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -564,7 +565,7 @@ test "replay candidate adapter treats optional JSON null as absent" {
   assert_true(result.get("success").cast())
   assert_eq(result.get("revision").cast(), 2)
   assert_eq(session_test_nested_texts("session-root-a"), "leaf")
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -593,7 +594,7 @@ test "replay candidate adapter bounds leaf attributes" {
   assert_eq(result.get("error").get("code").to_str(), "CandidateDecodeError")
   assert_eq(result.get("revision").cast(), 1)
   assert_eq(session_test_nested_texts("session-root-a"), "initial")
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -631,16 +632,16 @@ test "replay candidate adapter bounds capabilities JSON before decoding" {
     session_test_root_attribute("session-root-a", "data-genui-kind"),
     "",
   )
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
-test "replay candidate adapter rejects disposed and stale sessions before decoding" {
+test "replay candidate adapter rejects closed and stale sessions before decoding" {
   install_session_test_document()
-  let disposed_session = dummy_async_test_session()
-  let invalid = replay_candidate(disposed_session, 1, ["not-json"], "not-json")
+  let closed_session = dummy_async_test_session()
+  let invalid = replay_candidate(closed_session, 1, ["not-json"], "not-json")
   assert_false(invalid.get("success").cast())
-  assert_eq(invalid.get("error").get("code").to_str(), "DisposedSession")
+  assert_eq(invalid.get("error").get("code").to_str(), "SessionClosed")
   assert_eq(invalid.get("revision").cast(), 0)
 
   let (handle, _) = genui_test_create_session(
@@ -651,7 +652,7 @@ test "replay candidate adapter rejects disposed and stale sessions before decodi
   assert_eq(stale.get("error").get("code").to_str(), "BaseRevisionMismatch")
   assert_eq(stale.get("revision").cast(), 1)
   assert_eq(session_test_nested_texts("session-root-a"), "initial")
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
@@ -735,12 +736,12 @@ test "replay candidate adapter bounds capability arrays and strings" {
     session_test_root_attribute("session-root-a", "data-genui-kind"),
     "",
   )
-  dispose_session(handle)
+  close_session(handle)
 }
 
 ///|
 test "strict JS boundary validation rejects missing/wrong-type replayCandidate options and invalid session handles" {
-  let handle = dummy_disposed_session_handle()
+  let handle = dummy_closed_session_handle()
   let bad_replay_opts = @js.object()
   bad_replay_opts.set("session", handle)
   let bad_replay : @js.Any = replay_candidate_js(bad_replay_opts)
@@ -765,5 +766,96 @@ test "strict JS boundary validation rejects missing/wrong-type replayCandidate o
   assert_eq(
     (fake_replay.get("error").get("code").cast() : String),
     "InvalidOptions",
+  )
+}
+
+///|
+test "session handle protocol rejects malformed inspect and commitTree responses as SessionProtocolError" {
+  let valid_chunk = "{\"type\":\"component\",\"name\":\"text\",\"attributes\":[{\"name\":\"value\",\"value\":\"ok\"}],\"children\":[]}"
+  let valid_caps = wbtest_parse_json(
+    "{\"bindings\":[],\"filterOperators\":[],\"aggregations\":[]}",
+  )
+
+  // Malformed inspect() returning null must NOT silently fall back to SessionClosed.
+  let bad_inspect_raw = @js.object()
+  bad_inspect_raw.set("inspect", @js.fn0(() => @js.null_()))
+  bad_inspect_raw.set(
+    "commitTree",
+    @js.fn2((_rev : @js.Any, _tree : @js.Any) => @js.object()),
+  )
+  let bad_inspect_handle : @genui_internal.SessionHandle = {
+    raw: bad_inspect_raw,
+  }
+  let res_null_inspect = replay_candidate(
+    bad_inspect_handle,
+    1,
+    [valid_chunk],
+    valid_caps,
+  )
+  assert_false(res_null_inspect.get("success").cast())
+  assert_eq(
+    res_null_inspect.get("error").get("code").to_str(),
+    "SessionProtocolError",
+  )
+
+  // Malformed inspect() with non-string mountedIds element.
+  let bad_mounted_raw = @js.object()
+  bad_mounted_raw.set(
+    "inspect",
+    @js.fn0(() => {
+      let s = @js.object()
+      s.set("closed", @js.any(false))
+      s.set("revision", @js.any(1))
+      s.set("mountedIds", @js.any(FixedArray::from_array([@js.any(42)])))
+      s
+    }),
+  )
+  bad_mounted_raw.set(
+    "commitTree",
+    @js.fn2((_rev : @js.Any, _tree : @js.Any) => @js.object()),
+  )
+  let res_bad_mounted = replay_candidate(
+    { raw: bad_mounted_raw, },
+    1,
+    [valid_chunk],
+    valid_caps,
+  )
+  assert_false(res_bad_mounted.get("success").cast())
+  assert_eq(
+    res_bad_mounted.get("error").get("code").to_str(),
+    "SessionProtocolError",
+  )
+
+  // Malformed commitTree() returning { success: false } without error object
+  // must produce a well-formed SessionProtocolError instead of returning broken raw.
+  let bad_commit_raw = @js.object()
+  bad_commit_raw.set(
+    "inspect",
+    @js.fn0(() => {
+      let s = @js.object()
+      s.set("closed", @js.any(false))
+      s.set("revision", @js.any(1))
+      s.set("mountedIds", @js.any(([] : FixedArray[@js.Any])))
+      s
+    }),
+  )
+  bad_commit_raw.set(
+    "commitTree",
+    @js.fn2((_rev : @js.Any, _tree : @js.Any) => {
+      let r = @js.object()
+      r.set("success", @js.any(false))
+      r
+    }),
+  )
+  let res_bad_commit = replay_candidate(
+    { raw: bad_commit_raw, },
+    1,
+    [valid_chunk],
+    valid_caps,
+  )
+  assert_false(res_bad_commit.get("success").cast())
+  assert_eq(
+    res_bad_commit.get("error").get("code").to_str(),
+    "SessionProtocolError",
   )
 }

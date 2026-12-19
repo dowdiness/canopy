@@ -113,45 +113,45 @@ fn feasibility_error_js(error : FeasibilityPreparationError) -> @js.Any {
 fn feasibility_prepared_js(
   prepared : PreparedFeasibilityCandidate,
   classification : String,
-  session : @genui_internal.SessionResult?,
+  session : @js.Any,
 ) -> @js.Any {
-  let session_json = match session {
-    Some(result) => ToJson::to_json(result)
-    None => Json::null()
-  }
-  @genui_internal.json_to_js(
-    Json::object({
-      "success": Json::boolean(classification == "success"),
-      "classification": Json::string(classification),
-      "evidence": ToJson::to_json(prepared.evidence),
-      "rubric": ToJson::to_json(prepared.rubric),
-      "safeOutput": ToJson::to_json(prepared.safe_node),
-      "safeOutputSha256": Json::string(prepared.safe_output_sha256),
-      "session": session_json,
-    }),
+  let result = @js.object()
+  result.set("success", @js.any(classification == "success"))
+  result.set("classification", @js.any(classification))
+  result.set(
+    "evidence",
+    @genui_internal.json_to_js(ToJson::to_json(prepared.evidence)),
   )
+  result.set(
+    "rubric",
+    @genui_internal.json_to_js(ToJson::to_json(prepared.rubric)),
+  )
+  result.set(
+    "safeOutput",
+    @genui_internal.json_to_js(ToJson::to_json(prepared.safe_node)),
+  )
+  result.set("safeOutputSha256", @js.any(prepared.safe_output_sha256))
+  result.set("session", session)
+  result
 }
 
 ///|
 fn feasibility_session_classification(
-  session : @genui_internal.SessionResult,
+  outcome : @genui_internal.CommitOutcome,
 ) -> String {
-  if session.success {
-    "success"
-  } else {
-    match session.error {
-      Some({ code: "BaseRevisionMismatch", .. }) => "replay_mismatch"
-      _ => "commit_failure"
-    }
+  match outcome {
+    Committed(..) => "success"
+    Rejected(code="BaseRevisionMismatch", ..) => "replay_mismatch"
+    Rejected(..) => "commit_failure"
   }
 }
 
 ///|
 fn feasibility_commit_session(
-  session : @genui_internal.SessionBridge,
+  session : @genui_internal.SessionHandle,
   base_revision : Int32,
   prepared : PreparedFeasibilityCandidate,
-) -> @genui_internal.SessionResult {
+) -> @genui_internal.CommitOutcome {
   let revision = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
     base_revision,
   )
@@ -191,12 +191,12 @@ pub fn evaluate_feasibility(options : @js.Any) -> @js.Any {
 /// JSX session handle.
 #export_name("commitFeasibility")
 pub fn commit_feasibility(options : @js.Any) -> @js.Any {
-  let parsed : (@genui_internal.SessionBridge, Int32, String, Json, Json) = try {
+  let parsed : (@genui_internal.SessionHandle, Int32, String, Json, Json) = try {
     let obj = @genui_internal.js_require_object(
       options, "commitFeasibility options",
     )
     (
-      @genui_internal.extract_session_bridge(
+      @genui_internal.extract_session_handle(
         @genui_internal.js_require_prop(obj, "session"),
       ),
       @genui_internal.js_require_int(obj, "baseRevision"),
@@ -232,7 +232,7 @@ fn evaluate_feasibility_candidate(
       } else {
         "rubric_failure"
       }
-      feasibility_prepared_js(prepared, classification, None)
+      feasibility_prepared_js(prepared, classification, @js.null_())
     }
     Err(error) => feasibility_error_js(error)
   }
@@ -240,7 +240,7 @@ fn evaluate_feasibility_candidate(
 
 ///|
 fn commit_feasibility_candidate(
-  session : @genui_internal.SessionBridge,
+  session : @genui_internal.SessionHandle,
   base_revision : Int32,
   candidate_json : String,
   capabilities : Json,
@@ -251,15 +251,13 @@ fn commit_feasibility_candidate(
     Err(error) => feasibility_error_js(error)
     Ok(prepared) => {
       guard prepared.rubric.passed else {
-        return feasibility_prepared_js(prepared, "rubric_failure", None)
+        return feasibility_prepared_js(prepared, "rubric_failure", @js.null_())
       }
-      let session_result = feasibility_commit_session(
-        session, base_revision, prepared,
-      )
+      let outcome = feasibility_commit_session(session, base_revision, prepared)
       feasibility_prepared_js(
         prepared,
-        feasibility_session_classification(session_result),
-        Some(session_result),
+        feasibility_session_classification(outcome),
+        outcome.raw(),
       )
     }
   }

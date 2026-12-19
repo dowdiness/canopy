@@ -314,7 +314,7 @@ function setFeasibilityCase(caseId, clearCommitted = true) {
 
 function resetFeasibilitySession() {
   if (jsxModule && feasibilitySession !== null) {
-    feasibilitySession.dispose()
+    feasibilitySession.close()
   }
   feasibilitySession = null
   feasibilitySessionRevision = null
@@ -556,7 +556,7 @@ renderDataExplorer();
 
 function resetState() {
   if (jsxModule && jsxSession !== null) {
-    jsxSession.dispose()
+    jsxSession.close()
   }
   jsxSession = null
   jsxSessionRevision = null
@@ -622,11 +622,11 @@ function sessionNewForTest(rootId) {
   };
 }
 
-function sessionDisposeForTest(handle) {
+function sessionCloseForTest(handle) {
   if (!jsxModule) throw new Error('JSX module is not initialized');
   const session = testSessions.get(handle);
   if (session) {
-    session.dispose();
+    session.close();
     testSessions.delete(handle);
   }
 }
@@ -759,16 +759,16 @@ function asyncDriverStats(driverHandle) {
   return driver.stats();
 }
 
-function asyncDriverDispose(driverHandle) {
+function asyncDriverClose(driverHandle) {
   const driver = asyncDrivers.get(driverHandle);
-  if (driver) driver.dispose();
+  if (driver) driver.close();
 }
 
 let genuiTestApi = null
 if (import.meta.env.DEV) {
   genuiTestApi = Object.freeze({
     sessionNewForTest,
-    sessionDisposeForTest,
+    sessionCloseForTest,
     asyncDriverNewForSession,
     replayCandidate,
     replayCandidateAtRevision,
@@ -790,7 +790,7 @@ if (import.meta.env.DEV) {
     asyncDriverRestart,
     asyncDriverCommit,
     asyncDriverStats,
-    asyncDriverDispose,
+    asyncDriverClose,
   })
   window.__canopyGenUiTest = genuiTestApi
 }
@@ -895,7 +895,7 @@ streamBtn.addEventListener('click', async function() {
     if (disposed || runId !== streamRunId) return
     const JsxMod = jsxModule
     if (jsxSession !== null) {
-      jsxSession.dispose();
+      jsxSession.close();
       jsxSession = null;
       jsxSessionRevision = null
     }
@@ -1128,13 +1128,13 @@ return {
       }
       for (const driver of asyncDrivers.values()) {
         try { driver.cancel() } catch {}
-        try { driver.dispose() } catch {}
+        try { driver.close() } catch {}
       }
       for (const session of testSessions.values()) {
-        try { session.dispose() } catch {}
+        try { session.close() } catch {}
       }
-      if (jsxSession !== null) jsxSession.dispose()
-      if (feasibilitySession !== null) feasibilitySession.dispose()
+      if (jsxSession !== null) jsxSession.close()
+      if (feasibilitySession !== null) feasibilitySession.close()
     }
     asyncProviders.clear()
     asyncDrivers.clear()

@@ -1,4 +1,4 @@
-///| Shared JS/JSON boundary helpers, cross-bundle session bridge, and session result types.
+///| JS/JSON boundary helpers, typed tree decoding, and session result types.
 
 ///|
 /// Convert a MoonBit `Json` value directly into a plain JavaScript value
@@ -19,40 +19,6 @@ fn json_to_js(json : Json) -> @js.Any {
       obj
     }
   }
-}
-
-///|
-/// Well-known non-enumerable JS Symbol key storing the cross-bundle session
-/// bridge (`{ inspect, commitTree }`) on a public JS session handle so external
-/// packages (such as `@moonbit/crdt-genui`) can inspect revision/disposal state
-/// and commit typed JSX projection trees without sharing internal MoonBit types.
-extern "js" fn js_symbol_for(key : String) -> @js.Any =
-  #|(key) => Symbol.for(key)
-
-///|
-extern "js" fn js_define_hidden(
-  obj : @js.Any,
-  sym : @js.Any,
-  value : @js.Any,
-) -> Unit =
-  #|(o, s, v) => { Object.defineProperty(o, s, { value: v, enumerable: false, configurable: false, writable: false }); }
-
-///|
-let session_bridge_symbol : @js.Any = js_symbol_for(
-  "canopy.jsx.session.bridge.v1",
-)
-
-///|
-fn attach_session_bridge(handle : @js.Any, session : JsxSession) -> Unit {
-  let bridge = @js.object()
-  bridge.set("inspect", @js.fn0(() => inspect_session_js(session)))
-  bridge.set(
-    "commitTree",
-    @js.fn2((base_revision : Int32, tree : @js.Any) => {
-      commit_js_tree_to_session(session, base_revision, tree).to_js()
-    }),
-  )
-  js_define_hidden(handle, session_bridge_symbol, bridge)
 }
 
 ///|

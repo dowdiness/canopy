@@ -671,7 +671,7 @@ test "evaluate-only and commit share preparation while rubric gates session effe
     "<div>initial</div>", "session-root-a",
   )
   let session_handle = created_session.get("session")
-  let session = @genui_internal.extract_session_bridge(session_handle) catch {
+  let session = @genui_internal.extract_session_handle(session_handle) catch {
     _ => fail("expected valid session bridge")
   }
   let committed = commit_feasibility_candidate(
@@ -718,7 +718,7 @@ test "evaluate-only and commit share preparation while rubric gates session effe
   )
   assert_eq(blocked.get("classification").to_str(), "rubric_failure")
   assert_true(blocked.get("session").is_nullish())
-  guard session.inspect() is Live(revision~, ..) else {
+  guard session.inspect() is Open(revision~, ..) else {
     fail("expected live session")
   }
   assert_eq(revision, 2)
@@ -735,14 +735,14 @@ test "evaluate-only and commit share preparation while rubric gates session effe
     stale.get("session").get("error").get("code").to_str(),
     "BaseRevisionMismatch",
   )
-  let _ = session_handle.call("dispose", [])
-  let disposed = commit_feasibility_candidate(
+  let _ = session_handle.call("close", [])
+  let closed = commit_feasibility_candidate(
     session,
     2,
     candidate,
     wbtest_parse_json(capabilities),
     wbtest_parse_json(ORDERS_DATASET_JSON),
   )
-  assert_eq(disposed.get("classification").to_str(), "commit_failure")
-  assert_false(disposed.get("session").get("success").cast())
+  assert_eq(closed.get("classification").to_str(), "commit_failure")
+  assert_false(closed.get("session").get("success").cast())
 }

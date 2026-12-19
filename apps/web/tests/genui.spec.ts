@@ -51,7 +51,7 @@ type GenUiBrowserApi = {
   sessionRevision(): number | null;
   resetSession(): void;
   sessionNewForTest(rootId: string): { success: boolean; handle: number; revision: number };
-  sessionDisposeForTest(handle: number): void;
+  sessionCloseForTest(handle: number): void;
   asyncDriverNewForSession(sessionHandle: number, baseRevision: number): Promise<AsyncDriverStart>;
 }
 
@@ -113,7 +113,7 @@ type GenUiAsyncDriverApi = {
   asyncDriverRestart(driverHandle: number, baseRevision: number): AsyncDriverTransition & { generationId: number };
   asyncDriverCommit(driverHandle: number, capabilities: Record<string, unknown>): GenUiSessionResult;
   asyncDriverStats(driverHandle: number): AsyncDriverStats;
-  asyncDriverDispose(driverHandle: number): void;
+  asyncDriverClose(driverHandle: number): void;
 };
 
 type AsyncTransportResult =
@@ -683,7 +683,7 @@ test.describe('Generative UI Demo', () => {
     });
     expect(await committedMarkup(page)).not.toBe(beforeMarkup);
     expect(await hostState(page)).toEqual(beforeHostState);
-    await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverDispose(handle), start.driver_handle);
+    await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverClose(handle), start.driver_handle);
   });
 
   test('duplicate async waits reject without consuming the next item', async ({ page }) => {
@@ -738,7 +738,7 @@ test.describe('Generative UI Demo', () => {
       kind: 'ignored',
       reason: 'terminal_state',
     });
-    await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverDispose(handle), start.driver_handle);
+    await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverClose(handle), start.driver_handle);
   });
   test('cancelled wait continuation cannot clear a restarted wait', async ({ page }) => {
     await openGenui(page);
@@ -786,7 +786,7 @@ test.describe('Generative UI Demo', () => {
       status: 'resolved',
       value: { kind: 'chunk_accepted', sequence: 0 },
     });
-    await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverDispose(handle), start.driver_handle);
+    await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverClose(handle), start.driver_handle);
   });
 
 
@@ -829,7 +829,7 @@ test.describe('Generative UI Demo', () => {
       status: 'resolved',
       value: { kind: 'chunk_accepted', sequence: 0 },
     });
-    await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverDispose(handle), start.driver_handle);
+    await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverClose(handle), start.driver_handle);
   });
 
   test('async provider abort resolves through the real Promise wait path', async ({ page }) => {
@@ -865,7 +865,7 @@ test.describe('Generative UI Demo', () => {
       abortObserved: true,
       commitCount: 0,
     });
-    await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverDispose(handle), start.driver_handle);
+    await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverClose(handle), start.driver_handle);
   });
 
   test('provider Promise rejection terminalizes the generation before later input', async ({ page }) => {
@@ -947,7 +947,7 @@ test.describe('Generative UI Demo', () => {
       abortObserved: false,
       commitCount: 0,
     });
-    await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverDispose(handle), start.driver_handle);
+    await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverClose(handle), start.driver_handle);
   });
 
   test('async provider failure cancels the generation and cannot commit', async ({ page }) => {
@@ -992,7 +992,7 @@ test.describe('Generative UI Demo', () => {
     expect(commit.success).toBe(false);
     expect(commit.revision).toBe(initial.revision);
     expect(await page.evaluate(() => window.__canopyGenUiTest?.sessionRevision() ?? null)).toBe(initial.revision);
-    await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverDispose(handle), start.driver_handle);
+    await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverClose(handle), start.driver_handle);
   });
 
   test('property: async drivers isolate two sessions across disposal and late events', async ({ page }) => {
@@ -1045,7 +1045,7 @@ test.describe('Generative UI Demo', () => {
         payload: VALID_CANDIDATE,
       },
     );
-    await page.evaluate((driver) => window.__canopyGenUiTest!.asyncDriverDispose(driver), drivers[0].driver_handle);
+    await page.evaluate((driver) => window.__canopyGenUiTest!.asyncDriverClose(driver), drivers[0].driver_handle);
     const lateDisposed = await page.evaluate(
       (driver) => window.__canopyGenUiTest!.asyncDriverResolveNext(driver),
       drivers[0].driver_handle,
@@ -1103,9 +1103,9 @@ test.describe('Generative UI Demo', () => {
       commitCount: 1,
     });
 
-    await page.evaluate((driver) => window.__canopyGenUiTest!.asyncDriverDispose(driver), drivers[1].driver_handle);
-    await page.evaluate((handle) => window.__canopyGenUiTest!.sessionDisposeForTest(handle), sessions[0].handle);
-    await page.evaluate((handle) => window.__canopyGenUiTest!.sessionDisposeForTest(handle), sessions[1].handle);
+    await page.evaluate((driver) => window.__canopyGenUiTest!.asyncDriverClose(driver), drivers[1].driver_handle);
+    await page.evaluate((handle) => window.__canopyGenUiTest!.sessionCloseForTest(handle), sessions[0].handle);
+    await page.evaluate((handle) => window.__canopyGenUiTest!.sessionCloseForTest(handle), sessions[1].handle);
   });
 
 
