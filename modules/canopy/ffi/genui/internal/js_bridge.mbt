@@ -204,6 +204,22 @@ fn string_array_to_js(items : Array[String]) -> @js.Any {
 }
 
 ///|
+pub fn error_object_js(code : String, message : String) -> @js.Any {
+  let err = @js.object()
+  err.set("code", @js.any(code))
+  err.set("message", @js.any(message))
+  err
+}
+
+///|
+pub fn api_error_js(code : String, message : String) -> @js.Any {
+  let result = @js.object()
+  result.set("success", @js.any(false))
+  result.set("error", error_object_js(code, message))
+  result
+}
+
+///|
 pub fn session_error_js(
   revision : Int32,
   mounted_ids : Array[String],
@@ -211,15 +227,12 @@ pub fn session_error_js(
   code : String,
   message : String,
 ) -> @js.Any {
-  let err = @js.object()
-  err.set("code", @js.any(code))
-  err.set("message", @js.any(message))
   let result = @js.object()
   result.set("success", @js.any(false))
   result.set("revision", @js.any(revision))
   result.set("mountedIds", string_array_to_js(mounted_ids))
   result.set("diagnostics", string_array_to_js(diagnostics))
-  result.set("error", err)
+  result.set("error", error_object_js(code, message))
   result
 }
 

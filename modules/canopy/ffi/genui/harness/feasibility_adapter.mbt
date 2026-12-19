@@ -1,6 +1,7 @@
 ///|
 #valtype
 priv struct FeasibilityPreparationError {
+  code : String
   classification : String
   message : String
 }
@@ -47,28 +48,46 @@ fn prepare_feasibility_candidate(
     candidate_json, capabilities,
   ) catch {
     CandidateDecode(message) =>
-      return Err({ classification: "candidate_decode_error", message, })
+      return Err({
+        code: "CandidateDecodeError",
+        classification: "candidate_decode_error",
+        message,
+      })
     CapabilityDecode(message) =>
-      return Err({ classification: "capability_decode_error", message, })
+      return Err({
+        code: "CapabilityDecodeError",
+        classification: "capability_decode_error",
+        message,
+      })
     CandidateValidation(_) =>
       return Err({
+        code: "CandidateValidationError",
         classification: "candidate_validation_error",
         message: "candidate rejected",
       })
   }
   let dataset = @feasibility.decode_dataset(dataset) catch {
     DatasetDecode(message) | Materialization(message) =>
-      return Err({ classification: "dataset_decode_error", message, })
+      return Err({
+        code: "DatasetDecodeError",
+        classification: "dataset_decode_error",
+        message,
+      })
   }
   guard feasibility_capabilities_match_dataset(capabilities, dataset) else {
     return Err({
+      code: "CapabilityDecodeError",
       classification: "capability_decode_error",
       message: "capabilities differ from the normalized dataset",
     })
   }
   let materialized = @feasibility.materialize(candidate, dataset) catch {
     DatasetDecode(message) | Materialization(message) =>
-      return Err({ classification: "materialization_error", message, })
+      return Err({
+        code: "MaterializationError",
+        classification: "materialization_error",
+        message,
+      })
   }
   let evidence : @feasibility.FeasibilityEvidence = {
     schema_version: dataset.schema_version,
@@ -95,18 +114,30 @@ fn prepare_feasibility_candidate(
 
 ///|
 fn feasibility_error_js(error : FeasibilityPreparationError) -> @js.Any {
-  @genui_internal.json_to_js(
-    Json::object({
-      "success": Json::boolean(false),
-      "classification": Json::string(error.classification),
-      "message": Json::string(error.message),
-      "evidence": Json::null(),
-      "rubric": Json::null(),
-      "safeOutput": Json::null(),
-      "safeOutputSha256": Json::null(),
-      "session": Json::null(),
-    }),
+  let result = @js.object()
+  result.set("success", @js.any(false))
+  result.set("classification", @js.any(error.classification))
+  result.set(
+    "error",
+    @genui_internal.error_object_js(error.code, error.message),
   )
+  result.set("evidence", @js.null_())
+  result.set("rubric", @js.null_())
+  result.set("safeOutput", @js.null_())
+  result.set("safeOutputSha256", @js.null_())
+  result.set("session", @js.null_())
+  result
+}
+
+///|
+fn feasibility_rubric_error_message(
+  rubric : @feasibility.FeasibilityRubricResult,
+) -> String {
+  if rubric.reasons.is_empty() {
+    "rubric check failed"
+  } else {
+    rubric.reasons.join("; ")
+  }
 }
 
 ///|
@@ -114,10 +145,16 @@ fn feasibility_prepared_js(
   prepared : PreparedFeasibilityCandidate,
   classification : String,
   session : @js.Any,
+  error : (String, String)?,
 ) -> @js.Any {
   let result = @js.object()
-  result.set("success", @js.any(classification == "success"))
+  result.set("success", @js.any(error is None))
   result.set("classification", @js.any(classification))
+  match error {
+    Some((code, message)) =>
+      result.set("error", @genui_internal.error_object_js(code, message))
+    None => ()
+  }
   result.set(
     "evidence",
     @genui_internal.json_to_js(ToJson::to_json(prepared.evidence)),
@@ -138,11 +175,12 @@ fn feasibility_prepared_js(
 ///|
 fn feasibility_session_classification(
   outcome : @genui_internal.CommitOutcome,
-) -> String {
+) -> (String, (String, String)?) {
   match outcome {
-    Committed(..) => "success"
-    Rejected(code="BaseRevisionMismatch", ..) => "replay_mismatch"
-    Rejected(..) => "commit_failure"
+    Committed(..) => ("success", None)
+    Rejected(code="BaseRevisionMismatch", message~, ..) =>
+      ("replay_mismatch", Some(("BaseRevisionMismatch", message)))
+    Rejected(code~, message~, ..) => ("commit_failure", Some((code, message)))
   }
 }
 
@@ -179,6 +217,7 @@ pub fn evaluate_feasibility(options : @js.Any) -> @js.Any {
   } catch {
     @genui_internal.OptionsError(message) =>
       return feasibility_error_js({
+        code: "InvalidOptions",
         classification: "invalid_options",
         message,
       })
@@ -211,6 +250,7 @@ pub fn commit_feasibility(options : @js.Any) -> @js.Any {
   } catch {
     @genui_internal.OptionsError(message) =>
       return feasibility_error_js({
+        code: "InvalidOptions",
         classification: "invalid_options",
         message,
       })
@@ -226,14 +266,19 @@ fn evaluate_feasibility_candidate(
 ) -> @js.Any {
   match
     prepare_feasibility_candidate(candidate_json~, capabilities~, dataset~) {
-    Ok(prepared) => {
-      let classification = if prepared.rubric.passed {
-        "success"
+    Ok(prepared) =>
+      if prepared.rubric.passed {
+        feasibility_prepared_js(prepared, "success", @js.null_(), None)
       } else {
-        "rubric_failure"
+        feasibility_prepared_js(
+          prepared,
+          "rubric_failure",
+          @js.null_(),
+          Some(
+            ("RubricFailure", feasibility_rubric_error_message(prepared.rubric)),
+          ),
+        )
       }
-      feasibility_prepared_js(prepared, classification, @js.null_())
-    }
     Err(error) => feasibility_error_js(error)
   }
 }
@@ -251,14 +296,18 @@ fn commit_feasibility_candidate(
     Err(error) => feasibility_error_js(error)
     Ok(prepared) => {
       guard prepared.rubric.passed else {
-        return feasibility_prepared_js(prepared, "rubric_failure", @js.null_())
+        return feasibility_prepared_js(
+          prepared,
+          "rubric_failure",
+          @js.null_(),
+          Some(
+            ("RubricFailure", feasibility_rubric_error_message(prepared.rubric)),
+          ),
+        )
       }
       let outcome = feasibility_commit_session(session, base_revision, prepared)
-      feasibility_prepared_js(
-        prepared,
-        feasibility_session_classification(outcome),
-        outcome.raw(),
-      )
+      let (classification, error) = feasibility_session_classification(outcome)
+      feasibility_prepared_js(prepared, classification, outcome.raw(), error)
     }
   }
 }

@@ -69,30 +69,26 @@ fn proj_node_to_json(node : @canopy_core.ProjNode[@jsx_ast.JsxNode]) -> Json {
 /// Parse JSX text and return the ProjNode tree as a plain JS object.
 #export_name("parseJsx")
 pub fn parse_jsx(text : String) -> @js.Any {
-  let (proj, errors) = @jsx_proj.parse_to_proj_node(
+  let (proj, diagnostics) = @jsx_proj.parse_to_proj_node(
     allocate_jsx_source_id(),
     text,
   ) catch {
-    @loomcore.LexError(_) =>
-      return json_to_js(
-        Json::object({
-          "success": Json::boolean(false),
-          "error": Json::string("LexError"),
-        }),
-      )
-    error =>
-      return json_to_js(
-        Json::object({
-          "success": Json::boolean(false),
-          "error": Json::string(error.to_string()),
-        }),
-      )
+    @loomcore.LexError(message) => {
+      let res = @js.object()
+      res.set("success", @js.any(false))
+      res.set("error", error_object_js("LexError", message))
+      return res
+    }
+    error => {
+      let res = @js.object()
+      res.set("success", @js.any(false))
+      res.set("error", error_object_js("ParseError", error.to_string()))
+      return res
+    }
   }
-  json_to_js(
-    Json::object({
-      "success": Json::boolean(true),
-      "root": proj_node_to_json(proj),
-      "errors": Json::array(errors.map(Json::string)),
-    }),
-  )
+  let res = @js.object()
+  res.set("success", @js.any(true))
+  res.set("root", json_to_js(proj_node_to_json(proj)))
+  res.set("diagnostics", string_array_to_js(diagnostics))
+  res
 }

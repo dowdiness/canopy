@@ -85,6 +85,7 @@ async test "property: closing an async driver rejects late input without affecti
   })
   assert_eq(active_final.get("kind").cast(), "finalized")
   let stats = driver_b.call("stats", [])
+  assert_true(stats.get("success").cast())
   assert_false(stats.get("abortObserved").cast())
   assert_eq(stats.get("commitCount").cast(), 0)
 

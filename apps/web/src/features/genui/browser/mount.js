@@ -383,11 +383,11 @@ async function ensureFeasibilitySession() {
   if (disposed) throw new Error('GenUI session is disposed.')
   if (feasibilitySession !== null) return
   const created = jsxModule.createSession('<div>initial</div>', 'feasibility-preview')
-  if (!created.success || created.session === null) {
-    throw new Error(created.result?.error?.message || 'Could not create the dedicated feasibility session.')
+  if (!created.success) {
+    throw new Error(created.error.message || 'Could not create the dedicated feasibility session.')
   }
   feasibilitySession = created.session
-  feasibilitySessionRevision = Number(created.result.revision)
+  feasibilitySessionRevision = Number(created.revision)
 }
 
 async function resetSlotSession() {
@@ -439,7 +439,7 @@ function renderFeasibilityAttempt(result) {
     feasibilityStatus.textContent = 'Committed after MoonBit preparation, rubric, dry-run, and DOM apply.'
   } else {
     feasibilityStatus.textContent =
-      `Rejected without commit: ${result.message || result.session?.error?.message || result.classification || 'unknown error'}`
+      `Rejected without commit: ${result.error?.message || result.classification || 'unknown error'}`
   }
 }
 
@@ -576,9 +576,9 @@ async function replayCandidate(candidateJson, capabilities) {
   await ensureJsxModule()
   if (jsxSession === null) {
     const created = jsxModule.createSession('<div>initial</div>', 'html-preview')
-    if (!created.success || created.session === null) return created.result
+    if (!created.success) return created
     jsxSession = created.session
-    jsxSessionRevision = created.result.revision
+    jsxSessionRevision = created.revision
   }
   return replayCandidateAtRevision(jsxSessionRevision, candidateJson, capabilities)
 }
@@ -611,14 +611,14 @@ function sessionNewForTest(rootId) {
   if (!jsxModule) throw new Error('JSX module is not initialized');
   const created = jsxModule.createSession('<div>initial</div>', rootId);
   let handle = null;
-  if (created.success && created.session !== null) {
+  if (created.success) {
     handle = nextTestSessionId++;
     testSessions.set(handle, created.session);
   }
   return {
     success: created.success,
     handle,
-    revision: created.result?.revision ?? null,
+    revision: created.revision ?? null,
   };
 }
 
@@ -700,7 +700,7 @@ function asyncDriverProviderNew(driverHandle, generationId, baseRevision, sequen
   const driver = asyncDrivers.get(driverHandle);
   if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
   const created = driver.createProvider({ generationId, baseRevision, sequence });
-  if (!created.provider) return created;
+  if (!created.success) return created;
   const providerHandle = nextAsyncProviderId++;
   asyncProviders.set(providerHandle, created.provider);
   return { provider_handle: providerHandle };
@@ -742,7 +742,7 @@ function asyncDriverRestart(driverHandle, baseRevision) {
 
 function asyncDriverCommit(driverHandle, capabilities) {
   const driver = asyncDrivers.get(driverHandle);
-  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  if (!driver) return { success: false, revision: 0, mountedIds: [], diagnostics: [], error: { code: 'DriverUnavailable', message: 'async driver handle is unavailable' } };
   const result = driver.commit(capabilities);
   if (result.success) {
     jsxSessionRevision = result.revision;
@@ -755,7 +755,7 @@ function asyncDriverCommit(driverHandle, capabilities) {
 
 function asyncDriverStats(driverHandle) {
   const driver = asyncDrivers.get(driverHandle);
-  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  if (!driver) return { success: false, error: { code: 'DriverUnavailable', message: 'async driver handle is unavailable' } };
   return driver.stats();
 }
 
@@ -912,16 +912,16 @@ streamBtn.addEventListener('click', async function() {
       let renderResult;
       if (si === 0) {
         const created = JsxMod.createSession(prefixes[si], 'html-preview');
-        if (!created.success || created.session === null) {
-          throw new Error(created.result?.error?.message || 'JSX session creation failed');
+        if (!created.success) {
+          throw new Error(created.error.message || 'JSX session creation failed');
         }
         jsxSession = created.session;
-        renderResult = created.result;
+        renderResult = created;
       } else {
         renderResult = jsxSession.render(prefixes[si]);
-      }
-      if (!renderResult.success) {
-        throw new Error(renderResult.error?.message || 'JSX session render failed');
+        if (!renderResult.success) {
+          throw new Error(renderResult.error.message || 'JSX session render failed');
+        }
       }
       jsxSessionRevision = renderResult.revision
       const ids = renderResult.mountedIds;
@@ -937,17 +937,17 @@ streamBtn.addEventListener('click', async function() {
       } else if (batch.success) {
         treeOutput.innerHTML = '<div class="text-center py-8 text-canopy-muted text-xs">No root node.</div>';
       } else {
-        treeOutput.innerHTML = '<div class="text-center py-8 text-canopy-red text-xs">Error: ' + esc(batch.error || '') + '</div>';
+        treeOutput.innerHTML = '<div class="text-center py-8 text-canopy-red text-xs">Error: ' + esc(batch.error.message || '') + '</div>';
       }
       
-      if (batch.errors && batch.errors.length > 0) {
-        errorsList.innerHTML = batch.errors.map(function(e) { return '<div class="error-item">' + esc(e) + '</div>'; }).join('');
+      if (batch.success && batch.diagnostics.length > 0) {
+        errorsList.innerHTML = batch.diagnostics.map(function(e) { return '<div class="error-item">' + esc(e) + '</div>'; }).join('');
       } else {
         errorsList.innerHTML = '<div class="text-center py-8 text-canopy-muted text-xs">No diagnostics.</div>';
       }
       
       statusBar.textContent = 'Step ' + (si + 1) + '/' + prefixes.length + ' \u2014 ' + ids.length + ' DOM nodes';
-      if (batch.errors && batch.errors.length > 0) statusBar.textContent += ', ' + batch.errors.length + ' diagnostic(s)';
+      if (batch.success && batch.diagnostics.length > 0) statusBar.textContent += ', ' + batch.diagnostics.length + ' diagnostic(s)';
       await waitForStreamDelay(si < 5 ? 60 : 100)
       if (disposed || runId !== streamRunId) return
     }
@@ -977,11 +977,11 @@ async function restoreMainCommit() {
   const prefixes = splitStreamPrefixes(committedJsxSource)
   htmlPreview.replaceChildren()
   const created = jsxModule.createSession(prefixes[0], 'html-preview')
-  if (!created.success || created.session === null) {
-    throw new Error(created.result?.error?.message || 'Could not restore the committed JSX session.')
+  if (!created.success) {
+    throw new Error(created.error.message || 'Could not restore the committed JSX session.')
   }
   jsxSession = created.session
-  let result = created.result
+  let result = created
   let prefixIndex = 1
   while (!disposed && Number(result.revision) < targetRevision) {
     if (prefixIndex >= prefixes.length) {
@@ -1023,7 +1023,7 @@ async function restoreRecordedCommit() {
     }
     result = await commitFeasibilityCandidate(input.candidateJson, input)
     if (result.classification !== 'success' || !result.session?.success) {
-      throw new Error(result.message || result.session?.error?.message || 'Could not restore recorded replay.')
+      throw new Error(result.error?.message || 'Could not restore recorded replay.')
     }
     const restoredRevision = Number(result.session.revision)
     if (!Number.isSafeInteger(restoredRevision) || restoredRevision <= previousRevision) {

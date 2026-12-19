@@ -716,7 +716,9 @@ test "evaluate-only and commit share preparation while rubric gates session effe
     wbtest_parse_json(capabilities),
     wbtest_parse_json(ORDERS_DATASET_JSON),
   )
+  assert_false(blocked.get("success").cast())
   assert_eq(blocked.get("classification").to_str(), "rubric_failure")
+  assert_eq(blocked.get("error").get("code").to_str(), "RubricFailure")
   assert_true(blocked.get("session").is_nullish())
   guard session.inspect() is Open(revision~, ..) else {
     fail("expected live session")
@@ -729,7 +731,9 @@ test "evaluate-only and commit share preparation while rubric gates session effe
     wbtest_parse_json(capabilities),
     wbtest_parse_json(ORDERS_DATASET_JSON),
   )
+  assert_false(stale.get("success").cast())
   assert_eq(stale.get("classification").to_str(), "replay_mismatch")
+  assert_eq(stale.get("error").get("code").to_str(), "BaseRevisionMismatch")
   assert_false(stale.get("session").get("success").cast())
   assert_eq(
     stale.get("session").get("error").get("code").to_str(),
@@ -743,6 +747,8 @@ test "evaluate-only and commit share preparation while rubric gates session effe
     wbtest_parse_json(capabilities),
     wbtest_parse_json(ORDERS_DATASET_JSON),
   )
+  assert_false(closed.get("success").cast())
   assert_eq(closed.get("classification").to_str(), "commit_failure")
+  assert_eq(closed.get("error").get("code").to_str(), "SessionClosed")
   assert_false(closed.get("session").get("success").cast())
 }

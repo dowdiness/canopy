@@ -83,13 +83,11 @@ fn session_envelope_js(
   session : JsxSession?,
   result : JsxSessionResult,
 ) -> @js.Any {
-  let envelope = @js.object()
-  envelope.set("success", @js.any(result.success))
+  let envelope = result.to_js()
   match session {
     Some(value) => envelope.set("session", session_handle_js(value))
-    None => envelope.set("session", @js.null_())
+    None => ()
   }
-  envelope.set("result", result.to_js())
   envelope
 }
 
@@ -353,8 +351,8 @@ fn render_live_session(
 
 ///|
 /// Create a session and perform its initial render. On failure, any partially
-/// created DOM nodes are cleaned up and `{ success: false, session: null, result }`
-/// is returned.
+/// created DOM nodes are cleaned up and `{ success: false, error, ... }` is
+/// returned without a session handle.
 fn create_session_raw(
   source : String,
   root_id : String,

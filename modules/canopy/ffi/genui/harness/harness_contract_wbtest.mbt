@@ -68,8 +68,11 @@ test "strict JS boundary validation rejects missing/wrong-type options and inval
   let eval_bad = evaluate_feasibility(@js.any("not-an-object"))
   assert_eq(eval_bad.get("success").cast(), false)
   assert_eq((eval_bad.get("classification").cast() : String), "invalid_options")
+  assert_eq(eval_bad.get("error").get("code").to_str(), "InvalidOptions")
   assert_eq(
-    (eval_bad.get("message").cast() : String).contains("must be a plain object"),
+    (eval_bad.get("error").get("message").cast() : String).contains(
+      "must be a plain object",
+    ),
     true,
   )
 
@@ -79,16 +82,23 @@ test "strict JS boundary validation rejects missing/wrong-type options and inval
     (eval_missing.get("classification").cast() : String),
     "invalid_options",
   )
+  assert_eq(eval_missing.get("error").get("code").to_str(), "InvalidOptions")
   assert_eq(
-    (eval_missing.get("message").cast() : String).contains("rawCandidate"),
+    (eval_missing.get("error").get("message").cast() : String).contains(
+      "rawCandidate",
+    ),
     true,
   )
 
   // createAsyncDriver rejects fake session handle
   let fake_driver = create_async_driver_js(@js.object(), 0)
   assert_eq(fake_driver.get("success").cast(), false)
+  assert_eq(fake_driver.get("driver").type_of(), "undefined")
+  assert_eq(fake_driver.get("error").get("code").to_str(), "InvalidOptions")
   assert_eq(
-    (fake_driver.get("error").cast() : String).contains("createSession"),
+    (fake_driver.get("error").get("message").cast() : String).contains(
+      "createSession",
+    ),
     true,
   )
 
@@ -101,8 +111,11 @@ test "strict JS boundary validation rejects missing/wrong-type options and inval
   bad_commit_opts.set("dataset", @js.object())
   let bad_commit = commit_feasibility(bad_commit_opts)
   assert_eq(bad_commit.get("success").cast(), false)
+  assert_eq(bad_commit.get("error").get("code").to_str(), "InvalidOptions")
   assert_eq(
-    (bad_commit.get("message").cast() : String).contains("createSession"),
+    (bad_commit.get("error").get("message").cast() : String).contains(
+      "createSession",
+    ),
     true,
   )
 
@@ -123,8 +136,11 @@ test "strict JS boundary validation rejects missing/wrong-type options and inval
   // queueChunk rejects missing options instead of defaulting to 0 / ""
   let bad_chunk : @js.Any = driver_handle.call("queueChunk", [@js.object()])
   assert_eq(bad_chunk.get("success").cast(), false)
+  assert_eq(bad_chunk.get("error").get("code").to_str(), "InvalidOptions")
   assert_eq(
-    (bad_chunk.get("error").cast() : String).contains("generationId"),
+    (bad_chunk.get("error").get("message").cast() : String).contains(
+      "generationId",
+    ),
     true,
   )
 
@@ -135,7 +151,12 @@ test "strict JS boundary validation rejects missing/wrong-type options and inval
   bad_prov_opts.set("sequence", @js.any(0))
   let bad_prov : @js.Any = driver_handle.call("createProvider", [bad_prov_opts])
   assert_eq(bad_prov.get("success").cast(), false)
-  assert_eq((bad_prov.get("error").cast() : String).contains("integer"), true)
+  assert_eq(bad_prov.get("provider").type_of(), "undefined")
+  assert_eq(bad_prov.get("error").get("code").to_str(), "InvalidOptions")
+  assert_eq(
+    (bad_prov.get("error").get("message").cast() : String).contains("integer"),
+    true,
+  )
 }
 
 ///|
@@ -156,7 +177,11 @@ test "async driver queueChunk/queueFinal/queueFailure reject unknown generationI
   ])
   assert_eq(unknown_chunk.get("success").cast(), false)
   assert_eq(
-    (unknown_chunk.get("error").cast() : String),
+    unknown_chunk.get("error").get("code").to_str(),
+    "GenerationUnavailable",
+  )
+  assert_eq(
+    (unknown_chunk.get("error").get("message").cast() : String),
     "async generation is unavailable",
   )
 
@@ -169,7 +194,11 @@ test "async driver queueChunk/queueFinal/queueFailure reject unknown generationI
   ])
   assert_eq(unknown_final.get("success").cast(), false)
   assert_eq(
-    (unknown_final.get("error").cast() : String),
+    unknown_final.get("error").get("code").to_str(),
+    "GenerationUnavailable",
+  )
+  assert_eq(
+    (unknown_final.get("error").get("message").cast() : String),
     "async generation is unavailable",
   )
 
@@ -184,11 +213,25 @@ test "async driver queueChunk/queueFinal/queueFailure reject unknown generationI
   ])
   assert_eq(unknown_fail.get("success").cast(), false)
   assert_eq(
-    (unknown_fail.get("error").cast() : String),
+    unknown_fail.get("error").get("code").to_str(),
+    "GenerationUnavailable",
+  )
+  assert_eq(
+    (unknown_fail.get("error").get("message").cast() : String),
     "async generation is unavailable",
   )
 
-  // Close driver, then valid generationId must also fail explicitly
+  // Commit against closed session returns unified SessionResult error
+  let closed_session_commit : @js.Any = driver_handle.call("commit", [
+    @js.object(),
+  ])
+  assert_eq(closed_session_commit.get("success").cast(), false)
+  assert_eq(
+    closed_session_commit.get("error").get("code").to_str(),
+    "SessionClosed",
+  )
+
+  // Close driver, then valid generationId, stats, and commit must fail with unified error envelope
   let _ : @js.Any = driver_handle.call("close", [])
   let closed_chunk_opts = @js.object()
   closed_chunk_opts.set("generationId", @js.any(gen_id))
@@ -199,8 +242,15 @@ test "async driver queueChunk/queueFinal/queueFailure reject unknown generationI
     closed_chunk_opts,
   ])
   assert_eq(closed_chunk.get("success").cast(), false)
+  assert_eq(closed_chunk.get("error").get("code").to_str(), "DriverClosed")
   assert_eq(
-    (closed_chunk.get("error").cast() : String),
+    (closed_chunk.get("error").get("message").cast() : String),
     "async driver is closed",
   )
+  let closed_stats : @js.Any = driver_handle.call("stats", [])
+  assert_eq(closed_stats.get("success").cast(), false)
+  assert_eq(closed_stats.get("error").get("code").to_str(), "DriverClosed")
+  let closed_commit : @js.Any = driver_handle.call("commit", [@js.object()])
+  assert_eq(closed_commit.get("success").cast(), false)
+  assert_eq(closed_commit.get("error").get("code").to_str(), "DriverClosed")
 }

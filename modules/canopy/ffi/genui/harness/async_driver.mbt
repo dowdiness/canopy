@@ -199,14 +199,6 @@ fn async_action_ok() -> @js.Any {
 }
 
 ///|
-fn async_action_err(message : String) -> @js.Any {
-  let result = @js.object()
-  result.set("success", @js.any(false))
-  result.set("error", @js.any(message))
-  result
-}
-
-///|
 fn async_rejection_code(
   reason : @cognition_genui.GenerativeUiRejection,
 ) -> String {
@@ -326,7 +318,8 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
           driver, generation_id, base_revision, sequence, payload,
         )
       } catch {
-        @genui_internal.OptionsError(message) => async_action_err(message)
+        @genui_internal.OptionsError(message) =>
+          @genui_internal.api_error_js("InvalidOptions", message)
       }
     }),
   )
@@ -342,7 +335,8 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
         let sequence = @genui_internal.js_require_int(obj, "sequence")
         async_driver_queue_final(driver, generation_id, base_revision, sequence)
       } catch {
-        @genui_internal.OptionsError(message) => async_action_err(message)
+        @genui_internal.OptionsError(message) =>
+          @genui_internal.api_error_js("InvalidOptions", message)
       }
     }),
   )
@@ -362,7 +356,8 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
           driver, generation_id, base_revision, sequence, code, message,
         )
       } catch {
-        @genui_internal.OptionsError(message) => async_action_err(message)
+        @genui_internal.OptionsError(message) =>
+          @genui_internal.api_error_js("InvalidOptions", message)
       }
     }),
   )
@@ -399,13 +394,8 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
         let sequence = @genui_internal.js_require_int(obj, "sequence")
         create_async_provider(driver, generation_id, base_revision, sequence)
       } catch {
-        @genui_internal.OptionsError(message) => {
-          let err = @js.object()
-          err.set("success", @js.any(false))
-          err.set("provider", @js.null_())
-          err.set("error", @js.any(message))
-          err
-        }
+        @genui_internal.OptionsError(message) =>
+          @genui_internal.api_error_js("InvalidOptions", message)
       }
     }),
   )
@@ -456,13 +446,8 @@ pub fn create_async_driver_js(
     let session = @genui_internal.extract_session_handle(session_handle)
     create_async_driver(session, base_revision)
   } catch {
-    @genui_internal.OptionsError(message) => {
-      let err = @js.object()
-      err.set("success", @js.any(false))
-      err.set("driver", @js.null_())
-      err.set("error", @js.any(message))
-      err
-    }
+    @genui_internal.OptionsError(message) =>
+      @genui_internal.api_error_js("InvalidOptions", message)
   }
 }
 
@@ -488,10 +473,14 @@ fn async_driver_queue_chunk(
   payload : String,
 ) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_action_err("async driver is closed")
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
   }
   guard driver.generation_ids.get(generation_id) is Some(id) else {
-    return async_action_err("async generation is unavailable")
+    return @genui_internal.api_error_js(
+      "GenerationUnavailable", "async generation is unavailable",
+    )
   }
   let pending = async_new_pending(
     driver,
@@ -516,10 +505,14 @@ fn async_driver_queue_final(
   sequence : Int32,
 ) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_action_err("async driver is closed")
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
   }
   guard driver.generation_ids.get(generation_id) is Some(id) else {
-    return async_action_err("async generation is unavailable")
+    return @genui_internal.api_error_js(
+      "GenerationUnavailable", "async generation is unavailable",
+    )
   }
   let pending = async_new_pending(
     driver,
@@ -542,10 +535,14 @@ fn async_driver_queue_failure(
   message : String,
 ) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_action_err("async driver is closed")
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
   }
   guard driver.generation_ids.get(generation_id) is Some(id) else {
-    return async_action_err("async generation is unavailable")
+    return @genui_internal.api_error_js(
+      "GenerationUnavailable", "async generation is unavailable",
+    )
   }
   let pending = async_new_pending(
     driver,
@@ -764,12 +761,19 @@ fn async_driver_restart(driver : AsyncDriver, base_revision : Int32) -> @js.Any 
 ///|
 fn async_driver_commit(driver : AsyncDriver, capabilities : Json) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_driver_error_js("async driver is closed")
+    return @genui_internal.session_error_js(
+      0,
+      [],
+      [],
+      "DriverClosed",
+      "async driver is closed",
+    )
   }
   let (current_revision, mounted_ids) = match driver.session.inspect() {
     Open(revision~, mounted_ids~) => (revision, mounted_ids)
-    Closed => return async_driver_error_js("JSX session is closed")
-    Invalid(message) => return async_driver_error_js(message)
+    Closed => return @genui_internal.closed_session_error_js()
+    Invalid(message) =>
+      return @genui_internal.session_protocol_error_js(message)
   }
   let outcome = @genui_internal.commit_candidate_with_lifecycle(
     driver.session,
@@ -789,14 +793,15 @@ fn async_driver_commit(driver : AsyncDriver, capabilities : Json) -> @js.Any {
 ///|
 fn async_driver_stats(driver : AsyncDriver) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_driver_error_js("async driver is closed")
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
   }
-  @genui_internal.json_to_js(
-    Json::object({
-      "abortObserved": Json::boolean(driver.abort_observed),
-      "commitCount": Json::number(driver.commit_count.to_double()),
-    }),
-  )
+  let result = @js.object()
+  result.set("success", @js.any(true))
+  result.set("abortObserved", @js.any(driver.abort_observed))
+  result.set("commitCount", @js.any(driver.commit_count))
+  result
 }
 
 ///|
@@ -856,18 +861,14 @@ fn create_async_provider(
   sequence : Int32,
 ) -> @js.Any {
   guard driver.phase is Active(..) else {
-    let err = @js.object()
-    err.set("success", @js.any(false))
-    err.set("provider", @js.null_())
-    err.set("error", @js.any("async driver is closed"))
-    return err
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
   }
   guard driver.generation_ids.get(generation_id) is Some(id) else {
-    let err = @js.object()
-    err.set("success", @js.any(false))
-    err.set("provider", @js.null_())
-    err.set("error", @js.any("async generation is unavailable"))
-    return err
+    return @genui_internal.api_error_js(
+      "GenerationUnavailable", "async generation is unavailable",
+    )
   }
   let controller = @js_async.AbortController::new()
   let deferred = async_transport_deferred(controller.signal())
