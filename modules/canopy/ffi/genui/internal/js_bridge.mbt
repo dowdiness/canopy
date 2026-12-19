@@ -253,12 +253,12 @@ pub fn session_error_js(
 
 ///|
 pub fn closed_session_error_js() -> @js.Any {
-  session_error_js(0, [], [], "SessionClosed", "session is closed")
+  api_error_js("SessionClosed", "session is closed")
 }
 
 ///|
 pub fn session_protocol_error_js(message : String) -> @js.Any {
-  session_error_js(0, [], [], "SessionProtocolError", message)
+  api_error_js("SessionProtocolError", message)
 }
 
 ///|

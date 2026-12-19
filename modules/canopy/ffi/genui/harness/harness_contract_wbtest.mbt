@@ -213,7 +213,18 @@ test "strict JS boundary validation rejects missing/wrong-type options and inval
   ])
   assert_eq(bad_reject.get("success").cast(), false)
   assert_eq(bad_reject.get("error").get("code").to_str(), "InvalidOptions")
+  assert_eq(driver_handle.get("start").type_of(), "undefined")
+  let abort_res : @js.Any = provider.call("abort", [])
+  assert_eq(abort_res.get("success").cast(), true)
+  let resolve_cur : @js.Any = driver_handle.call("resolveCurrent", [])
+  assert_eq(resolve_cur.get("success").cast(), true)
   let _ = driver_handle.call("close", [])
+  let closed_resolve_cur : @js.Any = driver_handle.call("resolveCurrent", [])
+  assert_eq(closed_resolve_cur.get("success").cast(), false)
+  assert_eq(
+    closed_resolve_cur.get("error").get("code").to_str(),
+    "DriverClosed",
+  )
 }
 
 ///|

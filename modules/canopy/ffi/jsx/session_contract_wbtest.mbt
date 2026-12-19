@@ -436,7 +436,7 @@ test "source projection failure after candidate restores and recovers" {
   let tree = wbtest_js_tree_element("div", [("data-genui-kind", "stack")], [
     wbtest_js_tree_text("candidate"),
   ])
-  let candidate = commit_js_tree_to_session(handle, @js.any(1), tree).to_js()
+  let candidate = commit_js_tree_to_session(handle, @js.any(1), tree)
   assert_true(candidate.get("success").cast())
   let candidate_root_identity = session_test_root_child_identity(
     "session-root-a",
@@ -663,6 +663,9 @@ test "session handle exposes first-class render, commitTree, inspect, and close 
   let invalid = handle.call("commitTree", [@js.any(2), @js.object()])
   assert_false(invalid.get("success").cast())
   assert_eq(invalid.get("error").get("code").to_str(), "InvalidTree")
+  assert_true(
+    (invalid.get("error").get("message").cast() : String).contains("'kind'"),
+  )
 
   let _ = handle.call("close", [])
   let after_close = handle.call("inspect", [])

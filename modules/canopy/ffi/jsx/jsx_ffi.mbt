@@ -86,31 +86,15 @@ fn proj_node_to_js(node : @canopy_core.ProjNode[@jsx_ast.JsxNode]) -> @js.Any {
 #export_name("parseJsx")
 pub fn parse_jsx(source : @js.Any) -> @js.Any {
   if source.is_nullish() || source.type_of() != "string" {
-    let res = @js.object()
-    res.set("success", @js.any(false))
-    res.set(
-      "error",
-      error_object_js("InvalidOptions", "source must be a string"),
-    )
-    return res
+    return api_error_js("InvalidOptions", "source must be a string")
   }
   let text : String = source.cast()
   let (proj, diagnostics) = @jsx_proj.parse_to_proj_node(
     allocate_jsx_source_id(),
     text,
   ) catch {
-    @loomcore.LexError(message) => {
-      let res = @js.object()
-      res.set("success", @js.any(false))
-      res.set("error", error_object_js("LexError", message))
-      return res
-    }
-    error => {
-      let res = @js.object()
-      res.set("success", @js.any(false))
-      res.set("error", error_object_js("ParseError", error.to_string()))
-      return res
-    }
+    @loomcore.LexError(message) => return api_error_js("LexError", message)
+    error => return api_error_js("ParseError", error.to_string())
   }
   let res = @js.object()
   res.set("success", @js.any(true))

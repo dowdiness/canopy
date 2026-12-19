@@ -49,7 +49,7 @@ fn session_handle_js(session : JsxSession) -> @js.Any {
   handle.set(
     "commitTree",
     @js.fn2((base_revision : @js.Any, tree : @js.Any) => {
-      commit_js_tree_to_session(session, base_revision, tree).to_js()
+      commit_js_tree_to_session(session, base_revision, tree)
     }),
   )
   handle.set("inspect", @js.fn0(() => inspect_session_js(session)))
@@ -85,8 +85,8 @@ fn session_envelope_js(
 }
 
 ///|
-fn closed_session_result() -> JsxSessionResult {
-  JsxSessionResult::err(0, [], [], "SessionClosed", "session is closed")
+fn closed_session_error_js() -> @js.Any {
+  api_error_js("SessionClosed", "session is closed")
 }
 
 ///|
@@ -417,33 +417,19 @@ fn create_session_raw(
 #export_name("createSession")
 pub fn create_session(options : @js.Any) -> @js.Any {
   if options.is_nullish() || options.type_of() != "object" || options.is_array() {
-    return JsxSessionResult::err(
-      0,
-      [],
-      [],
-      "InvalidOptions",
-      "createSession options must be a plain object",
-    ).to_js()
+    return api_error_js(
+      "InvalidOptions", "createSession options must be a plain object",
+    )
   }
   let source_val = options.get("source")
   if source_val.is_nullish() || source_val.type_of() != "string" {
-    return JsxSessionResult::err(
-      0,
-      [],
-      [],
-      "InvalidOptions",
-      "option 'source' must be a string",
-    ).to_js()
+    return api_error_js("InvalidOptions", "option 'source' must be a string")
   }
   let container = options.get("container")
   if !is_dom_container(container) {
-    return JsxSessionResult::err(
-      0,
-      [],
-      [],
-      "InvalidOptions",
-      "option 'container' must be a DOM Element",
-    ).to_js()
+    return api_error_js(
+      "InvalidOptions", "option 'container' must be a DOM Element",
+    )
   }
   let source : String = source_val.cast()
   let (session, result) = create_session_raw(source, container)
@@ -481,7 +467,7 @@ fn render_session(session : JsxSession, source : String) -> @js.Any {
       }
       result.to_js()
     }
-    Closed => closed_session_result().to_js()
+    Closed => closed_session_error_js()
   }
 }
 
@@ -500,7 +486,7 @@ fn render_session_js(session : JsxSession, source : @js.Any) -> @js.Any {
       }
       render_session(session, source.cast())
     }
-    Closed => closed_session_result().to_js()
+    Closed => closed_session_error_js()
   }
 }
 
@@ -572,7 +558,7 @@ fn commit_js_tree_to_session(
   session : JsxSession,
   base_revision_js : @js.Any,
   tree : @js.Any,
-) -> JsxSessionResult {
+) -> @js.Any {
   match session.state {
     Open(live) =>
       match parse_js_int32(base_revision_js) {
@@ -583,22 +569,22 @@ fn commit_js_tree_to_session(
             [],
             "InvalidOptions",
             "baseRevision must be a 32-bit integer",
-          )
+          ).to_js()
         Some(base_revision) =>
           match js_tree_to_projection(tree) {
-            Some(projection) =>
-              commit_live_projection(session, live, base_revision, projection)
-            None =>
+            Ok(projection) =>
+              commit_live_projection(session, live, base_revision, projection).to_js()
+            Err(message) =>
               JsxSessionResult::err(
                 live.baseline.revision,
                 live.mounted_ids,
                 [],
                 "InvalidTree",
-                "projected tree is invalid",
-              )
+                message,
+              ).to_js()
           }
       }
-    Closed => closed_session_result()
+    Closed => closed_session_error_js()
   }
 }
 

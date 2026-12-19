@@ -538,7 +538,7 @@ test "replay candidate adapter rejects closed and stale sessions before decoding
   let invalid = replay_candidate(closed_session, 1, ["not-json"], "not-json")
   assert_false(invalid.get("success").cast())
   assert_eq(invalid.get("error").get("code").to_str(), "SessionClosed")
-  assert_eq(invalid.get("revision").cast(), 0)
+  assert_eq(invalid.get("revision").type_of(), "undefined")
 
   let (handle, _) = genui_test_create_session(
     "<div>initial</div>", "session-root-a",

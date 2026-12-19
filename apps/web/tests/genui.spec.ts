@@ -84,7 +84,6 @@ type AsyncDriverStats = {
 
 type GenUiAsyncDriverApi = {
   asyncDriverNew(baseRevision: number): Promise<AsyncDriverStart>;
-  asyncDriverStart(driverHandle: number): AsyncDriverTransitionResult;
   asyncDriverQueueChunk(
     driverHandle: number,
     generationId: number,

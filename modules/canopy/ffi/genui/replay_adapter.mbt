@@ -24,7 +24,7 @@ pub fn replay_candidate_js(options : @js.Any) -> @js.Any {
     replay_candidate(session, base_revision, chunks, capabilities)
   } catch {
     @genui_internal.OptionsError(message) =>
-      @genui_internal.session_error_js(0, [], [], "InvalidOptions", message)
+      @genui_internal.api_error_js("InvalidOptions", message)
   }
 }
 
