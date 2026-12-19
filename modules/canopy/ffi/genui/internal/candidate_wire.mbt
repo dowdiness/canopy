@@ -107,12 +107,12 @@ pub fn commit_validated_candidate_transaction(
   candidate : @cognition_genui.GenerativeUiCandidate,
 ) -> CommitOutcome {
   let (current_revision, mounted_ids) = match session.inspect() {
-    Live(revision~, mounted_ids~) => (revision, mounted_ids)
-    Disposed =>
+    Open(revision~, mounted_ids~) => (revision, mounted_ids)
+    Closed =>
       return Rejected(
-        code="DisposedSession",
-        message="session has been disposed",
-        raw=disposed_session_error_js(),
+        code="SessionClosed",
+        message="session is closed",
+        raw=closed_session_error_js(),
       )
     Invalid(message) =>
       return Rejected(

@@ -82,7 +82,7 @@ priv struct AsyncProvider {
 ///|
 priv enum DriverPhase {
   Active(current_pending~ : AsyncPending?)
-  Disposed
+  Closed
 }
 
 ///|
@@ -386,7 +386,7 @@ fn async_driver_handle_js(driver : AsyncDriver) -> @js.Any {
     }),
   )
   handle.set("stats", @js.fn0(() => async_driver_stats(driver)))
-  handle.set("dispose", @js.fn0(() => dispose_async_driver(driver)))
+  handle.set("close", @js.fn0(() => close_async_driver(driver)))
   handle.set(
     "createProvider",
     @js.fn1((options : @js.Any) => {
@@ -469,7 +469,7 @@ pub fn create_async_driver_js(
 ///|
 fn async_driver_start(driver : AsyncDriver) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_driver_error_js("async driver is disposed")
+    return async_driver_error_js("async driver is closed")
   }
   @genui_internal.json_to_js(
     Json::object({
@@ -488,7 +488,7 @@ fn async_driver_queue_chunk(
   payload : String,
 ) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_action_err("async driver is disposed")
+    return async_action_err("async driver is closed")
   }
   guard driver.generation_ids.get(generation_id) is Some(id) else {
     return async_action_err("async generation is unavailable")
@@ -516,7 +516,7 @@ fn async_driver_queue_final(
   sequence : Int32,
 ) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_action_err("async driver is disposed")
+    return async_action_err("async driver is closed")
   }
   guard driver.generation_ids.get(generation_id) is Some(id) else {
     return async_action_err("async generation is unavailable")
@@ -542,7 +542,7 @@ fn async_driver_queue_failure(
   message : String,
 ) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_action_err("async driver is disposed")
+    return async_action_err("async driver is closed")
   }
   guard driver.generation_ids.get(generation_id) is Some(id) else {
     return async_action_err("async generation is unavailable")
@@ -581,7 +581,7 @@ fn async_dispatch_pending(
   pending : AsyncPending,
 ) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_driver_error_js("async driver is disposed")
+    return async_driver_error_js("async driver is closed")
   }
   match pending.kind {
     Chunk(payload~) => {
@@ -639,9 +639,9 @@ fn async_start_next_pending(
   auto_resolve~ : Bool,
 ) -> @js_async.Promise[@js.Any] {
   match driver.phase {
-    Disposed =>
+    Closed =>
       @js_async.Promise::from_async(fn() {
-        async_driver_error_js("async driver is disposed")
+        async_driver_error_js("async driver is closed")
       })
     Active(current_pending=Some(_)) =>
       @js_async.Promise::from_async(fn() {
@@ -715,7 +715,7 @@ fn async_abort_current(driver : AsyncDriver) -> Bool {
 ///|
 fn async_driver_cancel(driver : AsyncDriver) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_driver_error_js("async driver is disposed")
+    return async_driver_error_js("async driver is closed")
   }
   let input = @cognition_genui.GenerativeUiInput::cancel(
     generation_id=driver.generation_id,
@@ -734,7 +734,7 @@ fn async_driver_cancel(driver : AsyncDriver) -> @js.Any {
 ///|
 fn async_driver_restart(driver : AsyncDriver, base_revision : Int32) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_driver_error_js("async driver is disposed")
+    return async_driver_error_js("async driver is closed")
   }
   let revision = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
     base_revision,
@@ -764,11 +764,11 @@ fn async_driver_restart(driver : AsyncDriver, base_revision : Int32) -> @js.Any 
 ///|
 fn async_driver_commit(driver : AsyncDriver, capabilities : Json) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_driver_error_js("async driver is disposed")
+    return async_driver_error_js("async driver is closed")
   }
   let (current_revision, mounted_ids) = match driver.session.inspect() {
-    Live(revision~, mounted_ids~) => (revision, mounted_ids)
-    Disposed => return async_driver_error_js("JSX session is disposed")
+    Open(revision~, mounted_ids~) => (revision, mounted_ids)
+    Closed => return async_driver_error_js("JSX session is closed")
     Invalid(message) => return async_driver_error_js(message)
   }
   let outcome = @genui_internal.commit_candidate_with_lifecycle(
@@ -789,7 +789,7 @@ fn async_driver_commit(driver : AsyncDriver, capabilities : Json) -> @js.Any {
 ///|
 fn async_driver_stats(driver : AsyncDriver) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_driver_error_js("async driver is disposed")
+    return async_driver_error_js("async driver is closed")
   }
   @genui_internal.json_to_js(
     Json::object({
@@ -800,10 +800,10 @@ fn async_driver_stats(driver : AsyncDriver) -> @js.Any {
 }
 
 ///|
-fn dispose_async_driver(driver : AsyncDriver) -> Unit {
+fn close_async_driver(driver : AsyncDriver) -> Unit {
   guard driver.phase is Active(..) else { return }
   let _ = async_abort_current(driver)
-  driver.phase = Disposed
+  driver.phase = Closed
   for provider in driver.providers {
     match provider.status {
       Open => {
@@ -822,7 +822,7 @@ fn async_provider_outcome(
   provider : AsyncProvider,
 ) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_driver_error_js("async driver is disposed")
+    return async_driver_error_js("async driver is closed")
   }
   match provider.status {
     Resolved(payload~) => {
@@ -859,7 +859,7 @@ fn create_async_provider(
     let err = @js.object()
     err.set("success", @js.any(false))
     err.set("provider", @js.null_())
-    err.set("error", @js.any("async driver is disposed"))
+    err.set("error", @js.any("async driver is closed"))
     return err
   }
   guard driver.generation_ids.get(generation_id) is Some(id) else {

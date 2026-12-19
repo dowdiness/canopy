@@ -11,14 +11,14 @@ fn dummy_async_test_session() -> @genui_internal.SessionHandle {
     "inspect",
     @js.fn0(() => {
       let s = @js.object()
-      s.set("disposed", @js.any(true))
+      s.set("closed", @js.any(true))
       s
     }),
   )
   raw.set(
     "commitTree",
     @js.fn2((_rev : Int32, _tree : @js.Any) => {
-      @genui_internal.disposed_session_error_js()
+      @genui_internal.closed_session_error_js()
     }),
   )
   { raw, }
@@ -53,7 +53,7 @@ fn seq_opts(
 }
 
 ///|
-async test "property: async driver disposal rejects late input without affecting another session" {
+async test "property: closing an async driver rejects late input without affecting another session" {
   let created_a = create_async_driver(dummy_async_test_session(), 1)
   let created_b = create_async_driver(dummy_async_test_session(), 1)
   let driver_a = created_a.get("driver")
@@ -65,7 +65,7 @@ async test "property: async driver disposal rejects late input without affecting
   let _ = driver_a.call("queueChunk", [
     chunk_opts(generation_a, 1, 0, "<div>late</div>"),
   ])
-  let _ = driver_a.call("dispose", [])
+  let _ = driver_a.call("close", [])
   let late : @js.Any = @js_async.run_promise(_ => {
     driver_a.call("resolveNext", []).as_promise()
   })
@@ -88,11 +88,11 @@ async test "property: async driver disposal rejects late input without affecting
   assert_false(stats.get("abortObserved").cast())
   assert_eq(stats.get("commitCount").cast(), 0)
 
-  let _ = driver_b.call("dispose", [])
+  let _ = driver_b.call("close", [])
 }
 
 ///|
-async test "disposed settled continuation cannot dispatch late input" {
+async test "closed settled continuation cannot dispatch late input" {
   let created = create_async_driver(dummy_async_test_session(), 1)
   let driver = created.get("driver")
   let generation_id = async_driver_int(created, "generationId")
@@ -102,10 +102,10 @@ async test "disposed settled continuation cannot dispatch late input" {
   let waiter : @js_async.Promise[@js.Any] = driver
     .call("resolveNext", [])
     .as_promise()
-  let _ = driver.call("dispose", [])
+  let _ = driver.call("close", [])
   let late : @js.Any = @js_async.run_promise(_ => waiter)
   assert_eq(late.get("kind").cast(), "driver_error")
-  assert_eq(late.get("reason").cast(), "async driver is disposed")
+  assert_eq(late.get("reason").cast(), "async driver is closed")
 }
 
 ///|
@@ -126,5 +126,5 @@ async test "provider promise rejection is classified through Promise::wait" {
   assert_eq(result.get("kind").cast(), "provider_failed")
   assert_eq(result.get("code").cast(), "quota")
   assert_eq(result.get("reason").cast(), "provider quota")
-  let _ = driver.call("dispose", [])
+  let _ = driver.call("close", [])
 }

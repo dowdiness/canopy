@@ -3,15 +3,15 @@
 ///|
 /// Opaque handle to a stateful JSX rendering session.
 /// Callers receive a method-bearing JS handle from `createSession` exposing
-/// first-class JSX DOM operations (`render`, `commitTree`, `inspect`, `dispose`).
+/// first-class JSX DOM operations (`render`, `commitTree`, `inspect`, `close`).
 priv struct JsxSession {
   mut state : SessionState
 }
 
 ///|
 priv enum SessionState {
-  Live(LiveSession)
-  Disposed
+  Open(LiveSession)
+  Closed
 }
 
 ///|
@@ -53,7 +53,7 @@ fn session_handle_js(session : JsxSession) -> @js.Any {
     }),
   )
   handle.set("inspect", @js.fn0(() => inspect_session_js(session)))
-  handle.set("dispose", @js.fn0(() => dispose_session(session)))
+  handle.set("close", @js.fn0(() => close_session(session)))
   handle
 }
 
@@ -61,8 +61,8 @@ fn session_handle_js(session : JsxSession) -> @js.Any {
 fn inspect_session_js(session : JsxSession) -> @js.Any {
   let result = @js.object()
   match session.state {
-    Live(live) => {
-      result.set("disposed", @js.any(false))
+    Open(live) => {
+      result.set("closed", @js.any(false))
       result.set("revision", @js.any(live.baseline.revision))
       result.set(
         "mountedIds",
@@ -73,7 +73,7 @@ fn inspect_session_js(session : JsxSession) -> @js.Any {
         ),
       )
     }
-    Disposed => result.set("disposed", @js.any(true))
+    Closed => result.set("closed", @js.any(true))
   }
   result
 }
@@ -94,14 +94,8 @@ fn session_envelope_js(
 }
 
 ///|
-fn disposed_session_result() -> JsxSessionResult {
-  JsxSessionResult::err(
-    0,
-    [],
-    [],
-    "DisposedSession",
-    "session has been disposed",
-  )
+fn closed_session_result() -> JsxSessionResult {
+  JsxSessionResult::err(0, [], [], "SessionClosed", "session is closed")
 }
 
 ///|
@@ -273,7 +267,7 @@ fn commit_projection(
 }
 
 ///|
-fn dispose_live_session(session : LiveSession) -> Unit {
+fn close_live_session(session : LiveSession) -> Unit {
   clear_session_registry(session.registry)
   // Dependents must go first. The parser-owned views are then collectable
   // after the session references disappear.
@@ -391,7 +385,7 @@ fn create_session_raw(
   }
   let result = render_live_session(live, source, false) catch {
     Failure::Failure(_) => {
-      dispose_live_session(live)
+      close_live_session(live)
       return (
         None,
         JsxSessionResult::err(
@@ -404,7 +398,7 @@ fn create_session_raw(
       )
     }
     _ => {
-      dispose_live_session(live)
+      close_live_session(live)
       return (
         None,
         JsxSessionResult::err(
@@ -418,9 +412,9 @@ fn create_session_raw(
     }
   }
   if result.success {
-    (Some({ state: Live(live), }), result)
+    (Some({ state: Open(live), }), result)
   } else {
-    dispose_live_session(live)
+    close_live_session(live)
     (None, result)
   }
 }
@@ -436,11 +430,11 @@ pub fn create_session(source : String, root_id : String) -> @js.Any {
 /// Render a new source through a live session.
 fn render_session(session : JsxSession, source : String) -> @js.Any {
   match session.state {
-    Live(live) => {
+    Open(live) => {
       let result = render_live_session(live, source, true) catch {
         Failure::Failure(_) => {
           let revision = live.baseline.revision
-          dispose_session(session)
+          close_session(session)
           JsxSessionResult::err(
             revision,
             [],
@@ -451,7 +445,7 @@ fn render_session(session : JsxSession, source : String) -> @js.Any {
         }
         _ => {
           let revision = live.baseline.revision
-          dispose_session(session)
+          close_session(session)
           JsxSessionResult::err(
             revision,
             [],
@@ -463,7 +457,7 @@ fn render_session(session : JsxSession, source : String) -> @js.Any {
       }
       result.to_js()
     }
-    Disposed => disposed_session_result().to_js()
+    Closed => closed_session_result().to_js()
   }
 }
 
@@ -493,7 +487,7 @@ fn commit_live_projection(
       commit_projection(live, plan, projection, [], None) catch {
         Failure::Failure(_) => {
           let revision = live.baseline.revision
-          dispose_session(session)
+          close_session(session)
           JsxSessionResult::err(
             revision,
             [],
@@ -504,7 +498,7 @@ fn commit_live_projection(
         }
         _ => {
           let revision = live.baseline.revision
-          dispose_session(session)
+          close_session(session)
           JsxSessionResult::err(
             revision,
             [],
@@ -537,7 +531,7 @@ fn commit_js_tree_to_session(
   tree : @js.Any,
 ) -> JsxSessionResult {
   match session.state {
-    Live(live) =>
+    Open(live) =>
       match parse_js_int32(base_revision_js) {
         None =>
           JsxSessionResult::err(
@@ -561,18 +555,18 @@ fn commit_js_tree_to_session(
               )
           }
       }
-    Disposed => disposed_session_result()
+    Closed => closed_session_result()
   }
 }
 
 ///|
-/// Explicit, idempotent session disposal.
-fn dispose_session(session : JsxSession) -> Unit {
+/// Explicit, idempotent session close.
+fn close_session(session : JsxSession) -> Unit {
   match session.state {
-    Live(live) => {
-      session.state = Disposed
-      dispose_live_session(live)
+    Open(live) => {
+      session.state = Closed
+      close_live_session(live)
     }
-    Disposed => ()
+    Closed => ()
   }
 }

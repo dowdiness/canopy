@@ -145,8 +145,8 @@ pub(all) struct SessionHandle {
 
 ///|
 pub(all) enum SessionSnapshot {
-  Live(revision~ : Int32, mounted_ids~ : Array[String])
-  Disposed
+  Open(revision~ : Int32, mounted_ids~ : Array[String])
+  Closed
   Invalid(String)
 }
 
@@ -224,8 +224,8 @@ pub fn session_error_js(
 }
 
 ///|
-pub fn disposed_session_error_js() -> @js.Any {
-  session_error_js(0, [], [], "DisposedSession", "session has been disposed")
+pub fn closed_session_error_js() -> @js.Any {
+  session_error_js(0, [], [], "SessionClosed", "session is closed")
 }
 
 ///|
@@ -248,13 +248,13 @@ pub fn SessionHandle::inspect(self : SessionHandle) -> SessionSnapshot {
   if snap.is_nullish() || snap.type_of() != "object" || snap.is_array() {
     return Invalid("session inspect returned invalid snapshot")
   }
-  let disposed_val = snap.get("disposed")
-  if disposed_val.is_nullish() || disposed_val.type_of() != "boolean" {
-    return Invalid("session inspect snapshot missing boolean 'disposed'")
+  let closed_val = snap.get("closed")
+  if closed_val.is_nullish() || closed_val.type_of() != "boolean" {
+    return Invalid("session inspect snapshot missing boolean 'closed'")
   }
-  let disposed : Bool = disposed_val.cast()
-  if disposed {
-    Disposed
+  let closed : Bool = closed_val.cast()
+  if closed {
+    Closed
   } else {
     guard parse_js_int32(snap.get("revision")) is Some(revision) else {
       return Invalid(
@@ -266,7 +266,7 @@ pub fn SessionHandle::inspect(self : SessionHandle) -> SessionSnapshot {
         "session inspect snapshot missing string array 'mountedIds'",
       )
     }
-    Live(revision~, mounted_ids~)
+    Open(revision~, mounted_ids~)
   }
 }
 
