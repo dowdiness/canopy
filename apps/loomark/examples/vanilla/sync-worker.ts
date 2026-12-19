@@ -66,11 +66,22 @@ const accounts = {
     name: "Chaos offline account",
     email: "chaos-offline@loomark.test",
   },
+  chaosServer: {
+    id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    name: "Chaos server account",
+    email: "chaos-server@loomark.test",
+  },
+  chaosCrawl: {
+    id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    name: "Chaos crawl account",
+    email: "chaos-crawl@loomark.test",
+  },
 } as const
 
 type AccountKey = keyof typeof accounts
 
 let loseNextMutationResponse = false
+let failNextDocumentD1 = false
 
 function lookupAccount(name: string | undefined) {
   if (!name || !(name in accounts)) return undefined
@@ -162,6 +173,25 @@ async function readAccountState(url: URL, env: Env): Promise<Response> {
   )
 }
 
+function withFaultyDocumentDb(env: Env): Env {
+  const faultyDb = new Proxy(env.AUTH_DB, {
+    get(target, prop, receiver) {
+      if (prop === "prepare") {
+        return (query: string) => {
+          if (failNextDocumentD1 && query.includes("loomark_")) {
+            failNextDocumentD1 = false
+            throw new Error("D1_ERROR: simulated internal storage fault (SECRET_SQL_TOKEN)")
+          }
+          return target.prepare(query)
+        }
+      }
+      const value = Reflect.get(target, prop, receiver)
+      return typeof value === "function" ? value.bind(target) : value
+    },
+  })
+  return { ...env, AUTH_DB: faultyDb }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
@@ -178,10 +208,15 @@ export default {
       loseNextMutationResponse = true
       return new Response(null, { status: 204 })
     }
+    if (url.pathname === "/__e2e__/fault-next-d1" && request.method === "POST") {
+      failNextDocumentD1 = true
+      return new Response(null, { status: 204 })
+    }
 
-    const response = await production.fetch(request, env)
     const mutation = url.pathname.startsWith("/api/documents/") &&
       (request.method === "PUT" || request.method === "DELETE")
+    const runtimeEnv = mutation && failNextDocumentD1 ? withFaultyDocumentDb(env) : env
+    const response = await production.fetch(request, runtimeEnv)
     if (mutation && loseNextMutationResponse && response.status === 200) {
       loseNextMutationResponse = false
       return Response.json({ error: "response_lost" }, { status: 503 })

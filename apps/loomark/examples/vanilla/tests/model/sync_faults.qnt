@@ -6,9 +6,9 @@
 //   - discover : GET /api/documents    (initial remote catalog discovery)
 //   - put      : PUT /api/documents/*  (durable document save + retry)
 //
-// Each `run` witness below is exported as an ITF trace by Quint 0.32.0 and
-// compiled into a committed chaosbringer FaultPlan (`plans/*.plan.json`) that
-// `tests/sync.spec.ts` replays against the live Worker + D1 with `runPlans`.
+// `action step` + `val safety` are checked by `quint run --invariant safety`
+// across 500 randomized traces before each witness `run` is exported to ITF
+// and compiled into a committed chaosbringer FaultPlan (`plans/*.plan.json`).
 module sync_faults {
   var accountState: str   // unstarted | fulfilled | unavailable
   var discoverState: str  // unstarted | fulfilled | unavailable
@@ -22,6 +22,7 @@ module sync_faults {
 
   pure val IDEMPOTENT = true
   pure val HANDLES_EVERY_REJECTION = true
+  pure val MAX_PUT_ATTEMPTS = 3
 
   pure def commitReceipt(current: int): int =
     if (IDEMPOTENT and current >= 1) current else current + 1
@@ -94,6 +95,7 @@ module sync_faults {
 
   action userTypes = all {
     accountState != "unstarted",
+    ui == "idle" or ui == "local-only",
     accountState' = accountState,
     discoverState' = discoverState,
     putAttempts' = putAttempts,
@@ -108,6 +110,7 @@ module sync_faults {
   action putFault(kind: str): bool = all {
     accountState == "fulfilled",
     ui == "syncing",
+    putAttempts < MAX_PUT_ATTEMPTS,
     accountState' = accountState,
     discoverState' = discoverState,
     putAttempts' = putAttempts + 1,
@@ -122,6 +125,7 @@ module sync_faults {
   action putFulfil = all {
     accountState == "fulfilled",
     ui == "syncing",
+    putAttempts < MAX_PUT_ATTEMPTS,
     accountState' = accountState,
     discoverState' = discoverState,
     putAttempts' = putAttempts + 1,
@@ -133,10 +137,39 @@ module sync_faults {
     log' = log.append({ kind: "fulfil", op: "put" }),
   }
 
+  action stutter = all {
+    ui == "synced" or ui == "local-only" or putAttempts >= MAX_PUT_ATTEMPTS,
+    accountState' = accountState,
+    discoverState' = discoverState,
+    putAttempts' = putAttempts,
+    serverSaved' = serverSaved,
+    receiptCount' = receiptCount,
+    localUsable' = localUsable,
+    ui' = ui,
+    unhandled' = unhandled,
+    log' = log,
+  }
+
+  action step = any {
+    accountFulfil,
+    accountUnavailable,
+    discoverFulfil,
+    discoverUnavailable,
+    userTypes,
+    putFault("status"),
+    putFault("reject"),
+    putFault("abort"),
+    putFulfil,
+    stutter,
+  }
+
   // --- Safety invariants ------------------------------------------------
   val noDoubleReceipt = receiptCount <= 1
   val noUnhandled = not(unhandled)
   val noPhantomSync = ui != "synced" or serverSaved
+  val noPutWithoutAccount = accountState != "unavailable" or putAttempts == 0
+  val safety =
+    noDoubleReceipt and noUnhandled and noPhantomSync and noPutWithoutAccount
 
   // --- Deterministic witness runs exported to ITF -----------------------
   run putCleanPassTest =
@@ -145,7 +178,7 @@ module sync_faults {
       .then(discoverFulfil)
       .then(userTypes)
       .then(putFulfil)
-      .expect(ui == "synced" and serverSaved and receiptCount == 1 and putAttempts == 1)
+      .expect(safety and ui == "synced" and serverSaved and receiptCount == 1 and putAttempts == 1)
 
   run putStatus503RetryTest =
     init
@@ -154,7 +187,7 @@ module sync_faults {
       .then(userTypes)
       .then(putFault("status"))
       .then(putFulfil)
-      .expect(ui == "synced" and serverSaved and receiptCount == 1 and putAttempts == 2)
+      .expect(safety and ui == "synced" and serverSaved and receiptCount == 1 and putAttempts == 2)
 
   run putDouble503RetryTest =
     init
@@ -164,7 +197,7 @@ module sync_faults {
       .then(putFault("status"))
       .then(putFault("status"))
       .then(putFulfil)
-      .expect(ui == "synced" and serverSaved and receiptCount == 1 and putAttempts == 3)
+      .expect(safety and ui == "synced" and serverSaved and receiptCount == 1 and putAttempts == 3)
 
   run putRejectRetryTest =
     init
@@ -173,7 +206,7 @@ module sync_faults {
       .then(userTypes)
       .then(putFault("reject"))
       .then(putFulfil)
-      .expect(ui == "synced" and serverSaved and receiptCount == 1 and putAttempts == 2)
+      .expect(safety and ui == "synced" and serverSaved and receiptCount == 1 and putAttempts == 2)
 
   run putAbortRetryTest =
     init
@@ -182,7 +215,7 @@ module sync_faults {
       .then(userTypes)
       .then(putFault("abort"))
       .then(putFulfil)
-      .expect(ui == "synced" and serverSaved and receiptCount == 1 and putAttempts == 2)
+      .expect(safety and ui == "synced" and serverSaved and receiptCount == 1 and putAttempts == 2)
 
   run discover503ThenPutOkTest =
     init
@@ -190,11 +223,11 @@ module sync_faults {
       .then(discoverUnavailable)
       .then(userTypes)
       .then(putFulfil)
-      .expect(ui == "synced" and serverSaved and receiptCount == 1 and putAttempts == 1)
+      .expect(safety and ui == "synced" and serverSaved and receiptCount == 1 and putAttempts == 1)
 
   run account503LocalOnlyTest =
     init
       .then(accountUnavailable)
       .then(userTypes)
-      .expect(ui == "local-only" and not(serverSaved) and receiptCount == 0 and putAttempts == 0)
+      .expect(safety and ui == "local-only" and not(serverSaved) and receiptCount == 0 and putAttempts == 0)
 }
