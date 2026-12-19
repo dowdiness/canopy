@@ -199,7 +199,7 @@ test "an offered sign-in cannot replay deletion during newer composition" {
   let (composing, _) = test_root_update(offline, CompositionStarted(0))
   let edited = type_replica(composing, "変更中", 3)
   let (waiting, _) = test_root_update(edited, SignIn(@sign_in.Invoke(start)))
-  assert_true(waiting.sign_in is @sign_in.SavingChanges(..))
+  assert_true(waiting.sign_in.is_saving_changes())
   assert_true(waiting.replication.persistence().pending_writes().next() is None)
   let (ended, _) = test_root_update(waiting, CompositionEnded(0))
   let document = ended.page.documents_state().unwrap().document(key).unwrap()

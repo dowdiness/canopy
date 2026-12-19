@@ -59,7 +59,7 @@ test "sign-in advances on the final local save completion" {
     fail("source save")
   }
   let (waiting, _) = start_sign_in(signed_out_model({ ..initial, documents, }))
-  assert_true(waiting.sign_in is @sign_in.SavingChanges(..))
+  assert_true(waiting.sign_in.is_saving_changes())
   let (ready, _) = test_root_update(
     waiting,
     DocumentSaved(operation, operation.document),
@@ -102,7 +102,7 @@ test "local save failure releases editing and sign-in retries the failed save" {
   )
   assert_false(failed.sign_in.blocks_editing())
   let (retrying, _) = start_sign_in(failed)
-  assert_true(retrying.sign_in is @sign_in.SavingChanges(..))
+  assert_true(retrying.sign_in.is_saving_changes())
   guard retrying.page is Editing(editing) else {
     fail("editing remains available")
   }
@@ -165,7 +165,7 @@ test "signed-out replica edits enter persistence synchronously during sign-in" {
     ),
   )
   let (waiting, _) = start_sign_in(edited)
-  assert_true(waiting.sign_in is @sign_in.SavingChanges(..))
+  assert_true(waiting.sign_in.is_saving_changes())
   assert_eq(
     waiting.replication
     .pending(account, document_id("one"))
@@ -330,12 +330,12 @@ test "physical completion during a newer save cannot bypass local persistence" {
     fail("latest source persistence")
   }
   let (saving, _) = start_sign_in(edited)
-  assert_true(saving.sign_in is @sign_in.SavingChanges(..))
+  assert_true(saving.sign_in.is_saving_changes())
   let (waiting, _) = test_root_update(
     saving,
     SignIn(@sign_in.AuthorizationReceived(physical, None)),
   )
-  assert_true(waiting.sign_in is @sign_in.SavingChanges(..))
+  assert_true(waiting.sign_in.is_saving_changes())
   let (ready, _) = test_root_update(
     waiting,
     DocumentSaved(operation, operation.document),
@@ -535,7 +535,7 @@ test "an offered sign-in waits for composition accepted before the click is proc
   let (composing, _) = test_root_update(initial, CompositionStarted(0))
   assert_true(account_controls_input(composing).sign_in is @sign_in.Unavailable)
   let (waiting, _) = test_root_update(composing, SignIn(@sign_in.Invoke(start)))
-  assert_true(waiting.sign_in is @sign_in.SavingChanges(..))
+  assert_true(waiting.sign_in.is_saving_changes())
   let (ready, _) = test_root_update(waiting, CompositionEnded(0))
   assert_true(ready.sign_in is @sign_in.Connecting(..))
 }
