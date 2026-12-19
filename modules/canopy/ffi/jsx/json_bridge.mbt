@@ -148,6 +148,11 @@ fn string_array_to_js(items : Array[String]) -> @js.Any {
 }
 
 ///|
+fn int32_array_to_js(items : Array[Int32]) -> @js.Any {
+  @js.any(FixedArray::makei(items.length(), i => @js.any(items[i])))
+}
+
+///|
 fn error_object_js(code : String, message : String) -> @js.Any {
   let err = @js.object()
   err.set("code", @js.any(code))
@@ -166,7 +171,7 @@ priv struct JsxSessionError {
 priv struct JsxSessionResult {
   success : Bool
   revision : Int32
-  mounted_ids : Array[String]
+  mounted_ids : Array[Int32]
   diagnostics : Array[String]
   error : JsxSessionError?
 }
@@ -180,7 +185,7 @@ fn JsxSessionResult::ok(
   {
     success: true,
     revision,
-    mounted_ids: mounted_ids.map(id => id.to_string()),
+    mounted_ids: mounted_ids.copy(),
     diagnostics,
     error: None,
   }
@@ -197,7 +202,7 @@ fn JsxSessionResult::err(
   {
     success: false,
     revision,
-    mounted_ids: mounted_ids.map(id => id.to_string()),
+    mounted_ids: mounted_ids.copy(),
     diagnostics,
     error: Some({ code, message, }),
   }
@@ -208,7 +213,7 @@ fn JsxSessionResult::to_js(self : JsxSessionResult) -> @js.Any {
   let obj = @js.object()
   obj.set("success", @js.any(self.success))
   obj.set("revision", @js.any(self.revision))
-  obj.set("mountedIds", string_array_to_js(self.mounted_ids))
+  obj.set("mountedIds", int32_array_to_js(self.mounted_ids))
   obj.set("diagnostics", string_array_to_js(self.diagnostics))
   match self.error {
     Some(error) => obj.set("error", error_object_js(error.code, error.message))

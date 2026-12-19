@@ -126,8 +126,8 @@ test "render result uses the versioned envelope and string mounted ids" {
   assert_true(json.get("success").cast())
   assert_eq(json.get("revision").cast(), 7)
   let mounted = json.get("mountedIds")
-  assert_eq(mounted.at(0).to_str(), "3")
-  assert_eq(mounted.at(1).to_str(), "21")
+  assert_eq(mounted.at(0).cast(), 3)
+  assert_eq(mounted.at(1).cast(), 21)
   assert_eq(
     json.get("diagnostics").at(0).to_str(),
     "recoverable JSX diagnostic",
@@ -146,7 +146,7 @@ test "render result exposes structured errors" {
   ).to_js()
   assert_false(json.get("success").cast())
   assert_eq(json.get("revision").cast(), 2)
-  assert_eq(json.get("mountedIds").at(0).to_str(), "5")
+  assert_eq(json.get("mountedIds").at(0).cast(), 5)
   let error = json.get("error")
   assert_eq(error.get("code").to_str(), "SessionClosed")
   assert_eq(error.get("message").to_str(), "session is closed")
@@ -200,7 +200,7 @@ test "live session commits revisions, preserves ids, and closes idempotently" {
   let (handle, first) = session_test_create("<div>one</div>", "session-root-a")
   assert_true(first.get("success").cast())
   assert_eq(first.get("revision").cast(), 1)
-  let first_id : String = first.get("mountedIds").at(0).cast()
+  let first_id : Int32 = first.get("mountedIds").at(0).cast()
   assert_eq(session_test_root_child_count("session-root-a"), 1)
 
   let second = render_session(handle, "<div>two</div>")
@@ -295,7 +295,7 @@ test "DOM failure keeps the committed revision and next success repairs dirty st
   let (handle, created_result) = session_test_create(
     "<div>one</div>", "session-root-a",
   )
-  let committed_id : String = created_result.get("mountedIds").at(0).cast()
+  let committed_id : Int32 = created_result.get("mountedIds").at(0).cast()
   set_session_test_append_failure(true)
   let failed = render_session(handle, "<div><p>two</p></div>")
   assert_false(failed.get("success").cast())

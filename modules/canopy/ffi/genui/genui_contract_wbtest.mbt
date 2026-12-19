@@ -768,7 +768,7 @@ test "session handle protocol rejects malformed inspect and commitTree responses
     "SessionProtocolError",
   )
 
-  // Malformed inspect() with non-string mountedIds element.
+  // Malformed inspect() with non-integer mountedIds element.
   let bad_mounted_raw = @js.object()
   bad_mounted_raw.set(
     "inspect",
@@ -776,7 +776,7 @@ test "session handle protocol rejects malformed inspect and commitTree responses
       let s = @js.object()
       s.set("closed", @js.any(false))
       s.set("revision", @js.any(1))
-      s.set("mountedIds", @js.any(FixedArray::from_array([@js.any(42)])))
+      s.set("mountedIds", @js.any(FixedArray::from_array([@js.any("bad")])))
       s
     }),
   )

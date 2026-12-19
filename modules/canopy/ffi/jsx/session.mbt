@@ -64,14 +64,7 @@ fn inspect_session_js(session : JsxSession) -> @js.Any {
     Open(live) => {
       result.set("closed", @js.any(false))
       result.set("revision", @js.any(live.baseline.revision))
-      result.set(
-        "mountedIds",
-        @js.any(
-          FixedArray::makei(live.mounted_ids.length(), i => {
-            @js.any(live.mounted_ids[i].to_string())
-          }),
-        ),
-      )
+      result.set("mountedIds", int32_array_to_js(live.mounted_ids))
     }
     Closed => result.set("closed", @js.any(true))
   }

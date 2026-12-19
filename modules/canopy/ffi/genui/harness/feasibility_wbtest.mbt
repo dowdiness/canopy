@@ -665,7 +665,7 @@ test "evaluate-only and commit share preparation while rubric gates session effe
     @genui_internal.json_to_js(wbtest_parse_json(ORDERS_DATASET_JSON)),
   )
   let evaluated = evaluate_feasibility(eval_opts)
-  assert_true(evaluated.get("session").is_nullish())
+  assert_eq(evaluated.get("session").type_of(), "undefined")
   assert_eq(evaluated.get("classification").to_str(), "success")
   let created_session = @jsx_ffi.create_session(
     "<div>initial</div>", "session-root-a",
@@ -719,7 +719,7 @@ test "evaluate-only and commit share preparation while rubric gates session effe
   assert_false(blocked.get("success").cast())
   assert_eq(blocked.get("classification").to_str(), "rubric_failure")
   assert_eq(blocked.get("error").get("code").to_str(), "RubricFailure")
-  assert_true(blocked.get("session").is_nullish())
+  assert_eq(blocked.get("session").type_of(), "undefined")
   guard session.inspect() is Open(revision~, ..) else {
     fail("expected live session")
   }

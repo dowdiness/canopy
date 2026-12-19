@@ -69,6 +69,8 @@ test "strict JS boundary validation rejects missing/wrong-type options and inval
   assert_eq(eval_bad.get("success").cast(), false)
   assert_eq((eval_bad.get("classification").cast() : String), "invalid_options")
   assert_eq(eval_bad.get("error").get("code").to_str(), "InvalidOptions")
+  assert_eq(eval_bad.get("evidence").type_of(), "undefined")
+  assert_eq(eval_bad.get("session").type_of(), "undefined")
   assert_eq(
     (eval_bad.get("error").get("message").cast() : String).contains(
       "must be a plain object",

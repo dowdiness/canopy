@@ -660,7 +660,7 @@ async function asyncDriverNew(baseRevision) {
 
 function asyncDriverStart(driverHandle) {
   const driver = asyncDrivers.get(driverHandle);
-  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  if (!driver) return { success: false, error: { code: 'DriverUnavailable', message: 'async driver handle is unavailable' } };
   return driver.start();
 }
 
@@ -681,13 +681,13 @@ function asyncDriverQueueFailure(driverHandle, generationId, baseRevision, seque
 
 async function asyncDriverResolveNext(driverHandle) {
   const driver = asyncDrivers.get(driverHandle);
-  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  if (!driver) return { success: false, error: { code: 'DriverUnavailable', message: 'async driver handle is unavailable' } };
   return await driver.resolveNext();
 }
 
 async function asyncDriverWaitNext(driverHandle) {
   const driver = asyncDrivers.get(driverHandle);
-  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  if (!driver) return { success: false, error: { code: 'DriverUnavailable', message: 'async driver handle is unavailable' } };
   return await driver.waitNext();
 }
 
@@ -698,7 +698,7 @@ function asyncDriverResolveCurrent(driverHandle) {
 
 function asyncDriverProviderNew(driverHandle, generationId, baseRevision, sequence) {
   const driver = asyncDrivers.get(driverHandle);
-  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  if (!driver) return { success: false, error: { code: 'DriverUnavailable', message: 'async driver handle is unavailable' } };
   const created = driver.createProvider({ generationId, baseRevision, sequence });
   if (!created.success) return created;
   const providerHandle = nextAsyncProviderId++;
@@ -708,7 +708,7 @@ function asyncDriverProviderNew(driverHandle, generationId, baseRevision, sequen
 
 async function asyncDriverProviderWait(providerHandle) {
   const provider = asyncProviders.get(providerHandle);
-  if (!provider) return { kind: 'driver_error', reason: 'provider handle is unavailable' };
+  if (!provider) return { success: false, error: { code: 'ProviderUnavailable', message: 'provider handle is unavailable' } };
   try {
     return await provider.wait();
   } finally {
@@ -730,13 +730,13 @@ function asyncDriverProviderAbort(providerHandle) {
 
 function asyncDriverCancel(driverHandle) {
   const driver = asyncDrivers.get(driverHandle);
-  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  if (!driver) return { success: false, error: { code: 'DriverUnavailable', message: 'async driver handle is unavailable' } };
   return driver.cancel();
 }
 
 function asyncDriverRestart(driverHandle, baseRevision) {
   const driver = asyncDrivers.get(driverHandle);
-  if (!driver) return { kind: 'driver_error', reason: 'async driver handle is unavailable' };
+  if (!driver) return { success: false, error: { code: 'DriverUnavailable', message: 'async driver handle is unavailable' } };
   return driver.restart(baseRevision);
 }
 

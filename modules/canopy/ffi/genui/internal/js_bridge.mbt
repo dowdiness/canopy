@@ -145,7 +145,7 @@ pub(all) struct SessionHandle {
 
 ///|
 pub(all) enum SessionSnapshot {
-  Open(revision~ : Int32, mounted_ids~ : Array[String])
+  Open(revision~ : Int32, mounted_ids~ : Array[Int32])
   Closed
   Invalid(String)
 }
@@ -182,24 +182,26 @@ pub fn extract_session_handle(
 }
 
 ///|
-fn parse_js_string_array(value : @js.Any) -> Array[String]? {
+fn parse_js_int32_array(value : @js.Any) -> Array[Int32]? {
   if value.is_nullish() || !value.is_array() {
     return None
   }
   let len : Int32 = value.get("length").cast()
-  let items : Array[String] = []
+  let items : Array[Int32] = []
   for i in 0..<len {
-    let item = value.at(i)
-    if item.is_nullish() || item.type_of() != "string" {
-      return None
-    }
-    items.push(item.cast())
+    guard parse_js_int32(value.at(i)) is Some(item) else { return None }
+    items.push(item)
   }
   Some(items)
 }
 
 ///|
 fn string_array_to_js(items : Array[String]) -> @js.Any {
+  @js.any(FixedArray::makei(items.length(), i => @js.any(items[i])))
+}
+
+///|
+fn int32_array_to_js(items : Array[Int32]) -> @js.Any {
   @js.any(FixedArray::makei(items.length(), i => @js.any(items[i])))
 }
 
@@ -222,7 +224,7 @@ pub fn api_error_js(code : String, message : String) -> @js.Any {
 ///|
 pub fn session_error_js(
   revision : Int32,
-  mounted_ids : Array[String],
+  mounted_ids : Array[Int32],
   diagnostics : Array[String],
   code : String,
   message : String,
@@ -230,7 +232,7 @@ pub fn session_error_js(
   let result = @js.object()
   result.set("success", @js.any(false))
   result.set("revision", @js.any(revision))
-  result.set("mountedIds", string_array_to_js(mounted_ids))
+  result.set("mountedIds", int32_array_to_js(mounted_ids))
   result.set("diagnostics", string_array_to_js(diagnostics))
   result.set("error", error_object_js(code, message))
   result
@@ -274,9 +276,9 @@ pub fn SessionHandle::inspect(self : SessionHandle) -> SessionSnapshot {
         "session inspect snapshot missing 32-bit integer 'revision'",
       )
     }
-    guard parse_js_string_array(snap.get("mountedIds")) is Some(mounted_ids) else {
+    guard parse_js_int32_array(snap.get("mountedIds")) is Some(mounted_ids) else {
       return Invalid(
-        "session inspect snapshot missing string array 'mountedIds'",
+        "session inspect snapshot missing integer array 'mountedIds'",
       )
     }
     Open(revision~, mounted_ids~)

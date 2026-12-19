@@ -9,7 +9,7 @@ const GENUI_URL = process.env.GENUI_URL ?? '/genui';
 type GenUiSessionResult = {
   success: boolean;
   revision: number;
-  mountedIds: string[];
+  mountedIds: number[];
   error?: { code: string; message: string } | null;
 };
 
@@ -58,7 +58,9 @@ type GenUiBrowserApi = {
 }
 
 type AsyncDriverTransition = {
-  kind: string;
+  kind?: string;
+  success?: boolean;
+  error?: { code: string; message: string };
   reason?: string | null;
   generationId?: number | null;
   revision?: number | null;
@@ -735,7 +737,13 @@ test.describe('Generative UI Demo', () => {
     }, start.driver_handle);
     expect(duplicate).toEqual({
       status: 'resolved',
-      value: { kind: 'driver_error', reason: 'async driver wait already pending' },
+      value: {
+        success: false,
+        error: {
+          code: 'WaitAlreadyPending',
+          message: 'async driver wait already pending',
+        },
+      },
     });
     const cancelled = await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverCancel(handle), start.driver_handle);
     expect(cancelled.kind).toBe('cancelled');
@@ -1059,7 +1067,8 @@ test.describe('Generative UI Demo', () => {
       (driver) => window.__canopyGenUiTest!.asyncDriverResolveNext(driver),
       drivers[0].driver_handle,
     );
-    expect(lateDisposed.kind).toBe('driver_error');
+    expect(lateDisposed.success).toBe(false);
+    expect(lateDisposed.error?.code).toBe('DriverClosed');
 
     await page.evaluate(
       ({ driver, generationId, revision, payload }) =>

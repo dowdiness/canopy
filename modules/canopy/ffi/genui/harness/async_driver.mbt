@@ -182,16 +182,6 @@ fn async_unexpected_provider_js(message : String) -> @js.Any {
 }
 
 ///|
-fn async_driver_error_js(message : String) -> @js.Any {
-  @genui_internal.json_to_js(
-    Json::object({
-      "kind": Json::string("driver_error"),
-      "reason": Json::string(message),
-    }),
-  )
-}
-
-///|
 fn async_action_ok() -> @js.Any {
   let result = @js.object()
   result.set("success", @js.any(true))
@@ -454,7 +444,9 @@ pub fn create_async_driver_js(
 ///|
 fn async_driver_start(driver : AsyncDriver) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_driver_error_js("async driver is closed")
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
   }
   @genui_internal.json_to_js(
     Json::object({
@@ -578,7 +570,9 @@ fn async_dispatch_pending(
   pending : AsyncPending,
 ) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_driver_error_js("async driver is closed")
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
   }
   match pending.kind {
     Chunk(payload~) => {
@@ -638,16 +632,20 @@ fn async_start_next_pending(
   match driver.phase {
     Closed =>
       @js_async.Promise::from_async(fn() {
-        async_driver_error_js("async driver is closed")
+        @genui_internal.api_error_js("DriverClosed", "async driver is closed")
       })
     Active(current_pending=Some(_)) =>
       @js_async.Promise::from_async(fn() {
-        async_driver_error_js("async driver wait already pending")
+        @genui_internal.api_error_js(
+          "WaitAlreadyPending", "async driver wait already pending",
+        )
       })
     Active(current_pending=None) => {
       guard driver.pending.pop() is Some(pending) else {
         return @js_async.Promise::from_async(fn() {
-          async_driver_error_js("async driver queue is empty")
+          @genui_internal.api_error_js(
+            "QueueEmpty", "async driver queue is empty",
+          )
         })
       }
       driver.phase = Active(current_pending=Some(pending))
@@ -712,7 +710,9 @@ fn async_abort_current(driver : AsyncDriver) -> Bool {
 ///|
 fn async_driver_cancel(driver : AsyncDriver) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_driver_error_js("async driver is closed")
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
   }
   let input = @cognition_genui.GenerativeUiInput::cancel(
     generation_id=driver.generation_id,
@@ -731,7 +731,9 @@ fn async_driver_cancel(driver : AsyncDriver) -> @js.Any {
 ///|
 fn async_driver_restart(driver : AsyncDriver, base_revision : Int32) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_driver_error_js("async driver is closed")
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
   }
   let revision = @cognition_genui.GenerativeUiRevision::GenerativeUiRevision(
     base_revision,
@@ -827,7 +829,9 @@ fn async_provider_outcome(
   provider : AsyncProvider,
 ) -> @js.Any {
   guard driver.phase is Active(..) else {
-    return async_driver_error_js("async driver is closed")
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
   }
   match provider.status {
     Resolved(payload~) => {

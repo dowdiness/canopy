@@ -121,11 +121,6 @@ fn feasibility_error_js(error : FeasibilityPreparationError) -> @js.Any {
     "error",
     @genui_internal.error_object_js(error.code, error.message),
   )
-  result.set("evidence", @js.null_())
-  result.set("rubric", @js.null_())
-  result.set("safeOutput", @js.null_())
-  result.set("safeOutputSha256", @js.null_())
-  result.set("session", @js.null_())
   result
 }
 
@@ -144,7 +139,7 @@ fn feasibility_rubric_error_message(
 fn feasibility_prepared_js(
   prepared : PreparedFeasibilityCandidate,
   classification : String,
-  session : @js.Any,
+  session : @js.Any?,
   error : (String, String)?,
 ) -> @js.Any {
   let result = @js.object()
@@ -168,7 +163,10 @@ fn feasibility_prepared_js(
     @genui_internal.json_to_js(ToJson::to_json(prepared.safe_node)),
   )
   result.set("safeOutputSha256", @js.any(prepared.safe_output_sha256))
-  result.set("session", session)
+  match session {
+    Some(value) => result.set("session", value)
+    None => ()
+  }
   result
 }
 
@@ -268,12 +266,12 @@ fn evaluate_feasibility_candidate(
     prepare_feasibility_candidate(candidate_json~, capabilities~, dataset~) {
     Ok(prepared) =>
       if prepared.rubric.passed {
-        feasibility_prepared_js(prepared, "success", @js.null_(), None)
+        feasibility_prepared_js(prepared, "success", None, None)
       } else {
         feasibility_prepared_js(
           prepared,
           "rubric_failure",
-          @js.null_(),
+          None,
           Some(
             ("RubricFailure", feasibility_rubric_error_message(prepared.rubric)),
           ),
@@ -299,7 +297,7 @@ fn commit_feasibility_candidate(
         return feasibility_prepared_js(
           prepared,
           "rubric_failure",
-          @js.null_(),
+          None,
           Some(
             ("RubricFailure", feasibility_rubric_error_message(prepared.rubric)),
           ),
@@ -307,7 +305,12 @@ fn commit_feasibility_candidate(
       }
       let outcome = feasibility_commit_session(session, base_revision, prepared)
       let (classification, error) = feasibility_session_classification(outcome)
-      feasibility_prepared_js(prepared, classification, outcome.raw(), error)
+      feasibility_prepared_js(
+        prepared,
+        classification,
+        Some(outcome.raw()),
+        error,
+      )
     }
   }
 }
