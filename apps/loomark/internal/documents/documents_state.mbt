@@ -1,13 +1,10 @@
 ///|
-pub fn Key::source(document_id : @source_repository.DocumentId) -> Key {
+pub fn Key::source(document_id : DocumentId) -> Key {
   Source(document_id)
 }
 
 ///|
-pub fn Key::replica(
-  account : @source_repository.AccountId,
-  document_id : @source_repository.DocumentId,
-) -> Key {
+pub fn Key::replica(account : AccountId, document_id : DocumentId) -> Key {
   Replica(account, document_id)
 }
 
@@ -47,7 +44,7 @@ fn Record::pending_window(self : Self) -> AutosaveWindow? {
 }
 
 ///|
-fn Record::save_failure(self : Self) -> @source_repository.SaveFailure? {
+fn Record::save_failure(self : Self) -> SaveFailure? {
   match self.persistence {
     Source(_, Writable(Failed(failure), _))
     | Source(_, Deleting(_, Failed(failure)))
@@ -137,9 +134,7 @@ pub fn Key::parse(text : String) -> Key? {
       is Some((document, "")) else {
       return None
     }
-    let account = @source_repository.AccountId::parse(account) catch {
-      _ => return None
-    }
+    let account = AccountId::parse(account) catch { _ => return None }
     parsed_document_id(document).map(id => Key::replica(account, id))
   } else {
     None
@@ -170,8 +165,8 @@ fn length_prefixed(text : String) -> (String, String)? {
 }
 
 ///|
-fn parsed_document_id(value : String) -> @source_repository.DocumentId? {
-  Some(@source_repository.DocumentId::parse(value)) catch {
+fn parsed_document_id(value : String) -> DocumentId? {
+  Some(DocumentId::parse(value)) catch {
     _ => None
   }
 }
@@ -218,7 +213,7 @@ fn is_composing(edit : Editing) -> Bool {
 
 ///|
 fn begin_save(
-  saved : @source_repository.SavedDocuments,
+  saved : SavedDocuments,
   record : Record,
 ) -> (Record, ReadOnlyArray[Action]) {
   match record.persistence {
@@ -283,7 +278,7 @@ fn request_save(
 }
 
 ///|
-pub fn Model::Model(saved : @source_repository.SavedDocuments) -> Model {
+pub fn Model::Model(saved : SavedDocuments) -> Model {
   let records : Array[Record] = saved
     .all()
     .map(document => {
@@ -310,10 +305,7 @@ pub fn Model::Model(saved : @source_repository.SavedDocuments) -> Model {
 }
 
 ///|
-fn replica_record(
-  replica : @source_repository.DocumentReplica,
-  document : @source_repository.Document,
-) -> Record {
+fn replica_record(replica : DocumentReplica, document : Document) -> Record {
   {
     persistence: Replica(replica.account(), ReplicaAvailable, Idle),
     document,
@@ -324,17 +316,14 @@ fn replica_record(
 }
 
 ///|
-pub fn Model::project_account(
-  self : Self,
-  account : @source_repository.AccountId,
-) -> Self {
+pub fn Model::project_account(self : Self, account : AccountId) -> Self {
   { ..self, visible_account: Some(account), }
 }
 
 ///|
 pub fn Model::open_replica(
   self : Self,
-  replica : @source_repository.DocumentReplica,
+  replica : DocumentReplica,
 ) -> RemoteOpen {
   let key = Key::replica(replica.account(), replica.document_id())
   guard replica.document() is Some(document) &&
@@ -362,12 +351,12 @@ pub fn Model::open_replica(
 }
 
 ///|
-pub fn ReplicaEdit::durable(self : Self) -> @source_repository.DocumentReplica {
+pub fn ReplicaEdit::durable(self : Self) -> DocumentReplica {
   self.durable
 }
 
 ///|
-pub fn ReplicaEdit::document(self : Self) -> @source_repository.Document {
+pub fn ReplicaEdit::document(self : Self) -> Document {
   self.document
 }
 

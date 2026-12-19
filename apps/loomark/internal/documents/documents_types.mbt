@@ -1,8 +1,23 @@
 ///|
+using @source_repository {
+  type AccountId,
+  type ChangeTime,
+  type DeleteFailure,
+  type Document,
+  type DocumentId,
+  type DocumentReplica,
+  type RemoteHead,
+  type ReplicaFailure,
+  type ReplicaWrite,
+  type SaveFailure,
+  type SavedDocuments,
+}
+
+///|
 #derive(Eq, Hash, Debug)
 pub enum Key {
-  Source(@source_repository.DocumentId)
-  Replica(@source_repository.AccountId, @source_repository.DocumentId)
+  Source(DocumentId)
+  Replica(AccountId, DocumentId)
 }
 
 ///|
@@ -17,12 +32,8 @@ priv enum LocalDocumentOrigin {
 #derive(Eq)
 priv enum DocumentPersistence {
   Source(LocalDocumentOrigin, SourceLifecycle)
-  StartingSync(
-    @source_repository.AccountId,
-    @source_repository.Document,
-    Autosave,
-  )
-  Replica(@source_repository.AccountId, ReplicaDeletePhase, Autosave)
+  StartingSync(AccountId, Document, Autosave)
+  Replica(AccountId, ReplicaDeletePhase, Autosave)
   Forking(ForkOwnership, Autosave)
 }
 
@@ -31,22 +42,22 @@ priv enum DocumentPersistence {
 priv enum ReplicaDeletePhase {
   ReplicaAvailable
   ReplicaPending
-  ReplicaFailed(@source_repository.ReplicaFailure)
+  ReplicaFailed(ReplicaFailure)
 }
 
 ///|
 #derive(Eq)
 priv struct ForkOwnership {
-  account : @source_repository.AccountId
-  original : @source_repository.DocumentId
-  recovery : @source_repository.Document
+  account : AccountId
+  original : DocumentId
+  recovery : Document
 }
 
 ///|
 #derive(Eq)
 priv struct DeletionFailure {
   operation : DeleteOperation
-  cause : @source_repository.DeleteFailure
+  cause : DeleteFailure
 }
 
 ///|
@@ -65,7 +76,7 @@ priv enum SourceSave {
   Idle
   Waiting(AutosaveWindow)
   Saving(SaveOperation, AutosaveWindow?)
-  Failed(@source_repository.SaveFailure)
+  Failed(SaveFailure)
 }
 
 ///|
@@ -75,7 +86,7 @@ priv enum SourceSave {
 priv enum Autosave {
   Idle
   Waiting(AutosaveWindow)
-  Failed(@source_repository.SaveFailure)
+  Failed(SaveFailure)
 }
 
 ///|
@@ -114,7 +125,7 @@ priv enum Editing {
 #derive(Eq)
 priv struct Record {
   persistence : DocumentPersistence
-  document : @source_repository.Document
+  document : Document
   version : Int32
   edit : Editing
   lead_source : LeadSource
@@ -124,7 +135,7 @@ priv struct Record {
 #derive(Eq)
 pub struct SaveOperation {
   key : Key
-  document : @source_repository.Document
+  document : Document
   priv request_id : Int32
 }
 
@@ -132,15 +143,15 @@ pub struct SaveOperation {
 #derive(Eq)
 pub struct DeleteOperation {
   key : Key
-  document_id : @source_repository.DocumentId
+  document_id : DocumentId
   request_id : Int32
 }
 
 ///|
 #derive(Eq)
 pub struct ReplicaEdit {
-  priv durable : @source_repository.DocumentReplica
-  priv document : @source_repository.Document
+  priv durable : DocumentReplica
+  priv document : Document
 }
 
 ///|
@@ -171,7 +182,7 @@ pub struct Transition {
 
 ///|
 pub(all) enum Msg {
-  Imported(@source_repository.DocumentId, String, @source_repository.ChangeTime)
+  Imported(DocumentId, String, ChangeTime)
   CompositionStarted(Key)
   CompositionEnded(Key)
   RetrySave(Key)
@@ -180,33 +191,27 @@ pub(all) enum Msg {
   ApplyPendingEdit(Key, Int32)
   DismissDeleteFailure(Key)
   MaximumElapsed(Int32)
-  Saved(SaveOperation, @source_repository.Document)
-  SaveFailed(SaveOperation, @source_repository.SaveFailure)
-  Deleted(DeleteOperation, @source_repository.DocumentId)
-  DeleteFailed(DeleteOperation, @source_repository.DeleteFailure)
-  ReplicaAdvanced(@source_repository.ReplicaWrite)
-  ReplicaSettled(@source_repository.ReplicaWrite, Key?)
-  ReplicaDeletionFailed(
-    @source_repository.ReplicaWrite,
-    @source_repository.ReplicaFailure,
-  )
-  Promoted(@source_repository.ReplicaWrite)
-  PromotionFailed(
-    @source_repository.ReplicaWrite,
-    @source_repository.ReplicaFailure,
-  )
+  Saved(SaveOperation, Document)
+  SaveFailed(SaveOperation, SaveFailure)
+  Deleted(DeleteOperation, DocumentId)
+  DeleteFailed(DeleteOperation, DeleteFailure)
+  ReplicaAdvanced(ReplicaWrite)
+  ReplicaSettled(ReplicaWrite, Key?)
+  ReplicaDeletionFailed(ReplicaWrite, ReplicaFailure)
+  Promoted(ReplicaWrite)
+  PromotionFailed(ReplicaWrite, ReplicaFailure)
 }
 
 ///|
 pub fn Msg::from_replica_completion(
-  active : @source_repository.ReplicaWrite,
+  active : ReplicaWrite,
   completion : @replica_persistence.Completion,
   mounted : Key?,
 ) -> Msg? {
   match completion {
     Current(write) =>
       Some(
-        if active is @source_repository.ReplicaWrite::PromoteSource(_) {
+        if active is ReplicaWrite::PromoteSource(_) {
           Promoted(write)
         } else {
           ReplicaSettled(write, mounted)
@@ -214,7 +219,7 @@ pub fn Msg::from_replica_completion(
       )
     Superseded(write, _) =>
       Some(
-        if active is @source_repository.ReplicaWrite::PromoteSource(_) {
+        if active is ReplicaWrite::PromoteSource(_) {
           Promoted(write)
         } else {
           ReplicaAdvanced(write)
@@ -222,7 +227,7 @@ pub fn Msg::from_replica_completion(
       )
     Retryable(_, _, _) => None
     Failed(write, failure) =>
-      if active is @source_repository.ReplicaWrite::PromoteSource(_) {
+      if active is ReplicaWrite::PromoteSource(_) {
         Some(PromotionFailed(write, failure))
       } else {
         Some(ReplicaDeletionFailed(write, failure))
@@ -234,10 +239,10 @@ pub fn Msg::from_replica_completion(
 pub(all) enum Action {
   ArmMaximum(Int32)
   PersistSource(SaveOperation)
-  StoreReplica(@source_repository.ReplicaWrite)
+  StoreReplica(ReplicaWrite)
   SaveReplica(ReplicaEdit)
   DeleteReplica(ReplicaEdit)
-  RetryReplica(@source_repository.AccountId, @source_repository.DocumentId)
+  RetryReplica(AccountId, DocumentId)
   DeleteSource(DeleteOperation)
 }
 
@@ -291,7 +296,7 @@ pub struct ListedDocument {
 pub(all) enum SaveStatus {
   Clean
   Unsaved
-  SaveFailed(@source_repository.SaveFailure)
+  SaveFailed(SaveFailure)
 }
 
 ///|
@@ -300,8 +305,8 @@ pub(all) enum DeleteStatus {
   NotDeletable
   Deletable
   DeletePending
-  DeleteFailed(@source_repository.DeleteFailure)
-  DeletePersistenceFailed(@source_repository.ReplicaFailure)
+  DeleteFailed(DeleteFailure)
+  DeletePersistenceFailed(ReplicaFailure)
 }
 
 ///|
@@ -316,8 +321,8 @@ pub(all) enum SyncStart {
 #derive(Eq)
 pub struct StartSync {
   priv key : Key
-  priv account : @source_repository.AccountId
-  priv document : @source_repository.Document
+  priv account : AccountId
+  priv document : Document
 }
 
 ///|
@@ -344,14 +349,14 @@ pub(all) enum RemoteState {
 
 ///|
 pub(all) enum RemoteAcceptance {
-  Opened(Model, ActivationTarget, @source_repository.ReplicaWrite)
-  Removed(Model, @source_repository.ReplicaWrite)
+  Opened(Model, ActivationTarget, ReplicaWrite)
+  Removed(Model, ReplicaWrite)
 }
 
 ///|
 pub struct ActivationTarget {
   key : Key
-  document : @source_repository.Document
+  document : Document
   resume_hint : @source_repository.EditingDocumentHint?
 }
 
@@ -370,9 +375,9 @@ pub(all) suberror ActionError {
 ///|
 #derive(Eq)
 pub struct Model {
-  priv saved : @source_repository.SavedDocuments
+  priv saved : SavedDocuments
   priv records : Array[Record]
-  priv visible_account : @source_repository.AccountId?
+  priv visible_account : AccountId?
   priv last_autosave_id : Int32
   priv last_working_copy_version : Int32
   priv last_delete_request : Int32

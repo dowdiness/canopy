@@ -105,7 +105,7 @@ fn Model::prepare_delete(
 fn delete_succeeded(
   model : Model,
   operation : DeleteOperation,
-  document_id : @source_repository.DocumentId,
+  document_id : DocumentId,
 ) -> Update raise UpdateError {
   guard find_record(model.records, operation.key) is Some(record) &&
     record.persistence is Source(_, Deleting(active, _)) &&
@@ -133,7 +133,7 @@ fn delete_succeeded(
 fn delete_failed(
   model : Model,
   operation : DeleteOperation,
-  failure : @source_repository.DeleteFailure,
+  failure : DeleteFailure,
 ) -> Update {
   guard locate_record(model.records, operation.key) is Some((index, record)) &&
     record.persistence is Source(origin, Deleting(active, restoration)) &&

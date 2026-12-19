@@ -11,9 +11,9 @@ pub enum LocalDurability {
 ///|
 #derive(Eq)
 pub enum LocalSaveFailure {
-  Save(Key, @source_repository.SaveFailure)
-  Delete(Key, @source_repository.DeleteFailure)
-  Replica(Key, @source_repository.ReplicaFailure)
+  Save(Key, SaveFailure)
+  Delete(Key, DeleteFailure)
+  Replica(Key, ReplicaFailure)
 }
 
 ///|
@@ -71,8 +71,8 @@ pub fn Model::save_changes(self : Self) -> Transition raise DeleteError {
 
 ///|
 fn same_local_intent(
-  durable : @source_repository.DocumentReplica,
-  candidate : @source_repository.DocumentReplica,
+  durable : DocumentReplica,
+  candidate : DocumentReplica,
 ) -> Bool {
   // Deleting and Tombstone carry the same recoverable local deletion intent.
   let durable_deleted = durable.is_deleting() || durable.is_deleted()
@@ -83,8 +83,8 @@ fn same_local_intent(
 
 ///|
 fn replica_write_recoverable(
-  saved : @source_repository.SavedDocuments,
-  write : @source_repository.ReplicaWrite,
+  saved : SavedDocuments,
+  write : ReplicaWrite,
 ) -> Bool {
   let candidate = write.replica()
   let durable = saved.replica(candidate.account(), candidate.document_id())

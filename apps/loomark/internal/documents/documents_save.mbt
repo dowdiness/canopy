@@ -1,9 +1,9 @@
 ///|
 pub fn Model::begin_fork(
   self : Self,
-  write : @source_repository.ReplicaWrite,
+  write : ReplicaWrite,
 ) -> Model raise ActionError {
-  guard write is @source_repository.ReplicaWrite::Fork(replica, recovery) else {
+  guard write is ReplicaWrite::Fork(replica, recovery) else {
     raise ExpiredAction
   }
   let original = replica.document_id()
@@ -32,11 +32,11 @@ pub fn Model::begin_fork(
 /// Only a Source can cancel its window by returning to acknowledged text.
 /// Replica edits must reach the persistence lane even on Undo.
 fn working_document(
-  saved : @source_repository.SavedDocuments,
+  saved : SavedDocuments,
   record : Record,
   text : String,
-  changed_at : @source_repository.ChangeTime,
-) -> (@source_repository.Document, Bool) {
+  changed_at : ChangeTime,
+) -> (Document, Bool) {
   match record.key() {
     Replica(account, document_id) if saved
       .replica(account, document_id)
@@ -56,7 +56,7 @@ fn apply_text(
   documents : Model,
   index : Int32,
   text : String,
-  changed_at : @source_repository.ChangeTime,
+  changed_at : ChangeTime,
 ) -> (Model, ReadOnlyArray[Action]) {
   let record = documents.records[index]
   let (document, clean) = working_document(
@@ -132,7 +132,7 @@ fn apply_text(
 
 ///|
 fn mark_eligible(
-  saved : @source_repository.SavedDocuments,
+  saved : SavedDocuments,
   record : Record,
   window : AutosaveWindow,
 ) -> (Record, ReadOnlyArray[Action]) {
@@ -146,7 +146,7 @@ fn mark_eligible(
 
 ///|
 fn accept_pending(
-  saved : @source_repository.SavedDocuments,
+  saved : SavedDocuments,
   record : Record,
 ) -> (Record, ReadOnlyArray[Action]) {
   let record = {
@@ -162,7 +162,7 @@ fn accept_pending(
 
 ///|
 fn finish_composition(
-  saved : @source_repository.SavedDocuments,
+  saved : SavedDocuments,
   record : Record,
 ) -> (Record, ReadOnlyArray[Action]) {
   // Record the end of composition without restarting work owned by deletion.
@@ -183,7 +183,7 @@ fn finish_composition(
 
 ///|
 fn flush_visibility(
-  saved : @source_repository.SavedDocuments,
+  saved : SavedDocuments,
   record : Record,
 ) -> (Record, ReadOnlyArray[Action]) {
   if record.delete_status() == DeletePending {
@@ -203,7 +203,7 @@ priv enum AfterSave {
 
 ///|
 fn resume_autosave(
-  saved : @source_repository.SavedDocuments,
+  saved : SavedDocuments,
   record : Record,
 ) -> (Record, ReadOnlyArray[Action]) {
   match record.pending_window() {
@@ -217,7 +217,7 @@ fn resume_autosave(
 fn complete_save(
   documents : Model,
   operation : SaveOperation,
-  result : Result[@source_repository.Document, @source_repository.SaveFailure],
+  result : Result[Document, SaveFailure],
 ) -> Update raise UpdateError {
   guard locate_record(documents.records, operation.key) is Some((index, record)) &&
     record.persistence is Source(origin, lifecycle) else {
@@ -279,8 +279,8 @@ fn complete_save(
 ///|
 fn refresh_replica_record(
   documents : Model,
-  previous : @source_repository.DocumentReplica?,
-  replica : @source_repository.DocumentReplica,
+  previous : DocumentReplica?,
+  replica : DocumentReplica,
   mounted : Key?,
 ) -> Model {
   let key = Key::replica(replica.account(), replica.document_id())
@@ -340,8 +340,8 @@ fn refresh_replica_record(
 ///|
 fn fail_replica_deletion(
   documents : Model,
-  write : @source_repository.ReplicaWrite,
-  failure : @source_repository.ReplicaFailure,
+  write : ReplicaWrite,
+  failure : ReplicaFailure,
 ) -> Update raise UpdateError {
   let replica = write.replica()
   let key = Key::replica(replica.account(), replica.document_id())
@@ -349,7 +349,7 @@ fn fail_replica_deletion(
     record.persistence is Replica(account, ReplicaPending, autosave) else {
     return Superseded
   }
-  guard write is @source_repository.ReplicaWrite::Remove(_) ||
+  guard write is ReplicaWrite::Remove(_) ||
     replica.is_deleting() ||
     replica.is_deleted() else {
     raise InvalidAcknowledgment(key)
@@ -364,7 +364,7 @@ fn fail_replica_deletion(
 ///|
 fn advance_replica(
   documents : Model,
-  write : @source_repository.ReplicaWrite,
+  write : ReplicaWrite,
 ) -> Update raise UpdateError {
   let replica = write.replica()
   // A delivery receipt can queue behind a local deletion. Once the deletion
@@ -388,7 +388,7 @@ fn advance_replica(
 ///|
 fn settle_replica(
   documents : Model,
-  write : @source_repository.ReplicaWrite,
+  write : ReplicaWrite,
   mounted : Key?,
 ) -> Update raise UpdateError {
   let replica = write.replica()
@@ -515,7 +515,7 @@ pub fn Model::start_sync(
     },
     [
       StoreReplica(
-        @source_repository.DocumentReplica(action.account, action.document).promote_source(),
+        DocumentReplica(action.account, action.document).promote_source(),
       ),
     ],
   )
@@ -524,8 +524,8 @@ pub fn Model::start_sync(
 ///|
 fn complete_sync_start(
   documents : Model,
-  write : @source_repository.ReplicaWrite,
-  failure : @source_repository.ReplicaFailure?,
+  write : ReplicaWrite,
+  failure : ReplicaFailure?,
 ) -> Update raise UpdateError {
   let replica = write.replica()
   let key = Key::source(replica.document_id())
@@ -534,7 +534,7 @@ fn complete_sync_start(
     account == replica.account() else {
     return Superseded
   }
-  guard write is @source_repository.ReplicaWrite::PromoteSource(_) &&
+  guard write is ReplicaWrite::PromoteSource(_) &&
     replica.document() == Some(source) else {
     raise DocumentMismatch(key)
   }

@@ -22,8 +22,8 @@ fn applied_record(
 /// Add an untouched New document without scheduling persistence.
 pub fn Model::create(
   self : Self,
-  document_id : @source_repository.DocumentId,
-  changed_at : @source_repository.ChangeTime,
+  document_id : DocumentId,
+  changed_at : ChangeTime,
 ) -> Transition raise CreateError {
   let key = Key::source(document_id)
   if find_record(self.records, key) is Some(_) {
@@ -31,7 +31,7 @@ pub fn Model::create(
   }
   let record : Record = {
     persistence: Source(EphemeralNew, Writable(Idle, None)),
-    document: @source_repository.Document::create(document_id, "", changed_at),
+    document: Document::create(document_id, "", changed_at),
     version: 0,
     edit: Idle,
     lead_source: Unlisted,
@@ -44,7 +44,7 @@ pub fn Model::edit(
   self : Self,
   key : Key,
   text : String,
-  changed_at : @source_repository.ChangeTime,
+  changed_at : ChangeTime,
 ) -> Edit raise EditError {
   guard record_index(self.records, key) is Some(index) else {
     raise DocumentMissing(key)
@@ -68,9 +68,7 @@ pub fn Model::update(self : Self, message : Msg) -> Update raise UpdateError {
       if find_record(self.records, key) is Some(_) {
         raise DocumentAlreadyExists(key)
       }
-      let document = @source_repository.Document::create(
-        document_id, text, changed_at,
-      )
+      let document = Document::create(document_id, text, changed_at)
       let record : Record = {
         persistence: Source(ImportedNew, Writable(Idle, None)),
         document,

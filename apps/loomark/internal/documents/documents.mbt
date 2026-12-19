@@ -1,5 +1,5 @@
 ///|
-pub fn Model::document(self : Self, key : Key) -> @source_repository.Document? {
+pub fn Model::document(self : Self, key : Key) -> Document? {
   find_record(self.records, key).map(record => record.document)
 }
 
@@ -33,7 +33,7 @@ pub fn Model::is_composing(self : Self, key : Key) -> Bool {
 pub fn Model::sync_start(
   self : Self,
   key : Key,
-  account : @source_repository.AccountId,
+  account : AccountId,
 ) -> SyncStart {
   guard find_record(self.records, key) is Some(record) else {
     return Unavailable
@@ -45,7 +45,7 @@ pub fn Model::sync_start(
 fn Model::record_sync_start(
   self : Self,
   record : Record,
-  account : @source_repository.AccountId,
+  account : AccountId,
 ) -> SyncStart {
   match record.persistence {
     StartingSync(owner, _, _) if owner == account => Starting
@@ -62,8 +62,8 @@ fn Model::record_sync_start(
 /// match the durable Replica from which that action was projected.
 pub fn Model::remote_state(
   self : Self,
-  replica : @source_repository.DocumentReplica,
-  catalog_head : @source_repository.RemoteHead?,
+  replica : DocumentReplica,
+  catalog_head : RemoteHead?,
 ) -> RemoteState {
   let key = Key::replica(replica.account(), replica.document_id())
   guard find_record(self.records, key) is Some(record) else {
@@ -76,8 +76,8 @@ pub fn Model::remote_state(
 fn Model::record_remote_state(
   self : Self,
   record : Record,
-  replica : @source_repository.DocumentReplica,
-  catalog_head : @source_repository.RemoteHead?,
+  replica : DocumentReplica,
+  catalog_head : RemoteHead?,
 ) -> RemoteState {
   guard replica.live() is Some(live) else { return Unavailable }
   let knowledge = replica.remote_knowledge(catalog_head)
@@ -111,8 +111,8 @@ fn Model::record_remote_state(
 ///|
 pub fn Model::accept_remote(
   self : Self,
-  replica : @source_repository.DocumentReplica,
-  catalog_head : @source_repository.RemoteHead?,
+  replica : DocumentReplica,
+  catalog_head : RemoteHead?,
   action : AcceptRemote,
 ) -> RemoteAcceptance raise ActionError {
   let key = Key::replica(replica.account(), replica.document_id())
@@ -149,12 +149,12 @@ pub fn Model::accept_remote(
 }
 
 ///|
-pub fn StartSync::account(self : Self) -> @source_repository.AccountId {
+pub fn StartSync::account(self : Self) -> AccountId {
   self.account
 }
 
 ///|
-pub fn StartSync::document_id(self : Self) -> @source_repository.DocumentId {
+pub fn StartSync::document_id(self : Self) -> DocumentId {
   self.document.id()
 }
 
@@ -174,7 +174,7 @@ pub fn Model::next_document(self : Self, excluding : Key) -> ActivationTarget? {
 }
 
 ///|
-pub fn Model::snapshot(self : Self) -> @source_repository.SavedDocuments {
+pub fn Model::snapshot(self : Self) -> SavedDocuments {
   self.saved
 }
 
@@ -236,10 +236,7 @@ pub fn Model::save_status(self : Self, key : Key) -> SaveStatus? {
 }
 
 ///|
-pub fn Model::replica_owner(
-  self : Self,
-  key : Key,
-) -> (@source_repository.AccountId, @source_repository.DocumentId)? {
+pub fn Model::replica_owner(self : Self, key : Key) -> (AccountId, DocumentId)? {
   match find_record(self.records, key) {
     Some(record) =>
       match record.persistence {
@@ -272,10 +269,7 @@ pub fn Model::settled_text(self : Self, key : Key) -> String? {
 }
 
 ///|
-fn Model::excludes_preview(
-  self : Self,
-  replica : @source_repository.DocumentReplica,
-) -> Bool {
+fn Model::excludes_preview(self : Self, replica : DocumentReplica) -> Bool {
   self.visible_account != Some(replica.account()) || replica.document() is None
 }
 
@@ -298,8 +292,8 @@ pub fn Model::is_listed(self : Self, key : Key, in_catalog~ : Bool) -> Bool {
 /// with a preview, or resurrect a deleted replica from an older catalog.
 pub fn Model::catalog_exclusions(
   self : Self,
-  account : @source_repository.AccountId,
-) -> Array[@source_repository.DocumentId] {
+  account : AccountId,
+) -> Array[DocumentId] {
   let excluded = []
   let replicas = self.saved.replicas_for(account)
   if replicas.is_empty() {
