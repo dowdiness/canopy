@@ -29,61 +29,13 @@ const UiBase : String = "box-sizing:border-box;font-family:Inter,ui-sans-serif,s
 const UiBox : String = "box-sizing:border-box"
 
 ///|
-const UiTransition : String = "transition:color 150ms ease,background-color 150ms ease,border-color 150ms ease,box-shadow 150ms ease,opacity 150ms ease,transform 150ms ease"
+const UiBtn : String = "transition:color 150ms ease,background-color 150ms ease,border-color 150ms ease,box-shadow 150ms ease,opacity 150ms ease,transform 150ms ease;display:inline-flex;flex-shrink:0;align-items:center;justify-content:center;gap:var(--rui-button-gap,0.5rem);--rui-button-base-bg:transparent;--rui-button-base-fg:var(--rui-foreground,oklch(0.145 0 0));--rui-button-base-border:transparent;--rui-button-base-shadow:none;--rui-button-padding-inline:0;--rui-button-icon-size:1rem;border-style:solid;border-color:var(--rui-button-border,var(--rui-button-base-border,transparent));border-width:var(--rui-control-border-width,1px);border-radius:var(--rui-control-radius,calc(var(--rui-radius,0.625rem) - 0.125rem));margin:0;padding-block:0;padding-inline:var(--rui-button-padding-inline);background:var(--rui-button-bg,var(--rui-button-base-bg,transparent));background-clip:padding-box;color:var(--rui-button-fg,var(--rui-button-base-fg,currentColor));box-shadow:var(--rui-button-shadow,var(--rui-button-base-shadow,none));font-size:0.875rem;line-height:1.25rem;font-weight:500;white-space:nowrap;cursor:pointer;user-select:none;appearance:none;-webkit-appearance:none;outline:none;vertical-align:middle"
 
 ///|
 const UiDisabled : String = "cursor:not-allowed;pointer-events:none;opacity:0.5"
 
 ///|
-const ButtonBaseStyle : String = "display:inline-flex;flex-shrink:0;align-items:center;justify-content:center;gap:var(--rui-button-gap,0.5rem);--rui-button-base-bg:transparent;--rui-button-base-fg:var(--rui-foreground,oklch(0.145 0 0));--rui-button-base-border:transparent;--rui-button-base-shadow:none;--rui-button-padding-inline:0;--rui-button-icon-size:1rem;border-style:solid;border-color:var(--rui-button-border,var(--rui-button-base-border,transparent));border-width:var(--rui-control-border-width,1px);border-radius:var(--rui-control-radius,calc(var(--rui-radius,0.625rem) - 0.125rem));margin:0;padding-block:0;padding-inline:var(--rui-button-padding-inline);background:var(--rui-button-bg,var(--rui-button-base-bg,transparent));background-clip:padding-box;color:var(--rui-button-fg,var(--rui-button-base-fg,currentColor));box-shadow:var(--rui-button-shadow,var(--rui-button-base-shadow,none));font-size:0.875rem;line-height:1.25rem;font-weight:500;white-space:nowrap;cursor:pointer;user-select:none;appearance:none;-webkit-appearance:none;outline:none;vertical-align:middle"
-
-///|
-const SidebarProviderStyle : String = "position:relative;display:flex;width:100%;min-height:100svh;align-items:stretch;background:var(--rui-sidebar-wrapper-background,var(--rui-background,oklch(1 0 0)));color:var(--rui-foreground,oklch(0.145 0 0))"
-
-///|
-const SidebarShellStyle : String = "position:relative;min-width:0;align-self:stretch;flex:none;order:0;transition:width 190ms cubic-bezier(0.77,0,0.175,1)"
-
-///|
 const SidebarBaseStyle : String = "position:relative;display:flex;min-width:0;flex-direction:column;flex-shrink:0;overflow:visible;background:var(--rui-sidebar,oklch(0.985 0 0));color:var(--rui-sidebar-foreground,var(--rui-foreground,oklch(0.145 0 0)));border-right:1px solid var(--rui-sidebar-border,var(--rui-border,oklch(0.922 0 0)));will-change:transform,opacity;transition:width 190ms cubic-bezier(0.77,0,0.175,1),transform 190ms cubic-bezier(0.77,0,0.175,1),opacity 190ms cubic-bezier(0.23,1,0.32,1)"
-
-///|
-const SidebarDesktopStyle : String = "position:absolute;top:0;bottom:0;left:0;z-index:10;width:var(--rui-sidebar-current-width,var(--rui-sidebar-width,16rem))"
-
-///|
-const SidebarDesktopClosedStyle : String = "opacity:0;transition:width 140ms cubic-bezier(0.77,0,0.175,1),transform 140ms cubic-bezier(0.77,0,0.175,1),opacity 100ms cubic-bezier(0.23,1,0.32,1);transform:translateX(-100%)"
-
-///|
-const SidebarMobileLayerStyle : String = "position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;border:0;padding:0;background:transparent;color:inherit;overflow:visible;pointer-events:none;transition:display 200ms,overlay 200ms;transition-behavior:allow-discrete"
-
-///|
-const SidebarMobileStyle : String = "position:fixed;top:0;bottom:0;left:0;z-index:1;width:min(var(--rui-sidebar-width-mobile,18rem),calc(100vw - 2rem));max-width:100vw;margin:0;border-block:0;padding:0;overflow:hidden;pointer-events:auto;outline:none;box-shadow:0 16px 48px rgb(0 0 0 / 0.22);transition:transform 200ms ease-in-out,opacity 200ms ease-in-out"
-
-///|
-const SidebarOverlayStyle : String = "position:fixed;inset:0;z-index:0;background:rgb(0 0 0 / 0.5);opacity:var(--rui-sidebar-overlay-opacity,0);visibility:var(--rui-sidebar-overlay-visibility,hidden);pointer-events:var(--rui-sidebar-overlay-pointer-events,none);transition:opacity 200ms ease,visibility 0s linear var(--rui-sidebar-overlay-visibility-delay,200ms)"
-
-///|
-const SidebarOverlayOpenStyle : String = "--rui-sidebar-overlay-opacity:1;--rui-sidebar-overlay-visibility:visible;--rui-sidebar-overlay-pointer-events:auto;--rui-sidebar-overlay-visibility-delay:0s"
-
-///|
-const SidebarOverlayClosedStyle : String = "--rui-sidebar-overlay-opacity:0;--rui-sidebar-overlay-visibility:hidden;--rui-sidebar-overlay-pointer-events:auto;--rui-sidebar-overlay-visibility-delay:200ms"
-
-///|
-const SidebarHeaderFooterStyle : String = "display:flex;min-width:0;flex-direction:column;gap:0.5rem;padding:0.5rem;overflow:hidden"
-
-///|
-const SidebarContentStyle : String = "display:flex;min-width:0;min-height:0;flex:1;flex-direction:column;gap:0.5rem;overflow-x:hidden;overflow-y:var(--rui-sidebar-content-overflow-y,auto);scrollbar-width:none"
-
-///|
-const SidebarGroupStyle : String = "position:relative;display:flex;min-width:0;flex-direction:column;padding:0.5rem"
-
-///|
-const SidebarGroupContentStyle : String = "min-width:0;width:100%;font-size:0.875rem;line-height:1.25rem"
-
-///|
-const SidebarMenuStyle : String = "display:flex;min-width:0;width:100%;flex-direction:column;gap:0.25rem;margin:0;padding:0;list-style:none"
-
-///|
-const SidebarMenuItemStyle : String = "position:relative;display:block;min-width:0"
 
 ///|
 const SidebarMenuButtonStyle : String = "display:flex;width:var(--rui-sidebar-item-collapse-width,100%);height:var(--rui-sidebar-item-collapse-height,2rem);min-width:0;align-items:center;justify-content:var(--rui-sidebar-item-justify-content,flex-start);gap:var(--rui-sidebar-item-collapse-gap,0.5rem);border:1px solid transparent;border-color:var(--rui-sidebar-item-border,var(--rui-sidebar-item-base-border,transparent));border-radius:calc(var(--rui-radius,0.625rem) - 0.125rem);margin:0;padding-inline-start:0.5rem;padding-inline-end:var(--rui-sidebar-item-local-padding-end,var(--rui-sidebar-item-padding-end,0.5rem));background:var(--rui-sidebar-item-bg,var(--rui-sidebar-item-base-bg,transparent));color:var(--rui-sidebar-item-fg,var(--rui-sidebar-item-base-fg,inherit));box-shadow:var(--rui-sidebar-item-shadow,var(--rui-sidebar-item-base-shadow,none));font-size:var(--rui-sidebar-item-collapse-font-size,var(--rui-sidebar-item-base-font-size,0.875rem));line-height:1.25rem;font-weight:var(--rui-sidebar-item-font-weight,var(--rui-sidebar-item-base-font-weight,400));text-align:start;text-decoration:none;white-space:nowrap;cursor:pointer;outline-offset:2px;overflow:hidden;appearance:none;-webkit-appearance:none;transition:width 200ms linear,height 200ms linear,gap 200ms linear,padding 200ms linear,font-size 150ms ease,color 150ms ease,background-color 150ms ease,border-color 150ms ease,box-shadow 150ms ease"
@@ -95,7 +47,7 @@ const SidebarMenuButtonActiveStyle : String = "--rui-sidebar-item-base-bg:var(--
 const SidebarMenuActionStyle : String = "position:absolute;top:var(--rui-sidebar-menu-action-top,0.375rem);inset-inline-end:0.25rem;z-index:2;display:var(--rui-sidebar-menu-action-display,inline-flex);opacity:var(--rui-sidebar-action-opacity,var(--rui-sidebar-action-base-opacity,1));transform:translateY(var(--rui-sidebar-action-press-offset,0));border-color:var(--rui-sidebar-action-border,var(--rui-button-border,transparent));background:var(--rui-sidebar-action-bg,var(--rui-button-bg,transparent));color:var(--rui-sidebar-action-fg,var(--rui-sidebar-foreground,inherit));box-shadow:var(--rui-sidebar-action-shadow,none);width:1.25rem;height:1.25rem;--rui-button-icon-size:1rem"
 
 ///|
-fn ui_bool(v : Bool) -> String {
+fn bstr(v : Bool) -> String {
   if v {
     "true"
   } else {
@@ -104,12 +56,12 @@ fn ui_bool(v : Bool) -> String {
 }
 
 ///|
-fn ui_attrs(attrs : @html.Attrs?) -> @html.Attrs {
+fn copy_attrs(attrs : @html.Attrs?) -> @html.Attrs {
   attrs.map_or(@html.Attrs::build(), a => a.copy())
 }
 
 ///|
-fn ui_styles(parts : Array[String], extra : Array[String]) -> Array[String] {
+fn merge_styles(parts : Array[String], extra : Array[String]) -> Array[String] {
   parts.iter().concat(extra.iter()).filter(p => p != "").collect()
 }
 
@@ -124,14 +76,10 @@ pub fn SidebarProviderState::SidebarProviderState(
   default_collapsed : Bool,
   default_mobile_open~ : Bool = false,
 ) -> SidebarProviderState {
-  let initial : SidebarState = {
-    collapsed: default_collapsed,
-    mobile_open: default_mobile_open,
-  }
   let (state, emit) = @rabbita.create_state_with_init(
     init=_ => {
       (
-        initial,
+        { collapsed: default_collapsed, mobile_open: default_mobile_open, },
         if default_mobile_open {
           sidebar_mobile_effect_cmd(true, false)
         } else {
@@ -143,9 +91,8 @@ pub fn SidebarProviderState::SidebarProviderState(
       match msg {
         ToggleCollapsed | SetCollapsed(_) => {
           let collapsed = match msg {
-            ToggleCollapsed => !s.collapsed
             SetCollapsed(v) => v
-            _ => s.collapsed
+            _ => !s.collapsed
           }
           if collapsed == s.collapsed {
             (s, @cmd.none)
@@ -162,9 +109,8 @@ pub fn SidebarProviderState::SidebarProviderState(
         }
         ToggleMobile | SetMobile(_) => {
           let mobile_open = match msg {
-            ToggleMobile => !s.mobile_open
             SetMobile(v) => v
-            _ => s.mobile_open
+            _ => !s.mobile_open
           }
           if mobile_open == s.mobile_open {
             (s, @cmd.none)
@@ -212,7 +158,10 @@ pub fn[T : Eq] sidebar_provider_with_state(
       .data_set("mobile", if cur.mobile_open { "open" } else { "closed" })
       .data_set("width", "auto")
     @html.div(
-      style=[UiBase, SidebarProviderStyle],
+      style=[
+        UiBase,
+        "position:relative;display:flex;width:100%;min-height:100svh;align-items:stretch;background:var(--rui-sidebar-wrapper-background,var(--rui-background,oklch(1 0 0)));color:var(--rui-foreground,oklch(0.145 0 0))",
+      ],
       class?,
       attrs~,
       children(scope, inp),
@@ -269,7 +218,7 @@ pub fn[C : @html.IsChildren] sidebar(
     .data_set("variant", "sidebar")
     .data_set("collapsible", "offcanvas")
     .data_set("state", state_str)
-    .data_set("mobile", ui_bool(mobile))
+    .data_set("mobile", bstr(mobile))
     .data_set("mobile-state", mob_str)
     .aria_label(aria_label)
   if mobile {
@@ -277,13 +226,11 @@ pub fn[C : @html.IsChildren] sidebar(
       attrs
       .role("dialog")
       .aria_modal("true")
-      .aria_hidden(ui_bool(!open))
+      .aria_hidden(bstr(!open))
       .inert(!open)
       .autofocus(open)
-      .tabindex(-1),
-    )
-    ignore(
-      attrs.on_keydown(ev => {
+      .tabindex(-1)
+      .on_keydown(ev => {
         if ev.key() == "Escape" {
           ev.prevent_default()
           scope.close_mobile
@@ -306,16 +253,16 @@ pub fn[C : @html.IsChildren] sidebar(
       )
     }
   } else {
-    ignore(attrs.aria_hidden(ui_bool(collapsed)).inert(collapsed))
+    ignore(attrs.aria_hidden(bstr(collapsed)).inert(collapsed))
   }
   let surface = @html.aside(
     style=[
       UiBase,
       SidebarBaseStyle,
       if mobile {
-        SidebarMobileStyle
+        "position:fixed;top:0;bottom:0;left:0;z-index:1;width:min(var(--rui-sidebar-width-mobile,18rem),calc(100vw - 2rem));max-width:100vw;margin:0;border-block:0;padding:0;overflow:hidden;pointer-events:auto;outline:none;box-shadow:0 16px 48px rgb(0 0 0 / 0.22);transition:transform 200ms ease-in-out,opacity 200ms ease-in-out"
       } else {
-        SidebarDesktopStyle
+        "position:absolute;top:0;bottom:0;left:0;z-index:10;width:var(--rui-sidebar-current-width,var(--rui-sidebar-width,16rem))"
       },
       if mobile {
         if open {
@@ -324,7 +271,7 @@ pub fn[C : @html.IsChildren] sidebar(
           "transform:translateX(-100%);opacity:0"
         }
       } else if collapsed {
-        SidebarDesktopClosedStyle
+        "opacity:0;transition:width 140ms cubic-bezier(0.77,0,0.175,1),transform 140ms cubic-bezier(0.77,0,0.175,1),opacity 100ms cubic-bezier(0.23,1,0.32,1);transform:translateX(-100%)"
       } else {
         "transform:translateX(0)"
       },
@@ -335,13 +282,11 @@ pub fn[C : @html.IsChildren] sidebar(
     children,
   )
   if mobile {
-    let backdrop_attrs = @html.Attrs::build()
-      .data_set("slot", "sidebar-overlay")
-      .data_set("state", mob_str)
-      .aria_hidden("true")
-    ignore(backdrop_attrs.on_click(_ => scope.close_mobile))
     @html.div(
-      style=[UiBase, SidebarMobileLayerStyle],
+      style=[
+        UiBase,
+        "position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;border:0;padding:0;background:transparent;color:inherit;overflow:visible;pointer-events:none;transition:display 200ms,overlay 200ms;transition-behavior:allow-discrete",
+      ],
       attrs=@html.Attrs::build()
         .data_set("slot", "sidebar-mobile-layer")
         .data_set("state", mob_str)
@@ -350,14 +295,18 @@ pub fn[C : @html.IsChildren] sidebar(
         @html.div(
           style=[
             UiBox,
-            SidebarOverlayStyle,
+            "position:fixed;inset:0;z-index:0;background:rgb(0 0 0 / 0.5);opacity:var(--rui-sidebar-overlay-opacity,0);visibility:var(--rui-sidebar-overlay-visibility,hidden);pointer-events:var(--rui-sidebar-overlay-pointer-events,none);transition:opacity 200ms ease,visibility 0s linear var(--rui-sidebar-overlay-visibility-delay,200ms)",
             if open {
-              SidebarOverlayOpenStyle
+              "--rui-sidebar-overlay-opacity:1;--rui-sidebar-overlay-visibility:visible;--rui-sidebar-overlay-pointer-events:auto;--rui-sidebar-overlay-visibility-delay:0s"
             } else {
-              SidebarOverlayClosedStyle
+              "--rui-sidebar-overlay-opacity:0;--rui-sidebar-overlay-visibility:hidden;--rui-sidebar-overlay-pointer-events:auto;--rui-sidebar-overlay-visibility-delay:200ms"
             },
           ],
-          attrs=backdrop_attrs,
+          attrs=@html.Attrs::build()
+            .data_set("slot", "sidebar-overlay")
+            .data_set("state", mob_str)
+            .aria_hidden("true")
+            .on_click(_ => scope.close_mobile),
           @html.nothing,
         ),
         surface,
@@ -367,7 +316,7 @@ pub fn[C : @html.IsChildren] sidebar(
     @html.div(
       style=[
         UiBox,
-        SidebarShellStyle,
+        "position:relative;min-width:0;align-self:stretch;flex:none;order:0;transition:width 190ms cubic-bezier(0.77,0,0.175,1)",
         if collapsed {
           "width:0px;transition:width 140ms cubic-bezier(0.77,0,0.175,1)"
         } else {
@@ -400,11 +349,11 @@ fn[C : @html.IsChildren] control_button(
   style : Array[String],
   children : C,
 ) -> @html.Html {
-  let a = ui_attrs(attrs)
+  let a = copy_attrs(attrs)
     .data_set("slot", slot)
     .data_set("variant", "ghost")
     .data_set("size", size_attr)
-    .aria_disabled(ui_bool(disabled))
+    .aria_disabled(bstr(disabled))
   if aria_label is Some(l) {
     ignore(a.aria_label(l))
   }
@@ -417,17 +366,8 @@ fn[C : @html.IsChildren] control_button(
     ignore(a.on_click(_ => command))
   }
   @html.button(
-    style=ui_styles(
-      [
-        UiBase,
-        UiTransition,
-        ButtonBaseStyle,
-        if disabled {
-          UiDisabled
-        } else {
-          ""
-        },
-      ],
+    style=merge_styles(
+      [UiBase, UiBtn, if disabled { UiDisabled } else { "" }],
       style,
     ),
     id?,
@@ -452,10 +392,10 @@ pub fn[C : @html.IsChildren] sidebar_trigger(
   children : C,
 ) -> @html.Html {
   let expanded = if mobile { scope.mobile_open } else { !scope.collapsed }
-  let a = ui_attrs(attrs)
+  let a = copy_attrs(attrs)
     .data_set("slot", "sidebar-trigger")
     .data_set("state", if expanded { "open" } else { "closed" })
-    .aria_expanded(ui_bool(expanded))
+    .aria_expanded(bstr(expanded))
   if controls is Some(v) {
     ignore(a.aria_controls(v))
   }
@@ -488,13 +428,31 @@ pub fn[C : @html.IsChildren] sidebar_trigger(
 }
 
 ///|
+fn[C : @html.IsChildren] slot_div(
+  slot : String,
+  base : String,
+  extra : Array[String],
+  class : String?,
+  children : C,
+) -> @html.Html {
+  @html.div(
+    style=merge_styles([UiBox, base], extra),
+    class?,
+    attrs=@html.Attrs::build().data_set("slot", slot),
+    children,
+  )
+}
+
+///|
 pub fn[C : @html.IsChildren] sidebar_header(
   style~ : Array[String] = [],
   children : C,
 ) -> @html.Html {
-  @html.div(
-    style=ui_styles([UiBox, SidebarHeaderFooterStyle], style),
-    attrs=@html.Attrs::build().data_set("slot", "sidebar-header"),
+  slot_div(
+    "sidebar-header",
+    "display:flex;min-width:0;flex-direction:column;gap:0.5rem;padding:0.5rem;overflow:hidden",
+    style,
+    None,
     children,
   )
 }
@@ -504,37 +462,44 @@ pub fn[C : @html.IsChildren] sidebar_footer(
   class? : String,
   children : C,
 ) -> @html.Html {
-  @html.div(
-    style=[UiBox, SidebarHeaderFooterStyle],
-    class?,
-    attrs=@html.Attrs::build().data_set("slot", "sidebar-footer"),
+  slot_div(
+    "sidebar-footer",
+    "display:flex;min-width:0;flex-direction:column;gap:0.5rem;padding:0.5rem;overflow:hidden",
+    [],
+    class,
     children,
   )
 }
 
 ///|
 pub fn[C : @html.IsChildren] sidebar_content(children : C) -> @html.Html {
-  @html.div(
-    style=[UiBox, SidebarContentStyle],
-    attrs=@html.Attrs::build().data_set("slot", "sidebar-content"),
+  slot_div(
+    "sidebar-content",
+    "display:flex;min-width:0;min-height:0;flex:1;flex-direction:column;gap:0.5rem;overflow-x:hidden;overflow-y:var(--rui-sidebar-content-overflow-y,auto);scrollbar-width:none",
+    [],
+    None,
     children,
   )
 }
 
 ///|
 pub fn[C : @html.IsChildren] sidebar_group(children : C) -> @html.Html {
-  @html.div(
-    style=[UiBox, SidebarGroupStyle],
-    attrs=@html.Attrs::build().data_set("slot", "sidebar-group"),
+  slot_div(
+    "sidebar-group",
+    "position:relative;display:flex;min-width:0;flex-direction:column;padding:0.5rem",
+    [],
+    None,
     children,
   )
 }
 
 ///|
 pub fn[C : @html.IsChildren] sidebar_group_content(children : C) -> @html.Html {
-  @html.div(
-    style=[UiBox, SidebarGroupContentStyle],
-    attrs=@html.Attrs::build().data_set("slot", "sidebar-group-content"),
+  slot_div(
+    "sidebar-group-content",
+    "min-width:0;width:100%;font-size:0.875rem;line-height:1.25rem",
+    [],
+    None,
     children,
   )
 }
@@ -542,7 +507,10 @@ pub fn[C : @html.IsChildren] sidebar_group_content(children : C) -> @html.Html {
 ///|
 pub fn[C : @html.IsChildren] sidebar_menu(children : C) -> @html.Html {
   @html.ul(
-    style=[UiBox, SidebarMenuStyle],
+    style=[
+      UiBox,
+      "display:flex;min-width:0;width:100%;flex-direction:column;gap:0.25rem;margin:0;padding:0;list-style:none",
+    ],
     attrs=@html.Attrs::build().data_set("slot", "sidebar-menu"),
     children,
   )
@@ -551,7 +519,7 @@ pub fn[C : @html.IsChildren] sidebar_menu(children : C) -> @html.Html {
 ///|
 pub fn[C : @html.IsChildren] sidebar_menu_item(children : C) -> @html.Html {
   @html.li(
-    style=[UiBox, SidebarMenuItemStyle],
+    style=[UiBox, "position:relative;display:block;min-width:0"],
     attrs=@html.Attrs::build().data_set("slot", "sidebar-menu-item"),
     children,
   )
@@ -569,11 +537,11 @@ pub fn[C : @html.IsChildren] sidebar_menu_button(
   style~ : Array[String] = [],
   children : C,
 ) -> @html.Html {
-  let a = ui_attrs(attrs)
+  let a = copy_attrs(attrs)
     .data_set("slot", "sidebar-menu-button")
     .data_set("variant", "default")
     .data_set("size", "default")
-    .data_set("active", ui_bool(is_active))
+    .data_set("active", bstr(is_active))
     .data_set("state", if is_active { "active" } else { "inactive" })
   if aria_label is Some(l) {
     ignore(a.aria_label(l))
@@ -584,10 +552,9 @@ pub fn[C : @html.IsChildren] sidebar_menu_button(
     ignore(a.on_click(_ => c))
   }
   @html.button(
-    style=ui_styles(
+    style=merge_styles(
       [
         UiBase,
-        UiTransition,
         SidebarMenuButtonStyle,
         if is_active {
           SidebarMenuButtonActiveStyle
@@ -623,9 +590,6 @@ pub fn[C : @html.IsChildren] sidebar_menu_action(
   style~ : Array[String] = [],
   children : C,
 ) -> @html.Html {
-  let a = ui_attrs(attrs)
-    .data_set("slot", "sidebar-menu-action")
-    .data_set("show-on-hover", "false")
   control_button(
     "sidebar-menu-action",
     "icon-xs",
@@ -636,8 +600,12 @@ pub fn[C : @html.IsChildren] sidebar_menu_action(
     title,
     aria_label,
     on_click,
-    Some(a),
-    ui_styles([SidebarMenuActionStyle], style),
+    Some(
+      copy_attrs(attrs)
+      .data_set("slot", "sidebar-menu-action")
+      .data_set("show-on-hover", "false"),
+    ),
+    merge_styles([SidebarMenuActionStyle], style),
     children,
   )
 }
