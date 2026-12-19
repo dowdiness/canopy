@@ -6,28 +6,28 @@ const MAX_REQUEST_BYTES : Int32 = 6 * MAX_TEXT_BYTES + 1024
 
 ///|
 fn decode_mutation(value : Json, deleting~ : Bool) -> @store.Mutation? {
-  guard value is Object(fields) &&
-    fields.length() == (if deleting { 2 } else { 4 }) else {
-    return None
-  }
-  guard fields.get("operationId") is Some(String(operation_id)) else {
-    return None
-  }
-  guard fields.get("baseRevision") is Some(Number(base_revision, ..)) else {
-    return None
-  }
-  let content = if deleting {
-    None
-  } else {
-    guard fields.get("text") is Some(String(text)) &&
-      fields.get("changedAt") is Some(Number(changed_at, ..)) else {
-      return None
+  try {
+    guard value is Object(f) else { return None }
+    match f {
+      { "operationId": String(op_id), "baseRevision": Number(base_rev, ..), .. } if deleting &&
+        f.length() == 2 => Some(@store.Mutation(op_id, base_rev, None))
+      {
+        "operationId": String(op_id),
+        "baseRevision": Number(base_rev, ..),
+        "text": String(text),
+        "changedAt": Number(changed_at, ..),
+        ..
+      } if !deleting && f.length() == 4 =>
+        Some(
+          @store.Mutation(
+            op_id,
+            base_rev,
+            Some(@store.Content(text, changed_at)),
+          ),
+        )
+      _ => None
     }
-    Some(@store.Content(text, changed_at)) catch {
-      _ => return None
-    }
-  }
-  Some(@store.Mutation(operation_id, base_revision, content)) catch {
+  } catch {
     _ => None
   }
 }

@@ -1,7 +1,19 @@
 ///|
+using @source_repository {
+  type AccountId,
+  type ChangeTime,
+  type DocumentId,
+  type PendingContent,
+  type PendingOperation,
+  type RemoteDocument,
+  type RemoteEntry,
+  type SavedRevision,
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) enum RemoteResult {
-  Found(@source_repository.RemoteDocument)
+  Found(RemoteDocument)
   AccountChanged
   Unavailable
 }
@@ -9,7 +21,7 @@ pub(all) enum RemoteResult {
 ///|
 #derive(Eq, Debug)
 pub(all) enum DiscoveryResult {
-  Discovered(Array[@source_repository.RemoteEntry])
+  Discovered(Array[RemoteEntry])
   AccountChanged
   Unavailable
 }
@@ -43,50 +55,46 @@ extern "js" fn CompleteResponse::body(self : CompleteResponse) -> String = "r =>
 ///|
 extenum @cmd.Extension += {
   Deliver(
-    @source_repository.AccountId,
-    @source_repository.DocumentId,
-    @source_repository.PendingOperation,
+    AccountId,
+    DocumentId,
+    PendingOperation,
     (@replication.DeliveryResult) -> @cmd.Cmd,
   )
-  Get(
-    @source_repository.AccountId,
-    @source_repository.DocumentId,
-    (RemoteResult) -> @cmd.Cmd,
-  )
-  Discover(@source_repository.AccountId, (DiscoveryResult) -> @cmd.Cmd)
+  Get(AccountId, DocumentId, (RemoteResult) -> @cmd.Cmd)
+  Discover(AccountId, (DiscoveryResult) -> @cmd.Cmd)
 }
 
 ///|
-fn operation_json(op : @source_repository.PendingOperation) -> String {
-  let fields : Map[String, Json] = {
-    "operationId": op.operation_id().value(),
-    "baseRevision": op.base_revision(),
+fn operation_json(op : PendingOperation) -> String {
+  let payload : Json = match op.content() {
+    PendingContent::Save(c) =>
+      {
+        "operationId": Json(op.operation_id().value()),
+        "baseRevision": Json(op.base_revision()),
+        "text": Json(c.text()),
+        "changedAt": Json(c.changed_at().value()),
+      }
+    Delete =>
+      {
+        "operationId": Json(op.operation_id().value()),
+        "baseRevision": Json(op.base_revision()),
+      }
   }
-  if op.content() is @source_repository.PendingContent::Save(c) {
-    fields["text"] = Json(c.text())
-    fields["changedAt"] = Json(c.changed_at().value())
-  }
-  Json::object(fields).stringify()
-}
-
-///|
-fn parse_obj(body : String) -> Map[String, Json]? {
-  let v = @json.parse(body) catch { _ => return None }
-  if v is Json::Object(fields) {
-    Some(fields)
-  } else {
-    None
-  }
+  payload.stringify()
 }
 
 ///|
 fn error_code(body : String) -> String? {
-  guard parse_obj(body) is Some(f) &&
-    f.length() == 1 &&
-    f.get("error") is Some(Json::String(code)) else {
-    return None
+  try {
+    guard @json.parse(body) is Object(f) &&
+      f.length() == 1 &&
+      f is { "error": String(code), .. } else {
+      return None
+    }
+    Some(code)
+  } catch {
+    _ => None
   }
-  Some(code)
 }
 
 ///|
@@ -98,112 +106,131 @@ fn is_account_changed(r : CompleteResponse) -> Bool {
 ///|
 fn receipt(
   body : String,
-  doc_id : @source_repository.DocumentId,
-  pending : @source_repository.PendingOperation,
-) -> @source_repository.SavedRevision? {
-  guard parse_obj(body) is Some(f) &&
-    f.length() == 3 &&
-    f.get("id") is Some(Json::String(id)) &&
-    f.get("operationId") is Some(Json::String(op)) &&
-    f.get("revision") is Some(Json::Number(rev, ..)) &&
-    id == doc_id.value() &&
-    op == pending.operation_id().value() else {
-    return None
-  }
-  let revision = @source_repository.SavedRevision::parse(rev) catch {
-    _ => return None
-  }
-  if revision.value() == pending.base_revision() + 1.0 {
-    Some(revision)
-  } else {
-    None
+  doc_id : DocumentId,
+  pending : PendingOperation,
+) -> SavedRevision? {
+  try {
+    guard @json.parse(body) is Object(f) &&
+      f.length() == 3 &&
+      f
+      is {
+        "id": String(id),
+        "operationId": String(op),
+        "revision": Number(rev, ..),
+        ..
+      } &&
+      id == doc_id.value() &&
+      op == pending.operation_id().value() else {
+      return None
+    }
+    let revision = SavedRevision::parse(rev)
+    if revision.value() == pending.base_revision() + 1.0 {
+      Some(revision)
+    } else {
+      None
+    }
+  } catch {
+    _ => None
   }
 }
 
 ///|
-fn remote_document(
-  body : String,
-  doc_id : @source_repository.DocumentId,
-) -> @source_repository.RemoteDocument? {
-  guard parse_obj(body) is Some(f) &&
-    f.get("id") is Some(Json::String(id)) &&
-    id == doc_id.value() &&
-    f.get("revision") is Some(Json::Number(rev, ..)) else {
-    return None
-  }
-  let revision = @source_repository.SavedRevision::parse(rev) catch {
-    _ => return None
-  }
-  match (f.get("deleted"), f.get("text"), f.get("changedAt"), f.length()) {
-    (Some(Json::False), Some(Json::String(text)), Some(Json::Number(t, ..)), 5) => {
-      let at = @source_repository.ChangeTime::parse(t) catch {
-        _ => return None
-      }
-      Some(
-        @source_repository.RemoteDocument::Present(
-          revision,
-          @source_repository.Content(text, at),
-        ),
-      )
+fn remote_document(body : String, doc_id : DocumentId) -> RemoteDocument? {
+  try {
+    guard @json.parse(body) is Object(f) else { return None }
+    match f {
+      {
+        "id": String(id),
+        "revision": Number(rev, ..),
+        "deleted": False,
+        "text": String(text),
+        "changedAt": Number(t, ..),
+        ..
+      } if f.length() == 5 && id == doc_id.value() =>
+        Some(
+          Present(
+            SavedRevision::parse(rev),
+            @source_repository.Content(text, ChangeTime::parse(t)),
+          ),
+        )
+      {
+        "id": String(id),
+        "revision": Number(rev, ..),
+        "deleted": True,
+        "text": Null,
+        ..
+      } if f.length() == 4 && id == doc_id.value() =>
+        Some(Deleted(SavedRevision::parse(rev)))
+      _ => None
     }
-    (Some(Json::True), Some(Json::Null), None, 4) =>
-      Some(@source_repository.RemoteDocument::Deleted(revision))
+  } catch {
     _ => None
   }
 }
 
 ///|
 priv struct DiscoveryPage {
-  documents : Array[@source_repository.RemoteEntry]
+  documents : Array[RemoteEntry]
   next : String?
 }
 
 ///|
 fn discovery_page(body : String, after : String?) -> DiscoveryPage? {
-  guard parse_obj(body) is Some(f) &&
-    f.length() == 2 &&
-    f.get("documents") is Some(Json::Array(docs)) else {
-    return None
-  }
-  let parsed : Array[@source_repository.RemoteEntry] = []
-  let mut prev = after
-  for v in docs {
-    guard v is Json::Object(e) &&
-      e.get("id") is Some(Json::String(raw_id)) &&
-      e.get("revision") is Some(Json::Number(raw_rev, ..)) &&
-      prev.map(p => p < raw_id).unwrap_or(true) else {
+  try {
+    guard @json.parse(body) is Object(f) &&
+      f.length() == 2 &&
+      f is { "documents": Array(docs), "next": next_json, .. } else {
       return None
     }
-    let id = @source_repository.DocumentId::parse(raw_id) catch {
-      _ => return None
-    }
-    let rev = @source_repository.SavedRevision::parse(raw_rev) catch {
-      _ => return None
-    }
-    let entry = match
-      (e.get("deleted"), e.get("preview"), e.get("changedAt"), e.length()) {
-      (
-        Some(Json::False),
-        Some(Json::String(preview)),
-        Some(Json::Number(t, ..)),
-        5,
-      ) if preview.char_length() <= 80 => {
-        let at = @source_repository.ChangeTime::parse(t) catch {
-          _ => return None
-        }
-        @source_repository.RemoteEntry::Present(id, rev, preview, at)
+    let parsed : Array[RemoteEntry] = []
+    let mut prev = after
+    for v in docs {
+      guard v is Object(e) else { return None }
+      let (raw_id, entry) = match e {
+        {
+          "id": String(raw_id),
+          "revision": Number(raw_rev, ..),
+          "deleted": False,
+          "preview": String(preview),
+          "changedAt": Number(t, ..),
+          ..
+        } if e.length() == 5 &&
+          preview.char_length() <= 80 &&
+          prev.map(p => p < raw_id).unwrap_or(true) =>
+          (
+            raw_id,
+            RemoteEntry::Present(
+              DocumentId::parse(raw_id),
+              SavedRevision::parse(raw_rev),
+              preview,
+              ChangeTime::parse(t),
+            ),
+          )
+        {
+          "id": String(raw_id),
+          "revision": Number(raw_rev, ..),
+          "deleted": True,
+          ..
+        } if e.length() == 3 && prev.map(p => p < raw_id).unwrap_or(true) =>
+          (
+            raw_id,
+            RemoteEntry::Deleted(
+              DocumentId::parse(raw_id),
+              SavedRevision::parse(raw_rev),
+            ),
+          )
+        _ => return None
       }
-      (Some(Json::True), None, None, 3) =>
-        @source_repository.RemoteEntry::Deleted(id, rev)
-      _ => return None
+      parsed.push(entry)
+      prev = Some(raw_id)
     }
-    parsed.push(entry)
-    prev = Some(raw_id)
-  }
-  match f.get("next") {
-    Some(Json::Null) => Some({ documents: parsed, next: None, })
-    Some(Json::String(next)) if !docs.is_empty() && prev == Some(next) =>
-      Some({ documents: parsed, next: Some(next), })
+    match next_json {
+      Null => Some({ documents: parsed, next: None, })
+      String(next) if !docs.is_empty() && prev == Some(next) =>
+        Some({ documents: parsed, next: Some(next), })
+      _ => None
+    }
+  } catch {
     _ => None
   }
 }
@@ -211,10 +238,10 @@ fn discovery_page(body : String, after : String?) -> DiscoveryPage? {
 ///|
 async fn request_discovery(
   origin : String,
-  account : @source_repository.AccountId,
+  account : AccountId,
 ) -> DiscoveryResult noraise {
   try {
-    let documents : Array[@source_repository.RemoteEntry] = []
+    let documents : Array[RemoteEntry] = []
     let mut after : String? = None
     while true {
       let suffix = after.map(c => "?after=" + c).unwrap_or("")
@@ -247,8 +274,8 @@ async fn request_discovery(
 ///|
 async fn request_remote(
   origin : String,
-  account : @source_repository.AccountId,
-  doc_id : @source_repository.DocumentId,
+  account : AccountId,
+  doc_id : DocumentId,
 ) -> RemoteResult noraise {
   try {
     let r = complete_fetch(
@@ -274,12 +301,12 @@ async fn request_remote(
 ///|
 async fn request(
   origin : String,
-  account : @source_repository.AccountId,
-  doc_id : @source_repository.DocumentId,
-  op : @source_repository.PendingOperation,
+  account : AccountId,
+  doc_id : DocumentId,
+  op : PendingOperation,
 ) -> @replication.DeliveryResult noraise {
   try {
-    let verb = if op.content() is @source_repository.PendingContent::Save(_) {
+    let verb = if op.content() is PendingContent::Save(_) {
       "PUT"
     } else {
       "DELETE"
@@ -335,9 +362,9 @@ let op : @cmd.Op = @cmd.Op()
 
 ///|
 pub fn deliver(
-  account : @source_repository.AccountId,
-  document_id : @source_repository.DocumentId,
-  operation : @source_repository.PendingOperation,
+  account : AccountId,
+  document_id : DocumentId,
+  operation : PendingOperation,
   emit : @cmd.Emit[@replication.DeliveryResult],
 ) -> @cmd.Cmd {
   op.request(Deliver(account, document_id, operation, r => emit(r)))
@@ -345,8 +372,8 @@ pub fn deliver(
 
 ///|
 pub fn get(
-  account : @source_repository.AccountId,
-  document_id : @source_repository.DocumentId,
+  account : AccountId,
+  document_id : DocumentId,
   emit : @cmd.Emit[RemoteResult],
 ) -> @cmd.Cmd {
   op.request(Get(account, document_id, r => emit(r)))
@@ -354,7 +381,7 @@ pub fn get(
 
 ///|
 pub fn discover(
-  account : @source_repository.AccountId,
+  account : AccountId,
   emit : @cmd.Emit[DiscoveryResult],
 ) -> @cmd.Cmd {
   op.request(Discover(account, r => emit(r)))
