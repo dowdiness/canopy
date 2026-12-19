@@ -1,0 +1,43 @@
+{
+  "name": "put-abort-retry",
+  "schedule": [
+    {
+      "order": 0,
+      "rule": "account",
+      "outcome": "pass",
+      "occurrence": 0
+    },
+    {
+      "order": 1,
+      "rule": "discover",
+      "outcome": "pass",
+      "occurrence": 0
+    },
+    {
+      "order": 2,
+      "rule": "put",
+      "outcome": "abort",
+      "occurrence": 0
+    },
+    {
+      "order": 3,
+      "rule": "put",
+      "outcome": "pass",
+      "occurrence": 1
+    }
+  ],
+  "expect": {
+    "ui": "synced",
+    "unhandledRejection": false,
+    "state": {
+      "serverSaved": true,
+      "receiptCount": 1,
+      "localUsable": true
+    },
+    "calls": {
+      "put": 2
+    }
+  },
+  "modelSteps": 5,
+  "spec": "tests/model/sync_faults.qnt"
+}

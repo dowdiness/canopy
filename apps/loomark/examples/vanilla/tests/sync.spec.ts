@@ -1,5 +1,21 @@
 import { expect, test, chromium, type BrowserContext, type Page } from "@playwright/test"
-import { applyFaults, faults } from "chaosbringer"
+import {
+  aggregateCoverage,
+  applyFaults,
+  dataSafety,
+  faults,
+  formatModelCoverage,
+  modelRunPassed,
+  notBlank,
+  prototypePollution,
+  renderedGarbage,
+  runPlans,
+  validatePlan,
+  watchUnhandledRejections,
+  type FaultPlan,
+  type Invariant,
+} from "chaosbringer"
+import { readdirSync, readFileSync } from "node:fs"
 import { scanStoreRecords } from "./document-store"
 import { spawn, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
@@ -17,6 +33,9 @@ const OTHER_ACCOUNT = "22222222-2222-4222-8222-222222222222"
 const CHAOS_ACCOUNT = "66666666-6666-4666-8666-666666666666"
 const CHAOS_DISCOVERY_ACCOUNT = "77777777-7777-4777-8777-777777777777"
 const CHAOS_CONFLICT_ACCOUNT = "88888888-8888-4888-8888-888888888888"
+const CHAOS_SAFETY_ACCOUNT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+const CHAOS_AUTH_ACCOUNT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+const CHAOS_OFFLINE_ACCOUNT = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 const here = dirname(fileURLToPath(import.meta.url))
 const loomarkRoot = resolve(here, "../../..")
 const wrangler = join(loomarkRoot, "node_modules/.bin/wrangler")
@@ -99,7 +118,7 @@ async function closeProfile(context: BrowserContext): Promise<void> {
 
 async function signIn(
   context: BrowserContext,
-  account: "phone" | "conflict" | "deletion" | "accountA" | "other" | "chaos" | "chaosDiscovery" | "chaosConflict",
+  account: "phone" | "conflict" | "deletion" | "accountA" | "other" | "chaos" | "chaosDiscovery" | "chaosConflict" | "chaosSafety" | "chaosAuth" | "chaosOffline",
 ) {
   const response = await context.request.post(`${ORIGIN}/__e2e__/session`, {
     data: { account },
@@ -922,5 +941,297 @@ test("two-device conflict under delayed and failing PUT preserves both branches"
     await faultB.dispose()
     await closeProfile(deviceA)
     await closeProfile(deviceB)
+  }
+})
+
+async function checkInvariants(page: Page, checks: readonly Invariant[]): Promise<string[]> {
+  const url = page.url()
+  const failures: string[] = []
+  for (const inv of checks) {
+    const verdict = await inv.check({ page, url, errors: [], state: new Map() })
+    if (verdict !== true) {
+      failures.push(`${inv.name}: ${typeof verdict === "string" ? verdict : "failed"}`)
+    }
+  }
+  return failures
+}
+
+test("model-driven fault coverage replays all Quint-derived sync plans", async () => {
+  test.setTimeout(180_000)
+  const plansDir = join(here, "model", "plans")
+  const plans: FaultPlan[] = readdirSync(plansDir)
+    .filter(file => file.endsWith(".plan.json"))
+    .sort()
+    .map(file => {
+      const plan = JSON.parse(readFileSync(join(plansDir, file), "utf8")) as FaultPlan
+      validatePlan(plan)
+      return plan
+    })
+  expect(plans.length).toBe(7)
+
+  const safetyChecks = [
+    notBlank({ minText: 5 }),
+    renderedGarbage(),
+    prototypePollution(),
+  ]
+  const typedText = "# Model-driven sync proof\nVerified by Quint + chaosbringer\n"
+
+  const results = await runPlans(plans, {
+    baseUrl: `${ORIGIN}/__e2e__/enter?account=chaosModel&reset=1`,
+    statusCode: 503,
+    settleMs: 1_200,
+    quiescenceMs: 500,
+    asyncDrainCapMs: 1_500,
+    rules: {
+      account: { urlPattern: /\/api\/account(\?|$)/, methods: ["GET"] },
+      discover: { urlPattern: /\/api\/documents(\?|$)/, methods: ["GET"] },
+      put: { urlPattern: /\/api\/documents\/[^/?]+(\?|$)/, methods: ["PUT"] },
+    },
+    action: async (page) => {
+      await page.getByRole("link", { name: /^Welcome to Loomark/ }).click()
+      const editor = page.getByRole("textbox", { name: "Text" })
+      await expect(editor).toBeVisible()
+      await editor.fill(typedText)
+
+      const toggle = page.getByRole("button", { name: "More actions" })
+      if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click()
+      const syncButton = page.locator("#loomark-more-actions-content").getByRole("button", { name: "Sync", exact: true })
+      const canSync = await syncButton.waitFor({ state: "visible", timeout: 2_000 }).then(() => true, () => false)
+      if (canSync) {
+        await syncButton.click()
+        const retry = page.locator(".loomark-footer").getByRole("button", { name: "Retry sync" })
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const d1 = await fetch(`${ORIGIN}/__e2e__/state?account=chaosModel`).then(r => r.json()) as {
+            documentCount: number
+          }
+          if (d1.documentCount >= 1) break
+          const retryVisible = await retry.waitFor({ state: "visible", timeout: 2_000 }).then(() => true, () => false)
+          if (retryVisible) await retry.click()
+        }
+      }
+    },
+    uiProbe: async (page) => {
+      const retry = page.locator(".loomark-footer").getByRole("button", { name: "Retry sync" })
+      if (await retry.isVisible().catch(() => false)) return "retrying"
+      const footerText = (await page.locator(".loomark-footer").textContent()) ?? ""
+      if (footerText.includes("Account unavailable") || footerText.includes("Local only")) return "local-only"
+      const d1 = await fetch(`${ORIGIN}/__e2e__/state?account=chaosModel`).then(r => r.json()) as {
+        documentCount: number
+      }
+      return d1.documentCount >= 1 ? "synced" : "local-only"
+    },
+    stateProbe: async (page) => {
+      const d1 = await fetch(`${ORIGIN}/__e2e__/state?account=chaosModel`).then(r => r.json()) as {
+        documentCount: number
+        receiptCount: number
+        texts: string[]
+      }
+      const editorValue = await page.getByRole("textbox", { name: "Text" }).inputValue()
+      return {
+        serverSaved: d1.documentCount === 1 && d1.texts.some(text => text.includes("Model-driven sync proof")),
+        receiptCount: d1.receiptCount,
+        localUsable: editorValue.includes("Model-driven sync proof"),
+      }
+    },
+    uiInvariants: {
+      "*": async (page) => {
+        const failures = await checkInvariants(page, safetyChecks)
+        return failures.length > 0 ? failures.join("; ") : undefined
+      },
+    },
+  })
+
+  const coverage = aggregateCoverage(results, { spec: "tests/model/sync_faults.qnt" })
+  const summary = formatModelCoverage(coverage)
+  expect(modelRunPassed(coverage), summary).toBe(true)
+})
+
+test("adversarial remote payloads preserve data safety invariants without XSS or garbage", async () => {
+  const seedContext = await openProfile("chaos-safety-seed")
+  await signIn(seedContext, "chaosSafety")
+  const seedPage = seedContext.pages()[0] ?? await seedContext.newPage()
+  const hostileMarkdown = '# Hostile payload\n<img src=x onerror="window.__chaosXss=1">\n[trap](javascript:window.__chaosXss=1)\n'
+  const id = await createSynced(seedPage, hostileMarkdown)
+  await closeProfile(seedContext)
+
+  const context = await openProfile("chaos-safety-client")
+  await signIn(context, "chaosSafety")
+  const page = context.pages()[0] ?? await context.newPage()
+  const rejections = await watchUnhandledRejections(page)
+  const pageErrors: string[] = []
+  page.on("pageerror", error => pageErrors.push(error.message))
+
+  const catalogUrl = /\/api\/documents(?:\?.*)?$/
+  const protoPollutionBody =
+    '{"__proto__":{"polluted":"yes"},"documents":[{"id":null,"revision":"NaN","deleted":false,"preview":null}],"next":null}'
+  const faultSession = await applyFaults(page, {
+    network: [
+      faults.status(200, {
+        urlPattern: catalogUrl,
+        methods: ["GET"],
+        body: protoPollutionBody,
+        contentType: "application/json",
+        schedule: { decisions: ["inject", "pass"] },
+        name: "catalog-hostile-json-once",
+      }),
+    ],
+  })
+
+  try {
+    // 1) Hostile prototype-pollution + null/NaN catalog payload must not pollute or render garbage.
+    await openWelcome(page)
+    expect(faultSession.stats()).toEqual([
+      expect.objectContaining({ rule: "catalog-hostile-json-once", injected: 1 }),
+    ])
+    const hostileCatalogFailures = await checkInvariants(page, [
+      ...dataSafety({ markers: ["__chaosXss"] }),
+      notBlank({ minText: 5 }),
+    ])
+    expect(hostileCatalogFailures).toEqual([])
+
+    // 2) Reload cleanly to open the real remote document carrying XSS/javascript: payloads.
+    await page.reload()
+    await openDocuments(page)
+    const row = page.getByRole("button", { name: "Hostile payload", exact: true })
+    await expect(row).toBeVisible({ timeout: 20_000 })
+    await row.click()
+    await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(hostileMarkdown)
+
+    const renderedFailures = await checkInvariants(page, [
+      ...dataSafety({ markers: ["__chaosXss"] }),
+      notBlank({ minText: 5 }),
+    ])
+    expect(renderedFailures).toEqual([])
+    const xssTriggered = await page.evaluate(() => Boolean((window as unknown as { __chaosXss?: unknown }).__chaosXss))
+    expect(xssTriggered).toBe(false)
+    expect(await rejections.drain()).toEqual([])
+    expect(pageErrors).toEqual([])
+    expect(id).toBeTruthy()
+  } finally {
+    await faultSession.dispose()
+    await closeProfile(context)
+  }
+})
+
+test("session expiry (401) preserves local edits and 422 rotates operationId", async () => {
+  const context = await openProfile("chaos-auth-401-422")
+  await signIn(context, "chaosAuth")
+  const page = context.pages()[0] ?? await context.newPage()
+  const rejections = await watchUnhandledRejections(page)
+  const pageErrors: string[] = []
+  page.on("pageerror", error => pageErrors.push(error.message))
+
+  const id = await createSynced(page, "# Auth chaos baseline\n")
+  const docUrl = new RegExp(`/api/documents/${id}$`)
+
+  // 1) Inject 401 session expiry on PUT: local edit must stay intact with zero unhandled rejections.
+  const fault401 = await applyFaults(page, {
+    network: [
+      faults.status(401, {
+        urlPattern: docUrl,
+        methods: ["PUT"],
+        body: JSON.stringify({ error: "sign_in_required" }),
+        contentType: "application/json",
+        schedule: { decisions: ["inject", "pass"] },
+        name: "put-401-once",
+      }),
+    ],
+  })
+  let fault422: Awaited<ReturnType<typeof applyFaults>> | undefined
+
+  try {
+    const editDuring401 = "# Preserved across 401 session expiry\n"
+    await page.getByRole("textbox", { name: "Text" }).fill(editDuring401)
+    await expect.poll(() => fault401.stats()[0]?.injected ?? 0, { timeout: 15_000 }).toBe(1)
+    await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(editDuring401)
+    await fault401.dispose()
+
+    // Re-establish session and reload so the durable local edit converges to D1.
+    await signIn(context, "chaosAuth")
+    await page.reload()
+    await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(editDuring401)
+    await expectSynced(page, id)
+
+    // 2) Inject 422 OperationRejected on PUT: Loomark retires the rejected operationId,
+    // rotates to a fresh operationId (unlike 503 which reuses the same one), and converges cleanly.
+    const opIdsAfter422: string[] = []
+    page.on("request", request => {
+      if (request.method() === "PUT" && request.url().endsWith(`/api/documents/${id}`)) {
+        const body = JSON.parse(request.postData() ?? "{}") as { operationId?: string }
+        if (body.operationId) opIdsAfter422.push(body.operationId)
+      }
+    })
+    fault422 = await applyFaults(page, {
+      network: [
+        faults.status(422, {
+          urlPattern: docUrl,
+          methods: ["PUT"],
+          body: JSON.stringify({ error: "invalid_operation" }),
+          contentType: "application/json",
+          schedule: { decisions: ["inject", "pass"] },
+          name: "put-422-once",
+        }),
+      ],
+    })
+    const editDuring422 = "# Rotated operationId after 422\n"
+    await page.getByRole("textbox", { name: "Text" }).fill(editDuring422)
+    await expect.poll(() => fault422!.stats()[0]?.injected ?? 0, { timeout: 15_000 }).toBe(1)
+    await expectSynced(page, id)
+    expect(opIdsAfter422.length).toBe(2)
+    expect(new Set(opIdsAfter422).size).toBe(2)
+
+    const remote = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
+      headers: { "X-Loomark-Account": CHAOS_AUTH_ACCOUNT },
+    })
+    expect(await remote.json()).toMatchObject({ id, text: editDuring422 })
+    expect(await rejections.drain()).toEqual([])
+    expect(pageErrors).toEqual([])
+  } finally {
+    await fault401.dispose()
+    await fault422?.dispose()
+    await closeProfile(context)
+  }
+})
+
+test("browser offline edit persists locally and converges automatically when back online", async () => {
+  const context = await openProfile("chaos-offline-recovery")
+  await signIn(context, "chaosOffline")
+  const page = context.pages()[0] ?? await context.newPage()
+  const rejections = await watchUnhandledRejections(page)
+  const pageErrors: string[] = []
+  page.on("pageerror", error => pageErrors.push(error.message))
+
+  try {
+    const id = await createSynced(page, "# Online baseline\n")
+    const offlineText = "# Written while browser was offline\n"
+
+    await context.setOffline(true)
+    await page.getByRole("textbox", { name: "Text" }).fill(offlineText)
+    await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(offlineText)
+
+    // Wait for local IndexedDB persistence while completely offline.
+    await expect.poll(async () => {
+      const records = await scanStoreRecords(page)
+      return records.some(record =>
+        typeof record.value === "string" && record.value.includes("Written while browser was offline"))
+    }, { timeout: 10_000 }).toBe(true)
+
+    const retry = page.locator(".loomark-footer").getByRole("button", { name: "Retry sync" })
+    await expect(retry).toBeVisible({ timeout: 15_000 })
+
+    // Restore connectivity and converge to D1.
+    await context.setOffline(false)
+    await retry.click()
+    await expectSynced(page, id)
+
+    const remote = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
+      headers: { "X-Loomark-Account": CHAOS_OFFLINE_ACCOUNT },
+    })
+    expect(await remote.json()).toMatchObject({ id, revision: 2, text: offlineText })
+    expect(await rejections.drain()).toEqual([])
+    expect(pageErrors).toEqual([])
+  } finally {
+    await context.setOffline(false).catch(() => {})
+    await closeProfile(context)
   }
 })

@@ -9,7 +9,8 @@
     "benchmark:writing": "node benchmarks/writing.ts",
     "test:benchmark-report": "node --test benchmarks/writing-report.test.ts",
     "test:retention": "LOOMARK_PLAYWRIGHT_CONFIG=playwright.retention.config.ts node ./run-standalone-tests.mjs",
-    "test:demand": "../../../../scripts/build-loomark-demand-artifact.sh ../../../../.loomark-demand-dist && LOOMARK_STANDALONE_DIST=../../../../.loomark-demand-dist LOOMARK_PLAYWRIGHT_CONFIG=playwright.demand.config.ts node ./run-standalone-tests.mjs"
+    "test:demand": "../../../../scripts/build-loomark-demand-artifact.sh ../../../../.loomark-demand-dist && LOOMARK_STANDALONE_DIST=../../../../.loomark-demand-dist LOOMARK_PLAYWRIGHT_CONFIG=playwright.demand.config.ts node ./run-standalone-tests.mjs",
+    "test:model:compile": "node tests/model/compile-plans.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.61.1",

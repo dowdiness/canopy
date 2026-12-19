@@ -46,15 +46,38 @@ const accounts = {
     name: "Chaos conflict account",
     email: "chaos-conflict@loomark.test",
   },
+  chaosModel: {
+    id: "99999999-9999-4999-8999-999999999999",
+    name: "Chaos model account",
+    email: "chaos-model@loomark.test",
+  },
+  chaosSafety: {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    name: "Chaos safety account",
+    email: "chaos-safety@loomark.test",
+  },
+  chaosAuth: {
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    name: "Chaos auth account",
+    email: "chaos-auth@loomark.test",
+  },
+  chaosOffline: {
+    id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    name: "Chaos offline account",
+    email: "chaos-offline@loomark.test",
+  },
 } as const
+
+type AccountKey = keyof typeof accounts
 
 let loseNextMutationResponse = false
 
-async function createSession(request: Request, env: Env): Promise<Response> {
-  const body = await request.json<{ account?: keyof typeof accounts }>()
-  const account = body.account === undefined ? undefined : accounts[body.account]
-  if (!account) return Response.json({ error: "unknown_account" }, { status: 400 })
+function lookupAccount(name: string | undefined) {
+  if (!name || !(name in accounts)) return undefined
+  return accounts[name as AccountKey]
+}
 
+async function loginAccount(account: (typeof accounts)[AccountKey], env: Env) {
   const auth = betterAuth({ ...createAuth(env).options, plugins: [testUtils()] })
   const { test } = await auth.$context
   const existing = await env.AUTH_DB.prepare('SELECT "id" FROM "user" WHERE "id" = ?')
@@ -68,7 +91,15 @@ async function createSession(request: Request, env: Env): Promise<Response> {
       emailVerified: true,
     }))
   }
-  const login = await test.login({ userId: account.id })
+  return test.login({ userId: account.id })
+}
+
+async function createSession(request: Request, env: Env): Promise<Response> {
+  const body = await request.json<{ account?: string }>()
+  const account = lookupAccount(body.account)
+  if (!account) return Response.json({ error: "unknown_account" }, { status: 400 })
+
+  const login = await loginAccount(account, env)
   const headers = new Headers({
     "Content-Type": "application/json",
     "Cache-Control": "no-store",
@@ -82,11 +113,66 @@ async function createSession(request: Request, env: Env): Promise<Response> {
   return new Response(JSON.stringify(account), { headers })
 }
 
+async function enterSignedIn(url: URL, env: Env): Promise<Response> {
+  const account = lookupAccount(url.searchParams.get("account") ?? undefined)
+  if (!account) return Response.json({ error: "unknown_account" }, { status: 400 })
+
+  if (url.searchParams.get("reset") === "1") {
+    await env.AUTH_DB.prepare("DELETE FROM loomark_receipt WHERE owner = ?").bind(account.id).run()
+    await env.AUTH_DB.prepare("DELETE FROM loomark_document WHERE owner = ?").bind(account.id).run()
+  }
+
+  const login = await loginAccount(account, env)
+  const headers = new Headers({
+    Location: "/",
+    "Cache-Control": "no-store",
+  })
+  for (const cookie of login.cookies) {
+    headers.append(
+      "Set-Cookie",
+      `${cookie.name}=${cookie.value}; Path=${cookie.path}; HttpOnly; SameSite=${cookie.sameSite ?? "Lax"}`,
+    )
+  }
+  return new Response(null, { status: 302, headers })
+}
+
+async function readAccountState(url: URL, env: Env): Promise<Response> {
+  const account = lookupAccount(url.searchParams.get("account") ?? undefined)
+  if (!account) return Response.json({ error: "unknown_account" }, { status: 400 })
+
+  const docs = await env.AUTH_DB.prepare(
+    "SELECT id, revision, text, deleted FROM loomark_document WHERE owner = ? ORDER BY id",
+  )
+    .bind(account.id)
+    .all<{ id: string; revision: number; text: string | null; deleted: number }>()
+  const receipts = await env.AUTH_DB.prepare(
+    "SELECT COUNT(*) AS count FROM loomark_receipt WHERE owner = ?",
+  )
+    .bind(account.id)
+    .first<{ count: number }>()
+
+  const liveDocs = docs.results.filter((row) => row.deleted === 0)
+  return Response.json(
+    {
+      documentCount: liveDocs.length,
+      receiptCount: Number(receipts?.count ?? 0),
+      texts: liveDocs.map((row) => row.text ?? ""),
+    },
+    { headers: { "Cache-Control": "no-store" } },
+  )
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname === "/__e2e__/session" && request.method === "POST") {
       return createSession(request, env)
+    }
+    if (url.pathname === "/__e2e__/enter" && request.method === "GET") {
+      return enterSignedIn(url, env)
+    }
+    if (url.pathname === "/__e2e__/state" && request.method === "GET") {
+      return readAccountState(url, env)
     }
     if (url.pathname === "/__e2e__/lose-next-mutation-response" && request.method === "POST") {
       loseNextMutationResponse = true
