@@ -56,10 +56,26 @@ extern "js" fn install_session_test_document() -> Unit =
 ///|
 fn dummy_closed_session_handle() -> @js.Any {
   install_session_test_document()
-  let created = @jsx_ffi.create_session("<div>initial</div>", "session-root-a")
+  let opts = @js.object()
+  opts.set("source", @js.any("<div>initial</div>"))
+  opts.set(
+    "container",
+    @js.global()
+    .get("document")
+    .call("getElementById", [@js.any("session-root-a")]),
+  )
+  let created = @jsx_ffi.create_session(opts)
   let handle = created.get("session")
   let _ = handle.call("close", [])
   handle
+}
+
+///|
+fn driver_opts(session : @js.Any, base_revision : @js.Any) -> @js.Any {
+  let opts = @js.object()
+  opts.set("session", session)
+  opts.set("baseRevision", base_revision)
+  opts
 }
 
 ///|
@@ -92,8 +108,14 @@ test "strict JS boundary validation rejects missing/wrong-type options and inval
     true,
   )
 
-  // createAsyncDriver rejects fake session handle
-  let fake_driver = create_async_driver_js(@js.object(), 0)
+  // createAsyncDriver rejects non-object options and fake session handle
+  let bad_driver_opts = create_async_driver_js(@js.any("not-an-object"))
+  assert_eq(bad_driver_opts.get("success").cast(), false)
+  assert_eq(bad_driver_opts.get("error").get("code").to_str(), "InvalidOptions")
+
+  let fake_driver = create_async_driver_js(
+    driver_opts(@js.object(), @js.any(0)),
+  )
   assert_eq(fake_driver.get("success").cast(), false)
   assert_eq(fake_driver.get("driver").type_of(), "undefined")
   assert_eq(fake_driver.get("error").get("code").to_str(), "InvalidOptions")
@@ -129,8 +151,13 @@ test "strict JS boundary validation rejects missing/wrong-type options and inval
   assert_eq(handle.get("close").type_of(), "function")
   assert_eq(handle.get("replayCandidate").type_of(), "undefined")
 
+  // createAsyncDriver rejects non-integer baseRevision
+  let bad_rev_driver = create_async_driver_js(driver_opts(handle, @js.any("0")))
+  assert_eq(bad_rev_driver.get("success").cast(), false)
+  assert_eq(bad_rev_driver.get("error").get("code").to_str(), "InvalidOptions")
+
   // Decoupled createAsyncDriver accepts real session handle
-  let created = create_async_driver_js(handle, 0)
+  let created = create_async_driver_js(driver_opts(handle, @js.any(0)))
   assert_eq(created.get("success").cast(), true)
   let driver_handle = created.get("driver")
   assert_eq(driver_handle.get("queueChunk").type_of(), "function")
@@ -159,12 +186,36 @@ test "strict JS boundary validation rejects missing/wrong-type options and inval
     (bad_prov.get("error").get("message").cast() : String).contains("integer"),
     true,
   )
+
+  // driver.restart and provider.resolve/reject validate primitive arguments
+  let bad_restart : @js.Any = driver_handle.call("restart", [@js.any("1")])
+  assert_eq(bad_restart.get("success").cast(), false)
+  assert_eq(bad_restart.get("error").get("code").to_str(), "InvalidOptions")
+
+  let gen_id : Int32 = created.get("generationId").cast()
+  let ok_prov_opts = @js.object()
+  ok_prov_opts.set("generationId", @js.any(gen_id))
+  ok_prov_opts.set("baseRevision", @js.any(0))
+  ok_prov_opts.set("sequence", @js.any(0))
+  let ok_prov : @js.Any = driver_handle.call("createProvider", [ok_prov_opts])
+  assert_eq(ok_prov.get("success").cast(), true)
+  let provider = ok_prov.get("provider")
+  let bad_resolve : @js.Any = provider.call("resolve", [@js.any(42)])
+  assert_eq(bad_resolve.get("success").cast(), false)
+  assert_eq(bad_resolve.get("error").get("code").to_str(), "InvalidOptions")
+  let bad_reject : @js.Any = provider.call("reject", [
+    @js.any("code"),
+    @js.any(42),
+  ])
+  assert_eq(bad_reject.get("success").cast(), false)
+  assert_eq(bad_reject.get("error").get("code").to_str(), "InvalidOptions")
+  let _ = driver_handle.call("close", [])
 }
 
 ///|
 test "async driver queueChunk/queueFinal/queueFailure reject unknown generationId and closed state" {
   let handle = dummy_closed_session_handle()
-  let created = create_async_driver_js(handle, 0)
+  let created = create_async_driver_js(driver_opts(handle, @js.any(0)))
   let driver_handle = created.get("driver")
   let gen_id : Int32 = created.get("generationId").cast()
 

@@ -382,7 +382,7 @@ async function ensureFeasibilitySession() {
   await ensureJsxModule()
   if (disposed) throw new Error('GenUI session is disposed.')
   if (feasibilitySession !== null) return
-  const created = jsxModule.createSession('<div>initial</div>', 'feasibility-preview')
+  const created = jsxModule.createSession({ source: '<div>initial</div>', container: feasibilityPreview })
   if (!created.success) {
     throw new Error(created.error.message || 'Could not create the dedicated feasibility session.')
   }
@@ -575,7 +575,7 @@ function resetState() {
 async function replayCandidate(candidateJson, capabilities) {
   await ensureJsxModule()
   if (jsxSession === null) {
-    const created = jsxModule.createSession('<div>initial</div>', 'html-preview')
+    const created = jsxModule.createSession({ source: '<div>initial</div>', container: htmlPreview })
     if (!created.success) return created
     jsxSession = created.session
     jsxSessionRevision = created.revision
@@ -609,7 +609,7 @@ function requireJsxSession() {
 
 function sessionNewForTest(rootId) {
   if (!jsxModule) throw new Error('JSX module is not initialized');
-  const created = jsxModule.createSession('<div>initial</div>', rootId);
+  const created = jsxModule.createSession({ source: '<div>initial</div>', container: document.getElementById(rootId) });
   let handle = null;
   if (created.success) {
     handle = nextTestSessionId++;
@@ -635,7 +635,7 @@ async function asyncDriverNewForSession(sessionHandle, baseRevision) {
   await ensureGenuiHarnessModule();
   const session = testSessions.get(sessionHandle);
   if (!session) throw new Error('unknown test session handle');
-  const created = genuiHarnessModule.createAsyncDriver(session, baseRevision);
+  const created = genuiHarnessModule.createAsyncDriver({ session, baseRevision });
   const driverHandle = nextAsyncDriverId++;
   asyncDrivers.set(driverHandle, created.driver);
   return {
@@ -648,7 +648,7 @@ async function asyncDriverNewForSession(sessionHandle, baseRevision) {
 async function asyncDriverNew(baseRevision) {
   requireJsxSession();
   await ensureGenuiHarnessModule();
-  const created = genuiHarnessModule.createAsyncDriver(jsxSession, baseRevision);
+  const created = genuiHarnessModule.createAsyncDriver({ session: jsxSession, baseRevision });
   const driverHandle = nextAsyncDriverId++;
   asyncDrivers.set(driverHandle, created.driver);
   return {
@@ -911,7 +911,7 @@ streamBtn.addEventListener('click', async function() {
       // exactly that session, so parser/projection/DOM ownership stays local.
       let renderResult;
       if (si === 0) {
-        const created = JsxMod.createSession(prefixes[si], 'html-preview');
+        const created = JsxMod.createSession({ source: prefixes[si], container: htmlPreview });
         if (!created.success) {
           throw new Error(created.error.message || 'JSX session creation failed');
         }
@@ -976,7 +976,7 @@ async function restoreMainCommit() {
   const targetRevision = committedJsxRevision
   const prefixes = splitStreamPrefixes(committedJsxSource)
   htmlPreview.replaceChildren()
-  const created = jsxModule.createSession(prefixes[0], 'html-preview')
+  const created = jsxModule.createSession({ source: prefixes[0], container: htmlPreview })
   if (!created.success) {
     throw new Error(created.error.message || 'Could not restore the committed JSX session.')
   }

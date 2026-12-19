@@ -667,9 +667,15 @@ test "evaluate-only and commit share preparation while rubric gates session effe
   let evaluated = evaluate_feasibility(eval_opts)
   assert_eq(evaluated.get("session").type_of(), "undefined")
   assert_eq(evaluated.get("classification").to_str(), "success")
-  let created_session = @jsx_ffi.create_session(
-    "<div>initial</div>", "session-root-a",
+  let session_opts = @js.object()
+  session_opts.set("source", @js.any("<div>initial</div>"))
+  session_opts.set(
+    "container",
+    @js.global()
+    .get("document")
+    .call("getElementById", [@js.any("session-root-a")]),
   )
+  let created_session = @jsx_ffi.create_session(session_opts)
   let session_handle = created_session.get("session")
   let session = @genui_internal.extract_session_handle(session_handle) catch {
     _ => fail("expected valid session bridge")

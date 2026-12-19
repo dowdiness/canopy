@@ -65,11 +65,22 @@ extern "js" fn session_test_nested_texts(root_id : String) -> String =
   #|(rootId) => document.getElementById(rootId).children[0].children.map(child => child.children[0]?.textContent ?? child.textContent).join("|")
 
 ///|
+fn genui_test_create_session_raw(source : String, root_id : String) -> @js.Any {
+  let container = @js.global()
+    .get("document")
+    .call("getElementById", [@js.any(root_id)])
+  let opts = @js.object()
+  opts.set("source", @js.any(source))
+  opts.set("container", container)
+  @jsx_ffi.create_session(opts)
+}
+
+///|
 fn genui_test_create_session(
   source : String,
   root_id : String,
 ) -> (@genui_internal.SessionHandle, @js.Any) {
-  let created = @jsx_ffi.create_session(source, root_id)
+  let created = genui_test_create_session_raw(source, root_id)
   let handle = created.get("session")
   let bridge = @genui_internal.extract_session_handle(handle) catch {
     _ => abort("expected valid session bridge")
@@ -153,7 +164,9 @@ fn session_test_text_candidate(
 ///|
 fn dummy_closed_session_handle() -> @js.Any {
   install_session_test_document()
-  let created = @jsx_ffi.create_session("<div>initial</div>", "session-root-a")
+  let created = genui_test_create_session_raw(
+    "<div>initial</div>", "session-root-a",
+  )
   let handle = created.get("session")
   let _ = handle.call("close", [])
   handle

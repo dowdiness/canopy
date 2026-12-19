@@ -92,11 +92,27 @@ extern "js" fn session_test_nested_texts(root_id : String) -> String =
   #|(rootId) => document.getElementById(rootId).children[0].children.map(child => child.children[0]?.textContent ?? child.textContent).join("|")
 
 ///|
+fn session_test_container(root_id : String) -> @js.Any {
+  @js.global().get("document").call("getElementById", [@js.any(root_id)])
+}
+
+///|
+fn session_test_create_opts(source : String, container : @js.Any) -> @js.Any {
+  let opts = @js.object()
+  opts.set("source", @js.any(source))
+  opts.set("container", container)
+  opts
+}
+
+///|
 fn session_test_create(
   source : String,
   root_id : String,
 ) -> (JsxSession, @js.Any) {
-  let (session_opt, result) = create_session_raw(source, root_id)
+  let (session_opt, result) = create_session_raw(
+    source,
+    session_test_container(root_id),
+  )
   (session_opt.unwrap(), result.to_js())
 }
 
@@ -110,8 +126,10 @@ fn session_test_live(session : JsxSession) -> LiveSession {
 
 ///|
 test "JSX sessions own distinct stable source identities" {
-  let session_a = new_live_session("<div />", "same-root")
-  let session_b = new_live_session("<div />", "same-root")
+  install_session_test_document()
+  let container = session_test_container("session-root-a")
+  let session_a = new_live_session("<div />", container)
+  let session_b = new_live_session("<div />", container)
   let source_a = session_a.parser.source_id()
   inspect(source_a == session_b.parser.source_id(), content="false")
   session_a.parser.set_source("<span />")
@@ -154,7 +172,15 @@ test "render result exposes structured errors" {
 
 ///|
 test "failed initial DOM render does not publish a usable session" {
-  let json = create_session("<div>hello</div>", "missing-jsx-session-root")
+  install_session_test_document()
+  set_session_test_append_failure(true)
+  let json = create_session(
+    session_test_create_opts(
+      "<div>hello</div>",
+      session_test_container("session-root-a"),
+    ),
+  )
+  set_session_test_append_failure(false)
   assert_false(json.get("success").cast())
   assert_false(session_test_has_own_key(json, "session"))
   assert_eq(json.get("revision").cast(), 0)
@@ -163,12 +189,39 @@ test "failed initial DOM render does not publish a usable session" {
 }
 
 ///|
-test "parseJsx uses the unified result envelope with diagnostics" {
-  let ok = parse_jsx("<div>hello</div>")
+test "parseJsx and createSession validate primitive boundary arguments" {
+  let ok = parse_jsx(@js.any("<div>hello</div>"))
   assert_true(ok.get("success").cast())
   assert_false(session_test_has_own_key(ok, "error"))
   assert_true(ok.get("diagnostics").is_array())
   assert_eq(ok.get("root").get("kindTag").to_str(), "Root")
+
+  let bad_parse = parse_jsx(@js.any(42))
+  assert_false(bad_parse.get("success").cast())
+  assert_eq(bad_parse.get("error").get("code").to_str(), "InvalidOptions")
+
+  let bad_opts = create_session(@js.any("not-an-object"))
+  assert_false(bad_opts.get("success").cast())
+  assert_false(session_test_has_own_key(bad_opts, "session"))
+  assert_eq(bad_opts.get("error").get("code").to_str(), "InvalidOptions")
+
+  let missing_container = create_session(
+    session_test_create_opts("<div>hello</div>", @js.null_()),
+  )
+  assert_false(missing_container.get("success").cast())
+  assert_false(session_test_has_own_key(missing_container, "session"))
+  assert_eq(
+    missing_container.get("error").get("code").to_str(),
+    "InvalidOptions",
+  )
+
+  let bad_source = @js.object()
+  bad_source.set("source", @js.any(123))
+  install_session_test_document()
+  bad_source.set("container", session_test_container("session-root-a"))
+  let bad_source_res = create_session(bad_source)
+  assert_false(bad_source_res.get("success").cast())
+  assert_eq(bad_source_res.get("error").get("code").to_str(), "InvalidOptions")
 }
 
 ///|
@@ -551,7 +604,12 @@ test "dry-run failure leaves the candidate uncommitted and repairs next time" {
 ///|
 test "session handle exposes first-class render, commitTree, inspect, and close methods" {
   install_session_test_document()
-  let created = create_session("<div>initial</div>", "session-root-a")
+  let created = create_session(
+    session_test_create_opts(
+      "<div>initial</div>",
+      session_test_container("session-root-a"),
+    ),
+  )
   assert_true(created.get("success").cast())
   assert_false(session_test_has_own_key(created, "error"))
   assert_eq(created.get("revision").cast(), 1)
@@ -571,6 +629,11 @@ test "session handle exposes first-class render, commitTree, inspect, and close 
   let tree = wbtest_js_tree_element("div", [("data-genui-kind", "stack")], [
     wbtest_js_tree_text("unsafe <tag> {expr}"),
   ])
+  let bad_render = handle.call("render", [@js.any(99)])
+  assert_false(bad_render.get("success").cast())
+  assert_eq(bad_render.get("error").get("code").to_str(), "InvalidOptions")
+  assert_eq(bad_render.get("revision").cast(), 1)
+
   let bad_rev = handle.call("commitTree", [@js.any("1"), tree])
   assert_false(bad_rev.get("success").cast())
   assert_eq(bad_rev.get("error").get("code").to_str(), "InvalidOptions")
