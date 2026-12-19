@@ -1,26 +1,7 @@
 ///|
-pub extern "js" fn animate_opacity(
-  element : @dom.HTMLElement,
-  from : Double,
-  to : Double,
-  duration_ms : Double,
-  easing : String,
-) -> @dom.Animation =
-  #| (element, from, to, duration, easing) => element.animate(
-  #|   [{ opacity: from }, { opacity: to }], { duration, easing }
-  #| )
-
-///|
-pub extern "js" fn cancel_animation(animation : @dom.Animation) -> Unit =
-  #| animation => animation.cancel()
-
-///|
-/// An animation's clock, parsed from its pending flag, play state and times.
 pub enum AnimationClock {
-  /// Waiting to start; the current time is unresolved until it is set.
   Pending(current_time_ms~ : Double?)
   Running(start_time_ms~ : Double, current_time_ms~ : Double)
-  /// Idle, paused or finished: the animation no longer advances.
   Settled
 }
 
@@ -31,27 +12,67 @@ pub suberror InvalidAnimationClock {
 }
 
 ///|
-extern "js" fn animation_pending(animation : @dom.Animation) -> Bool =
-  #| animation => animation.pending
+pub(all) struct OpacityKeyframe {
+  offset : Double
+  opacity : Double
+  easing : String
+}
 
 ///|
-extern "js" fn animation_play_state(animation : @dom.Animation) -> String =
-  #| animation => animation.playState
+pub extern "js" fn animate_opacity(
+  element : @dom.HTMLElement,
+  from : Double,
+  to : Double,
+  duration_ms : Double,
+  easing : String,
+) -> @dom.Animation = "(el, f, t, duration, easing) => el.animate([{ opacity: f }, { opacity: t }], { duration, easing })"
+
+///|
+pub extern "js" fn cancel_animation(animation : @dom.Animation) -> Unit = "a => a.cancel()"
+
+///|
+pub extern "js" fn play_animation(animation : @dom.Animation) -> Unit = "a => a.play()"
+
+///|
+pub extern "js" fn animation_playback_rate(
+  animation : @dom.Animation,
+) -> Double = "a => a.playbackRate"
+
+///|
+pub extern "js" fn set_animation_start_time(
+  animation : @dom.Animation,
+  time : Double,
+) -> Unit = "(a, t) => { a.startTime = t; }"
+
+///|
+pub extern "js" fn set_animation_current_time(
+  animation : @dom.Animation,
+  time : Double,
+) -> Unit = "(a, t) => { a.currentTime = t; }"
+
+///|
+pub extern "js" fn set_animation_playback_rate(
+  animation : @dom.Animation,
+  rate : Double,
+) -> Unit = "(a, r) => { a.playbackRate = r; }"
+
+///|
+extern "js" fn animation_pending(a : @dom.Animation) -> Bool = "a => a.pending"
+
+///|
+extern "js" fn animation_play_state(a : @dom.Animation) -> String = "a => a.playState"
 
 ///|
 extern "js" fn animation_start_time(
-  animation : @dom.Animation,
-) -> @dom_js.Nullable[Double] =
-  #| animation => animation.startTime
+  a : @dom.Animation,
+) -> @dom_js.Nullable[Double] = "a => a.startTime"
 
 ///|
 extern "js" fn animation_current_time(
-  animation : @dom.Animation,
-) -> @dom_js.Nullable[Double] =
-  #| animation => animation.currentTime
+  a : @dom.Animation,
+) -> @dom_js.Nullable[Double] = "a => a.currentTime"
 
 ///|
-/// A running animation on the document timeline always has resolved times.
 pub fn animation_clock(
   animation : @dom.Animation,
 ) -> AnimationClock raise InvalidAnimationClock {
@@ -72,59 +93,14 @@ pub fn animation_clock(
 }
 
 ///|
-pub extern "js" fn animation_playback_rate(
-  animation : @dom.Animation,
-) -> Double =
-  #| animation => animation.playbackRate
-
-///|
-pub extern "js" fn set_animation_start_time(
-  animation : @dom.Animation,
-  time : Double,
-) -> Unit =
-  #| (animation, time) => { animation.startTime = time; }
-
-///|
-pub extern "js" fn set_animation_current_time(
-  animation : @dom.Animation,
-  time : Double,
-) -> Unit =
-  #| (animation, time) => { animation.currentTime = time; }
-
-///|
-pub extern "js" fn set_animation_playback_rate(
-  animation : @dom.Animation,
-  rate : Double,
-) -> Unit =
-  #| (animation, rate) => { animation.playbackRate = rate; }
-
-///|
-/// Plays a cancelled animation from its start.
-pub extern "js" fn play_animation(animation : @dom.Animation) -> Unit =
-  #| animation => animation.play()
-
-///|
-pub(all) struct OpacityKeyframe {
-  offset : Double
-  opacity : Double
-  /// The easing from this keyframe to the next.
-  easing : String
-}
-
-///|
 extern "js" fn idle_animation(
-  element : @dom.HTMLElement,
+  el : @dom.HTMLElement,
   keyframes : @js.Any,
-  duration_ms : Double,
+  duration : Double,
   iterations : Double,
-) -> @dom.Animation =
-  #| (element, keyframes, duration, iterations) => new Animation(
-  #|   new KeyframeEffect(element, keyframes, { duration, iterations }),
-  #|   element.ownerDocument.timeline
-  #| )
+) -> @dom.Animation = "(el, kf, duration, iterations) => new Animation(new KeyframeEffect(el, kf, { duration, iterations }), el.ownerDocument.timeline)"
 
 ///|
-/// An opacity animation that waits, idle, until it is played.
 pub fn idle_opacity_animation(
   element : @dom.HTMLElement,
   keyframes : ArrayView[OpacityKeyframe],
@@ -132,12 +108,12 @@ pub fn idle_opacity_animation(
   iterations~ : Double,
 ) -> @dom.Animation {
   let frames = @js.array()
-  for keyframe in keyframes {
-    let frame = @js.object()
-    frame.set("offset", @js.any(keyframe.offset))
-    frame.set("opacity", @js.any(keyframe.opacity))
-    frame.set("easing", @js.any(keyframe.easing))
-    frames.call("push", [frame]) |> ignore
+  for k in keyframes {
+    let f = @js.object()
+    f.set("offset", @js.any(k.offset))
+    f.set("opacity", @js.any(k.opacity))
+    f.set("easing", @js.any(k.easing))
+    frames.call("push", [f]) |> ignore
   }
   idle_animation(element, frames, duration_ms, iterations)
 }
