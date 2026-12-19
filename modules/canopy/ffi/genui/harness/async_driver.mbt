@@ -432,7 +432,6 @@ fn async_provider_handle_js(provider : AsyncProvider) -> @js.Any {
         )
       }
       async_provider_resolve(provider, payload.cast())
-      async_action_ok()
     }),
   )
   handle.set(
@@ -449,16 +448,9 @@ fn async_provider_handle_js(provider : AsyncProvider) -> @js.Any {
         )
       }
       async_provider_reject(provider, code.cast(), message.cast())
-      async_action_ok()
     }),
   )
-  handle.set(
-    "abort",
-    @js.fn0(() => {
-      async_provider_abort(provider)
-      async_action_ok()
-    }),
-  )
+  handle.set("abort", @js.fn0(() => async_provider_abort(provider)))
   handle
 }
 
@@ -699,7 +691,16 @@ fn async_start_next_pending(
       }
       @js_async.Promise::from_async(async fn() {
         defer async_clear_current_if_same(driver, pending)
-        pending.transport.wait()
+        pending.transport.wait() catch {
+          _ =>
+            return match pending.status {
+              Aborted => async_aborted_js()
+              _ =>
+                @genui_internal.api_error_js(
+                  "UnexpectedRejection", "pending transport rejected",
+                )
+            }
+        }
         async_dispatch_pending(driver, pending)
       })
     }
@@ -716,14 +717,22 @@ fn async_driver_resolve_current(driver : AsyncDriver) -> @js.Any {
   match driver.phase {
     Closed =>
       @genui_internal.api_error_js("DriverClosed", "async driver is closed")
-    Active(current_pending=Some(pending)) => {
-      if pending.status is Open {
-        pending.status = Settled
-        pending.transport.resolve()
+    Active(current_pending=Some(pending)) =>
+      match pending.status {
+        Open => {
+          pending.status = Settled
+          pending.transport.resolve()
+          async_action_ok()
+        }
+        Settled | Aborted =>
+          @genui_internal.api_error_js(
+            "WaitAlreadySettled", "pending wait is already settled",
+          )
       }
-      async_action_ok()
-    }
-    Active(current_pending=None) => async_action_ok()
+    Active(current_pending=None) =>
+      @genui_internal.api_error_js(
+        "NoPendingWait", "no pending wait to resolve",
+      )
   }
 }
 
@@ -961,13 +970,25 @@ fn async_provider_wait(provider : AsyncProvider) -> @js_async.Promise[@js.Any] {
 }
 
 ///|
-fn async_provider_resolve(provider : AsyncProvider, payload : String) -> Unit {
+fn async_provider_resolve(
+  provider : AsyncProvider,
+  payload : String,
+) -> @js.Any {
+  guard provider.driver.phase is Active(..) else {
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
+  }
   match provider.status {
     Open => {
       provider.status = Resolved(payload~)
       provider.transport.resolve()
+      async_action_ok()
     }
-    _ => ()
+    _ =>
+      @genui_internal.api_error_js(
+        "ProviderSettled", "async provider is already settled",
+      )
   }
 }
 
@@ -976,26 +997,42 @@ fn async_provider_reject(
   provider : AsyncProvider,
   code : String,
   message : String,
-) -> Unit {
+) -> @js.Any {
+  guard provider.driver.phase is Active(..) else {
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
+  }
   match provider.status {
     Open => {
       provider.status = Rejected(code~, message~)
       provider.transport.reject()
+      async_action_ok()
     }
-    _ => ()
+    _ =>
+      @genui_internal.api_error_js(
+        "ProviderSettled", "async provider is already settled",
+      )
   }
 }
 
 ///|
-fn async_provider_abort(provider : AsyncProvider) -> Unit {
+fn async_provider_abort(provider : AsyncProvider) -> @js.Any {
+  guard provider.driver.phase is Active(..) else {
+    return @genui_internal.api_error_js(
+      "DriverClosed", "async driver is closed",
+    )
+  }
   match provider.status {
     Open => {
       provider.status = Aborted
       provider.transport.abort()
-      if provider.driver.phase is Active(..) {
-        provider.driver.abort_observed = true
-      }
+      provider.driver.abort_observed = true
+      async_action_ok()
     }
-    _ => ()
+    _ =>
+      @genui_internal.api_error_js(
+        "ProviderSettled", "async provider is already settled",
+      )
   }
 }

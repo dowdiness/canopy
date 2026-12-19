@@ -44,7 +44,7 @@ fn apply_patches_with_registry(
   patches : Array[@jsx_proj.DomPatch],
   container : @js.Any,
   registry : @js.Any,
-) -> Result[Array[Int32], String] {
+) -> Result[Unit, String] {
   let outcome = catch_js(
     @js.fn0(fn() {
       @js.any(apply_patches_unchecked(patches, container, registry))
@@ -62,12 +62,11 @@ fn apply_patches_unchecked(
   patches : Array[@jsx_proj.DomPatch],
   container : @js.Any,
   registry : @js.Any,
-) -> Result[Array[Int32], String] {
+) -> Result[Unit, String] {
   let document = container.get("ownerDocument")
   if document.is_nullish() {
     return Err("document is unavailable")
   }
-  let ids : Array[Int32] = []
   // Release first so projected insertion indexes are evaluated against the
   // post-removal sibling list.
   for patch in patches {
@@ -94,7 +93,6 @@ fn apply_patches_unchecked(
           return Err("missing parent node: " + parent_id.to_string())
         }
         insert_child(parent, el, index)
-        ids.push(node_id)
       }
       MakeText(parent_id, node_id, text, index) => {
         let el = document.call("createTextNode", [@js.any(text)])
@@ -104,7 +102,6 @@ fn apply_patches_unchecked(
           return Err("missing parent node: " + parent_id.to_string())
         }
         insert_child(parent, el, index)
-        ids.push(node_id)
       }
       MakeExprSpan(parent_id, node_id, raw, index) => {
         let el = document.call("createElement", [@js.any("span")])
@@ -115,7 +112,6 @@ fn apply_patches_unchecked(
           return Err("missing parent node: " + parent_id.to_string())
         }
         insert_child(parent, el, index)
-        ids.push(node_id)
       }
       SetText(node_id, text) => {
         let el = retrieve_element(registry, node_id)
@@ -123,7 +119,6 @@ fn apply_patches_unchecked(
           return Err("missing node: " + node_id.to_string())
         }
         el.set("textContent", @js.any(text))
-        ids.push(node_id)
       }
       SetExpr(node_id, raw) => {
         let el = retrieve_element(registry, node_id)
@@ -131,7 +126,6 @@ fn apply_patches_unchecked(
           return Err("missing node: " + node_id.to_string())
         }
         el.set("textContent", @js.any("{" + raw + "}"))
-        ids.push(node_id)
       }
       SetAttrs(node_id, attrs) => {
         let el = retrieve_element(registry, node_id)
@@ -139,14 +133,13 @@ fn apply_patches_unchecked(
           return Err("missing node: " + node_id.to_string())
         }
         apply_attrs(el, attrs)
-        ids.push(node_id)
       }
       Release(_) =>
         // Releases are applied in the pass above, before insertions.
         ()
     }
   }
-  Ok(ids)
+  Ok(())
 }
 
 // ── Element registry helpers ────────────────────────────────────────────

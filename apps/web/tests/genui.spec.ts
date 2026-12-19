@@ -591,7 +591,10 @@ test.describe('Generative UI Demo', () => {
       commitCount: 0,
     });
     const cancelledTransport = await page.evaluate(() => window.__genuiPendingTransport);
-    expect(cancelledTransport?.status).toBe('rejected');
+    expect(cancelledTransport).toEqual({
+      status: 'resolved',
+      value: { success: true, transition: { kind: 'aborted' } },
+    });
     const restarted = await page.evaluate(
       ({ handle, revision }) => window.__canopyGenUiTest!.asyncDriverRestart(handle, revision),
       { handle: start.driver_handle, revision: initial.revision },
@@ -755,7 +758,10 @@ test.describe('Generative UI Demo', () => {
     });
     const cancelled = await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverCancel(handle), start.driver_handle);
     expect(cancelled).toEqual({ success: true, transition: { kind: 'cancelled' } });
-    expect((await page.evaluate(() => window.__genuiPendingTransport))?.status).toBe('rejected');
+    expect(await page.evaluate(() => window.__genuiPendingTransport)).toEqual({
+      status: 'resolved',
+      value: { success: true, transition: { kind: 'aborted' } },
+    });
     expect(await page.evaluate((handle) => window.__canopyGenUiTest!.asyncDriverResolveNext(handle), start.driver_handle)).toEqual({
       success: true,
       transition: { kind: 'ignored', reason: 'terminal_state' },

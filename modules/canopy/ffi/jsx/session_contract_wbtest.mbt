@@ -113,11 +113,11 @@ fn session_test_create(
   source : String,
   root_id : String,
 ) -> (JsxSession, @js.Any) {
-  let (session_opt, result) = create_session_raw(
-    source,
-    session_test_container(root_id),
-  )
-  (session_opt.unwrap(), result.to_js())
+  match create_session_raw(source, session_test_container(root_id)) {
+    Ok((session, result)) => (session, result.to_js())
+    Err((code, message, _)) =>
+      abort("unexpected create_session_raw failure: " + code + ": " + message)
+  }
 }
 
 ///|
@@ -187,8 +187,8 @@ test "failed initial DOM render does not publish a usable session" {
   set_session_test_append_failure(false)
   assert_false(json.get("success").cast())
   assert_false(session_test_has_own_key(json, "session"))
-  assert_eq(json.get("revision").cast(), 0)
-  assert_eq(json.get("mountedIds").get("length").cast(), 0)
+  assert_false(session_test_has_own_key(json, "revision"))
+  assert_false(session_test_has_own_key(json, "mountedIds"))
   assert_eq(json.get("error").get("code").to_str(), "DomApplyError")
 }
 

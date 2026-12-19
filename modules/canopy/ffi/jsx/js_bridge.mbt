@@ -166,12 +166,18 @@ priv struct JsxSessionError {
 }
 
 ///|
-priv struct JsxSessionResult {
-  success : Bool
-  revision : Int32
-  mounted_ids : Array[Int32]
-  diagnostics : Array[String]
-  error : JsxSessionError?
+priv enum JsxSessionResult {
+  Ok(
+    revision~ : Int32,
+    mounted_ids~ : Array[Int32],
+    diagnostics~ : Array[String],
+  )
+  Err(
+    revision~ : Int32,
+    mounted_ids~ : Array[Int32],
+    diagnostics~ : Array[String],
+    error~ : JsxSessionError,
+  )
 }
 
 ///|
@@ -180,13 +186,7 @@ fn JsxSessionResult::ok(
   mounted_ids : Array[Int32],
   diagnostics : Array[String],
 ) -> JsxSessionResult {
-  {
-    success: true,
-    revision,
-    mounted_ids: mounted_ids.copy(),
-    diagnostics,
-    error: None,
-  }
+  Ok(revision~, mounted_ids=mounted_ids.copy(), diagnostics~)
 }
 
 ///|
@@ -197,25 +197,29 @@ fn JsxSessionResult::err(
   code : String,
   message : String,
 ) -> JsxSessionResult {
-  {
-    success: false,
-    revision,
-    mounted_ids: mounted_ids.copy(),
-    diagnostics,
-    error: Some({ code, message, }),
-  }
+  Err(revision~, mounted_ids=mounted_ids.copy(), diagnostics~, error={
+    code,
+    message,
+  })
 }
 
 ///|
 fn JsxSessionResult::to_js(self : JsxSessionResult) -> @js.Any {
   let obj = @js.object()
-  obj.set("success", @js.any(self.success))
-  obj.set("revision", @js.any(self.revision))
-  obj.set("mountedIds", int32_array_to_js(self.mounted_ids))
-  obj.set("diagnostics", string_array_to_js(self.diagnostics))
-  match self.error {
-    Some(error) => obj.set("error", error_object_js(error.code, error.message))
-    None => ()
+  match self {
+    Ok(revision~, mounted_ids~, diagnostics~) => {
+      obj.set("success", @js.any(true))
+      obj.set("revision", @js.any(revision))
+      obj.set("mountedIds", int32_array_to_js(mounted_ids))
+      obj.set("diagnostics", string_array_to_js(diagnostics))
+    }
+    Err(revision~, mounted_ids~, diagnostics~, error~) => {
+      obj.set("success", @js.any(false))
+      obj.set("revision", @js.any(revision))
+      obj.set("mountedIds", int32_array_to_js(mounted_ids))
+      obj.set("diagnostics", string_array_to_js(diagnostics))
+      obj.set("error", error_object_js(error.code, error.message))
+    }
   }
   obj
 }

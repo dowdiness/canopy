@@ -72,16 +72,26 @@ fn inspect_session_js(session : JsxSession) -> @js.Any {
 }
 
 ///|
-fn session_envelope_js(
-  session : JsxSession?,
+fn created_session_js(
+  session : JsxSession,
   result : JsxSessionResult,
 ) -> @js.Any {
   let envelope = result.to_js()
-  match session {
-    Some(value) => envelope.set("session", session_handle_js(value))
-    None => ()
-  }
+  envelope.set("session", session_handle_js(session))
   envelope
+}
+
+///|
+fn create_session_error_js(
+  code : String,
+  message : String,
+  diagnostics : Array[String],
+) -> @js.Any {
+  let res = api_error_js(code, message)
+  if !diagnostics.is_empty() {
+    res.set("diagnostics", string_array_to_js(diagnostics))
+  }
+  res
 }
 
 ///|
@@ -347,69 +357,33 @@ fn render_live_session(
 
 ///|
 /// Create a session and perform its initial render. On failure, any partially
-/// created DOM nodes are cleaned up and `{ success: false, error, ... }` is
-/// returned without a session handle.
+/// created DOM nodes are cleaned up and `Err((code, message, diagnostics))` is
+/// returned without synthetic session state.
 fn create_session_raw(
   source : String,
   container : @js.Any,
-) -> (JsxSession?, JsxSessionResult) {
+) -> Result[(JsxSession, JsxSessionResult), (String, String, Array[String])] {
   let live = new_live_session(source, container) catch {
     Failure::Failure(_) =>
-      return (
-        None,
-        JsxSessionResult::err(
-          0,
-          [],
-          [],
-          "ParserFailure",
-          "parser session failed",
-        ),
-      )
-    _ =>
-      return (
-        None,
-        JsxSessionResult::err(
-          0,
-          [],
-          [],
-          "InternalFailure",
-          "session construction failed",
-        ),
-      )
+      return Err(("ParserFailure", "parser session failed", []))
+    _ => return Err(("InternalFailure", "session construction failed", []))
   }
   let result = render_live_session(live, source, false) catch {
     Failure::Failure(_) => {
       close_live_session(live)
-      return (
-        None,
-        JsxSessionResult::err(
-          0,
-          [],
-          [],
-          "ParserFailure",
-          "parser session failed",
-        ),
-      )
+      return Err(("ParserFailure", "parser session failed", []))
     }
     _ => {
       close_live_session(live)
-      return (
-        None,
-        JsxSessionResult::err(
-          0,
-          [],
-          [],
-          "InternalFailure",
-          "initial render failed",
-        ),
-      )
+      return Err(("InternalFailure", "initial render failed", []))
     }
   }
-  if result.success {
-    (Some({ state: Open(live), }), result)
-  } else {
-    close_live_session(live)
-    (None, result)
+  match result {
+    Ok(..) => Ok(({ state: Open(live), }, result))
+    Err(diagnostics~, error~, ..) => {
+      close_live_session(live)
+      Err((error.code, error.message, diagnostics))
+    }
   }
 }
 
@@ -432,8 +406,11 @@ pub fn create_session(options : @js.Any) -> @js.Any {
     )
   }
   let source : String = source_val.cast()
-  let (session, result) = create_session_raw(source, container)
-  session_envelope_js(session, result)
+  match create_session_raw(source, container) {
+    Ok((session, result)) => created_session_js(session, result)
+    Err((code, message, diagnostics)) =>
+      create_session_error_js(code, message, diagnostics)
+  }
 }
 
 ///|
