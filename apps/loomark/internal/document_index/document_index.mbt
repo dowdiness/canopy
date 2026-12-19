@@ -1,64 +1,102 @@
-// The Document index: state transitions and their commands. DOM effects are
-// requested from `@browser` and `@timeout` as subscriptions and commands,
-// such as measuring the grid width and the cards, and moving focus.
-//
-// The host keeps a `DocumentIndex` in its Model, forwards `Msg` to `update`,
-// runs `subscriptions` while the index is drawn, says when another screen
-// covers it and when it is shown again with `covered` and `shown`, and tells
-// it what happened elsewhere through `listing`, `returned_from`, and
-// `removed`. A wait, such as a highlight fading, is a subscription
-// that exists only while its state does, so no message arrives for a state
-// that is gone.
+///|
+using @browser {type KeyPress}
 
 ///|
 using @rabbita {type Cmd, type Emit}
 
 ///|
-/// The narrowest a card column may be; the grid fits as many as it can.
 const MIN_COLUMN : Int32 = 250
 
 ///|
-/// How long the grid width must hold still before cards are measured again.
+const MIN_GRID_WIDTH : Int32 = 160
+
+///|
+const GAP : Int32 = 14
+
+///|
+const FALLBACK_GAP : Int32 = 60
+
+///|
 const RESIZE_SETTLE_MS : Int32 = 150
 
 ///|
-/// How long a card moved to the front stays highlighted.
 const HIGHLIGHT_MS : Int32 = 1200
 
 ///|
-/// The element ID of the Search field.
 const SEARCH_ID : String = "document-index-search"
 
 ///|
-/// The element ID of the card grid, whose text search matches are painted in.
 const GRID_ID : String = "document-index-grid"
 
 ///|
-/// The name of the CSS highlight that paints search matches.
 const MATCH_HIGHLIGHT : String = "document-index-match"
 
 ///|
-/// The element ID of the empty element laid out like the grid, whose width
-/// the grid follows.
 const GRID_WIDTH_ID : String = "document-index-grid-width"
 
 ///|
-/// Whether the grid width is still changing. Cards are measured only once it
-/// has held still, so a window drag measures them once rather than per frame.
+#derive(Eq)
+pub(all) struct Seed[K] {
+  key : K
+  href : String
+  text : String
+  changed_at : Double
+  status : @recent_documents.RowStatus
+  deletion : @recent_documents.DeletionAvailability
+  opening : OpeningStatus
+}
+
+///|
+#derive(Eq)
+pub(all) enum OpeningStatus {
+  Idle
+  Loading
+  Retryable
+}
+
+///|
+#derive(Eq, Hash)
+priv enum Notice {
+  Quiet
+  NotSaved
+  Progress(String)
+  Problem(String)
+}
+
+///|
+#derive(Eq, Hash)
+priv enum Actions {
+  ChooseOrDelete
+  ChooseOnly
+  Neither
+}
+
+///|
+priv enum Direction {
+  Up
+  Down
+  Left
+  Right
+  First
+  Last
+}
+
+///|
+priv enum CardKeyAction {
+  MoveFocus(Direction)
+  FocusSearch
+  OpenNewDocument
+  LetBrowserHandle
+}
+
+///|
 #derive(Eq)
 priv enum GridResize {
   Steady
-  /// Waiting for `ResizeSettled`; each width change restarts the wait.
   Resizing
 }
 
 ///|
-/// Whether the index is in front. Covered, it stays laid out but draws
-/// nothing new. Chromium closes the open typing undo group whenever any node
-/// leaves the document, wherever it is, and measuring cards removes the cards
-/// it drew; so measuring behind the Editor would split what the reader types
-/// into separate Undo steps. Covered, the index only notes the grid width
-/// and loaded faces, and catches up once it is in front again.
 #derive(Eq)
 priv enum Presence {
   InFront
@@ -66,31 +104,91 @@ priv enum Presence {
 }
 
 ///|
+#derive(Eq, Hash)
+priv struct CardRect {
+  left : Int32
+  top : Int32
+  width : Int32
+  height : Int32
+}
+
+///|
+fn CardRect::right(self : CardRect) -> Int32 {
+  self.left + self.width
+}
+
+///|
+fn CardRect::bottom(self : CardRect) -> Int32 {
+  self.top + self.height
+}
+
+///|
+#derive(Eq, Hash)
+priv struct Card[K] {
+  key : K
+  href : String
+  text : String
+  changed_at : Double
+  lead : @document_lead.DocumentLead
+  japanese : Bool
+  search_text : @text_search.Searchable
+  notice : Notice
+  actions : Actions
+}
+
+///|
+#derive(Eq)
+priv struct Columns {
+  count : Int32
+  width : Int32
+}
+
+///|
+#derive(Eq, Hash)
+priv struct CardMeasure {
+  width : Int32
+  lead : @document_lead.DocumentLead
+  japanese : Bool
+}
+
+///|
+#derive(Eq)
+priv struct Placed[K] {
+  card : Card[K]
+  rect : CardRect
+}
+
+///|
+#derive(Eq)
+priv struct Packed[K] {
+  cards : Array[Placed[K]]
+  height : Int32
+}
+
+///|
+#derive(Eq)
+priv struct CardLayout[K] {
+  all : Packed[K]
+  visible : Packed[K]
+  columns : Columns
+  heights : @hashmap.HashMap[CardMeasure, Int32]
+}
+
+///|
 #derive(Eq)
 struct DocumentIndex[K] {
   presence : Presence
-  /// Most recently changed first.
   cards : Array[Card[K]]
-  /// Recomputed only when the listing or query changes. With no search this
-  /// shares `cards`; neither array is mutated after construction.
   matches : Array[Card[K]]
-  /// Where New leads.
   new_href : String
   query : String
-  /// Width available to the card grid, once the shell has measured it.
-  /// Until then nothing is measured or packed.
   grid_width : Int32?
   resize : GridResize
-  /// The card just moved to the front, highlighted for `HIGHLIGHT_MS`.
   highlight : K?
-  /// Card heights the shell measured at the current column widths.
   heights : @hashmap.HashMap[CardMeasure, Int32]
   pending : Array[CardMeasure]
-  /// The last focused key. The first visible card takes its place when absent.
   focused : K?
-  /// The grid on screen, brought up to date after every change.
   grid : CardLayout[K]?
-  /// Focus the selected card once drawn, or Search if there is no selection.
   focus_pending : Bool
   announcement : String
 }
@@ -98,25 +196,256 @@ struct DocumentIndex[K] {
 ///|
 enum Msg[K] {
   GridMeasured(Double)
-  /// The grid width has not changed for `RESIZE_SETTLE_MS`.
   ResizeSettled
   CardsMeasured(Array[(CardMeasure, Int32)])
-  /// Faces finished loading after startup; measured heights may be stale.
   FontsLoaded
   Searched(String)
   SearchLeft
-  /// The search was cleared from the empty result; typing resumes there.
   SearchCleared
   CardKey(CardKeyAction)
   CardFocused(K)
   FocusDone
-  /// The card that moved to the front has been highlighted long enough.
   HighlightEnded
 }
 
 ///|
-/// An index listing `seeds`, most recently changed first. Its cards appear
-/// once it has measured the grid it draws and the cards in it.
+fn card_key_action(press : KeyPress) -> CardKeyAction {
+  guard !press.modified && !press.composing else { LetBrowserHandle }
+  match press.key {
+    "ArrowUp" => MoveFocus(Up)
+    "ArrowDown" => MoveFocus(Down)
+    "ArrowLeft" => MoveFocus(Left)
+    "ArrowRight" => MoveFocus(Right)
+    "Home" => MoveFocus(First)
+    "End" => MoveFocus(Last)
+    "/" => FocusSearch
+    "n" | "N" => OpenNewDocument
+    _ => LetBrowserHandle
+  }
+}
+
+///|
+fn CardKeyAction::replaces_default(self : CardKeyAction) -> Bool {
+  !(self is LetBrowserHandle)
+}
+
+///|
+fn is_leaving_key(press : KeyPress) -> Bool {
+  press.key == "Escape" && !press.composing
+}
+
+///|
+fn grid_width_of(measured : Double) -> Int32 {
+  measured.to_int().max(MIN_GRID_WIDTH)
+}
+
+///|
+fn[K] notice_of(seed : Seed[K]) -> Notice {
+  match (seed.deletion, seed.opening, seed.status) {
+    (Pending, _, _) => Progress("Deleting")
+    (Failed(_), _, _) => Problem("Delete failed")
+    (Available(_) | Blocked, Loading, _) => Progress("Loading document")
+    (Available(_) | Blocked, Retryable, _) => Problem("Retry opening")
+    (Available(_) | Blocked, Idle, Unsaved) => NotSaved
+    (Available(_) | Blocked, Idle, Saved) => Quiet
+  }
+}
+
+///|
+fn actions_of(deletion : @recent_documents.DeletionAvailability) -> Actions {
+  match deletion {
+    Available(_) | Failed(_) => ChooseOrDelete
+    Blocked => ChooseOnly
+    Pending => Neither
+  }
+}
+
+///|
+fn is_japanese(text : String) -> Bool {
+  text.iter().any(c => c.to_int() >= 0x3040 && c.to_int() < 0x3100)
+}
+
+///|
+fn[K] Card::of(seed : Seed[K], previous : Card[K]?) -> Card[K] {
+  let (lead, search_text, japanese) = match previous {
+    Some(card) if card.text == seed.text =>
+      (card.lead, card.search_text, card.japanese)
+    _ =>
+      (
+        @document_lead.extract(seed.text),
+        @text_search.Searchable::of(seed.text),
+        is_japanese(seed.text),
+      )
+  }
+  {
+    key: seed.key,
+    href: seed.href,
+    text: seed.text,
+    changed_at: seed.changed_at,
+    lead,
+    japanese,
+    search_text,
+    notice: notice_of(seed),
+    actions: actions_of(seed.deletion),
+  }
+}
+
+///|
+fn[K : Eq + Hash] cards_of(
+  seeds : ArrayView[Seed[K]],
+  previous : Array[Card[K]],
+) -> Array[Card[K]] {
+  let displaced : Map[K, Card[K]] = Map([])
+  for i, card in previous {
+    if i >= seeds.length() || seeds[i].key != card.key {
+      displaced[card.key] = card
+    }
+  }
+  seeds.mapi((i, seed) => {
+    let old = match previous.get(i) {
+      Some(card) if card.key == seed.key => Some(card)
+      _ => displaced.get(seed.key)
+    }
+    Card::of(seed, old)
+  })
+}
+
+///|
+fn[K] card_label(card : Card[K]) -> String {
+  match card.lead.primary() {
+    "" => "Empty document"
+    primary => primary
+  }
+}
+
+///|
+fn is_wide(lead : @document_lead.DocumentLead) -> Bool {
+  if lead.form() is Code {
+    lead.primary().split("\n").any(line => line.length() > 44)
+  } else {
+    lead.description().length() > 200
+  }
+}
+
+///|
+fn columns_for(grid_width~ : Int32, min_column~ : Int32) -> Columns {
+  let count = ((grid_width + GAP) / (min_column + GAP)).max(1)
+  { count, width: (grid_width - GAP * (count - 1)) / count, }
+}
+
+///|
+fn Columns::span_width(self : Columns, span : Int32) -> Int32 {
+  span * self.width + (span - 1) * GAP
+}
+
+///|
+fn[K] may_be_wide(card : Card[K], columns : Columns) -> Bool {
+  columns.count >= 3 && is_wide(card.lead)
+}
+
+///|
+fn[K] Card::measure(self : Card[K], width : Int32) -> CardMeasure {
+  { width, lead: self.lead, japanese: self.japanese, }
+}
+
+///|
+fn[K] pack_cards(
+  cards : Array[Card[K]],
+  columns : Columns,
+  heights : @hashmap.HashMap[CardMeasure, Int32],
+) -> Packed[K] {
+  let step = columns.width + GAP
+  let starts = Array::makei(columns.count, i => i * step)
+  let packer = try! @skyline.Packer(width=columns.count * step)
+  let placed = []
+  for card in cards {
+    guard heights.get(card.measure(columns.width)) is Some(narrow) else {
+      continue
+    }
+    let (span, height) = if may_be_wide(card, columns) {
+      guard heights.get(card.measure(columns.span_width(2))) is Some(wide) else {
+        continue
+      }
+      let size = try! @skyline.Size(width=2 * step, height=wide + GAP)
+      if (try! packer.preview(size, allowed_x=starts)) is Some(preview) &&
+        preview.trapped_area <= FALLBACK_GAP.to_int64() * step.to_int64() {
+        (2, wide)
+      } else {
+        (1, narrow)
+      }
+    } else {
+      (1, narrow)
+    }
+    let size = try! @skyline.Size(width=span * step, height=height + GAP)
+    let p = try! packer.place_constrained(size, starts)
+    placed.push(Placed::{
+      card,
+      rect: { left: p.x, top: p.y, width: columns.span_width(span), height, },
+    })
+  }
+  { cards: placed, height: (packer.height() - GAP).max(0), }
+}
+
+///|
+fn[K : Eq] focus_at(cards : Array[Placed[K]], focused : K?) -> Int32 {
+  guard focused is Some(key) else { return 0 }
+  cards.search_by(c => c.card.key == key).unwrap_or(0)
+}
+
+///|
+fn[K : Eq] neighbour(
+  cards : Array[Placed[K]],
+  focused : K?,
+  direction : Direction,
+) -> Placed[K]? {
+  if direction is First {
+    return cards.get(0)
+  }
+  if direction is Last {
+    return cards.last()
+  }
+  let at = focus_at(cards, focused)
+  guard cards.get(at) is Some({ rect: from, .. }) else { return None }
+  let middle = (from.top + from.bottom()) / 2
+  let mut best : (Placed[K], Double)? = None
+  for i, placed in cards {
+    if i == at {
+      continue
+    }
+    let card = placed.rect
+    let shares_col = card.right().min(from.right()) - card.left.max(from.left) >
+      1
+    let shares_row = card.bottom().min(from.bottom()) - card.top.max(from.top) >
+      1
+    let col_drift = (card.left - from.left).abs().to_double() / 1000.0
+    let row_drift = ((card.top + card.bottom()) / 2 - middle).abs().to_double() /
+      1000.0
+    let dist : Double? = match direction {
+      Down if card.top >= from.bottom() && shares_col =>
+        Some((card.top - from.bottom()).to_double() + col_drift)
+      Up if card.bottom() <= from.top && shares_col =>
+        Some((from.top - card.bottom()).to_double() + col_drift)
+      Right if card.left >= from.right() && shares_row =>
+        Some((card.left - from.right()).to_double() + row_drift)
+      Left if card.right() <= from.left && shares_row =>
+        Some((from.left - card.right()).to_double() + row_drift)
+      _ => None
+    }
+    match (dist, best) {
+      (Some(d), None) => best = Some((placed, d))
+      (Some(d), Some((_, b))) if d < b => best = Some((placed, d))
+      _ => ()
+    }
+  }
+  match (best, direction) {
+    (Some((card, _)), _) => Some(card)
+    (None, Right) => cards.get(at + 1)
+    (None, Left) => cards.get(at - 1)
+    _ => None
+  }
+}
+
+///|
 pub fn[K : Eq + Hash] DocumentIndex::DocumentIndex(
   seeds : ArrayView[Seed[K]],
   new_href~ : String,
@@ -155,14 +484,11 @@ fn[K : Eq] selected(index : DocumentIndex[K]) -> Card[K]? {
 }
 
 ///|
-/// A held layout can belong to an earlier listing or a different card order.
 fn[K] DocumentIndex::held(self : DocumentIndex[K]) -> Bool {
   self.presence is Covered || !self.pending.is_empty()
 }
 
 ///|
-/// A drag or a font change can leave the next measurements outstanding.
-/// Search the current listing using the dimensions still on screen.
 fn[K] searched(index : DocumentIndex[K], query : String) -> DocumentIndex[K] {
   let matches = matching(index.cards, query)
   let next = { ..index, query, matches, focus_pending: false, }
@@ -176,16 +502,11 @@ fn[K] searched(index : DocumentIndex[K], query : String) -> DocumentIndex[K] {
 }
 
 ///|
-/// The column grid, once the grid width is known.
 fn[K] columns(index : DocumentIndex[K]) -> Columns? {
-  index.grid_width.map(grid_width => {
-    columns_for(grid_width~, min_column=MIN_COLUMN)
-  })
+  index.grid_width.map(w => columns_for(grid_width=w, min_column=MIN_COLUMN))
 }
 
 ///|
-/// Plan for the whole listing so a search never needs new measurements.
-/// Commit immediately if every drawing is already measured.
 fn[K] plan(index : DocumentIndex[K]) -> DocumentIndex[K] {
   guard columns(index) is Some(columns) else { return index }
   let wanted : Set[CardMeasure] = Set([])
@@ -195,24 +516,19 @@ fn[K] plan(index : DocumentIndex[K]) -> DocumentIndex[K] {
       wanted.insert(card.measure(columns.span_width(2)))
     }
   }
-  // Each retained height consumes one drawing, leaving misses in card order.
   let heights = index.heights.filter((key, _) => wanted.remove_and_check(key))
   settled({ ..index, heights, pending: wanted.to_array(), })
 }
 
 ///|
-/// The cards the shell has to measure now. While the grid width changes,
-/// none are, so a window drag measures them once rather than per frame.
 fn[K] to_measure(index : DocumentIndex[K]) -> Array[CardMeasure] {
   match (index.presence, index.resize) {
     (InFront, Steady) => index.pending
-    (InFront, Resizing) | (Covered, _) => []
+    _ => []
   }
 }
 
 ///|
-/// `index` with the grid on screen brought up to date: the visible cards
-/// packed once all are measured, otherwise the grid as it was.
 fn[K] settled(index : DocumentIndex[K]) -> DocumentIndex[K] {
   guard !index.held() &&
     columns(index) is Some(columns) &&
@@ -230,9 +546,6 @@ fn[K] settled(index : DocumentIndex[K]) -> DocumentIndex[K] {
 }
 
 ///|
-/// Only a complete grid accounts for the entire measurement cache. Compare
-/// drawings in placement order, not keys or change times: the listing can
-/// have changed since this grid was drawn. Always bind the latest card data.
 fn[K] reuse_layout(
   index : DocumentIndex[K],
   cards : Array[Card[K]],
@@ -263,8 +576,6 @@ fn[K : Eq + Hash] relisted(
   cards : Array[Card[K]],
 ) -> DocumentIndex[K] {
   let updated = { ..index, cards, matches: matching(cards, index.query), }
-  // A covered listing catches up on `shown` or `returned_from`. Its last
-  // measurement plan still describes the grid, not this new listing.
   guard index.presence is InFront else { return updated }
   if updated.matches.length() == cards.length() &&
     reuse_layout(index, cards) is Some(grid) {
@@ -274,7 +585,6 @@ fn[K : Eq + Hash] relisted(
 }
 
 ///|
-/// A listing may have changed while covered or while measurements were in flight.
 fn[K : Eq + Hash] plan_listing(index : DocumentIndex[K]) -> DocumentIndex[K] {
   let next = plan(index)
   if next.cards.is_empty() {
@@ -283,7 +593,6 @@ fn[K : Eq + Hash] plan_listing(index : DocumentIndex[K]) -> DocumentIndex[K] {
   guard !next.pending.is_empty() && index.grid is Some(frame) else {
     return next
   }
-  // Hold only the drawing still. Membership and available actions are live.
   let live : Map[K, Card[K]] = Map([])
   for card in next.matches {
     live[card.key] = card
@@ -300,8 +609,10 @@ fn[K : Eq + Hash] plan_listing(index : DocumentIndex[K]) -> DocumentIndex[K] {
       },
     })
   })
-  let visible = { ..frame.visible, cards: kept, }
-  { ..next, grid: Some({ ..frame, visible, }), }
+  {
+    ..next,
+    grid: Some({ ..frame, visible: { ..frame.visible, cards: kept, }, }),
+  }
 }
 
 ///|
@@ -310,8 +621,6 @@ fn[K : Show] card_dom_id(key : K) -> String {
 }
 
 ///|
-/// The element ID of the trash button on the card of `key`, where focus
-/// returns when its Delete confirmation is cancelled.
 pub fn[K : Show] card_delete_dom_id(key : K) -> String {
   "card-delete-\{key}"
 }
@@ -325,7 +634,6 @@ fn[K] derived_name(card : Card[K]) -> String {
 }
 
 ///|
-/// The index listing `seeds` instead, with focus left as it is.
 pub fn[K : Eq + Hash] DocumentIndex::listing(
   self : DocumentIndex[K],
   seeds : ArrayView[Seed[K]],
@@ -339,15 +647,11 @@ pub fn[K : Eq + Hash] DocumentIndex::listing(
 }
 
 ///|
-/// The index covered by another screen, such as the Editor, until `shown`.
 pub fn[K] DocumentIndex::covered(self : DocumentIndex[K]) -> DocumentIndex[K] {
   { ..self, presence: Covered, }
 }
 
 ///|
-/// The index in front, catching up with what changed while it was covered. A
-/// width that changed then is no window drag, so its cards are measured now
-/// rather than after the wait for a drag to end.
 pub fn[K : Eq + Hash] DocumentIndex::shown(
   self : DocumentIndex[K],
 ) -> DocumentIndex[K] {
@@ -358,7 +662,6 @@ pub fn[K : Eq + Hash] DocumentIndex::shown(
 }
 
 ///|
-/// Focus the Tab stop, or Search when no card matches.
 fn[K : Eq] DocumentIndex::return_focus(
   self : DocumentIndex[K],
 ) -> DocumentIndex[K] {
@@ -366,9 +669,6 @@ fn[K : Eq] DocumentIndex::return_focus(
 }
 
 ///|
-/// The index shown again after the document of `key` was open, now listing
-/// `seeds`. Only announce a move if the edited card still matches the search
-/// and occupies the first position. Otherwise keep the search intact.
 pub fn[K : Eq + Hash] DocumentIndex::returned_from(
   self : DocumentIndex[K],
   seeds : ArrayView[Seed[K]],
@@ -379,7 +679,6 @@ pub fn[K : Eq + Hash] DocumentIndex::returned_from(
       ..self,
       presence: InFront,
       resize: Steady,
-      // An untouched New document leaves no card to take focus.
       focused: if seeds.any(seed => seed.key == key) {
         Some(key)
       } else {
@@ -403,9 +702,6 @@ pub fn[K : Eq + Hash] DocumentIndex::returned_from(
 }
 
 ///|
-/// The index after the document of `key` left it, now listing `seeds`. Focus
-/// moves to the card that holds its place in reading order, the previous one
-/// when it was last, or Search when no card remains.
 pub fn[K : Eq + Hash] DocumentIndex::removed(
   self : DocumentIndex[K],
   seeds : ArrayView[Seed[K]],
@@ -422,7 +718,6 @@ pub fn[K : Eq + Hash] DocumentIndex::removed(
 }
 
 ///|
-/// Arrows follow the cards as they are shown: the packed grid on screen.
 fn[K : Eq] move_focus(
   index : DocumentIndex[K],
   direction : Direction,
@@ -435,7 +730,6 @@ fn[K : Eq] move_focus(
 }
 
 ///|
-/// Focus changes follow the packed grid without changing its geometry.
 pub fn[K : Eq] DocumentIndex::update(
   self : DocumentIndex[K],
   msg : Msg[K],
@@ -446,13 +740,10 @@ pub fn[K : Eq] DocumentIndex::update(
     GridMeasured(measured) =>
       match grid_width_of(measured) {
         width if Some(width) == index.grid_width => (index, @cmd.none)
-        // With nothing measured, such as at first, nothing waits for a drag.
         width if index.heights.length() == 0 =>
           (plan({ ..index, grid_width: Some(width), }), @cmd.none)
         width => {
           let next = { ..index, grid_width: Some(width), resize: Resizing, }
-          // Compare with the grid on screen, not the previous drag event.
-          // A new column count can reuse the same measured card widths.
           guard index.presence is InFront && index.grid is Some(layout) else {
             return (next, @cmd.none)
           }
@@ -461,13 +752,11 @@ pub fn[K : Eq] DocumentIndex::update(
           guard target.width == shown.width && target.count != shown.count else {
             return (next, @cmd.none)
           }
-          // Crossing into three columns can introduce a new wide span.
           (plan(next), @cmd.none)
         }
       }
     ResizeSettled => (plan({ ..index, resize: Steady, }), @cmd.none)
     CardsMeasured(measured) => {
-      // The browser returns the entire layer in order, never a partial batch.
       guard !measured.is_empty() &&
         measured.map(pair => pair.0) == to_measure(index) else {
         return (index, @cmd.none)
@@ -477,7 +766,6 @@ pub fn[K : Eq] DocumentIndex::update(
       })
       (settled({ ..index, heights, pending: [], }), @cmd.none)
     }
-    // Every card is measured again; the grid on screen stays until then.
     FontsLoaded =>
       (plan({ ..index, heights: @hashmap.HashMap([]), }), @cmd.none)
     Searched(query) => (searched(index, query), @cmd.none)
@@ -488,8 +776,6 @@ pub fn[K : Eq] DocumentIndex::update(
       }
     SearchCleared =>
       (searched(index, ""), @browser.focus_after_render(SEARCH_ID))
-    // Focus moves after the next render; a key pressed before then still
-    // starts from the card the index already chose.
     CardKey(MoveFocus(direction)) => (move_focus(index, direction), @cmd.none)
     CardKey(FocusSearch) => (index, @browser.focus_after_render(SEARCH_ID))
     CardKey(OpenNewDocument) => (index, on_new)
@@ -502,7 +788,6 @@ pub fn[K : Eq] DocumentIndex::update(
 }
 
 ///|
-/// Only the frame on screen knows which matches have been measured.
 fn[K : Eq] tab_stop(index : DocumentIndex[K]) -> K? {
   guard index.grid is Some(layout) else { return None }
   let cards = layout.visible.cards
@@ -510,9 +795,6 @@ fn[K : Eq] tab_stop(index : DocumentIndex[K]) -> K? {
 }
 
 ///|
-/// What the index waits for while it is drawn. Covered, it only notes the
-/// grid width and faces that finish loading. `fonts` is the document's font
-/// face set, which reports faces that finish loading.
 pub fn[K : Eq + Show] DocumentIndex::subscriptions(
   self : DocumentIndex[K],
   fonts : @dom.EventTarget,
@@ -532,7 +814,6 @@ pub fn[K : Eq + Show] DocumentIndex::subscriptions(
     ),
     match self.resize {
       Steady => @sub.none
-      // Keyed by the width, so each change restarts the wait.
       Resizing =>
         @timeout.after(
           "document-index.resize-settled(\{self.grid_width.unwrap_or(0)})",

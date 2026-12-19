@@ -2,7 +2,6 @@
 using @rabbita {type Html, type Val}
 
 ///|
-/// Code shows at most this many lines; longer lines end in an ellipsis.
 const CODE_LINES : Int32 = 8
 
 ///|
@@ -15,7 +14,6 @@ fn marked(text : String, truncated : Bool) -> String {
 }
 
 ///|
-/// A Markdown list or task marker drawn as the mark a reader sees.
 fn tidied(line : String) -> String {
   let markers = [
     ("- [ ] ", "☐ "),
@@ -39,8 +37,6 @@ fn tidied_lines(text : String) -> String {
 }
 
 ///|
-/// Derive the accessible name from the same lines as the visible preview.
-/// The browser can skip rendering the children of off-screen links.
 fn lead_view(lead : @document_lead.DocumentLead) -> (Array[Html], String) {
   let text = marked(lead.primary(), lead.primary_truncated())
   let (primary, name) = match lead.form() {
@@ -48,22 +44,20 @@ fn lead_view(lead : @document_lead.DocumentLead) -> (Array[Html], String) {
     Heading => (@html.div(class="lead lead-heading", text), text)
     Quote => (@html.div(class="lead lead-quote", text), text)
     Code => {
-      let lines = lead
-        .primary()
-        .split("\n")
-        .map(line => line.to_owned())
-        .collect()
+      let lines = lead.primary().split("\n").map(l => l.to_owned()).collect()
       let shown = lines.iter().take(CODE_LINES).collect()
       let last = shown.length() - 1
       shown[last] = marked(
         shown[last],
         lines.length() > CODE_LINES || lead.primary_truncated(),
       )
-      let code = @html.div(
-        class="lead lead-code",
-        shown.map(line => @html.div(class="code-line", line)),
+      (
+        @html.div(
+          class="lead lead-code",
+          shown.map(l => @html.div(class="code-line", l)),
+        ),
+        shown.join("\n"),
       )
-      (code, shown.join("\n"))
     }
     Task(done) => {
       let task = (if done { "☑ " } else { "☐ " }) + text
@@ -86,7 +80,6 @@ fn lead_view(lead : @document_lead.DocumentLead) -> (Array[Html], String) {
 }
 
 ///|
-/// Attributes every card shares, whether shown or only measured.
 fn card_attrs(japanese : Bool) -> @html.Attrs {
   let attrs = @html.Attrs::build()
   if japanese {
@@ -101,7 +94,6 @@ fn[K : Show] card_view(
   card : Card[K],
   just_arrived : Bool,
 ) -> Html {
-  let key = card.key
   let (children, name) = lead_view(card.lead)
   let attrs = card_attrs(card.japanese)
     .tabindex(-1)
@@ -110,14 +102,14 @@ fn[K : Show] card_view(
   if card.notice is Problem(label) {
     ignore(attrs.aria_description(label))
   }
+  let id = card_dom_id(card.key)
   let class = if just_arrived { "card just-moved" } else { "card" }
   match card.actions {
     ChooseOrDelete | ChooseOnly =>
-      @html.a(href=card.href, id=card_dom_id(key), class~, attrs~, children)
-    // A card being deleted stays in place but leads nowhere.
+      @html.a(href=card.href, id~, class~, attrs~, children)
     Neither =>
       @html.div(
-        id=card_dom_id(key),
+        id~,
         class~,
         attrs=attrs.role("link").aria_disabled("true"),
         children,
@@ -126,7 +118,6 @@ fn[K : Show] card_view(
 }
 
 ///|
-/// The card's notice, drawn over it so the card keeps its measured height.
 fn notice_view(notice : Notice) -> Html {
   match notice {
     Quiet => @html.nothing
@@ -152,9 +143,6 @@ fn notice_view(notice : Notice) -> Html {
 }
 
 ///|
-/// Delete document, beside the card's link rather than inside it, so that
-/// choosing and deleting stay separate targets. It follows the card in Tab
-/// order only while the card holds the Tab stop.
 fn[K : Show] delete_view(
   card : Card[K],
   on_delete : Emit[K],
@@ -165,8 +153,6 @@ fn[K : Show] delete_view(
     .tabindex(-1)
     .aria_label(label)
     .on_focus(focused)
-  // Unavailable rather than `disabled`, so focus stays on it while the
-  // deletion it started is pending.
   let on_click = match card.actions {
     ChooseOrDelete => on_delete(card.key)
     ChooseOnly | Neither => {
@@ -190,19 +176,17 @@ fn[K : Show] delete_view(
 }
 
 ///|
-/// Cards drawn off screen at the widths the shell measures, in the order of
-/// `measures`. Each holds a card exactly as the grid draws it.
 fn card_measure_view(requests : Array[CardMeasure]) -> Html {
   @html.div(
     id="card-measure",
     class="card-measure",
     attrs=@html.Attrs::build().aria_hidden("true"),
-    requests.map(request => {
-      @html.div(style=["width:\{request.width}px"], [
+    requests.map(r => {
+      @html.div(style=["width:\{r.width}px"], [
         @html.div(
           class="card",
-          attrs=card_attrs(request.japanese),
-          lead_view(request.lead).0,
+          attrs=card_attrs(r.japanese),
+          lead_view(r.lead).0,
         ),
       ])
     }),
@@ -210,9 +194,6 @@ fn card_measure_view(requests : Array[CardMeasure]) -> Html {
 }
 
 ///|
-/// Everything one card slot shows: its card, and where it is on screen.
-/// Each card is its own branch of the incremental graph, so it is rebuilt
-/// only when its slot changes.
 #derive(Eq, Hash)
 priv struct CardSlot[K] {
   card : Card[K]
@@ -222,7 +203,6 @@ priv struct CardSlot[K] {
 }
 
 ///|
-/// Moving focus changes the Tab pair without rebuilding slots.
 #derive(Eq)
 priv struct SlotInputs[K] {
   cards : Array[Card[K]]
@@ -242,24 +222,16 @@ fn[K] slot_inputs(index : DocumentIndex[K]) -> SlotInputs[K] {
 }
 
 ///|
-/// A slot for every listed card, most recently changed first, so the order
-/// of the drawn slots never changes with the search. A card the grid on
-/// screen places shows as it was placed.
 fn[K : Eq + Hash] slots_for(
   index : SlotInputs[K],
 ) -> @vector.Vector[CardSlot[K]] {
   guard index.grid is Some(layout) else { return @vector.Vector([]) }
   let visible = layout.visible.cards
-  // A fresh pack is a subsequence of the listing. Only a held frame can
-  // still be in the previous order, including a move to the front.
   let positions = if index.held {
     Some(Map::from_iter(visible.iter().map(p => (p.card.key, p))))
   } else {
     None
   }
-  // Only a settled frame has measurements for the entire current listing.
-  // Leave non-matches at their ordinary positions so clearing the filter
-  // changes the grid class and just the previously matching slots.
   let filtered = visible.length() < index.cards.length()
   let mut cursor = 0
   @vector.Vector(
@@ -290,10 +262,6 @@ fn[K : Eq + Hash] slots_for(
 }
 
 ///|
-/// One card slot as its own component. It is memoized on the whole slot,
-/// whose derived hash covers everything the card shows, so the virtual DOM
-/// skips comparing a card whose slot is unchanged. `emit` and `on_delete`
-/// are the same for every render.
 fn[K : Eq + Hash + Show] card_slot(
   slot : Val[CardSlot[K]],
   emit : Emit[Msg[K]],
@@ -305,8 +273,6 @@ fn[K : Eq + Hash + Show] card_slot(
 }
 
 ///|
-/// A hidden slot keeps the same children as a placed one, so placing it or
-/// hiding it again changes only attributes.
 fn[K : Show] card_slot_view(
   slot : CardSlot[K],
   emit : Emit[Msg[K]],
@@ -337,7 +303,6 @@ fn[K : Show] card_slot_view(
 }
 
 ///|
-/// Keys pressed on a card reach the grid.
 fn[K : Show] grid_view(
   emit : Emit[Msg[K]],
   size : (Int32, Int32)?,
@@ -373,8 +338,6 @@ fn[K : Show] grid_view(
 }
 
 ///|
-/// What the header shows: the search query, and while searching how many
-/// documents match it.
 #derive(Eq)
 priv struct Header {
   count : String?
@@ -383,9 +346,6 @@ priv struct Header {
 }
 
 ///|
-/// What the documents area shows besides the grid. While any document is
-/// listed, the note for a search that matches none stays drawn, hidden while
-/// cards match, so searching never removes it from the document.
 #derive(Eq)
 priv enum Documents {
   NoDocuments
@@ -407,17 +367,11 @@ fn[K] header_and_documents(index : DocumentIndex[K]) -> (Header, Documents) {
 ///|
 fn[K] header_view(header : Header, emit : Emit[Msg[K]]) -> Html {
   @html.header(class="bar", [
-    // Named for assistive technology; the cards themselves show what this is.
     @html.h1(class="visually-hidden", "Notes"),
-    // Always drawn, so typing that starts or ends a search changes only
-    // attributes and text.
     @html.span(
       class="count",
       attrs=@html.Attrs::build().hidden(header.count is None),
-      match header.count {
-        Some(count) => count
-        None => ""
-      },
+      header.count.unwrap_or(""),
     ),
     @html.label(class="search", [
       @html.span(class="visually-hidden", "Search documents"),
@@ -438,7 +392,6 @@ fn[K] header_view(header : Header, emit : Emit[Msg[K]]) -> Html {
           }),
       ),
     ]),
-    // The same quiet control as New document in the Editor and the sidebar.
     @html.a(
       href=header.new_href,
       class="new",
@@ -481,7 +434,6 @@ fn[K] documents_view(
 }
 
 ///|
-/// The size of the packed grid on screen while it shows any card.
 fn[K] grid_size(index : DocumentIndex[K]) -> (Int32, Int32)? {
   match index.grid {
     Some(layout) if !layout.visible.cards.is_empty() =>
@@ -493,16 +445,6 @@ fn[K] grid_size(index : DocumentIndex[K]) -> (Int32, Int32)? {
 }
 
 ///|
-/// The index as an incremental graph. Each part derives the few values it
-/// shows and is rebuilt only when they change; each card is a branch keyed by
-/// its document. Moving focus changes the Tab pair, not the card contents.
-///
-/// Delete document on a card asks the host through `on_delete` with the
-/// card's key; the host confirms and deletes, and lists the result.
-///
-/// The host shows and hides the index. Hiding it with `visibility: hidden`
-/// keeps it laid out, so its cards keep their positions and slide from them
-/// when it is shown again, and its grid width stays measured.
 pub fn[K : Eq + Hash + Show] view(
   index : Val[DocumentIndex[K]],
   on_delete~ : Emit[K],
@@ -510,11 +452,11 @@ pub fn[K : Eq + Hash + Show] view(
 ) -> Val[Html] {
   let header_and_documents = index.map(header_and_documents)
   let header = header_and_documents
-    .map(pair => pair.0)
-    .view(header => header_view(header, emit))
+    .map(p => p.0)
+    .view(h => header_view(h, emit))
   let slots = index.map(slot_inputs).map(slots_for)
-  let rows = slots.assoc_by((_, slot) => card_slot(slot, emit, on_delete), by=slot => {
-    slot.card.key
+  let rows = slots.assoc_by((_, s) => card_slot(s, emit, on_delete), by=s => {
+    s.card.key
   })
   let grid = index
     .map(grid_size)
@@ -523,13 +465,10 @@ pub fn[K : Eq + Hash + Show] view(
     })
   let new_href = index.map(index => index.new_href)
   let documents = header_and_documents
-    .map(pair => pair.1)
-    .view3(new_href, grid, (documents, new_href, grid) => {
-      documents_view(documents, new_href, grid, emit)
-    })
+    .map(p => p.1)
+    .view3(new_href, grid, (d, href, g) => documents_view(d, href, g, emit))
   let main = header.view2(documents, (header, documents) => {
     @html.main_(id="index", class="index", [
-      // Laid out like the grid, so its width is the grid's.
       @html.div(
         id=GRID_WIDTH_ID,
         class="grid-width",
@@ -540,7 +479,6 @@ pub fn[K : Eq + Hash + Show] view(
       documents,
     ])
   })
-  // Outside the grid, so it never shifts the cards on screen.
   let measure = index
     .map(to_measure)
     .view(requests => {
@@ -551,11 +489,11 @@ pub fn[K : Eq + Hash + Show] view(
     })
   let announcement = index
     .map(index => index.announcement)
-    .view(announcement => {
+    .view(said => {
       @html.div(
         class="visually-hidden",
         attrs=@html.Attrs::build().aria_live("polite"),
-        announcement,
+        said,
       )
     })
   main.view3(measure, announcement, (main, measure, said) => {
