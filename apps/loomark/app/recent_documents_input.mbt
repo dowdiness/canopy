@@ -9,7 +9,8 @@ fn listed_rows(
   .map(item => {
     let doc = model.workspace.find(item.id)
     let selection : @recent_documents.Selection = if item.id ==
-      editing.activation.id {
+      editing.activation.id &&
+      !(model.screen is Browsing(_)) {
       Editing
     } else if can_activate && !item.deleting {
       Selectable

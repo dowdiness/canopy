@@ -223,7 +223,20 @@ test "account resolution, discovery, and opening a remote-only document" {
     emit,
     editor,
   )
+  // Editor waits for IndexedDB commit (DocSaved) before opening
+  assert_eq(model.workspace.opening_remote, Some(remote_id))
+  guard model.workspace.opening_commit is Some((cid, req_id)) &&
+    cid == remote_id else {
+    abort("expected opening_commit")
+  }
+  let (model, _) = update(
+    model,
+    DocSaved(req_id, remote_id, true),
+    emit,
+    editor,
+  )
   assert_eq(model.workspace.opening_remote, None)
+  assert_eq(model.workspace.opening_commit, None)
   guard model.page is Editing(editing) else { abort("expected Editing") }
   assert_eq(editing.activation.id, remote_id)
   assert_eq(model.active_text(), "# Remote Doc\nFull body")
@@ -236,12 +249,15 @@ test "routing to missing document redirects to index once signed out" {
   let emit = test_emit()
   let missing_id = test_id(404)
   let model = boot_empty(
-    screen=Browsing({ position: OpeningLink(missing_id), card_deletion: None, }),
+    screen=Browsing({
+      position: OpeningLink(missing_id, None),
+      card_deletion: None,
+    }),
   )
   // While session is Checking, route stays Pending on OpeningLink
   assert_true(
     model.screen ==
-    Browsing({ position: OpeningLink(missing_id), card_deletion: None, }),
+    Browsing({ position: OpeningLink(missing_id, None), card_deletion: None, }),
   )
   // Once SignedOut, Missing resolves to AtIndex
   let (model, _) = update(model, AccountResolved(SignedOut), emit, editor)
@@ -256,7 +272,10 @@ test "routing stays on OpeningLink when account session is unavailable" {
   let emit = test_emit()
   let target_id = test_id(503)
   let model = boot_empty(
-    screen=Browsing({ position: OpeningLink(target_id), card_deletion: None, }),
+    screen=Browsing({
+      position: OpeningLink(target_id, None),
+      card_deletion: None,
+    }),
   )
   let (model, _) = update(
     model,
@@ -266,7 +285,7 @@ test "routing stays on OpeningLink when account session is unavailable" {
   )
   assert_true(
     model.screen ==
-    Browsing({ position: OpeningLink(target_id), card_deletion: None, }),
+    Browsing({ position: OpeningLink(target_id, None), card_deletion: None, }),
   )
 }
 
@@ -491,13 +510,15 @@ test "index_route parses source, replica, and bare document URLs" {
   let id = test_id(3)
   let src_url = @url.parse("https://example.com/#/d/source/36/\{id}")
   assert_true(
-    index_route(src_url) is Some(CardFromIndex(parsed)) && parsed == id,
+    index_route(src_url) is Some(CardFromIndex(parsed, None)) && parsed == id,
   )
   let rep_url = @url.parse(
     "https://example.com/#/d/replica/9/account-a/36/\{id}",
   )
   assert_true(
-    index_route(rep_url) is Some(CardFromIndex(parsed)) && parsed == id,
+    index_route(rep_url) is Some(CardFromIndex(parsed, Some(acct))) &&
+    parsed == id &&
+    acct.value() == "account-a",
   )
   let bad_len = @url.parse(
     "https://example.com/#/d/replica/3/account-a/36/\{id}",
@@ -564,4 +585,78 @@ test "allocation failure enters OpeningNew on final deletion and RetryOpeningNew
   assert_true(
     model.page is Editing({ activation: { id, .. }, .. }) && id == test_id(2),
   )
+}
+
+///|
+test "replica URL with different account redirects to index when signed in" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let acct_a = test_account(1)
+  let acct_b = test_account(2)
+  let doc_id = test_id(88)
+  let model = boot_empty(
+    screen=Browsing({
+      position: OpeningLink(doc_id, Some(acct_a)),
+      card_deletion: None,
+    }),
+  )
+  let (model, _) = update(
+    model,
+    AccountResolved(Resolved(acct_b, "Bob")),
+    emit,
+    editor,
+  )
+  let (model, _) = update(
+    model,
+    DiscoveryCompleted(
+      acct_b,
+      Discovered([
+        Present(doc_id, test_rev(1.0), "# Bob's doc", test_time(5000.0)),
+      ]),
+    ),
+    emit,
+    editor,
+  )
+  assert_true(
+    model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
+  )
+}
+
+///|
+test "LogoutCompleted keeps active replica mounted" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let acct = test_account(1)
+  let replica_id = test_id(55)
+  let (model, _) = initial_state(emit, false, NewDocument, Embedded)
+  let (model, _) = update(
+    model,
+    AccountResolved(Resolved(acct, "Alice")),
+    emit,
+    editor,
+  )
+  let (model, _) = update(
+    model,
+    Opened(Ok({ docs: [], editing_hint: None, })),
+    emit,
+    editor,
+    fresh_id=() => Some(replica_id),
+    now=() => test_time(2000.0),
+  )
+  let (model, _) = update(model, LogoutCompleted(true), emit, editor)
+  guard model.page is Editing(editing) else { abort("expected Editing") }
+  assert_eq(editing.activation.id, replica_id)
+}
+
+///|
+test "sidebar item for active doc is Selectable while browsing index" {
+  let model = boot_empty(
+    screen=Browsing({ position: AtIndex, card_deletion: None, }),
+    first_document=Example("# First"),
+  )
+  guard model.page is Editing(editing) else { abort("expected Editing") }
+  let rows = listed_rows(model, editing)
+  assert_true(rows.length() == 1)
+  let (_, seed) = rows[0]
+  assert_true(seed.selection() is Selectable)
 }

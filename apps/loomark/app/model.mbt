@@ -69,7 +69,7 @@ priv struct Browsing {
 #derive(Eq)
 priv enum Position {
   AtIndex
-  OpeningLink(DocumentId)
+  OpeningLink(DocumentId, AccountId?)
   AtDocument(DocumentId)
 }
 

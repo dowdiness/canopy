@@ -218,7 +218,12 @@ fn replay_navigation(
       Fail => send(RemoteFetched(acct, a, Unavailable, None))
       Retry =>
         send(UrlRequested(Internal(url(document_href(model.workspace, a)))))
-      Complete => send(RemoteFetched(acct, a, Found(remote_doc), None))
+      Complete => {
+        send(RemoteFetched(acct, a, Found(remote_doc), None))
+        if model.workspace.opening_commit is Some((cid, rid)) {
+          send(DocSaved(rid, cid, true))
+        }
+      }
       Delete => {
         guard model.page is Editing(editing) else { fail("mounted doc") }
         let mounted = editing.activation.id
@@ -275,7 +280,7 @@ fn replay_navigation(
         )
       Loading | Failed => {
         assert_true(
-          model.screen is Browsing({ position: OpeningLink(pos), .. }) &&
+          model.screen is Browsing({ position: OpeningLink(pos, _), .. }) &&
           pos == a,
         )
         if view is Loading {

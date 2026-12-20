@@ -242,6 +242,7 @@ pub struct Workspace {
   remote_catalog : Map[DocumentId, RemoteEntry]
   catalog_status : CatalogStatus
   opening_remote : DocumentId?
+  opening_commit : (DocumentId, Int32)?
   open_failed : DocumentId?
   editing_hint : DocumentId?
   // private fields

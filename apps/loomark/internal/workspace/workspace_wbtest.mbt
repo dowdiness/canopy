@@ -647,3 +647,64 @@ test "remote_fetched Tombstone removes remote-only document from catalog" {
   assert_eq(ws.opening_remote, None)
   assert_eq(ws.is_listed(id), false)
 }
+
+///|
+test "discovery_completed with newer rev cancels in-flight opening_commit and refetches" {
+  let acc = test_account("acct-1")
+  let id = test_id("a")
+  let (ws, _) = Workspace::empty().account_resolved(Resolved(acc, "Alice"))
+  let (ws, _) = ws.discovery_completed(
+    acc,
+    Discovered([Present(id, test_rev(1.0), "Journal 1", test_time(100.0))]),
+  )
+  let (ws, _) = ws.open_remote(id)
+  let (ws, effs) = ws.remote_fetched(
+    acc,
+    id,
+    Found(Present(test_rev(1.0), "Journal 1", test_time(100.0))),
+  )
+  assert_true(ws.opening_commit is Some((cid, _)) && cid == id)
+  assert_true(effs.iter().any(e => e is SaveDoc(_, _)))
+  // Newer revision arrives while SaveDoc is still in flight
+  let (ws, effs) = ws.discovery_completed(
+    acc,
+    Discovered([Present(id, test_rev(2.0), "Journal 2", test_time(200.0))]),
+  )
+  assert_eq(ws.opening_commit, None)
+  assert_eq(ws.opening_remote, Some(id))
+  assert_eq(ws.find(id), None)
+  assert_true(effs.iter().any(e => e is FetchRemote(_, fid) && fid == id))
+}
+
+///|
+test "local-only replica delete persists deleting state before DeleteDoc and rolls back on save failure" {
+  let acc = test_account("acct-1")
+  let id = test_id("b")
+  let doc : Doc = {
+    id,
+    text: "Local replica",
+    saved_text: Some("Local replica"),
+    changed_at: test_time(100.0),
+    account: Some(acc),
+    sync: Local,
+    save: Saved,
+    deleting: false,
+    ephemeral: false,
+    edit_seq: 0,
+  }
+  let ws = { ..Workspace::empty(), docs: Map::from_array([(id, doc)]), }
+  let (ws, _) = ws.account_resolved(Resolved(acc, "Alice"))
+  let (ws, effs) = ws.delete(id)
+  assert_true(effs.iter().any(e => e is SaveDoc(_, saved) && saved.deleting))
+  assert_false(effs.iter().any(e => e is DeleteDoc(_, _)))
+  // Failing the persist restores deleting=false so user can retry
+  guard effs.iter().find_first(e => e is SaveDoc(_, _)) is Some(SaveDoc(req, _)) else {
+    abort("expected SaveDoc")
+  }
+  let (ws_failed, _) = ws.save_completed(req, id, false)
+  assert_true(ws_failed.find(id) is Some(d) && !d.deleting)
+  // Succeeding the persist emits DeleteDoc since there is no server baseline
+  let (ws_ok, ok_effs) = ws.save_completed(req, id, true)
+  assert_true(ok_effs.iter().any(e => e is DeleteDoc(_, did) && did == id))
+  ignore(ws_ok)
+}

@@ -652,6 +652,8 @@ fn reduce(
     AutosaveElapsed(id, seq) =>
       apply_ws(model, model.workspace.autosave_elapsed(id, seq~), emit)
     DocSaved(req_id, id, ok) => {
+      let was_opening_commit = ok &&
+        model.workspace.opening_commit == Some((id, req_id))
       let was_deleting = !ok &&
         model.workspace.find(id) is Some(doc) &&
         doc.deleting &&
@@ -661,6 +663,14 @@ fn reduce(
         model.workspace.save_completed(req_id, id, ok),
         emit,
       )
+      if was_opening_commit &&
+        model.workspace.find(id) is Some(_) &&
+        model.page is Editing(editing) &&
+        !model.sign_in.blocks_editing() &&
+        editing.can_activate(model.workspace) {
+        let (next, act_cmd) = activate_doc(model, editing, id, emit, editor)
+        return enter_editor(next, batch([ws_cmd, act_cmd]))
+      }
       (
         model,
         batch([
@@ -709,38 +719,17 @@ fn reduce(
         ..model,
         workspace: model.workspace.logout_completed(confirmed),
       }
-      let (model, rec_cmd) = model.reconcile_active(
-        emit,
-        editor,
-        fresh_id~,
-        now~,
-      )
       (
         model,
-        batch([
-          rec_cmd,
-          if confirmed {
-            none
-          } else {
-            emit(Notify("Couldn’t confirm sign-out. Retry sign-out."))
-          },
-        ]),
+        if confirmed {
+          none
+        } else {
+          emit(Notify("Couldn’t confirm sign-out. Retry sign-out."))
+        },
       )
     }
-    AccountResolved(result) => {
-      let (model, ws_cmd) = apply_ws(
-        model,
-        model.workspace.account_resolved(result),
-        emit,
-      )
-      let (model, rec_cmd) = model.reconcile_active(
-        emit,
-        editor,
-        fresh_id~,
-        now~,
-      )
-      (model, batch([ws_cmd, rec_cmd]))
-    }
+    AccountResolved(result) =>
+      apply_ws(model, model.workspace.account_resolved(result), emit)
     DiscoveryCompleted(account, result) =>
       apply_ws(
         model,
@@ -751,22 +740,7 @@ fn reduce(
       if open_gen is Some(gen) && gen != model.workspace.open_generation() {
         return (model, none)
       }
-      let was_opening = model.workspace.opening_remote == Some(id)
-      let (model, ws_cmd) = apply_ws(
-        model,
-        model.workspace.remote_fetched(account, id, result),
-        emit,
-      )
-      if was_opening &&
-        model.workspace.find(id) is Some(_) &&
-        model.page is Editing(editing) &&
-        !model.sign_in.blocks_editing() &&
-        editing.can_activate(model.workspace) {
-        let (next, act_cmd) = activate_doc(model, editing, id, emit, editor)
-        enter_editor(next, batch([ws_cmd, act_cmd]))
-      } else {
-        (model, ws_cmd)
-      }
+      apply_ws(model, model.workspace.remote_fetched(account, id, result), emit)
     }
     DeliveryCompleted(account, id, op_id, result) =>
       apply_ws(

@@ -103,6 +103,18 @@ fn replay_opening(
       if event is StaleRetry {
         assert_eq(next.workspace, model.workspace)
       }
+      let next = if event is Body1 &&
+        next.workspace.opening_commit is Some((cid, rid)) {
+        let (committed, _) = update(
+          next,
+          DocSaved(rid, cid, true),
+          emit,
+          editor,
+        )
+        committed
+      } else {
+        next
+      }
       model = next
     }
     guard model.page is Editing(page) else { fail("lost editor") }

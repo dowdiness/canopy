@@ -7,6 +7,7 @@ pub struct Workspace {
   remote_catalog : Map[DocumentId, RemoteEntry]
   catalog_status : CatalogStatus
   opening_remote : DocumentId?
+  opening_commit : (DocumentId, Int32)?
   open_failed : DocumentId?
   editing_hint : DocumentId?
   priv next_req_id : Int32
@@ -22,6 +23,7 @@ pub fn Workspace::empty() -> Workspace {
     remote_catalog: Map([]),
     catalog_status: Idle,
     opening_remote: None,
+    opening_commit: None,
     open_failed: None,
     editing_hint: None,
     next_req_id: 1,
@@ -42,6 +44,7 @@ pub fn Workspace::from_storage(stored : StoredWorkspace) -> Workspace {
     remote_catalog: Map([]),
     catalog_status: Idle,
     opening_remote: None,
+    opening_commit: None,
     open_failed: None,
     editing_hint: stored.editing_hint,
     next_req_id: 1,
@@ -145,7 +148,9 @@ pub fn Workspace::visible_docs(self : Self) -> Array[ListedDoc] {
   let rows : Array[(IndexKey, ListedDoc)] = []
   let seen : Map[DocumentId, Bool] = Map([])
   for id, doc in self.docs {
-    if !self.is_visible(doc) || doc.ephemeral {
+    if !self.is_visible(doc) ||
+      doc.ephemeral ||
+      (self.opening_commit is Some((cid, _)) && cid == id) {
       continue
     }
     seen[id] = true
@@ -426,11 +431,39 @@ pub fn Workspace::save_completed(
   ok : Bool,
 ) -> (Workspace, Array[Effect]) {
   guard self.docs.get(id) is Some(doc) else { return (self, []) }
+  if self.opening_commit is Some((cid, creq)) && cid == id && creq == req_id {
+    if ok {
+      let saved_doc = { ..doc, save: Saved, saved_text: Some(doc.text), }
+      let next = {
+        ..self.with_doc(saved_doc),
+        opening_remote: None,
+        opening_commit: None,
+        open_failed: None,
+      }
+      return next.maybe_deliver(saved_doc)
+    } else {
+      return (
+        {
+          ..self.without_doc(id),
+          opening_remote: None,
+          opening_commit: None,
+          open_failed: Some(id),
+        },
+        [],
+      )
+    }
+  }
   match doc.save {
     Saving(active) if active == req_id =>
       if ok {
         let saved_doc = { ..doc, save: Saved, saved_text: Some(doc.text), }
-        self.with_doc(saved_doc).maybe_deliver(saved_doc)
+        if saved_doc.deleting && sync_base_revision(saved_doc.sync) is None {
+          let del_req = self.next_req_id
+          let next = { ..self.with_doc(saved_doc), next_req_id: del_req + 1, }
+          (next, [DeleteDoc(del_req, id)])
+        } else {
+          self.with_doc(saved_doc).maybe_deliver(saved_doc)
+        }
       } else if doc.deleting {
         let restored_save : SaveState = if doc.saved_text == Some(doc.text) {
           Saved
@@ -458,10 +491,9 @@ pub fn Workspace::delete(
     return (self.without_doc(id), [])
   }
   let deleting_doc = { ..doc, deleting: true, }
-  match (doc.account, sync_base_revision(doc.sync)) {
-    (Some(acc), Some(_)) if self.current_account() == Some(acc) =>
-      self.persist_doc(deleting_doc)
-    _ => {
+  match doc.account {
+    Some(_) => self.persist_doc(deleting_doc)
+    None => {
       let req_id = self.next_req_id
       let next = { ..self.with_doc(deleting_doc), next_req_id: req_id + 1, }
       (next, [DeleteDoc(req_id, id)])
@@ -518,16 +550,22 @@ pub fn Workspace::retry_account(self : Self) -> (Workspace, Array[Effect]) {
 ///|
 pub fn Workspace::recheck_account(self : Self) -> (Workspace, Array[Effect]) {
   match self.session {
-    SignedIn(_, _) =>
+    SignedIn(_, _) => {
+      let cleaned = match self.opening_commit {
+        Some((cid, _)) => self.without_doc(cid)
+        None => self
+      }
       (
         {
-          ..self,
+          ..cleaned,
           rechecking: true,
           opening_remote: None,
-          open_seq: self.open_seq + 1,
+          opening_commit: None,
+          open_seq: cleaned.open_seq + 1,
         },
         [ResolveAccount],
       )
+    }
     SessionUnavailable | SignedOut =>
       (
         {
@@ -658,10 +696,31 @@ pub fn Workspace::discovery_completed(
       for entry in entries {
         catalog[entry.document_id()] = entry
       }
-      let state = { ..self, remote_catalog: catalog, catalog_status: Ready, }
+      let mut state = {
+        ..self,
+        remote_catalog: catalog,
+        catalog_status: Ready,
+      }
+      if state.opening_commit is Some((cid, _)) &&
+        catalog.get(cid) is Some(entry) &&
+        state.docs.get(cid) is Some(doc) {
+        let local_rev = sync_base_revision(doc.sync).map_or(0.0, r => r.value())
+        if entry.revision().value() > local_rev {
+          state = {
+            ..state.without_doc(cid),
+            opening_remote: Some(cid),
+            opening_commit: None,
+            open_failed: None,
+            open_seq: state.open_seq + 1,
+          }
+          effects.push(FetchRemote(account, cid))
+        }
+      }
       // Check if any locally synced doc has a newer remote revision.
       for id, doc in state.docs {
-        if doc.account != Some(account) || doc.deleting {
+        if doc.account != Some(account) ||
+          doc.deleting ||
+          (state.opening_commit is Some((cid, _)) && cid == id) {
           continue
         }
         if catalog.get(id) is Some(entry) {
@@ -701,11 +760,16 @@ pub fn Workspace::open_remote(
 
 ///|
 pub fn Workspace::cancel_open(self : Self) -> Workspace {
+  let cleaned = match self.opening_commit {
+    Some((cid, _)) => self.without_doc(cid)
+    None => self
+  }
   {
-    ..self,
+    ..cleaned,
     opening_remote: None,
+    opening_commit: None,
     open_failed: None,
-    open_seq: self.open_seq + 1,
+    open_seq: cleaned.open_seq + 1,
   }
 }
 
@@ -749,7 +813,17 @@ pub fn Workspace::remote_fetched(
                 ephemeral: false,
                 edit_seq: 0,
               }
-              state.persist_doc(doc)
+              let req_id = state.next_req_id
+              let (persisted, eff) = state.persist_doc(doc)
+              (
+                {
+                  ..persisted,
+                  opening_remote: Some(id),
+                  opening_commit: Some((id, req_id)),
+                  open_failed: None,
+                },
+                eff,
+              )
             }
             Deleted(_) | Missing => {
               let catalog = state.remote_catalog.copy()

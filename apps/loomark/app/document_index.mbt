@@ -2,11 +2,11 @@
 priv enum IndexRoute {
   IndexPage
   NewFromIndex
-  CardFromIndex(DocumentId)
+  CardFromIndex(DocumentId, AccountId?)
 }
 
 ///|
-fn parse_replica_route(rest : StringView) -> DocumentId? {
+fn parse_replica_route(rest : StringView) -> (DocumentId, AccountId)? {
   let mut slash = -1
   for i in 0..<rest.length() {
     if rest[i] == '/' {
@@ -25,12 +25,11 @@ fn parse_replica_route(rest : StringView) -> DocumentId? {
   let after_len = rest[slash + 1:]
   guard after_len.length() > acc_len + 4 else { return None }
   let acc_raw = after_len[0:acc_len].to_owned()
-  let _ = AccountId::parse(acc_raw) catch { _ => return None }
+  let acc = AccountId::parse(acc_raw) catch { _ => return None }
   let tail = after_len[acc_len:]
   guard tail.strip_prefix("/36/") is Some(id_raw) else { return None }
-  Some(DocumentId::parse(id_raw.to_owned())) catch {
-    _ => None
-  }
+  let id = DocumentId::parse(id_raw.to_owned()) catch { _ => return None }
+  Some((id, acc))
 }
 
 ///|
@@ -45,13 +44,15 @@ fn index_route(url : @url.Url) -> IndexRoute? {
       .strip_prefix("/d/")
       .bind(raw => {
         if raw.strip_prefix("source/36/") is Some(id_raw) {
-          Some(CardFromIndex(DocumentId::parse(id_raw.to_owned()))) catch {
+          Some(CardFromIndex(DocumentId::parse(id_raw.to_owned()), None)) catch {
             _ => None
           }
         } else if raw.strip_prefix("replica/") is Some(rest) {
-          parse_replica_route(rest).map(id => CardFromIndex(id))
+          parse_replica_route(rest).map(pair => {
+            CardFromIndex(pair.0, Some(pair.1))
+          })
         } else {
-          Some(CardFromIndex(DocumentId::parse(raw.to_owned()))) catch {
+          Some(CardFromIndex(DocumentId::parse(raw.to_owned()), None)) catch {
             _ => None
           }
         }
@@ -74,7 +75,7 @@ fn document_href(workspace : Workspace, id : DocumentId) -> String {
 ///|
 fn startup_screen(url : @url.Url?) -> Screen {
   let position = match url.bind(index_route) {
-    Some(CardFromIndex(id)) => Position::OpeningLink(id)
+    Some(CardFromIndex(id, acc)) => Position::OpeningLink(id, acc)
     _ => AtIndex
   }
   Browsing({ position, card_deletion: None, })
@@ -122,9 +123,22 @@ priv enum RouteResolution {
 }
 
 ///|
-fn resolve_route(model : Model, id : DocumentId) -> RouteResolution {
+fn resolve_route(
+  model : Model,
+  id : DocumentId,
+  url_account : AccountId?,
+) -> RouteResolution {
   if model.workspace.rechecking {
     return Pending
+  }
+  if url_account is Some(expected) {
+    match model.workspace.session {
+      Checking => return Pending
+      SessionUnavailable => return Unavailable
+      SignedIn(acc, _) if acc != expected => return Missing
+      SignedOut | SigningOut(_, _) | SignOutFailed(_, _) => return Missing
+      SignedIn(_, _) => ()
+    }
   }
   if model.workspace.is_listed(id) {
     return Found
@@ -162,7 +176,7 @@ fn enter_editor(model : Model, command : Cmd) -> (Model, Cmd) {
   }
   let named = editing.activation.id
   let history = match position {
-    AtDocument(current) | OpeningLink(current) if current == named => none
+    AtDocument(current) | OpeningLink(current, _) if current == named => none
     _ => position.navigate(document_href(model.workspace, named))
   }
   (
@@ -179,16 +193,16 @@ fn enter_editor(model : Model, command : Cmd) -> (Model, Cmd) {
 fn Position::navigate(self : Self, href : String) -> Cmd {
   match self {
     AtIndex => @browser.push_document(href)
-    OpeningLink(_) | AtDocument(_) => @browser.replace_document(href)
+    OpeningLink(_, _) | AtDocument(_) => @browser.replace_document(href)
   }
 }
 
 ///|
 fn Model::cancel_selection(self : Self) -> Self {
   let screen = match self.screen {
-    Browsing({ position: OpeningLink(id), .. } as browsing) =>
+    Browsing({ position: OpeningLink(id, _), .. } as browsing) =>
       Screen::Browsing({ ..browsing, position: AtDocument(id), })
-    Writing(OpeningLink(id)) => Writing(AtDocument(id))
+    Writing(OpeningLink(id, _)) => Writing(AtDocument(id))
     screen => screen
   }
   { ..self, screen, workspace: self.workspace.cancel_open(), }
@@ -214,7 +228,7 @@ fn browse(model : Model, msg : Msg) -> Browse {
     (Browsing(browsing), msg) => browse_index(model, browsing, editing, msg)
     (_, DocumentSelected(_)) =>
       Forward(model.navigated().cancel_selection(), msg)
-    (Writing(AtDocument(_) | OpeningLink(_)), NotesRequested(back)) =>
+    (Writing(AtDocument(_) | OpeningLink(_, _)), NotesRequested(back)) =>
       Handled(
         {
           ..model.navigated().cancel_selection(),
@@ -248,7 +262,7 @@ fn browse_index(
     DocumentSelected(id) => request_card(model, browsing, id)
     UrlRequested(Internal(url)) =>
       match index_route(url) {
-        Some(CardFromIndex(id)) => request_card(model, browsing, id)
+        Some(CardFromIndex(id, _)) => request_card(model, browsing, id)
         Some(NewFromIndex) => Forward(model, CreateRequested)
         _ => Handled(model, @nav.push_url("#" + url.fragment.unwrap_or("/")))
       }
@@ -294,10 +308,11 @@ fn accept_url(model : Model, url : @url.Url) -> Browse {
     None => return Handled(model, none)
     Some(NewFromIndex) => return Handled(model, @nav.replace_url("#/"))
     Some(IndexPage) => Position::AtIndex
-    Some(CardFromIndex(id)) => OpeningLink(id)
+    Some(CardFromIndex(id, acc)) => OpeningLink(id, acc)
   }
   if model.screen is Writing(AtDocument(current)) &&
-    position == OpeningLink(current) {
+    position is OpeningLink(target, _) &&
+    target == current {
     return Handled(model, none)
   }
   let model = { ..model.navigated(), workspace: model.workspace.cancel_open(), }
@@ -316,19 +331,23 @@ fn settle_route(
   emit : Emit[Msg],
   editor : MarkdownEditor,
 ) -> (Model, Cmd) {
-  let id = match model.screen {
-    Browsing({ position: OpeningLink(id), .. }) | Writing(OpeningLink(id)) => id
+  let (id, url_account) = match model.screen {
+    Browsing({ position: OpeningLink(id, acc), .. })
+    | Writing(OpeningLink(id, acc)) => (id, acc)
     _ => return (model, none)
   }
   guard model.page is Editing(editing) && !editing.composing else {
     return (model, none)
   }
-  match resolve_route(model, id) {
+  match resolve_route(model, id, url_account) {
     Pending => (model, none)
     Unavailable if model.screen is Browsing(_) => (model, none)
     Unavailable =>
       (
-        with_browsing(model, { position: OpeningLink(id), card_deletion: None, }),
+        with_browsing(model, {
+          position: OpeningLink(id, url_account),
+          card_deletion: None,
+        }),
         none,
       )
     Missing =>
