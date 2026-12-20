@@ -214,7 +214,7 @@ pub(all) enum PendingContent {
 
 ///|
 #derive(Eq, Debug)
-pub struct PendingOp {
+pub(all) struct PendingOp {
   id : OperationId
   base_revision : Double
   content : PendingContent

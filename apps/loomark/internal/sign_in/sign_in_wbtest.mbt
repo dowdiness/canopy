@@ -1,17 +1,8 @@
 ///|
-fn sign_in_documents() -> @documents.Model {
-  @documents.Model(
-    @source_repository.SavedDocuments::from_documents([]).unwrap(),
-  )
-}
-
-///|
 test "late authorization result releases a request without advancing a newer save" {
   let ready = Readiness::SignedOut(
     editor=Editor::Ready,
-    durability=sign_in_documents().local_durability(
-      @replica_persistence.State(),
-    ),
+    durability=@workspace.LocalDurability::Durable,
   )
   let initial = SignIn()
   guard initial.view(ready) is View::Available(start) else {
@@ -37,24 +28,11 @@ test "late authorization result releases a request without advancing a newer sav
   }
   let new_saving = canceled.state.update(Event::Invoke(restart), ready)
   assert_true(new_saving.effects is [Effect::SaveChanges])
-  let documents = match
-    sign_in_documents().update(
-      @documents.Msg::Imported(
-        @source_repository.DocumentId::parse(
-          "00000000-0000-4000-8000-000000000001",
-        ),
-        "pending text",
-        test_change_time(0.0),
-      ),
-    ) {
-    @documents.Update::Applied(transition) => transition.model
-    Unchanged | Superseded => fail("import should be applied")
-  }
   let released = new_saving.state.update(
     Event::AuthorizationReceived(request, None),
     Readiness::SignedOut(
       editor=Ready,
-      durability=documents.local_durability(@replica_persistence.State()),
+      durability=@workspace.LocalDurability::Saving,
     ),
   )
   assert_true(released.outcome is Outcome::RequestReleased)
@@ -67,9 +45,7 @@ test "late authorization result releases a request without advancing a newer sav
 test "authorization returned during account checking waits and navigates once" {
   let ready = Readiness::SignedOut(
     editor=Editor::Ready,
-    durability=sign_in_documents().local_durability(
-      @replica_persistence.State(),
-    ),
+    durability=@workspace.LocalDurability::Durable,
   )
   let initial = SignIn()
   guard initial.view(ready) is View::Available(start) else {
@@ -103,11 +79,4 @@ test "authorization returned during account checking waits and navigates once" {
   assert_true(navigating.state.update(Event::Refresh, ready).effects is [])
   let restored = navigating.state.update(Event::PageRestored, ready)
   assert_true(restored.effects is [Effect::CheckAccount])
-}
-
-///|
-fn test_change_time(value : Double) -> @source_repository.ChangeTime {
-  @source_repository.ChangeTime::parse(value) catch {
-    _ => abort("change time")
-  }
 }

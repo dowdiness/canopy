@@ -42,23 +42,23 @@ priv struct AuthorizationResponse {
 
 ///|
 extenum @cmd.Extension += {
-  ResolveAccount((@sync.AccountResult) -> @cmd.Cmd)
+  ResolveAccount((@workspace.AccountResult) -> @cmd.Cmd)
   RequestAuthorizationUrl((GoogleAuthorizationUrl?) -> @cmd.Cmd)
   SignOut((LogoutResult) -> @cmd.Cmd)
 }
 
 ///|
-fn account_result(status : Int32, body : String) -> @sync.AccountResult {
+fn account_result(status : Int32, body : String) -> @workspace.AccountResult {
   match status {
     200 =>
       try {
         let a : AccountResponse = @json.from_json(@json.parse(body))
-        @sync.Resolved(@source_repository.AccountId::parse(a.id), a.name)
+        @workspace.Resolved(@workspace.AccountId::parse(a.id), a.name)
       } catch {
-        _ => @sync.AccountUnavailable
+        _ => @workspace.AccountUnavailable
       }
-    401 => @sync.SignedOut
-    _ => @sync.AccountUnavailable
+    401 => @workspace.SignedOut
+    _ => @workspace.AccountUnavailable
   }
 }
 
@@ -91,7 +91,7 @@ let op : @cmd.Op = @cmd.Op()..on_invoke((ext, ctx) => {
             let (r, b) = @async_http.get(origin + "/api/account")
             account_result(r.code, @utf8.decode(b.binary()[:]))
           } catch {
-            _ => @sync.AccountUnavailable
+            _ => @workspace.AccountUnavailable
           } noraise {
             x => x
           },
@@ -139,7 +139,7 @@ let op : @cmd.Op = @cmd.Op()..on_invoke((ext, ctx) => {
 })
 
 ///|
-pub fn resolve(emit : @cmd.Emit[@sync.AccountResult]) -> @cmd.Cmd {
+pub fn resolve(emit : @cmd.Emit[@workspace.AccountResult]) -> @cmd.Cmd {
   op.request(ResolveAccount(r => emit(r)))
 }
 

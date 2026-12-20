@@ -3,7 +3,7 @@ package "dowdiness/loomark/internal/sign_in"
 
 import {
   "dowdiness/loomark/internal/account_http",
-  "dowdiness/loomark/internal/documents",
+  "dowdiness/loomark/internal/workspace",
 }
 
 // Values
@@ -42,7 +42,7 @@ pub(all) enum Event {
 
 #derive(Eq)
 pub enum Failure {
-  Save(@documents.LocalSaveFailure)
+  Save
   Authentication
 }
 
@@ -54,7 +54,7 @@ pub enum Outcome {
 }
 
 pub(all) enum Readiness {
-  SignedOut(editor~ : Editor, durability~ : @documents.LocalDurability)
+  SignedOut(editor~ : Editor, durability~ : @workspace.LocalDurability)
   EditorUnavailable
   CheckingAccount
   SignedIn

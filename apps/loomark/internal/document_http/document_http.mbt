@@ -1,29 +1,16 @@
 ///|
-using @source_repository {
+using @workspace {
   type AccountId,
   type ChangeTime,
+  type DeliveryResult,
+  type DiscoveryResult,
   type DocumentId,
   type PendingContent,
-  type PendingOperation,
+  type PendingOp,
   type RemoteDocument,
   type RemoteEntry,
+  type RemoteResult,
   type SavedRevision,
-}
-
-///|
-#derive(Eq, Debug)
-pub(all) enum RemoteResult {
-  Found(RemoteDocument)
-  AccountChanged
-  Unavailable
-}
-
-///|
-#derive(Eq, Debug)
-pub(all) enum DiscoveryResult {
-  Discovered(Array[RemoteEntry])
-  AccountChanged
-  Unavailable
 }
 
 ///|
@@ -54,30 +41,25 @@ extern "js" fn CompleteResponse::body(self : CompleteResponse) -> String = "r =>
 
 ///|
 extenum @cmd.Extension += {
-  Deliver(
-    AccountId,
-    DocumentId,
-    PendingOperation,
-    (@replication.DeliveryResult) -> @cmd.Cmd,
-  )
+  Deliver(AccountId, DocumentId, PendingOp, (DeliveryResult) -> @cmd.Cmd)
   Get(AccountId, DocumentId, (RemoteResult) -> @cmd.Cmd)
   Discover(AccountId, (DiscoveryResult) -> @cmd.Cmd)
 }
 
 ///|
-fn operation_json(op : PendingOperation) -> String {
-  let payload : Json = match op.content() {
-    PendingContent::Save(c) =>
+fn operation_json(op : PendingOp) -> String {
+  let payload : Json = match op.content {
+    PendingContent::Save(text, changed_at) =>
       {
-        "operationId": Json(op.operation_id().value()),
-        "baseRevision": Json(op.base_revision()),
-        "text": Json(c.text()),
-        "changedAt": Json(c.changed_at().value()),
+        "operationId": Json(op.id.value()),
+        "baseRevision": Json(op.base_revision),
+        "text": Json(text),
+        "changedAt": Json(changed_at.value()),
       }
     Delete =>
       {
-        "operationId": Json(op.operation_id().value()),
-        "baseRevision": Json(op.base_revision()),
+        "operationId": Json(op.id.value()),
+        "baseRevision": Json(op.base_revision),
       }
   }
   payload.stringify()
@@ -107,7 +89,7 @@ fn is_account_changed(r : CompleteResponse) -> Bool {
 fn receipt(
   body : String,
   doc_id : DocumentId,
-  pending : PendingOperation,
+  pending : PendingOp,
 ) -> SavedRevision? {
   try {
     guard @json.parse(body) is Object(f) &&
@@ -120,11 +102,11 @@ fn receipt(
         ..
       } &&
       id == doc_id.value() &&
-      op == pending.operation_id().value() else {
+      op == pending.id.value() else {
       return None
     }
     let revision = SavedRevision::parse(rev)
-    if revision.value() == pending.base_revision() + 1.0 {
+    if revision.value() == pending.base_revision + 1.0 {
       Some(revision)
     } else {
       None
@@ -147,12 +129,7 @@ fn remote_document(body : String, doc_id : DocumentId) -> RemoteDocument? {
         "changedAt": Number(t, ..),
         ..
       } if f.length() == 5 && id == doc_id.value() =>
-        Some(
-          Present(
-            SavedRevision::parse(rev),
-            @source_repository.Content(text, ChangeTime::parse(t)),
-          ),
-        )
+        Some(Present(SavedRevision::parse(rev), text, ChangeTime::parse(t)))
       {
         "id": String(id),
         "revision": Number(rev, ..),
@@ -303,10 +280,10 @@ async fn request(
   origin : String,
   account : AccountId,
   doc_id : DocumentId,
-  op : PendingOperation,
-) -> @replication.DeliveryResult noraise {
+  op : PendingOp,
+) -> DeliveryResult noraise {
   try {
-    let verb = if op.content() is PendingContent::Save(_) {
+    let verb = if op.content is PendingContent::Save(_, _) {
       "PUT"
     } else {
       "DELETE"
@@ -318,22 +295,22 @@ async fn request(
       Some(operation_json(op)),
     ).wait()
     if is_account_changed(r) {
-      @replication.AccountChanged
+      DeliveryResult::AccountChanged
     } else {
       match r.status() {
         200 =>
-          receipt(r.body(), doc_id, op).map_or(@replication.Unavailable, rev => {
-            @replication.Acknowledged(rev)
+          receipt(r.body(), doc_id, op).map_or(DeliveryResult::Unavailable, rev => {
+            DeliveryResult::Acknowledged(rev)
           })
         409 if error_code(r.body()) == Some("revision_conflict") =>
-          @replication.RevisionConflict
-        413 => @replication.DocumentTooLarge
-        422 => @replication.OperationRejected
-        _ => @replication.Unavailable
+          DeliveryResult::RevisionConflict
+        413 => DeliveryResult::DocumentTooLarge
+        422 => DeliveryResult::OperationRejected
+        _ => DeliveryResult::Unavailable
       }
     }
   } catch {
-    _ => @replication.Unavailable
+    _ => DeliveryResult::Unavailable
   } noraise {
     r => r
   }
@@ -364,8 +341,8 @@ let op : @cmd.Op = @cmd.Op()
 pub fn deliver(
   account : AccountId,
   document_id : DocumentId,
-  operation : PendingOperation,
-  emit : @cmd.Emit[@replication.DeliveryResult],
+  operation : PendingOp,
+  emit : @cmd.Emit[DeliveryResult],
 ) -> @cmd.Cmd {
   op.request(Deliver(account, document_id, operation, r => emit(r)))
 }

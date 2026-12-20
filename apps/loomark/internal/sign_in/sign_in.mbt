@@ -7,7 +7,7 @@ pub(all) enum Editor {
 
 ///|
 pub(all) enum Readiness {
-  SignedOut(editor~ : Editor, durability~ : @documents.LocalDurability)
+  SignedOut(editor~ : Editor, durability~ : @workspace.LocalDurability)
   EditorUnavailable
   CheckingAccount
   SignedIn
@@ -49,7 +49,7 @@ pub enum Effect {
 ///|
 #derive(Eq)
 pub enum Failure {
-  Save(@documents.LocalSaveFailure)
+  Save
   Authentication
 }
 
@@ -79,7 +79,7 @@ priv enum Phase {
   Connecting(Request)
   RedirectPending(@account_http.GoogleAuthorizationUrl)
   Leaving
-  SaveFailed(@documents.LocalSaveFailure)
+  SaveFailed
   AuthFailed
 }
 
@@ -138,15 +138,14 @@ pub fn SignIn::blocks_editing(self : Self) -> Bool {
 ///|
 pub fn SignIn::view(self : Self, readiness : Readiness) -> View {
   let action = match readiness {
-    SignedOut(editor=Ready, durability~) if !(durability
-      is @documents.AwaitingInput) => Some(Action::Begin)
+    SignedOut(editor=Ready, ..) => Some(Action::Begin)
     _ => None
   }
   match self.phase {
     SavingChanges | Connecting(_) | RedirectPending(_) =>
       InProgress(Action::Cancel(self.generation))
     Leaving => View::Leaving
-    SaveFailed(f) => View::Failed(Failure::Save(f), retry=action)
+    SaveFailed => View::Failed(Failure::Save, retry=action)
     AuthFailed => View::Failed(Authentication, retry=action)
     Idle => action.map_or(View::Unavailable, a => Available(a))
   }
@@ -212,11 +211,10 @@ fn SignIn::advance(self : Self, readiness : Readiness) -> Transition {
     return self.transition()
   }
   match durability {
-    @documents.LocalDurability::AwaitingInput
-    | @documents.LocalDurability::Saving => self.transition()
-    @documents.LocalDurability::Failed(f) =>
-      { ..self, phase: SaveFailed(f), }.transition()
-    @documents.LocalDurability::Durable =>
+    @workspace.LocalDurability::Saving => self.transition()
+    @workspace.LocalDurability::Failed =>
+      { ..self, phase: SaveFailed, }.transition()
+    @workspace.LocalDurability::Durable =>
       match self.phase {
         SavingChanges =>
           match self.pending {
