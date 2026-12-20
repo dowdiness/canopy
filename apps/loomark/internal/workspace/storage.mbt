@@ -268,14 +268,111 @@ pub fn decode_storage_entry(key : String, raw : String) -> Doc? {
 }
 
 ///|
+fn json_at_epoch(value : Json) -> Json {
+  guard value is Json::Object(fields) else { return value }
+  let upgraded = fields.copy()
+  upgraded["changed_at"] = 0
+  Json::object(upgraded)
+}
+
+///|
+fn json_kind(value : Json) -> String {
+  match value {
+    Json::Object(fields) =>
+      match fields.get("kind") {
+        Some(Json::String(k)) => k
+        _ => ""
+      }
+    _ => ""
+  }
+}
+
+///|
+fn upgrade_v1_state(state : Json) -> Json {
+  guard state is Json::Object(fields) &&
+    fields.get("kind") is Some(Json::String("live" | "deleting")) else {
+    return state
+  }
+  let upgraded = fields.copy()
+  upgraded["changed_at"] = 0
+  if fields.get("baseline") is Some(baseline) &&
+    json_kind(baseline) == "present" {
+    upgraded["baseline"] = json_at_epoch(baseline)
+  }
+  if fields.get("phase") is Some(Json::Object(phase)) {
+    let next = phase.copy()
+    if phase.get("remote") is Some(remote) && json_kind(remote) == "present" {
+      next["remote"] = json_at_epoch(remote)
+    }
+    if phase.get("operation") is Some(operation) &&
+      json_kind(operation) == "save" {
+      next["operation"] = json_at_epoch(operation)
+    }
+    upgraded["phase"] = Json::object(next)
+  }
+  Json::object(upgraded)
+}
+
+///|
+fn upgrade_storage_record(
+  old_version : Int32,
+  key : String,
+  value : String,
+) -> String? {
+  guard old_version < 2 else { return None }
+  if key.has_prefix(SOURCE_KEY_PREFIX) {
+    let json = @json.parse(value) catch { _ => return None }
+    guard json is Json::Object(fields) &&
+      fields.length() == 2 &&
+      fields.contains("document_id") &&
+      fields.contains("text") else {
+      return None
+    }
+    Some(json_at_epoch(json).stringify())
+  } else if key.has_prefix(REPLICA_KEY_PREFIX) {
+    guard value.strip_prefix(REPLICA_FRAME_PREFIX) is Some(rest) &&
+      rest.find("\n") is Some(nl) &&
+      parse_non_negative_int(rest[:nl]) is Some(header_len) else {
+      return None
+    }
+    let header_start = nl + 1
+    guard header_start + header_len <= rest.length() else { return None }
+    let header = @json.parse(
+      rest[header_start:header_start + header_len].to_owned(),
+    ) catch {
+      _ => return None
+    }
+    guard header is Json::Object(fields) && fields.get("state") is Some(state) else {
+      return None
+    }
+    let upgraded = fields.copy()
+    upgraded["state"] = upgrade_v1_state(state)
+    let encoded_header = Json::object(upgraded).stringify()
+    Some(
+      REPLICA_FRAME_PREFIX +
+      encoded_header.length().to_string() +
+      "\n" +
+      encoded_header +
+      rest[header_start + header_len:].to_owned(),
+    )
+  } else {
+    None
+  }
+}
+
+///|
 extern "js" fn ffi_idb_load_all(
   db_name : String,
   db_version : Int32,
   store_name : String,
-) -> @js_async.Promise[Array[(String, String)]?] =
-  #| (dbName, dbVersion, storeName) => new Promise(resolve => {
+  on_upgrade : (Int32, String, String, (String) -> Unit) -> Unit,
+  on_entry : (String, String) -> Unit,
+) -> @js_async.Promise[Bool] =
+  #| (dbName, dbVersion, storeName, onUpgrade, onEntry) => new Promise(resolve => {
+  #|   let settled = false;
+  #|   const finish = ok => { if (!settled) { settled = true; resolve(ok); } };
   #|   let req;
-  #|   try { req = indexedDB.open(dbName, dbVersion); } catch { resolve(undefined); return; }
+  #|   try { req = indexedDB.open(dbName, dbVersion); } catch { finish(false); return; }
   #|   req.onupgradeneeded = event => {
   #|     const db = req.result;
   #|     const tx = req.transaction;
@@ -289,12 +386,10 @@ extern "js" fn ffi_idb_load_all(
   #|         const c = cur.result;
   #|         if (!c) return;
   #|         try {
-  #|           if (typeof c.key === "string" && c.key.startsWith("source/v1/") && typeof c.value === "string") {
-  #|             const parsed = JSON.parse(c.value);
-  #|             if (parsed && typeof parsed === "object" && Object.keys(parsed).length === 2
-  #|                 && "document_id" in parsed && "text" in parsed) {
-  #|               c.update(JSON.stringify({ ...parsed, changed_at: 0 }));
-  #|             }
+  #|           if (typeof c.key === "string" && typeof c.value === "string") {
+  #|             let next = null;
+  #|             onUpgrade(event.oldVersion, c.key, c.value, v => { next = v; });
+  #|             if (next !== null) c.update(next);
   #|           }
   #|           c.continue();
   #|         } catch {
@@ -303,21 +398,29 @@ extern "js" fn ffi_idb_load_all(
   #|       };
   #|     }
   #|   };
-  #|   req.onerror = () => resolve(undefined);
+  #|   req.onerror = () => finish(false);
   #|   req.onsuccess = () => {
   #|     const db = req.result;
-  #|     const tx = db.transaction(storeName, "readonly");
-  #|     const entries = [];
-  #|     const cur = tx.objectStore(storeName).openCursor();
-  #|     cur.onsuccess = () => {
-  #|       const c = cur.result;
-  #|       if (!c) { db.close(); resolve(entries); return; }
-  #|       if (typeof c.key === "string" && typeof c.value === "string") {
-  #|         entries.push({ _0: c.key, _1: c.value });
-  #|       }
-  #|       c.continue();
-  #|     };
-  #|     cur.onerror = () => { db.close(); resolve(undefined); };
+  #|     db.onversionchange = () => db.close();
+  #|     try {
+  #|       const tx = db.transaction(storeName, "readonly");
+  #|       tx.oncomplete = () => { db.close(); finish(true); };
+  #|       tx.onerror = () => { db.close(); finish(false); };
+  #|       tx.onabort = () => { db.close(); finish(false); };
+  #|       const cur = tx.objectStore(storeName).openCursor();
+  #|       cur.onsuccess = () => {
+  #|         const c = cur.result;
+  #|         if (!c) return;
+  #|         if (typeof c.key === "string" && typeof c.value === "string") {
+  #|           onEntry(c.key, c.value);
+  #|         }
+  #|         c.continue();
+  #|       };
+  #|       cur.onerror = () => { try { db.close(); } catch {} finish(false); };
+  #|     } catch {
+  #|       try { db.close(); } catch {}
+  #|       finish(false);
+  #|     }
   #|   };
   #| })
 
@@ -327,26 +430,36 @@ extern "js" fn ffi_idb_write(
   db_version : Int32,
   store_name : String,
   key : String,
-  value : String?,
-  delete_also : String?,
+  has_value : Bool,
+  value : String,
+  has_delete_also : Bool,
+  delete_also : String,
 ) -> @js_async.Promise[Bool] =
-  #| (dbName, dbVersion, storeName, key, value, deleteAlso) => new Promise(resolve => {
+  #| (dbName, dbVersion, storeName, key, hasValue, value, hasDeleteAlso, deleteAlso) => new Promise(resolve => {
+  #|   let settled = false;
+  #|   const finish = ok => { if (!settled) { settled = true; resolve(ok); } };
   #|   let req;
-  #|   try { req = indexedDB.open(dbName, dbVersion); } catch { resolve(false); return; }
+  #|   try { req = indexedDB.open(dbName, dbVersion); } catch { finish(false); return; }
   #|   req.onupgradeneeded = () => {
   #|     const db = req.result;
   #|     if (!db.objectStoreNames.contains(storeName)) db.createObjectStore(storeName);
   #|   };
-  #|   req.onerror = () => resolve(false);
+  #|   req.onerror = () => finish(false);
   #|   req.onsuccess = () => {
   #|     const db = req.result;
-  #|     const tx = db.transaction(storeName, "readwrite");
-  #|     const store = tx.objectStore(storeName);
-  #|     if (value === undefined) store.delete(key); else store.put(value, key);
-  #|     if (deleteAlso !== undefined) store.delete(deleteAlso);
-  #|     tx.oncomplete = () => { db.close(); resolve(true); };
-  #|     tx.onerror = () => { db.close(); resolve(false); };
-  #|     tx.onabort = () => { db.close(); resolve(false); };
+  #|     db.onversionchange = () => db.close();
+  #|     try {
+  #|       const tx = db.transaction(storeName, "readwrite");
+  #|       tx.oncomplete = () => { db.close(); finish(true); };
+  #|       tx.onerror = () => { db.close(); finish(false); };
+  #|       tx.onabort = () => { db.close(); finish(false); };
+  #|       const store = tx.objectStore(storeName);
+  #|       if (!hasValue) store.delete(key); else store.put(value, key);
+  #|       if (hasDeleteAlso) store.delete(deleteAlso);
+  #|     } catch {
+  #|       try { db.close(); } catch {}
+  #|       finish(false);
+  #|     }
   #|   };
   #| })
 
@@ -373,12 +486,21 @@ let storage_op : @cmd.Op = @cmd.Op()
     match ext {
       OpenStorage(done) =>
         @cmd.Async(() => {
-          let loaded = ffi_idb_load_all(DB_NAME, DB_VERSION, STORE_NAME).wait() catch {
+          let entries : Array[(String, String)] = []
+          let ok = ffi_idb_load_all(
+            DB_NAME,
+            DB_VERSION,
+            STORE_NAME,
+            (old_version, key, value, replace) => {
+              if upgrade_storage_record(old_version, key, value) is Some(next) {
+                replace(next)
+              }
+            },
+            (key, value) => entries.push((key, value)),
+          ).wait() catch {
             _ => return done(Err(StorageUnavailable))
           }
-          guard loaded is Some(entries) else {
-            return done(Err(StorageUnavailable))
-          }
+          guard ok else { return done(Err(StorageUnavailable)) }
           let docs : Array[Doc] = []
           let mut editing_hint : DocumentId? = None
           for entry in entries {
@@ -394,16 +516,18 @@ let storage_op : @cmd.Op = @cmd.Op()
       PutDoc(doc, done) =>
         @cmd.Async(() => {
           let key = doc_storage_key(doc)
-          let delete_also = match doc.account {
-            Some(_) => Some(source_storage_key(doc.id))
-            None => None
+          let (has_delete_also, delete_also) = match doc.account {
+            Some(_) => (true, source_storage_key(doc.id))
+            None => (false, "")
           }
           let ok = ffi_idb_write(
             DB_NAME,
             DB_VERSION,
             STORE_NAME,
             key,
-            Some(encode_doc(doc)),
+            true,
+            encode_doc(doc),
+            has_delete_also,
             delete_also,
           ).wait() catch {
             _ => false
@@ -421,8 +545,10 @@ let storage_op : @cmd.Op = @cmd.Op()
             DB_VERSION,
             STORE_NAME,
             key,
-            None,
-            None,
+            false,
+            "",
+            false,
+            "",
           ).wait() catch {
             _ => false
           }
@@ -435,8 +561,10 @@ let storage_op : @cmd.Op = @cmd.Op()
             DB_VERSION,
             STORE_NAME,
             EDITING_HINT_KEY,
-            Some(id.value()),
-            None,
+            true,
+            id.value(),
+            false,
+            "",
           ).wait() catch {
             _ => false
           }

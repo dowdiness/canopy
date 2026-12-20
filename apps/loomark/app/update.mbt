@@ -197,6 +197,7 @@ fn initial_state(
     },
     batch([
       @workspace.open_storage(emit.map(result => Opened(result))),
+      @account_http.resolve(emit.map(result => AccountResolved(result))),
       @cmd.perform(failed => emit(AuthenticationReturned(failed)), () => {
         consume_authentication_error()
       }),
