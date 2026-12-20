@@ -661,9 +661,21 @@ test "sidebar item for active doc stays Editing while browsing and selecting it 
   assert_true(rows.length() == 1)
   let (_, seed) = rows[0]
   assert_true(seed.selection() is Editing)
-  let (model, _) = update(
+  let href = document_href(model.workspace, editing.activation.id)
+  let (model, cmd) = update(
     model,
     DocumentSelected(editing.activation.id),
+    emit,
+    editor,
+  )
+  assert_true(
+    @debug.to_string(cmd).contains(
+      @debug.to_string(@browser.push_document(href)),
+    ),
+  )
+  let (model, _) = update(
+    model,
+    UrlChanged(test_url("https://loomark.test/" + href)),
     emit,
     editor,
   )
