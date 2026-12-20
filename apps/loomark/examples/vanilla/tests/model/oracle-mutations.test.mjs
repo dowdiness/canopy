@@ -1,7 +1,9 @@
 /**
- * Browser-free regression tests verifying that the committed Quint-derived
- * FaultPlans + chaosbringer's `evaluatePlanOracle` reject protocol bugs
- * across commit, receipt replay, acknowledgement, and persistence boundaries.
+ * Browser-free end-to-end probe + oracle mutation tests.
+ *
+ * Feeds real `sync_codec.mbt`-encoded IndexedDB replica payloads, D1 snapshots,
+ * and wire PUT operationIds through the exact shared `decodeStoredReplica` ->
+ * `projectSyncState` -> `evaluatePlanOracle` pipeline used by Playwright.
  */
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -9,8 +11,13 @@ import { dirname, join } from "node:path"
 import { describe, it } from "node:test"
 import { fileURLToPath } from "node:url"
 import { evaluatePlanOracle, validatePlan } from "chaosbringer"
+import { expectedReplicaKey, projectSyncState } from "./sync-probe.mjs"
 
 const plansDir = join(dirname(fileURLToPath(import.meta.url)), "plans")
+const ACCOUNT_ID = "11111111-1111-4111-8111-111111111111"
+const DOC_ID = "doc-alpha"
+const OP_ID = "op-0001"
+const TYPED_TEXT = "# Model-driven sync proof\nVerified by Quint + chaosbringer\n"
 
 function loadPlan(name) {
   const plan = JSON.parse(readFileSync(join(plansDir, `${name}.plan.json`), "utf8"))
@@ -18,18 +25,104 @@ function loadPlan(name) {
   return plan
 }
 
-function runOracle(planName, { ui, state, uiInvariantFailures = [] }) {
+/** Encodes a replica record in the exact `sync_codec.mbt` wire format. */
+function encodeReplicaRecord({
+  storageKey,
+  accountId = ACCOUNT_ID,
+  documentId = DOC_ID,
+  currentText = TYPED_TEXT,
+  baseline = { kind: "missing" },
+  phase = { kind: "ready" },
+}) {
+  const texts = []
+  const intern = (text) => {
+    const existing = texts.indexOf(text)
+    if (existing >= 0) return existing
+    texts.push(text)
+    return texts.length - 1
+  }
+
+  const encodedBaseline =
+    baseline.kind === "present"
+      ? {
+          kind: "present",
+          revision: baseline.revision,
+          text: intern(baseline.text),
+          changed_at: 1000,
+        }
+      : { kind: "missing" }
+
+  let encodedPhase = { kind: phase.kind }
+  if (phase.operation !== undefined) {
+    const op = phase.operation
+    encodedPhase = {
+      kind: phase.kind,
+      operation: {
+        ...(op.kind !== undefined ? { kind: op.kind } : {}),
+        ...(op.operation_id !== undefined ? { operation_id: op.operation_id } : {}),
+        ...(op.base_revision !== undefined ? { base_revision: op.base_revision } : {}),
+        ...(op.text !== undefined ? { text: intern(op.text) } : {}),
+        changed_at: 1000,
+      },
+    }
+  }
+
+  const header = {
+    account_id: accountId,
+    document_id: documentId,
+    generation: 1,
+    recovery_document_id: null,
+    text_lengths: texts.map((t) => t.length),
+    state: {
+      kind: "live",
+      current: intern(currentText),
+      changed_at: 1000,
+      baseline: encodedBaseline,
+      phase: encodedPhase,
+    },
+  }
+  // Re-sync text_lengths after interning `currentText`.
+  header.text_lengths = texts.map((t) => t.length)
+  const headerJson = JSON.stringify(header)
+  const key = storageKey ?? expectedReplicaKey(accountId, documentId)
+  return {
+    key,
+    value: `loomark-replica\n${headerJson.length}\n${headerJson}${texts.join("")}`,
+  }
+}
+
+function evaluateScenario(planName, { ui, observedDocumentId = DOC_ID, wireOperationIds, d1, records }) {
   const plan = loadPlan(planName)
+  const expectedNetworkPutCount = plan.schedule.filter(
+    (step) => step.rule === "put" && (step.outcome === "pass" || step.outcome === "status"),
+  ).length
+
+  let state
+  let probeError
+  try {
+    state = projectSyncState({
+      planName: plan.name,
+      typedText: TYPED_TEXT,
+      observedDocumentId,
+      expectedNetworkPutCount,
+      wireOperationIds,
+      d1,
+      records,
+    })
+  } catch (err) {
+    probeError = err instanceof Error ? err.message : String(err)
+  }
+
   return evaluatePlanOracle({
     plan,
     observed: {
       ui,
       state,
+      probeError,
       unhandledRejection: false,
       fired: {},
       matched: { account: 1, discover: 1, put: plan.expect.calls?.put ?? 0 },
     },
-    uiInvariantFailures,
     expectedInjections: new Map(),
     expectedObservations: new Map(),
     hasUiProbe: true,
@@ -39,83 +132,247 @@ function runOracle(planName, { ui, state, uiInvariantFailures = [] }) {
   })
 }
 
-const syncedState = {
-  serverSaved: true,
-  serverRevision: 1,
-  receiptCount: 1,
-  clientAckRevision: 1,
-  clientAcknowledged: true,
-  pendingOperation: false,
-  distinctOperationIds: 1,
+const cleanSyncedD1 = {
+  accountId: ACCOUNT_ID,
+  documents: [{ id: DOC_ID, revision: 1, text: TYPED_TEXT }],
+  receipts: [{ operationId: OP_ID, documentId: DOC_ID, revision: 1 }],
 }
 
-const unackedCommittedState = {
-  serverSaved: true,
-  serverRevision: 1,
-  receiptCount: 1,
-  clientAckRevision: 0,
-  clientAcknowledged: false,
-  pendingOperation: true,
-  distinctOperationIds: 1,
-}
+const cleanReadyReplica = encodeReplicaRecord({
+  baseline: { kind: "present", revision: 1, text: TYPED_TEXT },
+  phase: { kind: "ready" },
+})
 
-describe("Quint FaultPlan oracle mutation guards", () => {
-  it("accepts clean observations for synced and unacknowledged-commit plans", () => {
-    assert.deepEqual(runOracle("put-clean-pass", { ui: "synced", state: syncedState }), [])
-    assert.deepEqual(runOracle("put-commit-response-lost", { ui: "retrying", state: unackedCommittedState }), [])
-    assert.deepEqual(runOracle("put-commit-response-lost-retry", { ui: "synced", state: syncedState }), [])
-    assert.deepEqual(runOracle("put-reject-then-response-lost", { ui: "synced", state: syncedState }), [])
+const cleanSendingReplica = encodeReplicaRecord({
+  baseline: { kind: "missing" },
+  phase: {
+    kind: "sending",
+    operation: { kind: "save", operation_id: OP_ID, base_revision: 0, text: TYPED_TEXT },
+  },
+})
+
+describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
+  it("accepts clean encoded observations for lost-response and synced plans", () => {
+    assert.deepEqual(
+      evaluateScenario("put-commit-response-lost", {
+        ui: "retrying",
+        wireOperationIds: [OP_ID],
+        d1: cleanSyncedD1,
+        records: [cleanSendingReplica],
+      }),
+      [],
+    )
+    assert.deepEqual(
+      evaluateScenario("put-commit-response-lost-retry", {
+        ui: "synced",
+        wireOperationIds: [OP_ID, OP_ID],
+        d1: cleanSyncedD1,
+        records: [cleanReadyReplica],
+      }),
+      [],
+    )
+    assert.deepEqual(
+      evaluateScenario("put-clean-pass", {
+        ui: "synced",
+        wireOperationIds: [OP_ID],
+        d1: cleanSyncedD1,
+        records: [cleanReadyReplica],
+      }),
+      [],
+    )
+    assert.deepEqual(
+      evaluateScenario("put-reject-then-response-lost", {
+        ui: "synced",
+        wireOperationIds: [OP_ID, OP_ID],
+        d1: cleanSyncedD1,
+        records: [cleanReadyReplica],
+      }),
+      [],
+    )
   })
 
   it("rejects revision increment on same-operationId retry", () => {
-    const mismatches = runOracle("put-commit-response-lost-retry", {
+    const mismatches = evaluateScenario("put-commit-response-lost-retry", {
       ui: "synced",
-      state: { ...syncedState, serverRevision: 2, clientAckRevision: 2 },
+      wireOperationIds: [OP_ID, OP_ID],
+      d1: {
+        accountId: ACCOUNT_ID,
+        documents: [{ id: DOC_ID, revision: 2, text: TYPED_TEXT }],
+        receipts: [{ operationId: OP_ID, documentId: DOC_ID, revision: 2 }],
+      },
+      records: [
+        encodeReplicaRecord({
+          baseline: { kind: "present", revision: 2, text: TYPED_TEXT },
+          phase: { kind: "ready" },
+        }),
+      ],
     })
     assert.ok(mismatches.some((m) => m.field === "state" && m.detail.includes("serverRevision")))
   })
 
   it("rejects marking an unacknowledged save as synced", () => {
-    const mismatches = runOracle("put-commit-response-lost", {
+    const mismatches = evaluateScenario("put-commit-response-lost", {
       ui: "synced",
-      state: unackedCommittedState,
+      wireOperationIds: [OP_ID],
+      d1: cleanSyncedD1,
+      records: [cleanSendingReplica],
     })
     assert.ok(mismatches.some((m) => m.field === "ui"))
   })
 
   it("rejects rotating operationId on retry", () => {
-    const mismatches = runOracle("put-commit-response-lost-retry", {
+    const mismatches = evaluateScenario("put-commit-response-lost-retry", {
       ui: "synced",
-      state: { ...syncedState, distinctOperationIds: 2, receiptCount: 2 },
+      wireOperationIds: [OP_ID, "op-0002"],
+      d1: {
+        accountId: ACCOUNT_ID,
+        documents: [{ id: DOC_ID, revision: 1, text: TYPED_TEXT }],
+        receipts: [
+          { operationId: OP_ID, documentId: DOC_ID, revision: 1 },
+          { operationId: "op-0002", documentId: DOC_ID, revision: 1 },
+        ],
+      },
+      records: [cleanReadyReplica],
     })
     assert.ok(mismatches.some((m) => m.field === "state" && m.detail.includes("distinctOperationIds")))
     assert.ok(mismatches.some((m) => m.field === "state" && m.detail.includes("receiptCount")))
   })
 
   it("rejects replica remaining in Sending after acknowledgement", () => {
-    const mismatches = runOracle("put-commit-response-lost-retry", {
+    const mismatches = evaluateScenario("put-commit-response-lost-retry", {
       ui: "synced",
-      state: { ...syncedState, pendingOperation: true, clientAcknowledged: false },
+      wireOperationIds: [OP_ID, OP_ID],
+      d1: cleanSyncedD1,
+      records: [cleanSendingReplica],
     })
     assert.ok(mismatches.some((m) => m.field === "state" && m.detail.includes("pendingOperation")))
     assert.ok(mismatches.some((m) => m.field === "state" && m.detail.includes("clientAcknowledged")))
   })
 
   it("rejects missing baseline revision update after acknowledgement", () => {
-    const mismatches = runOracle("put-commit-response-lost-retry", {
+    const mismatches = evaluateScenario("put-commit-response-lost-retry", {
       ui: "synced",
-      state: { ...syncedState, clientAckRevision: 0, clientAcknowledged: false },
+      wireOperationIds: [OP_ID, OP_ID],
+      d1: cleanSyncedD1,
+      records: [
+        encodeReplicaRecord({
+          baseline: { kind: "missing" },
+          phase: { kind: "ready" },
+        }),
+      ],
     })
     assert.ok(mismatches.some((m) => m.field === "state" && m.detail.includes("clientAckRevision")))
   })
 
-  it("rejects partial text loss on server or local storage", () => {
-    const mismatches = runOracle("put-clean-pass", {
+  it("rejects partial text loss (heading only) in D1", () => {
+    const mismatches = evaluateScenario("put-clean-pass", {
       ui: "synced",
-      state: { ...syncedState, serverSaved: false },
-      uiInvariantFailures: [{ key: "*", message: "local replica storage does not contain exact typedText" }],
+      wireOperationIds: [OP_ID],
+      d1: {
+        accountId: ACCOUNT_ID,
+        documents: [{ id: DOC_ID, revision: 1, text: "# Model-driven sync proof\n" }],
+        receipts: [{ operationId: OP_ID, documentId: DOC_ID, revision: 1 }],
+      },
+      records: [cleanReadyReplica],
     })
     assert.ok(mismatches.some((m) => m.field === "state" && m.detail.includes("serverSaved")))
-    assert.ok(mismatches.some((m) => m.field === "uiInvariant"))
+  })
+
+  it("rejects Sending replica with missing pending operationId (P1)", () => {
+    const mismatches = evaluateScenario("put-commit-response-lost", {
+      ui: "retrying",
+      wireOperationIds: [OP_ID],
+      d1: cleanSyncedD1,
+      records: [
+        encodeReplicaRecord({
+          baseline: { kind: "missing" },
+          phase: {
+            kind: "sending",
+            operation: { kind: "save", base_revision: 0, text: TYPED_TEXT },
+          },
+        }),
+      ],
+    })
+    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("missing pending operationId")))
+  })
+
+  it("rejects Sending replica with missing operation object (P1)", () => {
+    const mismatches = evaluateScenario("put-commit-response-lost", {
+      ui: "retrying",
+      wireOperationIds: [OP_ID],
+      d1: cleanSyncedD1,
+      records: [
+        encodeReplicaRecord({
+          baseline: { kind: "missing" },
+          phase: { kind: "sending" },
+        }),
+      ],
+    })
+    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("missing pending operationId")))
+  })
+
+  it("rejects Sending replica whose pending operation text mutated (P1)", () => {
+    const mismatches = evaluateScenario("put-commit-response-lost", {
+      ui: "retrying",
+      wireOperationIds: [OP_ID],
+      d1: cleanSyncedD1,
+      records: [
+        encodeReplicaRecord({
+          baseline: { kind: "missing" },
+          phase: {
+            kind: "sending",
+            operation: { kind: "save", operation_id: OP_ID, base_revision: 0, text: "# Corrupted retry payload\n" },
+          },
+        }),
+      ],
+    })
+    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("pending operation text")))
+  })
+
+  it("rejects D1 document/receipt saved under a different documentId than PUT and IndexedDB (P2)", () => {
+    const mismatches = evaluateScenario("put-commit-response-lost-retry", {
+      ui: "synced",
+      observedDocumentId: DOC_ID,
+      wireOperationIds: [OP_ID, OP_ID],
+      d1: {
+        accountId: ACCOUNT_ID,
+        documents: [{ id: "doc-beta", revision: 1, text: TYPED_TEXT }],
+        receipts: [{ operationId: OP_ID, documentId: "doc-beta", revision: 1 }],
+      },
+      records: [cleanReadyReplica],
+    })
+    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("does not match PUT document id")))
+  })
+
+  it("rejects IndexedDB replica whose storage key disagrees with header identity (P2)", () => {
+    const mismatches = evaluateScenario("put-commit-response-lost-retry", {
+      ui: "synced",
+      wireOperationIds: [OP_ID, OP_ID],
+      d1: cleanSyncedD1,
+      records: [
+        encodeReplicaRecord({
+          storageKey: expectedReplicaKey(ACCOUNT_ID, "doc-wrong-key"),
+          baseline: { kind: "present", revision: 1, text: TYPED_TEXT },
+          phase: { kind: "ready" },
+        }),
+      ],
+    })
+    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("does not match header identity")))
+  })
+
+  it("rejects Ready replica whose baseline text is stale despite revision=1 (P2)", () => {
+    const mismatches = evaluateScenario("put-commit-response-lost-retry", {
+      ui: "synced",
+      wireOperationIds: [OP_ID, OP_ID],
+      d1: cleanSyncedD1,
+      records: [
+        encodeReplicaRecord({
+          currentText: TYPED_TEXT,
+          baseline: { kind: "present", revision: 1, text: "# Welcome to Loomark\nOld text\n" },
+          phase: { kind: "ready" },
+        }),
+      ],
+    })
+    assert.ok(mismatches.some((m) => m.field === "state" && m.detail.includes("clientAcknowledged")))
   })
 })

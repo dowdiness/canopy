@@ -7,29 +7,19 @@ import {
   type Invariant,
 } from "chaosbringer"
 import { SOURCE_KEY_PREFIX, scanStoreRecords } from "./document-store"
+import {
+  REPLICA_KEY_PREFIX,
+  decodeStoredReplica,
+  selectLocalDocument,
+  type LocalDocumentStorage,
+  type StoredReplica,
+} from "./model/sync-probe.mjs"
 
 export const ORIGIN = "http://127.0.0.1:4327"
 const WELCOME_PATTERN = /^# Welcome to Loomark\n/
-const REPLICA_KEY_PREFIX = "replica/"
 
 export type SyncAccount = "primary" | "secondary"
-
-export interface StoredReplica {
-  key: string
-  accountId: string
-  documentId: string
-  stateKind: string
-  phaseKind: string | null
-  baselineKind: string | null
-  baselineRevision: number
-  pendingOperationId: string | null
-  pendingBaseRevision: number | null
-  currentText: string | null
-}
-
-export type LocalDocumentStorage =
-  | { kind: "replica"; replica: StoredReplica }
-  | { kind: "source"; texts: string[] }
+export { decodeStoredReplica, type LocalDocumentStorage, type StoredReplica }
 
 export const BASE_SAFETY_INVARIANTS: readonly Invariant[] = [
   notBlank({ minText: 5 }),
@@ -90,110 +80,13 @@ export function captureMutationOperationIds(
   })
 }
 
-// Decodes the length-prefixed replica format written by `sync_codec.mbt`:
-// `loomark-replica\n<headerLen>\n<JSON header><concatenated interned texts>`
-export function decodeStoredReplica(key: string, value: unknown): StoredReplica | null {
-  if (typeof value !== "string" || !value.startsWith("loomark-replica\n")) return null
-  const lengthStart = "loomark-replica\n".length
-  const lengthEnd = value.indexOf("\n", lengthStart)
-  if (lengthEnd < 0) return null
-  const headerLength = Number(value.slice(lengthStart, lengthEnd))
-  if (!Number.isSafeInteger(headerLength) || headerLength < 0) return null
-  const headerStart = lengthEnd + 1
-  const header = JSON.parse(value.slice(headerStart, headerStart + headerLength)) as {
-    account_id?: unknown
-    document_id?: unknown
-    text_lengths?: unknown
-    state?: {
-      kind?: unknown
-      current?: unknown
-      baseline?: { kind?: unknown; revision?: unknown }
-      phase?: {
-        kind?: unknown
-        operation?: { operation_id?: unknown; base_revision?: unknown }
-      }
-      operation?: { operation_id?: unknown; base_revision?: unknown }
-    }
-  }
-  if (
-    typeof header.account_id !== "string"
-    || typeof header.document_id !== "string"
-    || typeof header.state?.kind !== "string"
-    || !Array.isArray(header.text_lengths)
-    || !header.text_lengths.every(length => Number.isSafeInteger(length) && length >= 0)
-  ) return null
-
-  const lengths = header.text_lengths as number[]
-  let currentText: string | null = null
-  if (header.state.kind === "live" && Number.isSafeInteger(header.state.current)) {
-    const current = header.state.current as number
-    if (current >= 0 && current < lengths.length) {
-      const start = headerStart + headerLength
-        + lengths.slice(0, current).reduce((sum, length) => sum + length, 0)
-      currentText = value.slice(start, start + lengths[current])
-    }
-  }
-
-  const baselineKind = typeof header.state.baseline?.kind === "string"
-    ? header.state.baseline.kind
-    : null
-  const baselineRevision =
-    baselineKind === "present" && typeof header.state.baseline?.revision === "number"
-      ? header.state.baseline.revision
-      : 0
-  const phaseKind = typeof header.state.phase?.kind === "string"
-    ? header.state.phase.kind
-    : null
-  const pendingOp = header.state.phase?.operation ?? header.state.operation
-  const pendingOperationId = typeof pendingOp?.operation_id === "string"
-    ? pendingOp.operation_id
-    : null
-  const pendingBaseRevision = typeof pendingOp?.base_revision === "number"
-    ? pendingOp.base_revision
-    : null
-
-  return {
-    key,
-    accountId: header.account_id,
-    documentId: header.document_id,
-    stateKind: header.state.kind,
-    phaseKind,
-    baselineKind,
-    baselineRevision,
-    pendingOperationId,
-    pendingBaseRevision,
-    currentText,
-  }
-}
-
 export async function readLocalDocument(
   page: Page,
   accountId: string,
   documentId?: string,
 ): Promise<LocalDocumentStorage> {
   const records = await scanStoreRecords(page)
-  const replicas: StoredReplica[] = []
-  const sourceTexts: string[] = []
-  for (const record of records) {
-    if (typeof record.key !== "string" || typeof record.value !== "string") continue
-    if (record.key.startsWith(REPLICA_KEY_PREFIX)) {
-      const replica = decodeStoredReplica(record.key, record.value)
-      if (!replica) continue
-      if (replica.accountId !== accountId) continue
-      if (documentId && replica.documentId !== documentId) continue
-      replicas.push(replica)
-    } else if (record.key.startsWith(SOURCE_KEY_PREFIX)) {
-      const parsed = JSON.parse(record.value) as { text?: unknown }
-      if (typeof parsed.text === "string") sourceTexts.push(parsed.text)
-    }
-  }
-  if (replicas.length > 1) {
-    throw new Error(`Expected at most 1 replica for account=${accountId}, found ${replicas.length}`)
-  }
-  if (replicas.length === 1) {
-    return { kind: "replica", replica: replicas[0] }
-  }
-  return { kind: "source", texts: sourceTexts }
+  return selectLocalDocument(records, accountId, documentId)
 }
 
 export async function readStoredDocumentTexts(page: Page): Promise<string[]> {

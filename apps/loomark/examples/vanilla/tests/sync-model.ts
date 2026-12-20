@@ -11,6 +11,8 @@ import {
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { scanStoreRecords } from "./document-store"
+import { projectSyncState, type WorkerStateSnapshot } from "./model/sync-probe.mjs"
 import {
   BASE_SAFETY_INVARIANTS,
   ORIGIN,
@@ -24,12 +26,6 @@ import {
 const here = dirname(fileURLToPath(import.meta.url))
 
 type WorkerMutationFault = "pass" | "lose-response"
-
-interface WorkerStateSnapshot {
-  accountId: string
-  documents: Array<{ id: string; revision: number; text: string }>
-  receipts: Array<{ operationId: string; documentId: string; revision: number }>
-}
 
 interface WorkerFaultStatus {
   scheduled: number
@@ -155,60 +151,16 @@ export function registerSyncModelTests(): void {
         },
         stateProbe: async (page) => {
           const d1 = await fetch(`${ORIGIN}/__e2e__/state?account=primary`).then(r => r.json()) as WorkerStateSnapshot
-          const docId = observedDocumentId ?? d1.documents[0]?.id
-          const local = await readLocalDocument(page, d1.accountId, docId)
-
-          const serverDoc = d1.documents.length === 1 ? d1.documents[0] : undefined
-          const serverSaved = serverDoc !== undefined && serverDoc.text === typedText
-          const serverRevision = serverDoc?.revision ?? 0
-
-          // Verify D1 receipt-to-document referential integrity (`documentId` and `revision`).
-          for (const receipt of d1.receipts) {
-            if (!serverDoc || receipt.documentId !== serverDoc.id || receipt.revision !== serverDoc.revision) {
-              throw new Error(
-                `plan "${plan.name}": receipt (${receipt.operationId}, doc=${receipt.documentId}, rev=${receipt.revision}) ` +
-                `does not match server document (${serverDoc?.id ?? "none"}, rev=${serverDoc?.revision ?? 0})`,
-              )
-            }
-          }
-
-          const replica = local.kind === "replica" ? local.replica : undefined
-          if (replica?.pendingOperationId !== null && replica?.pendingOperationId !== undefined && replica.pendingBaseRevision !== 0) {
-            throw new Error(
-              `plan "${plan.name}": expected pendingBaseRevision=0 for first save, got ${replica.pendingBaseRevision}`,
-            )
-          }
-          const pendingOperation =
-            replica !== undefined && (replica.phaseKind === "sending" || replica.pendingOperationId !== null)
-          const clientAckRevision = replica?.baselineKind === "present" ? replica.baselineRevision : 0
-          const clientAcknowledged =
-            replica !== undefined
-            && replica.stateKind === "live"
-            && replica.phaseKind === "ready"
-            && replica.baselineKind === "present"
-            && replica.baselineRevision > 0
-            && replica.pendingOperationId === null
-
-          // Verify wire, IndexedDB, and D1 operationIds independently (never mask missing wire captures).
-          if (wireOperationIds.length < expectedNetworkPutCount) {
-            throw new Error(
-              `plan "${plan.name}": expected at least ${expectedNetworkPutCount} wire PUT operationId(s), observed ${wireOperationIds.length}`,
-            )
-          }
-          const wireDistinct = new Set(wireOperationIds)
-          const receiptDistinct = new Set(d1.receipts.map(r => r.operationId))
-          const crossLayerIds = new Set<string>([...wireDistinct, ...receiptDistinct])
-          if (replica?.pendingOperationId) crossLayerIds.add(replica.pendingOperationId)
-
-          return {
-            serverSaved,
-            serverRevision,
-            receiptCount: d1.receipts.length,
-            clientAckRevision,
-            clientAcknowledged,
-            pendingOperation,
-            distinctOperationIds: crossLayerIds.size,
-          }
+          const records = await scanStoreRecords(page)
+          return projectSyncState({
+            planName: plan.name,
+            typedText,
+            observedDocumentId,
+            expectedNetworkPutCount,
+            wireOperationIds,
+            d1,
+            records,
+          })
         },
         uiInvariants: {
           "*": async (page) => {
