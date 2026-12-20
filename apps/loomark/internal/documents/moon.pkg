@@ -1,2 +1,0 @@
-// Obsolete legacy package — pending local `git rm -r apps/loomark/internal/documents`.
-supported_targets = "wasm"

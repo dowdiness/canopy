@@ -85,8 +85,9 @@ The Loomark codebase is structured into three distinct layers:
 
 ### Package ownership
 
-- `internal/documents/`, `internal/sync/`, and `internal/source_repository/`
-  own document transitions, synchronization, and browser persistence.
+- `internal/workspace/` owns persisted workspace records, document lifecycle
+  transitions, and browser persistence effects; `internal/sign_in/` and
+  `internal/document_http/` own account and remote document integration.
 - `internal/writing_focus/` owns pure writing-focus calculations;
   `internal/writing_focus/browser/` owns presentation measurements, animation
   policy, and listener lifetimes. Its frame measurement reads selection once
@@ -210,119 +211,8 @@ Loomark uses Rabbita's typed `@dom.VisualViewport` for native viewport access an
 
 ### 4.6 Document Lifecycle
 
-`internal/documents` exposes `Model` and `Msg` for Document lifecycle transitions:
-
-| Operation | Normal outcome | Raised refusal |
-|---|---|---|
-| `Model::create(document_id)` | `Transition` | `CreateError`: duplicate identity |
-| `Model::edit(key, text)` | `Changed(Transition)` or `SameText` | `EditError`: missing Document or pending deletion |
-| `Model::delete(key)` | `Accepted(Transition)` or `AlreadyPending` | `DeleteError`: missing Document, ownership transfer, or missing Replica |
-| `Model::update(msg)` | `Applied(Transition)`, `Unchanged`, or `Superseded` | `UpdateError`: missing Document, blocked retry, duplicate identity, mismatched Document, or invalid acknowledgment |
-| `Model::save_changes()` | `Transition` | `DeleteError` if retrying a deletion cannot be admitted; no partial model or effects escape |
-
-A `Transition` contains the next `model` and read-only `effects`. The model
-contains no browser commands or callbacks. The app installs the model and
-hands effects to their owner in the same root update; browser work then
-returns a concrete `Msg`, such as `Saved`, `SaveFailed`, or `Deleted`.
-Storage failures become retryable model facts. They do not raise into the
-caller that originally requested an asynchronous write.
-
-`Model(saved)` constructs the lifecycle model from saved Documents.
-`model.create(document_id)` instead adds an untouched New document to that
-existing model, preserving its Documents and pending work. Creation returns a
-transition directly, never `Unchanged` or `Superseded`; duplicate identities
-raise `CreateError::DocumentAlreadyExists`. Its effects are empty, and the New
-document remains absent from storage and Recent documents until its first edit.
-The app handles creation directly, like `edit` and `delete`, rather than
-sending a creation request through `Msg`.
-
-`EditingDocument::accept_input` checks the activation generation and applies
-the original `TextChange` once. For `Changed`, the app installs the transition
-and forwards the accepted text and that same change to Preview. `SameText` and
-stale generations do nothing. A rejected range restores authoritative text.
-The range matters for a future Event Graph Walker: inserting `o` before or
-after the first `o` in `one` produces `oone` either way. A diff of the strings
-cannot tell which position the user chose. Native Undo still owns editing
-history; Loomark does not store a second log or depend on EGW.
-
-`Unchanged` means that the current input is already satisfied, such as a
-duplicate composition notification, a flush without pending work, or a retry
-without a failed save. `Superseded` instead identifies obsolete acknowledgments,
-timers, notifications for a removed Document, and attempts to begin composition
-or flush a Document whose deletion is pending.
-
-Explicit retry and failure-dismissal requests require an existing Document.
-Retrying a pending deletion's save raises `PendingDeletion`. Retrying a failed
-save during IME composition raises `CompositionInProgress`, retains the text
-and failure, and does not queue a retry. The app displays the refusal; finishing
-composition allows a subsequent explicit retry.
-
-Editing contract tests use the public text, Recent documents, pending-edit and
-save-status projections and the emitted effects. They do not depend on the
-private `Record` or `LeadSource` representation.
-
-Promotion and fork-recovery durability tests drive public lifecycle operations
-and complete the actual persistence attempts. After the ownership write commits,
-they verify an empty persistence queue, an older saved body, and newer Document
-text that is still `Saving`. Only acknowledgment of the newer body makes the
-model `Durable`; a pending ownership write cannot mask a premature durability
-decision.
-
-Source save and deletion ownership is a single sum in
-[`documents_types.mbt`](../internal/documents/documents_types.mbt):
-
-| Source phase | Required state | Persistence restriction |
-|---|---|---|
-| `Writable` | Source save phase and any previous deletion failure | At most one active Source write and one text-free pending autosave window |
-| `WaitingToDelete` | Active save, accepted deletion, optional pending window | The active save must settle before deletion; no newer save starts |
-| `Deleting` | Accepted deletion and restoration autosave state | Restoration cannot contain an active Source write |
-
-Deletion failure restores the working copy and its autosave eligibility.
-An eligible newer edit can resume saving without losing the deletion retry.
-While Source or Replica deletion is pending, `CompositionEnded` still records
-the end of composition in the retained working copy, but starts no save or
-timer. If deletion fails, a pending edit can resume its quiet window, and an
-already eligible edit can save without another composition notification.
-Source saves carry a private attempt identity taken from the consumed
-autosave window. Imports and explicit retries allocate fresh windows,
-so identical Document identity and text cannot admit an older completion.
-Retrying deletion likewise allocates a fresh operation. A current
-acknowledgment with the wrong Document raises an error; an obsolete or
-duplicate Source completion yields `Superseded`.
-
-The 250 ms quiet window, non-restarting 2000 ms maximum window, and IME
-deferral remain independent of storage latency. Promotion and recovery
-retain edits while ownership transfers. Replica write ordering and durable
-acknowledgments remain the responsibility of `internal/replica_persistence`.
-The app rejects stale Replica attempts there before translating accepted
-acknowledgments into document `Msg` values; an idle autosave window is not
-evidence of Replica durability.
-
-New and Example allocate an ID and timestamp synchronously. The app passes
-both to `create_with_text` and activates only an accepted document. If startup
-or deletion leaves no document and allocation fails, `OpeningNew` retains the
-documents, display settings, next activation generation and intent for retry.
-An existing editor stays in place on failure. A successful switch releases an
-untouched New. Listing eligibility determines which working copies remain
-available after deletion, independently of whether their first save succeeded.
-
-The root counts pending file reads across editor replacements. A successful
-Import requests persistence even on the retry screen. Navigation or starting
-IME composition invalidates the read's permission to switch editors. Other
-imports and their URL notifications do not: uninterrupted reads activate in
-completion order. Login waits for reads and local durability independently.
-
-Startup and browser traversal record the latest destination before checking
-editor readiness. The app resolves a Replica link from the current account,
-local working copies and catalog observation. The destination stays pending
-until the editor opens or another navigation supersedes it. Rechecking the
-account retires an in-flight read, not the link. The same account can resume
-the open; a failed read still needs explicit retry. A different account or a
-confirmed missing remote-only document replaces the entry with Notes. Failed
-lookup alone cannot establish absence.
-
-Opening from Notes pushes one document entry marked in `history.state`.
-Switching documents replaces the URL and preserves the marker. The Notes
-button reads the current entry on click, so reload and traversal preserve
-the distinction between an index predecessor and a direct link. New writes
-only its final URL on success. See the [Quint models and replay bounds](../../../tools/verification/loomark/README.md).
+`app/model.mbt` and `app/update.mbt` own editor activation, input, autosave
+timing, deletion confirmation, and navigation. `internal/workspace/` holds the
+deterministic document lifecycle state (`Workspace` and `Doc`) and emits
+`Effect` values that the app hands to its browser shell. Storage and network
+failures become retryable state rather than escaping the update loop.
