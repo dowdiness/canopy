@@ -153,7 +153,7 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
         AcceptRemote(id),
         emit,
       )
-    (Some(Failed(_, _, true)), Some(id)) =>
+    (Some(Failed(_, _, true, _)), Some(id)) =>
       sync_status_block(
         if input.durability is Some(Stored) {
           "Saved on this device. Sync failed."
@@ -164,7 +164,7 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
         RetrySync(id),
         emit,
       )
-    (Some(Failed(_, _, false)), _) => sync_status_label("Sync paused")
+    (Some(Failed(_, _, false, _)), _) => sync_status_label("Sync paused")
     _ => @html.nothing
   }
   let opening = match input.open_failed {
@@ -191,7 +191,7 @@ fn render_sync_attention(
       ("", Some(("Remove deleted document", AcceptRemote(id))))
     (Some(Diverged(_, Present(_, _, _))), _) => ("Conflicting changes", None)
     (Some(Diverged(_, Deleted(_) | Missing)), _) => ("Deletion pending", None)
-    (Some(Failed(_, _, true)), Some(id)) =>
+    (Some(Failed(_, _, true, _)), Some(id)) =>
       ("", Some(("Retry sync", RetrySync(id))))
     _ => ("", None)
   }

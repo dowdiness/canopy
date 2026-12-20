@@ -115,7 +115,7 @@ pub fn Workspace::visible_docs(self : Self) -> Array[ListedDoc] {
           remote_only: false,
           deleting: doc.deleting,
           save_failed: doc.save is SaveFailed,
-          sync_failed: doc.sync is Failed(_, _, _),
+          sync_failed: doc.sync is Failed(_, _, _, _),
           update_available: doc.sync is UpdateAvailable(_, _),
           diverged: doc.sync is Diverged(_, _),
         },
@@ -173,7 +173,7 @@ fn sync_base_revision(sync : SyncState) -> SavedRevision? {
     Pending(rev, _, _)
     | UpdateAvailable(rev, _)
     | Diverged(rev, _)
-    | Failed(rev, _, _) => rev
+    | Failed(rev, _, _, _) => rev
   }
 }
 
@@ -181,7 +181,7 @@ fn sync_base_revision(sync : SyncState) -> SavedRevision? {
 fn synced_text_of(sync : SyncState) -> String? {
   match sync {
     Synced(_, t) => Some(t)
-    Pending(_, t, _) | Failed(_, t, _) => t
+    Pending(_, t, _) | Failed(_, t, _, _) => t
     Local | UpdateAvailable(_, _) | Diverged(_, _) => None
   }
 }
@@ -221,7 +221,7 @@ fn Workspace::maybe_deliver(
     Pending(_, _, _)
     | UpdateAvailable(_, _)
     | Diverged(_, _)
-    | Failed(_, _, _) => false
+    | Failed(_, _, _, _) => false
   }
   if !needs_push {
     return (self, [])
@@ -299,6 +299,8 @@ pub fn Workspace::edit(
   }
   let sync = match doc.sync {
     UpdateAvailable(rev, remote) => Diverged(rev, remote)
+    Failed(Some(rev), Some(prev), _, _) => Synced(rev, prev)
+    Failed(_, _, _, _) => Local
     other => other
   }
   let next_doc = {
@@ -384,15 +386,8 @@ pub fn Workspace::delete(
   }
   let deleting_doc = { ..doc, deleting: true, }
   match (doc.account, sync_base_revision(doc.sync)) {
-    (Some(acc), Some(_)) if self.current_account() == Some(acc) => {
-      let (saved_state, eff1) = self.persist_doc(deleting_doc)
-      let (synced_state, eff2) = saved_state.maybe_deliver({
-        ..deleting_doc,
-        save: Saved,
-      })
-      let _ = synced_state
-      (saved_state, eff1 + eff2)
-    }
+    (Some(acc), Some(_)) if self.current_account() == Some(acc) =>
+      self.persist_doc(deleting_doc)
     _ => {
       let req_id = self.next_req_id
       let next = { ..self.with_doc(deleting_doc), next_req_id: req_id + 1, }
@@ -658,19 +653,26 @@ pub fn Workspace::delivery_completed(
         }
       }
     RevisionConflict => {
-      let next_doc = { ..doc, sync: Failed(base_rev, prev_text, true), }
+      let next_doc = { ..doc, sync: Failed(base_rev, prev_text, true, None), }
       (self.with_doc(next_doc), [FetchRemote(account, id)])
     }
     AccountChanged => {
-      let next_doc = { ..doc, sync: Failed(base_rev, prev_text, true), }
+      let next_doc = { ..doc, sync: Failed(base_rev, prev_text, true, None), }
       ({ ..self.with_doc(next_doc), session: Checking, }, [ResolveAccount])
     }
-    DocumentTooLarge | OperationRejected => {
-      let next_doc = { ..doc, sync: Failed(base_rev, prev_text, false), }
+    OperationRejected => {
+      let next_doc = { ..doc, sync: Failed(base_rev, prev_text, true, None), }
+      (self.with_doc(next_doc), [])
+    }
+    DocumentTooLarge => {
+      let next_doc = { ..doc, sync: Failed(base_rev, prev_text, false, None), }
       self.persist_doc(next_doc)
     }
     Unavailable => {
-      let next_doc = { ..doc, sync: Failed(base_rev, prev_text, true), }
+      let next_doc = {
+        ..doc,
+        sync: Failed(base_rev, prev_text, true, Some(op)),
+      }
       (self.with_doc(next_doc), [])
     }
   }
@@ -711,8 +713,22 @@ pub fn Workspace::retry_sync(
   id : DocumentId,
 ) -> (Workspace, Array[Effect]) {
   guard self.docs.get(id) is Some(doc) &&
-    doc.sync is Failed(base_rev, prev_text, true) else {
+    doc.sync is Failed(base_rev, prev_text, true, retry_op) else {
     return (self, [])
+  }
+  if retry_op is Some(op) &&
+    doc.account is Some(acc) &&
+    self.current_account() == Some(acc) &&
+    !doc.ephemeral &&
+    doc.save is Saved {
+    let matches_doc = match op.content {
+      Delete => doc.deleting
+      Save(text, _) => !doc.deleting && text == doc.text
+    }
+    if matches_doc {
+      let next_doc = { ..doc, sync: Pending(base_rev, prev_text, op), }
+      return (self.with_doc(next_doc), [Deliver(acc, doc.id, op)])
+    }
   }
   let reset_sync : SyncState = match (base_rev, prev_text) {
     (Some(rev), Some(t)) => Synced(rev, t)

@@ -222,7 +222,7 @@ pub(all) enum SyncState {
   Pending(SavedRevision?, String?, PendingOp)
   UpdateAvailable(SavedRevision?, RemoteDocument)
   Diverged(SavedRevision?, RemoteDocument)
-  Failed(SavedRevision?, String?, Bool)
+  Failed(SavedRevision?, String?, Bool, PendingOp?)
 }
 
 #derive(Eq, @debug.Debug)

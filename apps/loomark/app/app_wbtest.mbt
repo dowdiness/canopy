@@ -28,6 +28,13 @@ fn test_rev(r : Double) -> @workspace.SavedRevision {
 }
 
 ///|
+fn test_url(raw : String) -> @url.Url {
+  @url.parse(raw) catch {
+    _ => abort("invalid test url")
+  }
+}
+
+///|
 fn test_editor() -> MarkdownEditor {
   MarkdownEditor::MarkdownEditor(EDITOR_TEXT_ID)
 }
@@ -146,6 +153,28 @@ test "deleting last document reconciles to a fresh empty document" {
 }
 
 ///|
+test "editing is blocked while delete confirmation is active" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty(first_document=Example("Original"))
+  let (model, _) = update(model, DeleteRequested(test_id(1)), emit, editor)
+  let (model, _) = update(
+    model,
+    TextChanged(
+      0,
+      @text_change.TextChange::ReplaceAll("Mutated"),
+      test_time(2000.0),
+    ),
+    emit,
+    editor,
+  )
+  assert_eq(model.active_text(), "Original")
+  let (model, _) = update(model, DeleteCancelled, emit, editor)
+  guard model.page is Editing(after) else { abort("expected Editing") }
+  assert_eq(after.delete_target, None)
+}
+
+///|
 test "account resolution, discovery, and opening a remote-only document" {
   let editor = test_editor()
   let emit = test_emit()
@@ -174,11 +203,12 @@ test "account resolution, discovery, and opening a remote-only document" {
   )
   assert_true(model.workspace.is_listed(remote_id))
   assert_true(model.workspace.is_remote_only(remote_id))
-  // Select remote document via URL navigation
-  let url = @url.parse("https://loomark.test/#/d/\{remote_id}") catch {
-    _ => abort("invalid url")
-  }
-  let (model, _) = update(model, UrlChanged(url), emit, editor)
+  let (model, _) = update(
+    model,
+    UrlChanged(test_url("https://loomark.test/#/d/\{remote_id}")),
+    emit,
+    editor,
+  )
   assert_eq(model.workspace.opening_remote, Some(remote_id))
   let (model, _) = update(
     model,
@@ -197,6 +227,155 @@ test "account resolution, discovery, and opening a remote-only document" {
   assert_eq(editing.activation.id, remote_id)
   assert_eq(model.active_text(), "# Remote Doc\nFull body")
   assert_true(model.screen == Writing(AtDocument(remote_id)))
+}
+
+///|
+test "routing to missing document redirects to index once signed out" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let missing_id = test_id(404)
+  let model = boot_empty(
+    screen=Browsing({ position: OpeningLink(missing_id), card_deletion: None, }),
+  )
+  // While session is Checking, route stays Pending on OpeningLink
+  assert_true(
+    model.screen ==
+    Browsing({ position: OpeningLink(missing_id), card_deletion: None, }),
+  )
+  // Once SignedOut, Missing resolves to AtIndex
+  let (model, _) = update(model, AccountResolved(SignedOut), emit, editor)
+  assert_true(
+    model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
+  )
+}
+
+///|
+test "routing stays on OpeningLink when account session is unavailable" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let target_id = test_id(503)
+  let model = boot_empty(
+    screen=Browsing({ position: OpeningLink(target_id), card_deletion: None, }),
+  )
+  let (model, _) = update(
+    model,
+    AccountResolved(AccountUnavailable),
+    emit,
+    editor,
+  )
+  assert_true(
+    model.screen ==
+    Browsing({ position: OpeningLink(target_id), card_deletion: None, }),
+  )
+}
+
+///|
+test "remote open failure sets open_failed and RetryOpen retries fetch" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let acct = test_account(1)
+  let remote_id = test_id(77)
+  let model = boot_empty(
+    screen=Browsing({ position: AtIndex, card_deletion: None, }),
+  )
+  let (model, _) = update(
+    model,
+    AccountResolved(Resolved(acct, "Alice")),
+    emit,
+    editor,
+  )
+  let (model, _) = update(
+    model,
+    DiscoveryCompleted(
+      acct,
+      Discovered([Present(remote_id, test_rev(1.0), "Title", test_time(5000.0))]),
+    ),
+    emit,
+    editor,
+  )
+  let (model, _) = update(
+    model,
+    UrlChanged(test_url("https://loomark.test/#/d/\{remote_id}")),
+    emit,
+    editor,
+  )
+  let (model, _) = update(
+    model,
+    RemoteFetched(acct, remote_id, Unavailable),
+    emit,
+    editor,
+  )
+  assert_eq(model.workspace.opening_remote, None)
+  assert_eq(model.workspace.open_failed, Some(remote_id))
+  // Clicking the failed card again triggers RetryOpen
+  let (model, _) = update(model, DocumentSelected(remote_id), emit, editor)
+  assert_eq(model.workspace.opening_remote, Some(remote_id))
+  assert_eq(model.workspace.open_failed, None)
+}
+
+///|
+test "card deletion from index keeps user on Browsing screen and clears card_deletion" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty(
+    screen=Browsing({ position: AtIndex, card_deletion: None, }),
+    first_document=Example("Card Note"),
+  )
+  let (model, _) = update(model, IndexDeleteRequested(test_id(1)), emit, editor)
+  assert_true(
+    model.screen ==
+    Browsing({ position: AtIndex, card_deletion: Some(test_id(1)), }),
+  )
+  let (model, _) = update(model, DeleteCancelled, emit, editor)
+  assert_true(
+    model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
+  )
+  // Now confirm deletion from card
+  let (model, _) = update(model, IndexDeleteRequested(test_id(1)), emit, editor)
+  let (model, _) = update(
+    model,
+    DeleteConfirmed(test_id(1)),
+    emit,
+    editor,
+    fresh_id=() => test_id(2),
+    now=() => test_time(3000.0),
+  )
+  // While DeleteDoc is in flight, card_deletion stays set on Browsing
+  assert_true(
+    model.screen ==
+    Browsing({ position: AtIndex, card_deletion: Some(test_id(1)), }),
+  )
+  // Once DocDeleted completes, settle_screen clears card_deletion while staying on Browsing
+  let (model, _) = update(model, DocDeleted(1, test_id(1), true), emit, editor)
+  assert_true(
+    model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
+  )
+}
+
+///|
+test "returning to index via UrlChanged transitions Writing to Browsing" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty(
+    screen=Browsing({ position: AtIndex, card_deletion: None, }),
+    first_document=Example("Hello"),
+  )
+  let (model, _) = update(
+    model,
+    UrlChanged(test_url("https://loomark.test/#/d/\{test_id(1)}")),
+    emit,
+    editor,
+  )
+  assert_true(model.screen == Writing(AtDocument(test_id(1))))
+  let (model, _) = update(
+    model,
+    UrlChanged(test_url("https://loomark.test/#/")),
+    emit,
+    editor,
+  )
+  assert_true(
+    model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
+  )
 }
 
 ///|
@@ -233,7 +412,6 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     editor,
   )
   assert_true(model.active_doc() is Some({ sync: Synced(_, "Initial"), .. }))
-  // Remote has newer revision 2
   let (model, _) = update(
     model,
     RemoteFetched(
@@ -250,6 +428,17 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
   )
   let (model, _) = update(model, AcceptRemote(test_id(1)), emit, editor)
   assert_eq(model.active_text(), "Updated remotely")
+}
+
+///|
+test "ViewportChanged updates compact flag across page states" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let (model, _) = initial_state(emit, false, NewDocument, Embedded)
+  let (model, _) = update(model, ViewportChanged(500.0), emit, editor)
+  assert_eq(model.compact, true)
+  let (model, _) = update(model, ViewportChanged(1024.0), emit, editor)
+  assert_eq(model.compact, false)
 }
 
 ///|

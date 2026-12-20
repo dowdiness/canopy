@@ -32,8 +32,9 @@ fn StoredSync::from_sync(sync : SyncState) -> StoredSync {
   match sync {
     Local => SLocal
     Synced(rev, text) => SSynced(rev, text)
-    Pending(Some(r), Some(t), _) | Failed(Some(r), Some(t), _) => SSynced(r, t)
-    Pending(_, _, _) | Failed(_, _, _) => SLocal
+    Pending(Some(r), Some(t), _) | Failed(Some(r), Some(t), _, _) =>
+      SSynced(r, t)
+    Pending(_, _, _) | Failed(_, _, _, _) => SLocal
     UpdateAvailable(rev, remote) => SUpdateAvailable(rev, remote)
     Diverged(rev, remote) => SDiverged(rev, remote)
   }

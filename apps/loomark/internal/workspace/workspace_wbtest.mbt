@@ -27,6 +27,32 @@ fn test_rev(n : Double) -> SavedRevision {
 }
 
 ///|
+fn setup_synced_doc(
+  id : DocumentId,
+  acc : AccountId,
+  text : String,
+  rev : Double,
+) -> Workspace {
+  let (ws, _) = Workspace::empty().account_resolved(Resolved(acc, "Alice"))
+  let (ws, eff) = ws.import_doc(id, text, test_time(100.0))
+  guard eff is [SaveDoc(r1, _)] else { abort("expected SaveDoc") }
+  let (ws, _) = ws.save_completed(r1, id, true)
+  let (ws, eff) = ws.link_to_account(id)
+  guard eff is [SaveDoc(r2, _)] else { abort("expected SaveDoc") }
+  let (ws, eff) = ws.save_completed(r2, id, true)
+  guard eff is [Deliver(_, _, op)] else { abort("expected Deliver") }
+  let (ws, eff) = ws.delivery_completed(
+    acc,
+    id,
+    op.id,
+    Acknowledged(test_rev(rev)),
+  )
+  guard eff is [SaveDoc(r3, _)] else { abort("expected SaveDoc after ack") }
+  let (ws, _) = ws.save_completed(r3, id, true)
+  ws
+}
+
+///|
 test "create, edit, autosave, link, and sync lifecycle" {
   let id = test_id("1")
   let acc = test_account("user-1")
@@ -105,6 +131,319 @@ test "conflict detection and accept_remote" {
   guard eff is [SaveDoc(_, accepted)] else { fail("expected SaveDoc") }
   assert_eq(accepted.text, "server v2")
   assert_eq(accepted.sync, Synced(test_rev(2.0), "server v2"))
+}
+
+///|
+test "transient Unavailable retry preserves exact OperationId" {
+  let id = test_id("4")
+  let acc = test_account("user-1")
+  let ws = setup_synced_doc(id, acc, "v1", 1.0)
+  let (ws, _) = ws.edit(id, "v2", test_time(200.0))
+  let (ws, eff) = ws.autosave_elapsed(id)
+  guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
+  let (ws, eff) = ws.save_completed(r1, id, true)
+  guard eff is [Deliver(_, _, op1)] else { fail("expected Deliver") }
+
+  // Transient 503 / network abort
+  let (ws, eff) = ws.delivery_completed(acc, id, op1.id, Unavailable)
+  assert_eq(eff, [])
+  assert_true(ws.find(id).unwrap().sync is Failed(_, _, true, Some(_)))
+
+  // Manual retry must reuse exact same OperationId for server idempotency
+  let (ws, eff) = ws.retry_sync(id)
+  guard eff is [Deliver(_, _, op2)] else { fail("expected Deliver on retry") }
+  assert_eq(op2.id, op1.id)
+  assert_eq(op2.base_revision, 1.0)
+
+  // Acknowledge succeeds with retried op
+  let (_, eff) = ws.delivery_completed(
+    acc,
+    id,
+    op2.id,
+    Acknowledged(test_rev(2.0)),
+  )
+  guard eff is [SaveDoc(_, synced)] else { fail("expected SaveDoc") }
+  assert_eq(synced.sync, Synced(test_rev(2.0), "v2"))
+}
+
+///|
+test "OperationRejected (422) rotates OperationId on retry" {
+  let id = test_id("5")
+  let acc = test_account("user-1")
+  let ws = setup_synced_doc(id, acc, "v1", 1.0)
+  let (ws, _) = ws.edit(id, "v2", test_time(200.0))
+  let (ws, eff) = ws.autosave_elapsed(id)
+  guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
+  let (ws, eff) = ws.save_completed(r1, id, true)
+  guard eff is [Deliver(_, _, op1)] else { fail("expected Deliver") }
+
+  let (ws, eff) = ws.delivery_completed(acc, id, op1.id, OperationRejected)
+  assert_eq(eff, [])
+  assert_true(ws.find(id).unwrap().sync is Failed(_, _, true, None))
+
+  let (_, eff) = ws.retry_sync(id)
+  guard eff is [Deliver(_, _, op2)] else { fail("expected Deliver on retry") }
+  assert_true(op2.id != op1.id)
+  assert_eq(op2.base_revision, 1.0)
+}
+
+///|
+test "DocumentTooLarge (413) blocks manual retry until user edits document" {
+  let id = test_id("6")
+  let acc = test_account("user-1")
+  let ws = setup_synced_doc(id, acc, "v1", 1.0)
+  let (ws, _) = ws.edit(id, "huge payload", test_time(200.0))
+  let (ws, eff) = ws.autosave_elapsed(id)
+  guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
+  let (ws, eff) = ws.save_completed(r1, id, true)
+  guard eff is [Deliver(_, _, op1)] else { fail("expected Deliver") }
+
+  let (ws, eff) = ws.delivery_completed(acc, id, op1.id, DocumentTooLarge)
+  guard eff is [SaveDoc(r2, failed_doc)] else { fail("expected SaveDoc") }
+  assert_true(failed_doc.sync is Failed(_, _, false, None))
+  let (ws, _) = ws.save_completed(r2, id, true)
+
+  // Manual retry_sync is a no-op while non-retryable
+  let (ws, eff) = ws.retry_sync(id)
+  assert_eq(eff, [])
+
+  // Editing shorter text clears Failed and auto-delivers with a fresh op
+  let (ws, _) = ws.edit(id, "short", test_time(300.0))
+  let (ws, eff) = ws.autosave_elapsed(id)
+  guard eff is [SaveDoc(r3, _)] else { fail("expected SaveDoc") }
+  let (_, eff) = ws.save_completed(r3, id, true)
+  guard eff is [Deliver(_, _, op2)] else {
+    fail("expected Deliver after editing shorter text")
+  }
+  assert_true(op2.id != op1.id)
+  assert_eq(op2.content, Save("short", test_time(300.0)))
+}
+
+///|
+test "in-flight edit during delivery pushes next revision after ack" {
+  let id = test_id("7")
+  let acc = test_account("user-1")
+  let ws = setup_synced_doc(id, acc, "v1", 1.0)
+  let (ws, _) = ws.edit(id, "v2", test_time(200.0))
+  let (ws, eff) = ws.autosave_elapsed(id)
+  guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
+  let (ws, eff) = ws.save_completed(r1, id, true)
+  guard eff is [Deliver(_, _, op1)] else { fail("expected Deliver v2") }
+
+  // User edits to v3 while v2 is still in flight
+  let (ws, _) = ws.edit(id, "v3", test_time(300.0))
+  let (ws, eff) = ws.autosave_elapsed(id)
+  guard eff is [SaveDoc(r2, _)] else { fail("expected SaveDoc v3") }
+  let (ws, eff) = ws.save_completed(r2, id, true)
+  assert_eq(eff, []) // still waiting for op1
+
+  // Ack for v2 arrives -> persists Synced(2, "v2"), then save_completed triggers Deliver for v3
+  let (ws, eff) = ws.delivery_completed(
+    acc,
+    id,
+    op1.id,
+    Acknowledged(test_rev(2.0)),
+  )
+  guard eff is [SaveDoc(r3, doc_after_ack)] else { fail("expected SaveDoc") }
+  assert_eq(doc_after_ack.text, "v3")
+  assert_eq(doc_after_ack.sync, Synced(test_rev(2.0), "v2"))
+  let (_, eff) = ws.save_completed(r3, id, true)
+  guard eff is [Deliver(_, _, op2)] else {
+    fail("expected follow-up Deliver for v3")
+  }
+  assert_eq(op2.base_revision, 2.0)
+  assert_eq(op2.content, Save("v3", test_time(300.0)))
+}
+
+///|
+test "synced document deletion persists, delivers Delete, and removes locally after ack" {
+  let id = test_id("8")
+  let acc = test_account("user-1")
+  let ws = setup_synced_doc(id, acc, "to delete", 1.0)
+
+  let (ws, eff) = ws.delete(id)
+  guard eff is [SaveDoc(r1, deleting_doc)] else {
+    fail("expected SaveDoc for deleting synced doc")
+  }
+  assert_true(deleting_doc.deleting)
+  let (ws, eff) = ws.save_completed(r1, id, true)
+  guard eff is [Deliver(d_acc, d_id, op)] else {
+    fail("expected Deliver(Delete) after saving deleting flag")
+  }
+  assert_eq(d_acc, acc)
+  assert_eq(d_id, id)
+  assert_eq(op.content, Delete)
+  assert_eq(op.base_revision, 1.0)
+
+  // Editing while deleting is ignored
+  let (ws, edit_eff) = ws.edit(id, "nope", test_time(500.0))
+  assert_eq(edit_eff, [])
+
+  // Ack for Delete triggers local IndexedDB DeleteDoc
+  let (ws, eff) = ws.delivery_completed(
+    acc,
+    id,
+    op.id,
+    Acknowledged(test_rev(2.0)),
+  )
+  guard eff is [DeleteDoc(del_req, del_id)] else {
+    fail("expected DeleteDoc after Delete ack")
+  }
+  assert_eq(del_id, id)
+  let ws = ws.delete_completed(del_req, id, true)
+  assert_eq(ws.find(id), None)
+}
+
+///|
+test "local delete failure restores doc with SaveFailed and flush_all recovers" {
+  let id = test_id("9")
+  let (ws, eff) = Workspace::empty().import_doc(id, "local", test_time(100.0))
+  guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
+  let (ws, _) = ws.save_completed(r1, id, true)
+
+  let (ws, eff) = ws.delete(id)
+  guard eff is [DeleteDoc(del_req, _)] else { fail("expected DeleteDoc") }
+  let ws = ws.delete_completed(del_req, id, false)
+  let doc = ws.find(id).unwrap()
+  assert_false(doc.deleting)
+  assert_eq(doc.save, SaveFailed)
+  assert_eq(ws.local_durability(), Failed)
+
+  let (ws, eff) = ws.flush_all()
+  guard eff is [SaveDoc(r2, _)] else { fail("expected SaveDoc from flush_all") }
+  let (ws, _) = ws.save_completed(r2, id, true)
+  assert_eq(ws.local_durability(), Durable)
+}
+
+///|
+test "AccountChanged (401) resets session to Checking and preserves local edits" {
+  let id = test_id("a")
+  let acc = test_account("user-1")
+  let ws = setup_synced_doc(id, acc, "v1", 1.0)
+  let (ws, _) = ws.edit(id, "local draft", test_time(200.0))
+  let (ws, eff) = ws.autosave_elapsed(id)
+  guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
+  let (ws, eff) = ws.save_completed(r1, id, true)
+  guard eff is [Deliver(_, _, op)] else { fail("expected Deliver") }
+
+  // Stale op_id is ignored
+  let (ws_ignored, eff_ignored) = ws.delivery_completed(
+    acc,
+    id,
+    OperationId::generate(),
+    AccountChanged,
+  )
+  assert_eq(eff_ignored, [])
+  assert_eq(ws_ignored.session, SignedIn(acc, "Alice"))
+
+  // Matching op_id triggers AccountChanged -> Checking + ResolveAccount
+  let (ws, eff) = ws.delivery_completed(acc, id, op.id, AccountChanged)
+  assert_eq(eff, [ResolveAccount])
+  assert_eq(ws.session, Checking)
+  assert_eq(ws.find(id).unwrap().text, "local draft")
+}
+
+///|
+test "remote_fetched handles clean update, remote deletion, convergence, and edit-to-diverged" {
+  let id = test_id("b")
+  let acc = test_account("user-1")
+  let ws = setup_synced_doc(id, acc, "v1", 1.0)
+
+  // 1. Clean local + remote present -> UpdateAvailable
+  let remote_v2 = RemoteDocument::Present(test_rev(2.0), "v2", test_time(200.0))
+  let (ws, eff) = ws.remote_fetched(acc, id, Found(remote_v2))
+  guard eff is [SaveDoc(r1, d1)] else { fail("expected SaveDoc") }
+  assert_eq(d1.sync, UpdateAvailable(Some(test_rev(1.0)), remote_v2))
+  let (ws, _) = ws.save_completed(r1, id, true)
+
+  // 2. Editing while UpdateAvailable promotes to Diverged
+  let (ws, _) = ws.edit(id, "local v2", test_time(250.0))
+  assert_eq(ws.find(id).unwrap().sync, Diverged(Some(test_rev(1.0)), remote_v2))
+
+  // 3. Remote text identical to local text converges directly to Synced
+  let remote_same = RemoteDocument::Present(
+    test_rev(3.0),
+    "local v2",
+    test_time(300.0),
+  )
+  let (ws, eff) = ws.remote_fetched(acc, id, Found(remote_same))
+  guard eff is [SaveDoc(r2, d2)] else { fail("expected SaveDoc") }
+  assert_eq(d2.sync, Synced(test_rev(3.0), "local v2"))
+  let (ws, _) = ws.save_completed(r2, id, true)
+
+  // 4. Remote Deleted while clean -> UpdateAvailable(..., Deleted) -> accept_remote deletes locally
+  let (ws, eff) = ws.remote_fetched(acc, id, Found(Deleted(test_rev(4.0))))
+  guard eff is [SaveDoc(r3, d3)] else { fail("expected SaveDoc") }
+  assert_eq(
+    d3.sync,
+    UpdateAvailable(Some(test_rev(3.0)), Deleted(test_rev(4.0))),
+  )
+  let (ws, _) = ws.save_completed(r3, id, true)
+  let (_, eff) = ws.accept_remote(id)
+  guard eff is [DeleteDoc(_, del_id)] else { fail("expected DeleteDoc") }
+  assert_eq(del_id, id)
+}
+
+///|
+test "discovery fetches newer revisions, logout hides account docs, and sign-out failure is retryable" {
+  let id_local = test_id("c")
+  let id_synced = test_id("d")
+  let acc = test_account("user-1")
+  let ws = setup_synced_doc(id_synced, acc, "synced", 1.0)
+  let (ws, eff) = ws.import_doc(id_local, "local only", test_time(50.0))
+  guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
+  let (ws, _) = ws.save_completed(r1, id_local, true)
+
+  // Discovery reports rev 2 for id_synced -> emits FetchRemote
+  let (ws, eff) = ws.discovery_completed(
+    acc,
+    Discovered([
+      Present(id_synced, test_rev(2.0), "synced v2", test_time(400.0)),
+    ]),
+  )
+  assert_eq(ws.catalog_status, Ready)
+  assert_eq(eff, [FetchRemote(acc, id_synced)])
+
+  // Logout failure -> SignOutFailed -> retry succeeds -> hides account doc, keeps local doc
+  let (ws, eff) = ws.begin_logout()
+  assert_eq(eff, [SignOut])
+  let ws = ws.logout_completed(false)
+  assert_eq(ws.session, SignOutFailed(acc, "Alice"))
+  let (ws, eff) = ws.begin_logout()
+  assert_eq(eff, [SignOut])
+  let ws = ws.logout_completed(true)
+  assert_eq(ws.session, SignedOut)
+  assert_true(ws.is_listed(id_local))
+  assert_false(ws.is_listed(id_synced))
+}
+
+///|
+test "save failure, stale save_completed, and dirty-during-saving re-persist" {
+  let id = test_id("e")
+  let (ws, eff) = Workspace::empty().import_doc(id, "v1", test_time(100.0))
+  guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
+
+  // Stale req_id is ignored
+  let (ws, eff) = ws.save_completed(r1 + 99, id, false)
+  assert_eq(eff, [])
+  assert_eq(ws.find(id).unwrap().save, Saving(r1))
+
+  // Real failure -> SaveFailed -> retry_save re-persists
+  let (ws, _) = ws.save_completed(r1, id, false)
+  assert_eq(ws.find(id).unwrap().save, SaveFailed)
+  let (ws, eff) = ws.retry_save(id)
+  guard eff is [SaveDoc(r2, _)] else { fail("expected SaveDoc on retry_save") }
+
+  // Edit while Saving marks Dirty; when old SaveDoc completes ok, it immediately re-persists
+  let (ws, _) = ws.edit(id, "v2", test_time(200.0))
+  assert_eq(ws.find(id).unwrap().save, Dirty)
+  let (ws, eff) = ws.save_completed(r2, id, true)
+  guard eff is [SaveDoc(r3, doc)] else {
+    fail("expected immediate SaveDoc for dirty edit during save")
+  }
+  assert_eq(doc.text, "v2")
+  let (ws, _) = ws.save_completed(r3, id, true)
+  assert_eq(ws.local_durability(), Durable)
 }
 
 ///|

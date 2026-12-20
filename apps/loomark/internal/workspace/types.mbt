@@ -340,7 +340,7 @@ pub(all) enum SyncState {
   /// Both local text and remote revision changed independently.
   Diverged(SavedRevision?, RemoteDocument)
   /// Sync failed (retryable=true for network/transient, false for 413/422).
-  Failed(SavedRevision?, String?, Bool)
+  Failed(SavedRevision?, String?, Bool, PendingOp?)
 }
 
 ///|
