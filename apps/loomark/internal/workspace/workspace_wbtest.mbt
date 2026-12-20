@@ -644,7 +644,7 @@ test "remote_fetched Tombstone removes remote-only document from catalog" {
   assert_true(ws.is_listed(id))
   let (ws, _) = ws.open_remote(id)
   let (ws, _) = ws.remote_fetched(acc, id, Found(Deleted(test_rev(2.0))))
-  assert_eq(ws.opening_remote, None)
+  assert_eq(ws.remote_open, Idle)
   assert_eq(ws.is_listed(id), false)
 }
 
@@ -663,15 +663,14 @@ test "discovery_completed with newer rev cancels in-flight opening_commit and re
     id,
     Found(Present(test_rev(1.0), "Journal 1", test_time(100.0))),
   )
-  assert_true(ws.opening_commit is Some((cid, _)) && cid == id)
+  assert_true(ws.is_committing(id))
   assert_true(effs.iter().any(e => e is SaveDoc(_, _)))
   // Newer revision arrives while SaveDoc is still in flight
   let (ws, effs) = ws.discovery_completed(
     acc,
     Discovered([Present(id, test_rev(2.0), "Journal 2", test_time(200.0))]),
   )
-  assert_eq(ws.opening_commit, None)
-  assert_eq(ws.opening_remote, Some(id))
+  assert_eq(ws.remote_open, Fetching(id))
   assert_eq(ws.find(id), None)
   assert_true(effs.iter().any(e => e is FetchRemote(_, fid) && fid == id))
 }
@@ -707,4 +706,49 @@ test "local-only replica delete persists deleting state before DeleteDoc and rol
   let (ws_ok, ok_effs) = ws.save_completed(req, id, true)
   assert_true(ok_effs.iter().any(e => e is DeleteDoc(_, did) && did == id))
   ignore(ws_ok)
+}
+
+///|
+test "account transitions and open_remote clean up uncommitted Committing docs" {
+  let acc1 = test_account("acct-1")
+  let acc2 = test_account("acct-2")
+  let id1 = test_id("c")
+  let id2 = test_id("d")
+  let (ws, _) = Workspace::empty().account_resolved(Resolved(acc1, "Alice"))
+  let (ws, _) = ws.discovery_completed(
+    acc1,
+    Discovered([
+      Present(id1, test_rev(1.0), "One", test_time(100.0)),
+      Present(id2, test_rev(1.0), "Two", test_time(200.0)),
+    ]),
+  )
+  let (ws, _) = ws.open_remote(id1)
+  let (committing, _) = ws.remote_fetched(
+    acc1,
+    id1,
+    Found(Present(test_rev(1.0), "One", test_time(100.0))),
+  )
+  assert_true(committing.is_committing(id1))
+  assert_true(committing.find(id1) is Some(_))
+
+  // Switching to another remote doc cleans up the previous uncommitted doc.
+  let (switched, _) = committing.open_remote(id2)
+  assert_eq(switched.remote_open, Fetching(id2))
+  assert_eq(switched.find(id1), None)
+
+  // SignedOut cleans up the uncommitted doc.
+  let (signed_out, _) = committing.account_resolved(SignedOut)
+  assert_eq(signed_out.remote_open, Idle)
+  assert_eq(signed_out.find(id1), None)
+
+  // Resolving a different account cleans up the uncommitted doc.
+  let (other_acc, _) = committing.account_resolved(Resolved(acc2, "Bob"))
+  assert_eq(other_acc.remote_open, Idle)
+  assert_eq(other_acc.find(id1), None)
+
+  // Logging out cleans up the uncommitted doc.
+  let (logging_out, _) = committing.begin_logout()
+  let logged_out = logging_out.logout_completed(true)
+  assert_eq(logged_out.remote_open, Idle)
+  assert_eq(logged_out.find(id1), None)
 }

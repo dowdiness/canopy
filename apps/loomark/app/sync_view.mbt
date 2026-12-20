@@ -48,7 +48,7 @@ fn sync_status_input(model : Model) -> SyncStatusInput {
     durability: doc.map(doc_durability),
     can_link,
     sync: doc.map(d => d.sync),
-    open_failed: model.workspace.open_failed,
+    open_failed: model.workspace.failed_open_id(),
   }
 }
 

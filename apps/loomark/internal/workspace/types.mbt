@@ -434,3 +434,14 @@ pub struct ListedDoc {
   update_available : Bool
   diverged : Bool
 }
+
+///|
+/// Lifecycle state for opening a remote-only document.
+/// Makes illegal combinations of fetching, committing to IndexedDB, and failure unrepresentable.
+#derive(Eq, Debug)
+pub(all) enum RemoteOpen {
+  Idle
+  Fetching(DocumentId)
+  Committing(DocumentId, Int32)
+  Failed(DocumentId)
+}

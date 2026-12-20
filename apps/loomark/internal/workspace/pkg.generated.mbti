@@ -187,6 +187,14 @@ pub fn RemoteEntry::document_id(Self) -> DocumentId
 pub fn RemoteEntry::revision(Self) -> SavedRevision
 
 #derive(Eq, @debug.Debug)
+pub(all) enum RemoteOpen {
+  Idle
+  Fetching(DocumentId)
+  Committing(DocumentId, Int32)
+  Failed(DocumentId)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum RemoteResult {
   Found(RemoteDocument)
   AccountChanged
@@ -241,9 +249,7 @@ pub struct Workspace {
   docs : Map[DocumentId, Doc]
   remote_catalog : Map[DocumentId, RemoteEntry]
   catalog_status : CatalogStatus
-  opening_remote : DocumentId?
-  opening_commit : (DocumentId, Int32)?
-  open_failed : DocumentId?
+  remote_open : RemoteOpen
   editing_hint : DocumentId?
   // private fields
 }
@@ -252,6 +258,7 @@ pub fn Workspace::account_resolved(Self, AccountResult) -> (Self, Array[Effect])
 pub fn Workspace::autosave_elapsed(Self, DocumentId, seq? : Int32) -> (Self, Array[Effect])
 pub fn Workspace::begin_logout(Self) -> (Self, Array[Effect])
 pub fn Workspace::cancel_open(Self) -> Self
+pub fn Workspace::committing_open(Self) -> (DocumentId, Int32)?
 pub fn Workspace::create(Self, DocumentId, ChangeTime) -> Self
 pub fn Workspace::current_account(Self) -> AccountId?
 pub fn Workspace::delete(Self, DocumentId) -> (Self, Array[Effect])
@@ -261,13 +268,15 @@ pub fn Workspace::discard_ephemeral(Self, DocumentId) -> Self
 pub fn Workspace::discovery_completed(Self, AccountId, DiscoveryResult) -> (Self, Array[Effect])
 pub fn Workspace::edit(Self, DocumentId, String, ChangeTime) -> (Self, Array[Effect])
 pub fn Workspace::empty() -> Self
+pub fn Workspace::failed_open_id(Self) -> DocumentId?
 pub fn Workspace::find(Self, DocumentId) -> Doc?
 pub fn Workspace::flush_all(Self) -> (Self, Array[Effect])
-pub fn Workspace::from_storage(StoredWorkspace) -> Self
 pub fn Workspace::has_any_docs(Self) -> Bool
 pub fn Workspace::import_doc(Self, DocumentId, String, ChangeTime) -> (Self, Array[Effect])
 pub fn Workspace::initial_doc(Self) -> DocumentId?
+pub fn Workspace::is_committing(Self, DocumentId) -> Bool
 pub fn Workspace::is_listed(Self, DocumentId) -> Bool
+pub fn Workspace::is_opening(Self, DocumentId) -> Bool
 pub fn Workspace::is_remote_only(Self, DocumentId) -> Bool
 pub fn Workspace::is_visible(Self, Doc) -> Bool
 pub fn Workspace::link_to_account(Self, DocumentId) -> (Self, Array[Effect])
@@ -277,6 +286,7 @@ pub fn Workspace::logout_completed(Self, Bool) -> Self
 pub fn Workspace::next_local_doc(Self, DocumentId?) -> DocumentId?
 pub fn Workspace::open_generation(Self) -> Int32
 pub fn Workspace::open_remote(Self, DocumentId) -> (Self, Array[Effect])
+pub fn Workspace::opening_id(Self) -> DocumentId?
 pub fn Workspace::recheck_account(Self) -> (Self, Array[Effect])
 pub fn Workspace::remote_fetched(Self, AccountId, DocumentId, RemoteResult) -> (Self, Array[Effect])
 pub fn Workspace::retry_account(Self) -> (Self, Array[Effect])

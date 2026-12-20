@@ -220,7 +220,7 @@ fn replay_navigation(
         send(UrlRequested(Internal(url(document_href(model.workspace, a)))))
       Complete => {
         send(RemoteFetched(acct, a, Found(remote_doc), None))
-        if model.workspace.opening_commit is Some((cid, rid)) {
+        if model.workspace.committing_open() is Some((cid, rid)) {
           send(DocSaved(rid, cid, true))
         }
       }
@@ -275,8 +275,7 @@ fn replay_navigation(
       Index =>
         assert_true(
           model.screen is Browsing({ position: AtIndex, .. }) &&
-          model.workspace.opening_remote is None &&
-          model.workspace.open_failed is None,
+          model.workspace.remote_open is Idle,
         )
       Loading | Failed => {
         assert_true(
@@ -284,11 +283,10 @@ fn replay_navigation(
           pos == a,
         )
         if view is Loading {
-          assert_eq(model.workspace.opening_remote, Some(a))
-          assert_eq(model.workspace.open_failed, None)
+          assert_eq(model.workspace.opening_id(), Some(a))
+          assert_eq(model.workspace.failed_open_id(), None)
         } else {
-          assert_eq(model.workspace.opening_remote, None)
-          assert_eq(model.workspace.open_failed, Some(a))
+          assert_eq(model.workspace.remote_open, Failed(a))
         }
       }
       Editor => {

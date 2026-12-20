@@ -91,8 +91,8 @@ fn index_seeds(
   model : Model,
   editing : EditingDocument,
 ) -> Array[@document_index.Seed[DocumentId]] {
-  let opening = model.workspace.opening_remote
-  let failed = model.workspace.open_failed
+  let opening = model.workspace.opening_id()
+  let failed = model.workspace.failed_open_id()
   listed_rows(model, editing).map(row => {
     let (changed_at, seed) = row
     let id = seed.docid()
@@ -259,10 +259,10 @@ fn browse_index(
   msg : Msg,
 ) -> Browse {
   match msg {
-    DocumentSelected(id) => request_card(model, browsing, id)
+    DocumentSelected(id) => open_from_index(model, browsing, id)
     UrlRequested(Internal(url)) =>
       match index_route(url) {
-        Some(CardFromIndex(id, _)) => request_card(model, browsing, id)
+        Some(CardFromIndex(id, _)) => open_from_index(model, browsing, id)
         Some(NewFromIndex) => Forward(model, CreateRequested)
         _ => Handled(model, @nav.push_url("#" + url.fragment.unwrap_or("/")))
       }
@@ -289,10 +289,25 @@ fn browse_index(
 }
 
 ///|
+fn open_from_index(
+  model : Model,
+  browsing : Browsing,
+  id : DocumentId,
+) -> Browse {
+  if model.workspace.find(id) is Some(doc) &&
+    model.workspace.is_visible(doc) &&
+    !doc.deleting &&
+    !model.workspace.is_committing(id) {
+    return Forward(model.navigated().cancel_selection(), DocumentSelected(id))
+  }
+  request_card(model, browsing, id)
+}
+
+///|
 fn request_card(model : Model, browsing : Browsing, id : DocumentId) -> Browse {
-  if model.workspace.open_failed == Some(id) {
+  if model.workspace.failed_open_id() == Some(id) {
     Forward(model, RetryOpen(id))
-  } else if model.workspace.opening_remote == Some(id) {
+  } else if model.workspace.is_opening(id) {
     Handled(model, none)
   } else {
     Handled(
@@ -358,8 +373,7 @@ fn settle_route(
         }),
         @nav.replace_url("#/"),
       )
-    Found if model.workspace.opening_remote is Some(_) ||
-      model.workspace.open_failed is Some(_) => (model, none)
+    Found if !(model.workspace.remote_open is Idle) => (model, none)
     Found =>
       if id == editing.activation.id {
         enter_editor(model, none)
@@ -396,7 +410,7 @@ fn settle_screen(model : Model) -> (Model, Cmd) {
       (return_to_index(model, editing), none)
     (Writing(AtDocument(writing)), Editing(editing)) if writing !=
       editing.activation.id &&
-      model.workspace.opening_remote is None => {
+      model.workspace.opening_id() is None => {
       let named = editing.activation.id
       (
         { ..model, screen: Writing(AtDocument(named)), },

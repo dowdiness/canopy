@@ -37,7 +37,7 @@ fn run_workspace_effect(
         emit.map(result => DiscoveryCompleted(account, result)),
       )
     FetchRemote(account, id) => {
-      let open_gen = if workspace.opening_remote == Some(id) {
+      let open_gen = if workspace.is_opening(id) {
         Some(workspace.open_generation())
       } else {
         None
@@ -658,7 +658,7 @@ fn reduce(
       apply_ws(model, model.workspace.autosave_elapsed(id, seq~), emit)
     DocSaved(req_id, id, ok) => {
       let was_opening_commit = ok &&
-        model.workspace.opening_commit == Some((id, req_id))
+        model.workspace.remote_open == Committing(id, req_id)
       let was_deleting = !ok &&
         model.workspace.find(id) is Some(doc) &&
         doc.deleting &&
@@ -772,7 +772,7 @@ fn reduce(
     }
     RetrySync(id) => apply_ws(model, model.workspace.retry_sync(id), emit)
     RetrySave(id) => apply_ws(model, model.workspace.retry_save(id), emit)
-    RetryOpen(id) if model.workspace.open_failed == Some(id) =>
+    RetryOpen(id) if model.workspace.failed_open_id() == Some(id) =>
       apply_ws(model, model.workspace.open_remote(id), emit)
     DocumentSelected(id) => select_document(model, id, emit, editor)
     _ => (model, none)

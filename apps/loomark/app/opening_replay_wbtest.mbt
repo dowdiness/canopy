@@ -104,7 +104,7 @@ fn replay_opening(
         assert_eq(next.workspace, model.workspace)
       }
       let next = if event is Body1 &&
-        next.workspace.opening_commit is Some((cid, rid)) {
+        next.workspace.committing_open() is Some((cid, rid)) {
         let (committed, _) = update(
           next,
           DocSaved(rid, cid, true),
@@ -127,7 +127,7 @@ fn replay_opening(
       .visible_docs()
       .filter(doc => doc.id == remote)
       .length()
-    let retry = model.workspace.open_failed == Some(remote)
+    let retry = model.workspace.failed_open_id() == Some(remote)
     assert_eq(
       (
         (i, event),

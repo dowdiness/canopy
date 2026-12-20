@@ -209,7 +209,7 @@ test "account resolution, discovery, and opening a remote-only document" {
     emit,
     editor,
   )
-  assert_eq(model.workspace.opening_remote, Some(remote_id))
+  assert_eq(model.workspace.remote_open, Fetching(remote_id))
   let (model, _) = update(
     model,
     RemoteFetched(
@@ -224,10 +224,9 @@ test "account resolution, discovery, and opening a remote-only document" {
     editor,
   )
   // Editor waits for IndexedDB commit (DocSaved) before opening
-  assert_eq(model.workspace.opening_remote, Some(remote_id))
-  guard model.workspace.opening_commit is Some((cid, req_id)) &&
+  guard model.workspace.remote_open is Committing(cid, req_id) &&
     cid == remote_id else {
-    abort("expected opening_commit")
+    abort("expected Committing")
   }
   let (model, _) = update(
     model,
@@ -235,8 +234,7 @@ test "account resolution, discovery, and opening a remote-only document" {
     emit,
     editor,
   )
-  assert_eq(model.workspace.opening_remote, None)
-  assert_eq(model.workspace.opening_commit, None)
+  assert_eq(model.workspace.remote_open, Idle)
   guard model.page is Editing(editing) else { abort("expected Editing") }
   assert_eq(editing.activation.id, remote_id)
   assert_eq(model.active_text(), "# Remote Doc\nFull body")
@@ -325,12 +323,10 @@ test "remote open failure sets open_failed and RetryOpen retries fetch" {
     emit,
     editor,
   )
-  assert_eq(model.workspace.opening_remote, None)
-  assert_eq(model.workspace.open_failed, Some(remote_id))
+  assert_eq(model.workspace.remote_open, Failed(remote_id))
   // Clicking the failed card again triggers RetryOpen
   let (model, _) = update(model, DocumentSelected(remote_id), emit, editor)
-  assert_eq(model.workspace.opening_remote, Some(remote_id))
-  assert_eq(model.workspace.open_failed, None)
+  assert_eq(model.workspace.remote_open, Fetching(remote_id))
 }
 
 ///|
@@ -680,4 +676,34 @@ test "sidebar item for active doc stays Editing while browsing and selecting it 
     editor,
   )
   assert_true(model.screen == Writing(AtDocument(editing.activation.id)))
+}
+
+///|
+test "selecting local doc from Browsing enters Writing synchronously before UrlChanged" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty(
+    screen=Browsing({ position: AtIndex, card_deletion: None, }),
+    first_document=Example("# Synced"),
+  )
+  guard model.page is Editing(editing) else { abort("expected Editing") }
+  let id = editing.activation.id
+  let href = document_href(model.workspace, id)
+  let (model, cmd) = update(model, DocumentSelected(id), emit, editor)
+  // Screen must become Writing immediately (removing #loomark-editor inert) before UrlChanged arrives.
+  assert_true(model.screen == Writing(AtDocument(id)))
+  assert_true(
+    @debug.to_string(cmd).contains(
+      @debug.to_string(@browser.push_document(href)),
+    ),
+  )
+  // Echoed UrlChanged from push_document is an idempotent no-op.
+  let (after_url, url_cmd) = update(
+    model,
+    UrlChanged(test_url("https://loomark.test/" + href)),
+    emit,
+    editor,
+  )
+  assert_true(after_url.screen == Writing(AtDocument(id)))
+  assert_false(@debug.to_string(url_cmd).contains("Nav"))
 }
