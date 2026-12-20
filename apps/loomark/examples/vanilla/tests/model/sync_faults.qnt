@@ -17,6 +17,7 @@ module sync_faults {
     | ClientIdle
     | ClientSending(int)                             // persisted PendingOperation(opId)
     | ClientAwaitingPersist({ opId: int, rev: int }) // receipt accepted, IndexedDB write pending
+    | ClientPersistFailed({ opId: int, rev: int })   // IndexedDB receipt write failed, retryable
     | ClientReady(int)                               // durable baseline revision persisted
   type InFlight =
     | NoFlight
@@ -32,7 +33,7 @@ module sync_faults {
   var receipts: int -> int       // operationId -> committed revision
   var sentOpIds: Set[int]        // distinct operationIds transmitted on PUTs
   var putAttempts: int
-  var ui: str                    // idle | syncing | retrying | synced | local-only
+  var ui: str                    // idle | syncing | retrying | unsaved | synced | local-only
   var log: List[{ kind: str, op: str }]
 
   pure val MAX_PUT_ATTEMPTS = 3
@@ -48,6 +49,7 @@ module sync_faults {
   val pendingOperation = match client {
     | ClientSending(_) => true
     | ClientAwaitingPersist(_) => true
+    | ClientPersistFailed(_) => true
     | _ => false
   }
   val distinctOperationIds = sentOpIds.size()
@@ -68,8 +70,20 @@ module sync_faults {
     | _ => false
   }
 
-  pure def awaitingRevision(c: ClientState): int = match c {
+  pure def isPersistFailed(c: ClientState): bool = match c {
+    | ClientPersistFailed(_) => true
+    | _ => false
+  }
+
+  pure def pendingAckOpId(c: ClientState): int = match c {
+    | ClientAwaitingPersist(ack) => ack.opId
+    | ClientPersistFailed(ack) => ack.opId
+    | _ => 0
+  }
+
+  pure def pendingAckRevision(c: ClientState): int = match c {
     | ClientAwaitingPersist(ack) => ack.rev
+    | ClientPersistFailed(ack) => ack.rev
     | _ => 0
   }
 
@@ -318,7 +332,43 @@ module sync_faults {
     log' = log.append({ kind: "fulfil", op: "put" }),
   }
 
-  // IndexedDB persistence completes (`replication.mbt:complete`), advancing durable
+  // IndexedDB receipt write fails (`replication.mbt:complete` with Err):
+  // baseline does not advance, client does not claim `synced`, and save remains retryable.
+  action persistFails = all {
+    isAwaitingPersist(client),
+    inFlight == NoFlight,
+    account' = account,
+    discover' = discover,
+    editStarted' = editStarted,
+    client' = ClientPersistFailed({ opId: pendingAckOpId(client), rev: pendingAckRevision(client) }),
+    inFlight' = NoFlight,
+    serverRevision' = serverRevision,
+    receipts' = receipts,
+    sentOpIds' = sentOpIds,
+    putAttempts' = putAttempts,
+    ui' = "unsaved",
+    log' = log,
+  }
+
+  // Client retries the failed IndexedDB receipt write (`replication.mbt:retry_save`)
+  // without issuing another network PUT.
+  action retryPersist = all {
+    isPersistFailed(client),
+    inFlight == NoFlight,
+    account' = account,
+    discover' = discover,
+    editStarted' = editStarted,
+    client' = ClientAwaitingPersist({ opId: pendingAckOpId(client), rev: pendingAckRevision(client) }),
+    inFlight' = NoFlight,
+    serverRevision' = serverRevision,
+    receipts' = receipts,
+    sentOpIds' = sentOpIds,
+    putAttempts' = putAttempts,
+    ui' = "syncing",
+    log' = log,
+  }
+
+  // IndexedDB persistence completes (`replication.mbt:complete` with Ok), advancing durable
   // baseline revision, clearing PendingOperation (`LivePhase::Ready`), and settling UI.
   action persistAcknowledgement = all {
     isAwaitingPersist(client),
@@ -326,7 +376,7 @@ module sync_faults {
     account' = account,
     discover' = discover,
     editStarted' = editStarted,
-    client' = ClientReady(awaitingRevision(client)),
+    client' = ClientReady(pendingAckRevision(client)),
     inFlight' = NoFlight,
     serverRevision' = serverRevision,
     receipts' = receipts,
@@ -368,6 +418,8 @@ module sync_faults {
     responseLost,
     retryPut,
     acceptReceipt,
+    persistFails,
+    retryPersist,
     persistAcknowledgement,
     stutter,
   }
@@ -385,10 +437,7 @@ module sync_faults {
 
   val noPhantomAck =
     clientAckRevision <= serverRevision and
-    (match client {
-      | ClientAwaitingPersist(ack) => ack.rev <= serverRevision
-      | _ => true
-    }) and
+    pendingAckRevision(client) <= serverRevision and
     (clientAcknowledged implies serverSaved)
 
   val stableRetryIdentity =
@@ -397,6 +446,7 @@ module sync_faults {
       match client {
         | ClientSending(opId) => opId == 1
         | ClientAwaitingPersist(ack) => ack.opId == 1
+        | ClientPersistFailed(ack) => ack.opId == 1
         | _ => true
       }
     )
@@ -409,9 +459,10 @@ module sync_faults {
 
   // Bounded recovery readiness (distinct from unconditional liveness):
   // when a PUT has failed or lost its response and no request is in flight,
-  // the client stays retryable rather than deadlocking or claiming sync.
+  // the client stays retryable; when IndexedDB persistence fails, UI reports `unsaved`.
   val boundedRecoveryReady =
-    (isSending(client) and inFlight == NoFlight and putAttempts > 0) implies ui == "retrying"
+    ((isSending(client) and inFlight == NoFlight and putAttempts > 0) implies ui == "retrying") and
+    (isPersistFailed(client) implies ui == "unsaved")
 
   val safety =
     atMostOnceCommit and
@@ -611,6 +662,26 @@ module sync_faults {
       .then(userTypes)
       .then(beginPut)
       .then(putFailsBeforeCommit("status"))
+      .then(retryPut)
+      .then(serverCommit)
+      .then(responseLost)
+      .then(retryPut)
+      .then(replayReceipt)
+      .then(acceptReceipt)
+      .then(persistAcknowledgement)
+      .expect(
+        safety and ui == "synced" and serverSaved and serverRevision == 1 and
+        receiptCount == 1 and clientAcknowledged and not(pendingOperation) and
+        distinctOperationIds == 1 and putAttempts == 3
+      )
+
+  run putRejectThenResponseLostTest =
+    init
+      .then(accountFulfil)
+      .then(discoverFulfil)
+      .then(userTypes)
+      .then(beginPut)
+      .then(putFailsBeforeCommit("reject"))
       .then(retryPut)
       .then(serverCommit)
       .then(responseLost)

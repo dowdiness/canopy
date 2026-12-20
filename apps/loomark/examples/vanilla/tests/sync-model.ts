@@ -162,7 +162,22 @@ export function registerSyncModelTests(): void {
           const serverSaved = serverDoc !== undefined && serverDoc.text === typedText
           const serverRevision = serverDoc?.revision ?? 0
 
+          // Verify D1 receipt-to-document referential integrity (`documentId` and `revision`).
+          for (const receipt of d1.receipts) {
+            if (!serverDoc || receipt.documentId !== serverDoc.id || receipt.revision !== serverDoc.revision) {
+              throw new Error(
+                `plan "${plan.name}": receipt (${receipt.operationId}, doc=${receipt.documentId}, rev=${receipt.revision}) ` +
+                `does not match server document (${serverDoc?.id ?? "none"}, rev=${serverDoc?.revision ?? 0})`,
+              )
+            }
+          }
+
           const replica = local.kind === "replica" ? local.replica : undefined
+          if (replica?.pendingOperationId !== null && replica?.pendingOperationId !== undefined && replica.pendingBaseRevision !== 0) {
+            throw new Error(
+              `plan "${plan.name}": expected pendingBaseRevision=0 for first save, got ${replica.pendingBaseRevision}`,
+            )
+          }
           const pendingOperation =
             replica !== undefined && (replica.phaseKind === "sending" || replica.pendingOperationId !== null)
           const clientAckRevision = replica?.baselineKind === "present" ? replica.baselineRevision : 0

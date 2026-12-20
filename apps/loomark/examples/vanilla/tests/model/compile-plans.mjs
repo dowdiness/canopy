@@ -33,6 +33,7 @@ function decodeClientState(client) {
       return { clientAckRevision: Number(client.value), pendingOperation: false }
     case "ClientSending":
     case "ClientAwaitingPersist":
+    case "ClientPersistFailed":
       return { clientAckRevision: 0, pendingOperation: true }
     case "ClientIdle":
       return { clientAckRevision: 0, pendingOperation: false }
@@ -42,7 +43,7 @@ function decodeClientState(client) {
 }
 
 // 1) Model-check the nondeterministic state machine against `safety`.
-//    `max-steps 20` covers the longest 3-attempt commit/response-loss/recovery path (13+ steps).
+//    `max-steps 24` covers 3-attempt commit/response-loss recovery plus persistence retries.
 execFileSync(
   quintBin,
   [
@@ -55,7 +56,7 @@ execFileSync(
     "--invariant",
     "safety",
     "--max-steps",
-    "20",
+    "24",
     "--max-samples",
     "500",
   ],

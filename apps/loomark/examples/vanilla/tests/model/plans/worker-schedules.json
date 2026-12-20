@@ -19,5 +19,9 @@
   "put-precommit-failure-then-response-lost": [
     "lose-response",
     "pass"
+  ],
+  "put-reject-then-response-lost": [
+    "lose-response",
+    "pass"
   ]
 }
