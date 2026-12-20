@@ -1,0 +1,23 @@
+{
+  "put-commit-response-lost": [
+    "lose-response"
+  ],
+  "put-commit-response-lost-exhausted": [
+    "lose-response",
+    "lose-response",
+    "lose-response"
+  ],
+  "put-commit-response-lost-repeated": [
+    "lose-response",
+    "lose-response",
+    "pass"
+  ],
+  "put-commit-response-lost-retry": [
+    "lose-response",
+    "pass"
+  ],
+  "put-precommit-failure-then-response-lost": [
+    "lose-response",
+    "pass"
+  ]
+}

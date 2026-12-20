@@ -20,8 +20,14 @@ const accounts = {
 
 type AccountKey = keyof typeof accounts
 type MutationFault = "lose-response" | "d1-error"
+type MutationResponseDecision = "pass" | "lose-response"
 
 let nextMutationFault: MutationFault | null = null
+let mutationResponseSchedule: {
+  decisions: MutationResponseDecision[]
+  index: number
+  lostCount: number
+} | null = null
 
 function lookupAccount(name: string | undefined) {
   if (!name || !(name in accounts)) return undefined
@@ -30,6 +36,7 @@ function lookupAccount(name: string | undefined) {
 
 async function resetAccountData(accountId: string, env: Env): Promise<void> {
   nextMutationFault = null
+  mutationResponseSchedule = null
   await env.AUTH_DB.prepare("DELETE FROM loomark_receipt WHERE owner = ?").bind(accountId).run()
   await env.AUTH_DB.prepare("DELETE FROM loomark_document WHERE owner = ?").bind(accountId).run()
 }
@@ -90,17 +97,28 @@ async function readAccountState(url: URL, env: Env): Promise<Response> {
     .bind(account.id)
     .all<{ id: string; revision: number; text: string | null; deleted: number }>()
   const receipts = await env.AUTH_DB.prepare(
-    "SELECT COUNT(*) AS count FROM loomark_receipt WHERE owner = ?",
+    "SELECT operation_id, document_id, revision FROM loomark_receipt WHERE owner = ? ORDER BY revision, operation_id",
   )
     .bind(account.id)
-    .first<{ count: number }>()
+    .all<{ operation_id: string; document_id: string; revision: number }>()
 
   const liveDocs = docs.results.filter((row) => row.deleted === 0)
   return Response.json(
     {
+      accountId: account.id,
       documentCount: liveDocs.length,
-      receiptCount: Number(receipts?.count ?? 0),
+      receiptCount: receipts.results.length,
       texts: liveDocs.map((row) => row.text ?? ""),
+      documents: liveDocs.map((row) => ({
+        id: row.id,
+        revision: Number(row.revision),
+        text: row.text ?? "",
+      })),
+      receipts: receipts.results.map((row) => ({
+        operationId: row.operation_id,
+        documentId: row.document_id,
+        revision: Number(row.revision),
+      })),
     },
     { headers: { "Cache-Control": "no-store" } },
   )
@@ -145,14 +163,53 @@ export default {
       nextMutationFault = "d1-error"
       return new Response(null, { status: 204 })
     }
+    if (url.pathname === "/__e2e__/mutation-response-schedule" && request.method === "POST") {
+      const body = await request.json<{ decisions?: unknown }>()
+      const decisions = Array.isArray(body.decisions)
+        ? body.decisions.filter(
+            (item): item is MutationResponseDecision => item === "pass" || item === "lose-response",
+          )
+        : []
+      mutationResponseSchedule = decisions.length > 0 ? { decisions, index: 0, lostCount: 0 } : null
+      return Response.json(
+        { scheduled: decisions.length },
+        { headers: { "Cache-Control": "no-store" } },
+      )
+    }
+    if (url.pathname === "/__e2e__/mutation-response-schedule" && request.method === "GET") {
+      return Response.json(
+        mutationResponseSchedule
+          ? {
+              scheduled: mutationResponseSchedule.decisions.length,
+              consumed: mutationResponseSchedule.index,
+              lostCount: mutationResponseSchedule.lostCount,
+              remaining: mutationResponseSchedule.decisions.length - mutationResponseSchedule.index,
+            }
+          : { scheduled: 0, consumed: 0, lostCount: 0, remaining: 0 },
+        { headers: { "Cache-Control": "no-store" } },
+      )
+    }
 
     const mutation = url.pathname.startsWith("/api/documents/") &&
       (request.method === "PUT" || request.method === "DELETE")
     const runtimeEnv = mutation && nextMutationFault === "d1-error" ? withFaultyDocumentDb(env) : env
     const response = await production.fetch(request, runtimeEnv)
-    if (mutation && nextMutationFault === "lose-response" && response.status === 200) {
-      nextMutationFault = null
-      return Response.json({ error: "response_lost" }, { status: 503 })
+    if (mutation && response.status === 200) {
+      if (nextMutationFault === "lose-response") {
+        nextMutationFault = null
+        return Response.json({ error: "response_lost" }, { status: 503 })
+      }
+      if (
+        mutationResponseSchedule &&
+        mutationResponseSchedule.index < mutationResponseSchedule.decisions.length
+      ) {
+        const decision = mutationResponseSchedule.decisions[mutationResponseSchedule.index]
+        mutationResponseSchedule.index += 1
+        if (decision === "lose-response") {
+          mutationResponseSchedule.lostCount += 1
+          return Response.json({ error: "response_lost" }, { status: 503 })
+        }
+      }
     }
     return response
   },

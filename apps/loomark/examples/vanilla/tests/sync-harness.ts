@@ -14,6 +14,19 @@ const REPLICA_KEY_PREFIX = "replica/"
 
 export type SyncAccount = "primary" | "secondary"
 
+export interface StoredReplica {
+  key: string
+  accountId: string
+  documentId: string
+  stateKind: string
+  phaseKind: string | null
+  baselineKind: string | null
+  baselineRevision: number
+  pendingOperationId: string | null
+  pendingBaseRevision: number | null
+  currentText: string | null
+}
+
 export const BASE_SAFETY_INVARIANTS: readonly Invariant[] = [
   notBlank({ minText: 5 }),
   renderedGarbage(),
@@ -73,7 +86,9 @@ export function captureMutationOperationIds(
   })
 }
 
-function decodeReplicaCurrentText(value: unknown): string | null {
+// Decodes the length-prefixed replica format written by `sync_codec.mbt`:
+// `loomark-replica\n<headerLen>\n<JSON header><concatenated interned texts>`
+export function decodeStoredReplica(key: string, value: unknown): StoredReplica | null {
   if (typeof value !== "string" || !value.startsWith("loomark-replica\n")) return null
   const lengthStart = "loomark-replica\n".length
   const lengthEnd = value.indexOf("\n", lengthStart)
@@ -82,21 +97,87 @@ function decodeReplicaCurrentText(value: unknown): string | null {
   if (!Number.isSafeInteger(headerLength) || headerLength < 0) return null
   const headerStart = lengthEnd + 1
   const header = JSON.parse(value.slice(headerStart, headerStart + headerLength)) as {
-    state?: { kind?: unknown; current?: unknown }
+    account_id?: unknown
+    document_id?: unknown
     text_lengths?: unknown
+    state?: {
+      kind?: unknown
+      current?: unknown
+      baseline?: { kind?: unknown; revision?: unknown }
+      phase?: {
+        kind?: unknown
+        operation?: { operation_id?: unknown; base_revision?: unknown }
+      }
+      operation?: { operation_id?: unknown; base_revision?: unknown }
+    }
   }
   if (
-    header.state?.kind !== "live"
-    || !Number.isSafeInteger(header.state.current)
+    typeof header.account_id !== "string"
+    || typeof header.document_id !== "string"
+    || typeof header.state?.kind !== "string"
     || !Array.isArray(header.text_lengths)
     || !header.text_lengths.every(length => Number.isSafeInteger(length) && length >= 0)
   ) return null
-  const current = header.state.current as number
+
   const lengths = header.text_lengths as number[]
-  if (current < 0 || current >= lengths.length) return null
-  const start = headerStart + headerLength
-    + lengths.slice(0, current).reduce((sum, length) => sum + length, 0)
-  return value.slice(start, start + lengths[current])
+  let currentText: string | null = null
+  if (header.state.kind === "live" && Number.isSafeInteger(header.state.current)) {
+    const current = header.state.current as number
+    if (current >= 0 && current < lengths.length) {
+      const start = headerStart + headerLength
+        + lengths.slice(0, current).reduce((sum, length) => sum + length, 0)
+      currentText = value.slice(start, start + lengths[current])
+    }
+  }
+
+  const baselineKind = typeof header.state.baseline?.kind === "string"
+    ? header.state.baseline.kind
+    : null
+  const baselineRevision =
+    baselineKind === "present" && typeof header.state.baseline?.revision === "number"
+      ? header.state.baseline.revision
+      : 0
+  const phaseKind = typeof header.state.phase?.kind === "string"
+    ? header.state.phase.kind
+    : null
+  const pendingOp = header.state.phase?.operation ?? header.state.operation
+  const pendingOperationId = typeof pendingOp?.operation_id === "string"
+    ? pendingOp.operation_id
+    : null
+  const pendingBaseRevision = typeof pendingOp?.base_revision === "number"
+    ? pendingOp.base_revision
+    : null
+
+  return {
+    key,
+    accountId: header.account_id,
+    documentId: header.document_id,
+    stateKind: header.state.kind,
+    phaseKind,
+    baselineKind,
+    baselineRevision,
+    pendingOperationId,
+    pendingBaseRevision,
+    currentText,
+  }
+}
+
+export async function readStoredReplicas(
+  page: Page,
+  filter?: { accountId?: string; documentId?: string },
+): Promise<StoredReplica[]> {
+  const records = await scanStoreRecords(page)
+  const replicas: StoredReplica[] = []
+  for (const record of records) {
+    if (typeof record.key !== "string" || typeof record.value !== "string") continue
+    if (!record.key.startsWith(REPLICA_KEY_PREFIX)) continue
+    const replica = decodeStoredReplica(record.key, record.value)
+    if (!replica) continue
+    if (filter?.accountId && replica.accountId !== filter.accountId) continue
+    if (filter?.documentId && replica.documentId !== filter.documentId) continue
+    replicas.push(replica)
+  }
+  return replicas
 }
 
 export async function readStoredDocumentTexts(page: Page): Promise<string[]> {
@@ -108,8 +189,10 @@ export async function readStoredDocumentTexts(page: Page): Promise<string[]> {
       const parsed = JSON.parse(record.value) as { text?: unknown }
       if (typeof parsed.text === "string") texts.push(parsed.text)
     } else if (record.key.startsWith(REPLICA_KEY_PREFIX)) {
-      const text = decodeReplicaCurrentText(record.value)
-      if (text !== null) texts.push(text)
+      const replica = decodeStoredReplica(record.key, record.value)
+      if (replica?.currentText !== null && replica?.currentText !== undefined) {
+        texts.push(replica.currentText)
+      }
     }
   }
   return texts

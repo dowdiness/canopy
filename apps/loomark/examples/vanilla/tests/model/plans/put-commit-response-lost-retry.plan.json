@@ -1,0 +1,48 @@
+{
+  "name": "put-commit-response-lost-retry",
+  "schedule": [
+    {
+      "order": 0,
+      "rule": "account",
+      "outcome": "pass",
+      "occurrence": 0
+    },
+    {
+      "order": 1,
+      "rule": "discover",
+      "outcome": "pass",
+      "occurrence": 0
+    },
+    {
+      "order": 2,
+      "rule": "put",
+      "outcome": "pass",
+      "occurrence": 0
+    },
+    {
+      "order": 3,
+      "rule": "put",
+      "outcome": "pass",
+      "occurrence": 1
+    }
+  ],
+  "expect": {
+    "ui": "synced",
+    "state": {
+      "serverRevision": 1,
+      "clientAckRevision": 1,
+      "localEditPreserved": true,
+      "serverSaved": true,
+      "receiptCount": 1,
+      "clientAcknowledged": true,
+      "pendingOperation": false,
+      "distinctOperationIds": 1
+    },
+    "calls": {
+      "put": 2
+    },
+    "unhandledRejection": false
+  },
+  "modelSteps": 10,
+  "spec": "tests/model/sync_faults.qnt"
+}

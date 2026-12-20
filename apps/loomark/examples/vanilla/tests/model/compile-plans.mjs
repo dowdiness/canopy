@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Model-check `sync_faults.qnt` and compile its Quint witness traces into
- * committed chaosbringer `FaultPlan` JSON files under `plans/`.
+ * committed chaosbringer `FaultPlan` JSON files + derived Worker post-commit
+ * response-loss schedules under `plans/`.
  *
  * Modes:
  *   node tests/model/compile-plans.mjs          # verify + regenerate plans/
@@ -21,8 +22,10 @@ const quintBin =
   process.env.QUINT_BIN ??
   join(repoRoot, "tools/verification/sync_session/node_modules/.bin/quint")
 const plansDir = join(here, "plans")
+const WORKER_SCHEDULES_FILE = "worker-schedules.json"
 
 // 1) Model-check the nondeterministic state machine against `safety`.
+//    `max-steps 20` covers the longest 3-attempt commit/response-loss/recovery path (13+ steps).
 execFileSync(
   quintBin,
   [
@@ -35,7 +38,7 @@ execFileSync(
     "--invariant",
     "safety",
     "--max-steps",
-    "10",
+    "20",
     "--max-samples",
     "500",
   ],
@@ -60,25 +63,71 @@ try {
   }
 
   const generated = new Map()
+  const workerSchedules = {}
+
   for (const file of traceFiles) {
     const rawName = file.replace(/\.itf\.json$/, "").replace(/Test$/, "")
     const planName = rawName.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase()
     const trace = parseItfJson(readFileSync(join(traceDir, file), "utf8"))
+    const last = trace.states.at(-1)
+    if (!last) {
+      throw new Error(`ITF trace for ${planName} has no states`)
+    }
+
     const plan = compilePlan(trace, {
       name: planName,
       spec: "tests/model/sync_faults.qnt",
-      stateVars: ["serverSaved", "receiptCount", "localUsable"],
+      actionOutcomes: { loseResponse: "pass" },
+      stateVars: ["serverRevision", "clientAckRevision", "localEditPreserved"],
       callsVars: { put: "putAttempts" },
     })
+
+    const receipts = last.vars.receipts
+    const sentOpIds = last.vars.sentOpIds
+    const clientPhase = last.vars.clientPhase
+    const serverRevision = Number(last.vars.serverRevision)
+    const clientAckRevision = Number(last.vars.clientAckRevision)
+    const receiptCount =
+      receipts && typeof receipts === "object" && !Array.isArray(receipts)
+        ? Object.keys(receipts).length
+        : 0
+    const distinctOperationIds = Array.isArray(sentOpIds) ? sentOpIds.length : 0
+
     plan.spec = "tests/model/sync_faults.qnt"
     plan.expect.unhandledRejection = false
+    plan.expect.state = {
+      ...plan.expect.state,
+      serverSaved: serverRevision > 0,
+      receiptCount,
+      clientAcknowledged: clientAckRevision > 0,
+      pendingOperation: clientPhase === "sending" || clientPhase === "awaiting-persist",
+      distinctOperationIds,
+    }
     validatePlan(plan)
     generated.set(`${planName}.plan.json`, `${JSON.stringify(plan, null, 2)}\n`)
+
+    // Derive server-side post-commit response-loss decisions directly from the Quint log.
+    // Pre-commit failures (`status`, `reject`, `abort`) are intercepted before the Worker,
+    // so only `loseResponse` and `fulfil` PUT events reach the Worker.
+    const log = Array.isArray(last.vars.log) ? last.vars.log : []
+    const serverPutDecisions = log
+      .filter((entry) => entry && entry.op === "put" && (entry.kind === "loseResponse" || entry.kind === "fulfil"))
+      .map((entry) => (entry.kind === "loseResponse" ? "lose-response" : "pass"))
+    if (serverPutDecisions.includes("lose-response")) {
+      workerSchedules[planName] = serverPutDecisions
+    }
   }
+
+  const sortedSchedules = Object.fromEntries(
+    Object.entries(workerSchedules).sort(([a], [b]) => a.localeCompare(b)),
+  )
+  generated.set(WORKER_SCHEDULES_FILE, `${JSON.stringify(sortedSchedules, null, 2)}\n`)
 
   if (checkOnly) {
     const existing = existsSync(plansDir)
-      ? readdirSync(plansDir).filter((file) => file.endsWith(".plan.json")).sort()
+      ? readdirSync(plansDir)
+          .filter((file) => file.endsWith(".plan.json") || file === WORKER_SCHEDULES_FILE)
+          .sort()
       : []
     const expected = [...generated.keys()].sort()
     if (JSON.stringify(existing) !== JSON.stringify(expected)) {
@@ -90,7 +139,9 @@ try {
         throw new Error(`Plan content drift in ${filename}; run \`npm run test:model:compile\``)
       }
     }
-    console.log(`verified ${generated.size} committed plans match sync_faults.qnt with zero drift`)
+    console.log(
+      `verified ${generated.size - 1} committed plans + ${WORKER_SCHEDULES_FILE} match sync_faults.qnt with zero drift`,
+    )
   } else {
     rmSync(plansDir, { recursive: true, force: true })
     mkdirSync(plansDir, { recursive: true })

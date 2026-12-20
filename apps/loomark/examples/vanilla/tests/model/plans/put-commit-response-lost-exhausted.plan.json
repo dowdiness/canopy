@@ -1,0 +1,54 @@
+{
+  "name": "put-commit-response-lost-exhausted",
+  "schedule": [
+    {
+      "order": 0,
+      "rule": "account",
+      "outcome": "pass",
+      "occurrence": 0
+    },
+    {
+      "order": 1,
+      "rule": "discover",
+      "outcome": "pass",
+      "occurrence": 0
+    },
+    {
+      "order": 2,
+      "rule": "put",
+      "outcome": "pass",
+      "occurrence": 0
+    },
+    {
+      "order": 3,
+      "rule": "put",
+      "outcome": "pass",
+      "occurrence": 1
+    },
+    {
+      "order": 4,
+      "rule": "put",
+      "outcome": "pass",
+      "occurrence": 2
+    }
+  ],
+  "expect": {
+    "ui": "retrying",
+    "state": {
+      "serverRevision": 1,
+      "clientAckRevision": 0,
+      "localEditPreserved": true,
+      "serverSaved": true,
+      "receiptCount": 1,
+      "clientAcknowledged": false,
+      "pendingOperation": true,
+      "distinctOperationIds": 1
+    },
+    "calls": {
+      "put": 3
+    },
+    "unhandledRejection": false
+  },
+  "modelSteps": 12,
+  "spec": "tests/model/sync_faults.qnt"
+}
