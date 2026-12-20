@@ -88,12 +88,14 @@ pub(all) enum DiscoveryResult {
 pub struct Doc {
   id : DocumentId
   text : String
+  saved_text : String?
   changed_at : ChangeTime
   account : AccountId?
   sync : SyncState
   save : SaveState
   deleting : Bool
   ephemeral : Bool
+  edit_seq : Int32
 }
 pub fn Doc::name(Self) -> String
 
@@ -101,6 +103,7 @@ pub fn Doc::name(Self) -> String
 pub struct DocumentId(String)
 pub fn DocumentId::generate() -> Self
 pub fn DocumentId::parse(String) -> Self raise InvalidValue
+pub fn DocumentId::try_generate() -> Self?
 pub fn DocumentId::value(Self) -> String
 pub impl Compare for DocumentId
 pub impl Show for DocumentId
@@ -234,6 +237,7 @@ pub(all) enum SyncState {
 #derive(Eq, @debug.Debug)
 pub struct Workspace {
   session : Session
+  rechecking : Bool
   docs : Map[DocumentId, Doc]
   remote_catalog : Map[DocumentId, RemoteEntry]
   catalog_status : CatalogStatus
@@ -244,7 +248,7 @@ pub struct Workspace {
 }
 pub fn Workspace::accept_remote(Self, DocumentId) -> (Self, Array[Effect])
 pub fn Workspace::account_resolved(Self, AccountResult) -> (Self, Array[Effect])
-pub fn Workspace::autosave_elapsed(Self, DocumentId) -> (Self, Array[Effect])
+pub fn Workspace::autosave_elapsed(Self, DocumentId, seq? : Int32) -> (Self, Array[Effect])
 pub fn Workspace::begin_logout(Self) -> (Self, Array[Effect])
 pub fn Workspace::cancel_open(Self) -> Self
 pub fn Workspace::create(Self, DocumentId, ChangeTime) -> Self
@@ -266,9 +270,11 @@ pub fn Workspace::is_listed(Self, DocumentId) -> Bool
 pub fn Workspace::is_remote_only(Self, DocumentId) -> Bool
 pub fn Workspace::is_visible(Self, Doc) -> Bool
 pub fn Workspace::link_to_account(Self, DocumentId) -> (Self, Array[Effect])
+pub fn Workspace::load_storage(Self, StoredWorkspace) -> (Self, Array[Effect])
 pub fn Workspace::local_durability(Self) -> LocalDurability
 pub fn Workspace::logout_completed(Self, Bool) -> Self
 pub fn Workspace::next_local_doc(Self, DocumentId?) -> DocumentId?
+pub fn Workspace::open_generation(Self) -> Int32
 pub fn Workspace::open_remote(Self, DocumentId) -> (Self, Array[Effect])
 pub fn Workspace::recheck_account(Self) -> (Self, Array[Effect])
 pub fn Workspace::remote_fetched(Self, AccountId, DocumentId, RemoteResult) -> (Self, Array[Effect])

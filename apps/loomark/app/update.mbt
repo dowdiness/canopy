@@ -1,5 +1,5 @@
 ///|
-const AUTOSAVE_MAXIMUM_MS : Int32 = 2000
+const AUTOSAVE_IDLE_MS : Int32 = 300
 
 ///|
 const COMPACT_MAX_WIDTH : Double = 720.0
@@ -36,12 +36,18 @@ fn run_workspace_effect(
         account,
         emit.map(result => DiscoveryCompleted(account, result)),
       )
-    FetchRemote(account, id) =>
+    FetchRemote(account, id) => {
+      let open_gen = if workspace.opening_remote == Some(id) {
+        Some(workspace.open_generation())
+      } else {
+        None
+      }
       @document_http.get(
         account,
         id,
-        emit.map(result => RemoteFetched(account, id, result)),
+        emit.map(result => RemoteFetched(account, id, result, open_gen)),
       )
+    }
     Deliver(account, id, op) =>
       @document_http.deliver(
         account,
@@ -49,8 +55,10 @@ fn run_workspace_effect(
         op,
         emit.map(result => DeliveryCompleted(account, id, op.id, result)),
       )
-    ScheduleAutosave(id) =>
-      @cmd.delay(emit(AutosaveElapsed(id)), AUTOSAVE_MAXIMUM_MS)
+    ScheduleAutosave(id) => {
+      let seq = workspace.find(id).map_or(0, doc => doc.edit_seq)
+      @cmd.delay(emit(AutosaveElapsed(id, seq)), AUTOSAVE_IDLE_MS)
+    }
   }
 }
 
@@ -211,20 +219,30 @@ fn create_document(
   intent : CreationIntent,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId = DocumentId::generate,
+  fresh_id~ : () -> DocumentId? = DocumentId::try_generate,
   now~ : () -> ChangeTime = ChangeTime::now,
 ) -> (Model, Cmd) {
-  let (mode, next_gen, previous_id) = match model.page {
+  let (mode, next_gen, previous_id, was_editing) = match model.page {
     Editing(editing) if editing.can_activate(model.workspace) =>
       (
         editing.mode,
         editing.activation.generation + 1,
         Some(editing.activation.id),
+        true,
       )
-    Loading(_) => (EditorMode::Text, 0, None)
+    Loading(_) => (EditorMode::Text, 0, None, false)
+    OpeningNew(mode, gen) => (mode, gen, None, false)
     _ => return (model, none)
   }
-  let id = fresh_id()
+  guard fresh_id() is Some(id) else {
+    return match model.page {
+      Editing(_) =>
+        (model, emit(Notify("A new document could not be created.")))
+      Loading(_) | OpeningNew(_, _) =>
+        ({ ..model, page: OpeningNew(mode, next_gen), }, none)
+      Recovery(_) => (model, none)
+    }
+  }
   let time = now()
   let workspace = match previous_id {
     Some(prev) => model.workspace.discard_ephemeral(prev)
@@ -255,7 +273,7 @@ fn create_document(
       none
     },
   ])
-  if model.page is Editing(_) {
+  if was_editing {
     enter_editor(next.navigated().cancel_selection(), command)
   } else {
     (next, command)
@@ -267,7 +285,7 @@ fn Model::reconcile_active(
   self : Self,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId = DocumentId::generate,
+  fresh_id~ : () -> DocumentId? = DocumentId::try_generate,
   now~ : () -> ChangeTime = ChangeTime::now,
 ) -> (Self, Cmd) {
   guard self.page is Editing(editing) else { return (self, none) }
@@ -280,19 +298,29 @@ fn Model::reconcile_active(
   let model = self.navigated()
   match model.workspace.next_local_doc(Some(active_id)) {
     Some(next_id) => activate_doc(model, editing, next_id, emit, editor)
-    None => {
-      let id = fresh_id()
-      let workspace = model.workspace.create(id, now())
-      mount_doc(
-        { ..model, workspace, },
-        id,
-        "",
-        editing.mode,
-        editing.activation.generation + 1,
-        emit,
-        editor,
-      )
-    }
+    None =>
+      match fresh_id() {
+        Some(id) => {
+          let workspace = model.workspace.create(id, now())
+          mount_doc(
+            { ..model, workspace, },
+            id,
+            "",
+            editing.mode,
+            editing.activation.generation + 1,
+            emit,
+            editor,
+          )
+        }
+        None =>
+          (
+            {
+              ..model,
+              page: OpeningNew(editing.mode, editing.activation.generation + 1),
+            },
+            none,
+          )
+      }
   }
 }
 
@@ -381,7 +409,7 @@ fn reduce(
   msg : Msg,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId = DocumentId::generate,
+  fresh_id~ : () -> DocumentId? = DocumentId::try_generate,
   now~ : () -> ChangeTime = ChangeTime::now,
 ) -> (Model, Cmd) {
   let model = interrupt_sign_in(model, msg)
@@ -395,8 +423,9 @@ fn reduce(
   }
   match msg {
     Opened(Ok(stored)) if model.page is Loading(first_document) => {
-      let workspace = Workspace::from_storage(stored)
+      let (workspace, load_effects) = model.workspace.load_storage(stored)
       let model = { ..model, workspace, }
+      let load_cmd = run_workspace_effects(load_effects, workspace, emit)
       let (model, page_cmd) = match workspace.initial_doc() {
         Some(id) =>
           mount_doc(
@@ -417,12 +446,7 @@ fn reduce(
           create_document(model, intent, emit, editor, fresh_id~, now~)
         }
       }
-      let (model, account_cmd) = apply_ws(
-        model,
-        model.workspace.retry_account(),
-        emit,
-      )
-      (model, batch([page_cmd, account_cmd]))
+      (model, batch([page_cmd, load_cmd]))
     }
     Opened(Err(failure)) if model.page is Loading(_) =>
       ({ ..model, page: Recovery(failure), }, none)
@@ -467,6 +491,8 @@ fn reduce(
       ({ ..model, page: Editing({ ..editing, composing: false, }), }, none)
     CreateRequested if model.page is Editing(_) =>
       create_document(model, NewDocument, emit, editor, fresh_id~, now~)
+    RetryOpeningNewCreation if model.page is OpeningNew(_, _) =>
+      create_document(model, NewDocument, emit, editor, fresh_id~, now~)
     ExampleSelected(owner, text) if model.page is Editing(editing) &&
       editing.activation == owner =>
       create_document(model, Example(text), emit, editor, fresh_id~, now~)
@@ -489,7 +515,9 @@ fn reduce(
       guard result is Ok(bytes) && decode_import(bytes) is Some(text) else {
         return (model, emit(Notify("The Markdown file could not be imported.")))
       }
-      let id = fresh_id()
+      guard fresh_id() is Some(id) else {
+        return (model, emit(Notify("A new document could not be created.")))
+      }
       let (model, save_cmd) = apply_ws(
         model,
         model.workspace.import_doc(id, text, now()),
@@ -621,10 +649,30 @@ fn reduce(
       )
       (model, batch([ws_cmd, rec_cmd]))
     }
-    AutosaveElapsed(id) =>
-      apply_ws(model, model.workspace.autosave_elapsed(id), emit)
-    DocSaved(req_id, id, ok) =>
-      apply_ws(model, model.workspace.save_completed(req_id, id, ok), emit)
+    AutosaveElapsed(id, seq) =>
+      apply_ws(model, model.workspace.autosave_elapsed(id, seq~), emit)
+    DocSaved(req_id, id, ok) => {
+      let was_deleting = !ok &&
+        model.workspace.find(id) is Some(doc) &&
+        doc.deleting &&
+        doc.save == Saving(req_id)
+      let (model, ws_cmd) = apply_ws(
+        model,
+        model.workspace.save_completed(req_id, id, ok),
+        emit,
+      )
+      (
+        model,
+        batch([
+          ws_cmd,
+          if was_deleting {
+            emit(Notify("The deletion was not saved."))
+          } else {
+            none
+          },
+        ]),
+      )
+    }
     DocDeleted(req_id, id, ok) => {
       let model = {
         ..model,
@@ -643,7 +691,7 @@ fn reduce(
           if ok {
             none
           } else {
-            emit(Notify("The document could not be deleted."))
+            emit(Notify("The document was not deleted."))
           },
         ]),
       )
@@ -699,7 +747,10 @@ fn reduce(
         model.workspace.discovery_completed(account, result),
         emit,
       )
-    RemoteFetched(account, id, result) => {
+    RemoteFetched(account, id, result, open_gen) => {
+      if open_gen is Some(gen) && gen != model.workspace.open_generation() {
+        return (model, none)
+      }
       let was_opening = model.workspace.opening_remote == Some(id)
       let (model, ws_cmd) = apply_ws(
         model,
@@ -772,7 +823,7 @@ fn update(
   msg : Msg,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId = DocumentId::generate,
+  fresh_id~ : () -> DocumentId? = DocumentId::try_generate,
   now~ : () -> ChangeTime = ChangeTime::now,
 ) -> (Model, Cmd) {
   if msg is IndexMsg(event) {

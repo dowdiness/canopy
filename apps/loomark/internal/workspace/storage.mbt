@@ -139,12 +139,14 @@ fn decode_source(key : String, raw : String) -> Doc? {
   Some({
     id,
     text,
+    saved_text: Some(text),
     changed_at,
     account: None,
     sync: Local,
     save: Saved,
     deleting: false,
     ephemeral: false,
+    edit_seq: 0,
   })
 }
 
@@ -247,12 +249,14 @@ fn decode_replica(key : String, raw : String) -> Doc? {
   Some({
     id,
     text,
+    saved_text: Some(text),
     changed_at,
     account: Some(account),
     sync,
     save: Saved,
     deleting,
     ephemeral: false,
+    edit_seq: 0,
   })
 }
 

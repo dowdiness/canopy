@@ -6,6 +6,34 @@ priv enum IndexRoute {
 }
 
 ///|
+fn parse_replica_route(rest : StringView) -> DocumentId? {
+  let mut slash = -1
+  for i in 0..<rest.length() {
+    if rest[i] == '/' {
+      slash = i
+      break
+    }
+  }
+  guard slash > 0 else { return None }
+  let mut acc_len = 0
+  for i in 0..<slash {
+    let ch = rest[i]
+    guard ch is ('0'..<='9') else { return None }
+    acc_len = acc_len * 10 + (ch.to_int() - '0'.to_int())
+  }
+  guard acc_len > 0 else { return None }
+  let after_len = rest[slash + 1:]
+  guard after_len.length() > acc_len + 4 else { return None }
+  let acc_raw = after_len[0:acc_len].to_owned()
+  let _ = AccountId::parse(acc_raw) catch { _ => return None }
+  let tail = after_len[acc_len:]
+  guard tail.strip_prefix("/36/") is Some(id_raw) else { return None }
+  Some(DocumentId::parse(id_raw.to_owned())) catch {
+    _ => None
+  }
+}
+
+///|
 fn index_route(url : @url.Url) -> IndexRoute? {
   let fragment = url.fragment.unwrap_or("")
   let path = fragment.strip_prefix("#").unwrap_or(fragment[:])
@@ -16,17 +44,31 @@ fn index_route(url : @url.Url) -> IndexRoute? {
       path
       .strip_prefix("/d/")
       .bind(raw => {
-        let candidate = raw.strip_prefix("source/36/").unwrap_or(raw)
-        Some(CardFromIndex(DocumentId::parse(candidate.to_owned()))) catch {
-          _ => None
+        if raw.strip_prefix("source/36/") is Some(id_raw) {
+          Some(CardFromIndex(DocumentId::parse(id_raw.to_owned()))) catch {
+            _ => None
+          }
+        } else if raw.strip_prefix("replica/") is Some(rest) {
+          parse_replica_route(rest).map(id => CardFromIndex(id))
+        } else {
+          Some(CardFromIndex(DocumentId::parse(raw.to_owned()))) catch {
+            _ => None
+          }
         }
       })
   }
 }
 
 ///|
-fn document_href(id : DocumentId) -> String {
-  "#/d/\{id}"
+fn document_href(workspace : Workspace, id : DocumentId) -> String {
+  match workspace.find(id) {
+    Some(doc) if doc.account is Some(acc) =>
+      "#/d/replica/\{acc.value().length()}/\{acc.value()}/36/\{id}"
+    None if workspace.is_remote_only(id) &&
+      workspace.current_account() is Some(acc) =>
+      "#/d/replica/\{acc.value().length()}/\{acc.value()}/36/\{id}"
+    _ => "#/d/source/36/\{id}"
+  }
 }
 
 ///|
@@ -55,7 +97,7 @@ fn index_seeds(
     let id = seed.docid()
     @document_index.Seed::{
       key: id,
-      href: document_href(id),
+      href: document_href(model.workspace, id),
       text: seed.source(),
       changed_at: changed_at.value(),
       status: seed.status(),
@@ -81,6 +123,9 @@ priv enum RouteResolution {
 
 ///|
 fn resolve_route(model : Model, id : DocumentId) -> RouteResolution {
+  if model.workspace.rechecking {
+    return Pending
+  }
   if model.workspace.is_listed(id) {
     return Found
   }
@@ -118,7 +163,7 @@ fn enter_editor(model : Model, command : Cmd) -> (Model, Cmd) {
   let named = editing.activation.id
   let history = match position {
     AtDocument(current) | OpeningLink(current) if current == named => none
-    _ => position.navigate(document_href(named))
+    _ => position.navigate(document_href(model.workspace, named))
   }
   (
     {
@@ -238,7 +283,7 @@ fn request_card(model : Model, browsing : Browsing, id : DocumentId) -> Browse {
   } else {
     Handled(
       model.navigated().cancel_selection(),
-      browsing.position.navigate(document_href(id)),
+      browsing.position.navigate(document_href(model.workspace, id)),
     )
   }
 }
@@ -336,7 +381,7 @@ fn settle_screen(model : Model) -> (Model, Cmd) {
       let named = editing.activation.id
       (
         { ..model, screen: Writing(AtDocument(named)), },
-        @browser.replace_document(document_href(named)),
+        @browser.replace_document(document_href(model.workspace, named)),
       )
     }
     _ => (model, none)

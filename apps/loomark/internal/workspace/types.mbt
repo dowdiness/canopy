@@ -24,6 +24,19 @@ extern "js" fn ffi_random_uuid() -> String =
   #| }
 
 ///|
+extern "js" fn ffi_try_random_uuid() -> String =
+  #| () => {
+  #|   try {
+  #|     if (typeof globalThis.crypto?.randomUUID === "function") {
+  #|       return globalThis.crypto.randomUUID();
+  #|     }
+  #|     return "";
+  #|   } catch {
+  #|     return "";
+  #|   }
+  #| }
+
+///|
 extern "js" fn ffi_now_ms() -> Double =
   #| () => Date.now()
 
@@ -49,6 +62,15 @@ pub fn DocumentId::parse(value : String) -> DocumentId raise InvalidValue {
 ///|
 pub fn DocumentId::generate() -> DocumentId {
   DocumentId(ffi_random_uuid().to_lower())
+}
+
+///|
+pub fn DocumentId::try_generate() -> DocumentId? {
+  let raw = ffi_try_random_uuid()
+  guard !raw.is_empty() else { return None }
+  Some(DocumentId::parse(raw)) catch {
+    _ => None
+  }
 }
 
 ///|
@@ -349,12 +371,14 @@ pub(all) enum SyncState {
 pub struct Doc {
   id : DocumentId
   text : String
+  saved_text : String?
   changed_at : ChangeTime
   account : AccountId?
   sync : SyncState
   save : SaveState
   deleting : Bool
   ephemeral : Bool
+  edit_seq : Int32
 }
 
 ///|

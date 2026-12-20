@@ -2,6 +2,7 @@
 #derive(Eq, Debug)
 pub struct Workspace {
   session : Session
+  rechecking : Bool
   docs : Map[DocumentId, Doc]
   remote_catalog : Map[DocumentId, RemoteEntry]
   catalog_status : CatalogStatus
@@ -9,12 +10,14 @@ pub struct Workspace {
   open_failed : DocumentId?
   editing_hint : DocumentId?
   priv next_req_id : Int32
+  priv open_seq : Int32
 }
 
 ///|
 pub fn Workspace::empty() -> Workspace {
   {
     session: Checking,
+    rechecking: false,
     docs: Map([]),
     remote_catalog: Map([]),
     catalog_status: Idle,
@@ -22,6 +25,7 @@ pub fn Workspace::empty() -> Workspace {
     open_failed: None,
     editing_hint: None,
     next_req_id: 1,
+    open_seq: 0,
   }
 }
 
@@ -33,6 +37,7 @@ pub fn Workspace::from_storage(stored : StoredWorkspace) -> Workspace {
   }
   {
     session: Checking,
+    rechecking: false,
     docs,
     remote_catalog: Map([]),
     catalog_status: Idle,
@@ -40,7 +45,46 @@ pub fn Workspace::from_storage(stored : StoredWorkspace) -> Workspace {
     open_failed: None,
     editing_hint: stored.editing_hint,
     next_req_id: 1,
+    open_seq: 0,
   }
+}
+
+///|
+pub fn Workspace::load_storage(
+  self : Self,
+  stored : StoredWorkspace,
+) -> (Workspace, Array[Effect]) {
+  let docs = self.docs.copy()
+  for doc in stored.docs {
+    docs[doc.id] = doc
+  }
+  let mut state = { ..self, docs, editing_hint: stored.editing_hint, }
+  let effects : Array[Effect] = []
+  if state.current_account() is Some(acc) {
+    for doc in stored.docs {
+      if doc.account == Some(acc) {
+        let (next, eff) = state.maybe_deliver(doc)
+        state = next
+        effects.append(eff)
+        if !doc.deleting &&
+          state.remote_catalog.get(doc.id) is Some(entry) &&
+          !(doc.sync is Pending(_, _, _)) {
+          let local_rev = sync_base_revision(doc.sync).map_or(0.0, r => {
+            r.value()
+          })
+          if entry.revision().value() > local_rev {
+            effects.push(FetchRemote(acc, doc.id))
+          }
+        }
+      }
+    }
+  }
+  (state, effects)
+}
+
+///|
+pub fn Workspace::open_generation(self : Self) -> Int32 {
+  self.open_seq
 }
 
 ///|
@@ -254,12 +298,14 @@ pub fn Workspace::create(
   let doc : Doc = {
     id,
     text: "",
+    saved_text: None,
     changed_at: now,
     account: None,
     sync: Local,
     save: Saved,
     deleting: false,
     ephemeral: true,
+    edit_seq: 0,
   }
   self.with_doc(doc)
 }
@@ -274,12 +320,14 @@ pub fn Workspace::import_doc(
   let doc : Doc = {
     id,
     text,
+    saved_text: None,
     changed_at: now,
     account: None,
     sync: Local,
     save: Dirty,
     deleting: false,
     ephemeral: false,
+    edit_seq: 0,
   }
   self.persist_doc(doc)
 }
@@ -303,6 +351,19 @@ pub fn Workspace::edit(
     Failed(_, _, _, _) => Local
     other => other
   }
+  if doc.saved_text == Some(text) &&
+    (doc.save is Dirty || doc.save is SaveFailed) {
+    let next_doc = {
+      ..doc,
+      text,
+      changed_at: now,
+      sync,
+      save: Saved,
+      ephemeral: false,
+      edit_seq: doc.edit_seq + 1,
+    }
+    return (self.with_doc(next_doc), [])
+  }
   let next_doc = {
     ..doc,
     text,
@@ -310,6 +371,7 @@ pub fn Workspace::edit(
     sync,
     save: Dirty,
     ephemeral: false,
+    edit_seq: doc.edit_seq + 1,
   }
   (self.with_doc(next_doc), [ScheduleAutosave(id)])
 }
@@ -318,8 +380,12 @@ pub fn Workspace::edit(
 pub fn Workspace::autosave_elapsed(
   self : Self,
   id : DocumentId,
+  seq? : Int32,
 ) -> (Workspace, Array[Effect]) {
   guard self.docs.get(id) is Some(doc) && !doc.deleting && doc.save is Dirty else {
+    return (self, [])
+  }
+  if seq is Some(expected) && doc.edit_seq != expected {
     return (self, [])
   }
   self.persist_doc(doc)
@@ -363,8 +429,15 @@ pub fn Workspace::save_completed(
   match doc.save {
     Saving(active) if active == req_id =>
       if ok {
-        let saved_doc = { ..doc, save: Saved, }
+        let saved_doc = { ..doc, save: Saved, saved_text: Some(doc.text), }
         self.with_doc(saved_doc).maybe_deliver(saved_doc)
+      } else if doc.deleting {
+        let restored_save : SaveState = if doc.saved_text == Some(doc.text) {
+          Saved
+        } else {
+          SaveFailed
+        }
+        (self.with_doc({ ..doc, deleting: false, save: restored_save, }), [])
       } else {
         (self.with_doc({ ..doc, save: SaveFailed, }), [])
       }
@@ -407,7 +480,12 @@ pub fn Workspace::delete_completed(
   if ok {
     self.without_doc(id)
   } else {
-    self.with_doc({ ..doc, deleting: false, save: SaveFailed, })
+    let restored_save : SaveState = if doc.saved_text == Some(doc.text) {
+      Saved
+    } else {
+      doc.save
+    }
+    self.with_doc({ ..doc, deleting: false, save: restored_save, })
   }
 }
 
@@ -440,9 +518,28 @@ pub fn Workspace::retry_account(self : Self) -> (Workspace, Array[Effect]) {
 ///|
 pub fn Workspace::recheck_account(self : Self) -> (Workspace, Array[Effect]) {
   match self.session {
-    SignedIn(_, _) => (self, [ResolveAccount])
+    SignedIn(_, _) =>
+      (
+        {
+          ..self,
+          rechecking: true,
+          opening_remote: None,
+          open_seq: self.open_seq + 1,
+        },
+        [ResolveAccount],
+      )
     SessionUnavailable | SignedOut =>
-      ({ ..self, session: Checking, }, [ResolveAccount])
+      (
+        {
+          ..self,
+          session: Checking,
+          rechecking: false,
+          opening_remote: None,
+          open_failed: None,
+          open_seq: self.open_seq + 1,
+        },
+        [ResolveAccount],
+      )
     Checking | SigningOut(_, _) | SignOutFailed(_, _) => (self, [])
   }
 }
@@ -458,6 +555,7 @@ pub fn Workspace::account_resolved(
         {
           ..self,
           session: SignedOut,
+          rechecking: false,
           remote_catalog: Map([]),
           catalog_status: Idle,
           opening_remote: None,
@@ -466,12 +564,21 @@ pub fn Workspace::account_resolved(
         [],
       )
     AccountUnavailable =>
-      ({ ..self, session: SessionUnavailable, catalog_status: Idle, }, [])
+      (
+        {
+          ..self,
+          session: SessionUnavailable,
+          rechecking: false,
+          catalog_status: Idle,
+        },
+        [],
+      )
     Resolved(acc, name) => {
       let same_account = self.current_account() == Some(acc)
       let mut state = {
         ..self,
         session: SignedIn(acc, name),
+        rechecking: false,
         remote_catalog: if same_account {
           self.remote_catalog
         } else {
@@ -582,14 +689,24 @@ pub fn Workspace::open_remote(
     return ({ ..self, opening_remote: None, open_failed: None, }, [])
   }
   (
-    { ..self, opening_remote: Some(id), open_failed: None, },
+    {
+      ..self,
+      opening_remote: Some(id),
+      open_failed: None,
+      open_seq: self.open_seq + 1,
+    },
     [FetchRemote(acc, id)],
   )
 }
 
 ///|
 pub fn Workspace::cancel_open(self : Self) -> Workspace {
-  { ..self, opening_remote: None, open_failed: None, }
+  {
+    ..self,
+    opening_remote: None,
+    open_failed: None,
+    open_seq: self.open_seq + 1,
+  }
 }
 
 ///|
@@ -623,12 +740,14 @@ pub fn Workspace::remote_fetched(
               let doc : Doc = {
                 id,
                 text,
+                saved_text: None,
                 changed_at,
                 account: Some(account),
                 sync: Synced(rev, text),
                 save: Dirty,
                 deleting: false,
                 ephemeral: false,
+                edit_seq: 0,
               }
               state.persist_doc(doc)
             }

@@ -57,7 +57,7 @@ fn boot_empty(
     Opened(Ok({ docs: [], editing_hint: None, })),
     emit,
     editor,
-    fresh_id=() => test_id(1),
+    fresh_id=() => Some(test_id(1)),
     now=() => test_time(1000.0),
   )
   model
@@ -98,7 +98,7 @@ test "editing, autosave, and save completion update durability" {
   )
   assert_eq(model.active_text(), "# Hello")
   assert_true(document_durability(model) == Some(Saving))
-  let (model, _) = update(model, AutosaveElapsed(test_id(1)), emit, editor)
+  let (model, _) = update(model, AutosaveElapsed(test_id(1), 1), emit, editor)
   let req_id = match model.active_doc() {
     Some({ save: Saving(id), .. }) => id
     _ => abort("expected Saving state")
@@ -122,7 +122,7 @@ test "creating new document discards untouched ephemeral doc and switches" {
     CreateRequested,
     emit,
     editor,
-    fresh_id=() => test_id(2),
+    fresh_id=() => Some(test_id(2)),
     now=() => test_time(2000.0),
   )
   assert_eq(model.workspace.find(test_id(1)), None)
@@ -144,7 +144,7 @@ test "deleting last document reconciles to a fresh empty document" {
     DeleteConfirmed(test_id(1)),
     emit,
     editor,
-    fresh_id=() => test_id(2),
+    fresh_id=() => Some(test_id(2)),
     now=() => test_time(3000.0),
   )
   guard model.page is Editing(after) else { abort("expected Editing") }
@@ -218,6 +218,7 @@ test "account resolution, discovery, and opening a remote-only document" {
       Found(
         Present(test_rev(1.0), "# Remote Doc\nFull body", test_time(5000.0)),
       ),
+      None,
     ),
     emit,
     editor,
@@ -301,7 +302,7 @@ test "remote open failure sets open_failed and RetryOpen retries fetch" {
   )
   let (model, _) = update(
     model,
-    RemoteFetched(acct, remote_id, Unavailable),
+    RemoteFetched(acct, remote_id, Unavailable, None),
     emit,
     editor,
   )
@@ -337,7 +338,7 @@ test "card deletion from index keeps user on Browsing screen and clears card_del
     DeleteConfirmed(test_id(1)),
     emit,
     editor,
-    fresh_id=() => test_id(2),
+    fresh_id=() => Some(test_id(2)),
     now=() => test_time(3000.0),
   )
   // While DeleteDoc is in flight, card_deletion stays set on Browsing
@@ -418,6 +419,7 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
       acct,
       test_id(1),
       Found(Present(test_rev(2.0), "Updated remotely", test_time(9000.0))),
+      None,
     ),
     emit,
     editor,
@@ -477,9 +479,89 @@ test "import markdown creates and activates new document" {
     ImportReadCompleted(model.navigation_epoch, Ok(bytes)),
     emit,
     editor,
-    fresh_id=() => test_id(7),
+    fresh_id=() => Some(test_id(7)),
     now=() => test_time(4000.0),
   )
   assert_eq(model.imports_pending, 0)
   assert_eq(model.active_text(), "# Imported\nLine 2")
+}
+
+///|
+test "index_route parses source, replica, and bare document URLs" {
+  let id = test_id(3)
+  let src_url = @url.parse("https://example.com/#/d/source/36/\{id}")
+  assert_true(
+    index_route(src_url) is Some(CardFromIndex(parsed)) && parsed == id,
+  )
+  let rep_url = @url.parse(
+    "https://example.com/#/d/replica/9/account-a/36/\{id}",
+  )
+  assert_true(
+    index_route(rep_url) is Some(CardFromIndex(parsed)) && parsed == id,
+  )
+  let bad_len = @url.parse(
+    "https://example.com/#/d/replica/3/account-a/36/\{id}",
+  )
+  assert_true(index_route(bad_len) is None)
+}
+
+///|
+test "Opened preserves SignedIn when AccountResolved arrives first" {
+  let emit = test_emit()
+  let editor = test_editor()
+  let acct = test_account(1)
+  let (model, _) = initial_state(emit, false, NewDocument, Embedded)
+  let (model, _) = update(
+    model,
+    AccountResolved(Resolved(acct, "Writer")),
+    emit,
+    editor,
+  )
+  assert_eq(model.workspace.session, SignedIn(acct, "Writer"))
+  let (model, _) = update(
+    model,
+    Opened(Ok({ docs: [], editing_hint: None, })),
+    emit,
+    editor,
+    fresh_id=() => Some(test_id(1)),
+    now=() => test_time(1000.0),
+  )
+  assert_eq(model.workspace.session, SignedIn(acct, "Writer"))
+  assert_true(model.page is Editing(_))
+}
+
+///|
+test "allocation failure enters OpeningNew on final deletion and RetryOpeningNewCreation recovers" {
+  let emit = test_emit()
+  let editor = test_editor()
+  let (model, _) = initial_state(emit, false, NewDocument, Embedded)
+  let (model, _) = update(
+    model,
+    Opened(Ok({ docs: [], editing_hint: None, })),
+    emit,
+    editor,
+    fresh_id=() => Some(test_id(1)),
+    now=() => test_time(1000.0),
+  )
+  let (model, _) = update(model, DeleteRequested(test_id(1)), emit, editor)
+  let (model, _) = update(
+    model,
+    DeleteConfirmed(test_id(1)),
+    emit,
+    editor,
+    fresh_id=() => None,
+    now=() => test_time(2000.0),
+  )
+  assert_true(model.page is OpeningNew(_, _))
+  let (model, _) = update(
+    model,
+    RetryOpeningNewCreation,
+    emit,
+    editor,
+    fresh_id=() => Some(test_id(2)),
+    now=() => test_time(3000.0),
+  )
+  assert_true(
+    model.page is Editing({ activation: { id, .. }, .. }) && id == test_id(2),
+  )
 }

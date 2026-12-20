@@ -81,9 +81,10 @@ fn replay_opening(
             acct,
             remote,
             Found(Present(test_rev(1.0), "first", test_time(0.0))),
+            None,
           ),
         )
-      Unavailable => Some(RemoteFetched(acct, remote, Unavailable))
+      Unavailable => Some(RemoteFetched(acct, remote, Unavailable, None))
       Retry | StaleRetry => Some(RetryOpen(remote))
       SignOut => Some(AccountResolved(SignedOut))
     }

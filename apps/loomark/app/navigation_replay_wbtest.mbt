@@ -144,15 +144,20 @@ fn replay_navigation(
     }
     let href = match dest {
       Home => "#/"
-      _ => document_href(key)
+      _ => document_href(model.workspace, key)
     }
     let mut commands = ""
     let mut sent = false
     fn send(msg : Msg) -> Unit {
       sent = true
-      let (next, cmd) = update(model, msg, emit, editor, fresh_id=() => draft, now=() => {
-        test_time(5000.0 + drafts.to_double())
-      })
+      let (next, cmd) = update(
+        model,
+        msg,
+        emit,
+        editor,
+        fresh_id=() => Some(draft),
+        now=() => test_time(5000.0 + drafts.to_double()),
+      )
       commands += @debug.to_string(cmd)
       model = next
     }
@@ -173,21 +178,35 @@ fn replay_navigation(
         assert_eq(commands.split("DocumentGet").count() - 1, 1, msg=commands)
       }
       Recheck => {
+        let stale_gen = model.workspace.open_generation()
         send(VisibilityChanged(false))
         send(AccountResolved(Resolved(acct, "Writer")))
-        assert_false(commands.contains("DocumentGet"))
+        assert_eq(
+          commands.split("DocumentGet").count() - 1,
+          if view is Loading {
+            1
+          } else {
+            0
+          },
+        )
         assert_false(commands.contains("WorkspacePut"))
+        if view is Loading {
+          let resumed = model
+          send(RemoteFetched(acct, a, Found(remote_doc), Some(stale_gen)))
+          assert_eq(model.workspace, resumed.workspace)
+        }
       }
       OtherAccount => {
         send(VisibilityChanged(false))
         send(AccountResolved(Resolved(other_acct, "Writer")))
         send(DiscoveryCompleted(other_acct, Discovered([])))
       }
-      Tombstone => send(RemoteFetched(acct, a, Found(Deleted(test_rev(2.0)))))
+      Tombstone =>
+        send(RemoteFetched(acct, a, Found(Deleted(test_rev(2.0))), None))
       DirectB => {
         model = {
           ..initial,
-          screen: startup_screen(Some(url(document_href(b)))),
+          screen: startup_screen(Some(url(document_href(initial.workspace, b)))),
         }
         send(ViewportChanged(1024.0))
       }
@@ -196,9 +215,10 @@ fn replay_navigation(
       New => send(UrlRequested(Internal(url("#/new"))))
       SidebarA => send(DocumentSelected(a))
       SidebarB => send(DocumentSelected(b))
-      Fail => send(RemoteFetched(acct, a, Unavailable))
-      Retry => send(UrlRequested(Internal(url(document_href(a)))))
-      Complete => send(RemoteFetched(acct, a, Found(remote_doc)))
+      Fail => send(RemoteFetched(acct, a, Unavailable, None))
+      Retry =>
+        send(UrlRequested(Internal(url(document_href(model.workspace, a)))))
+      Complete => send(RemoteFetched(acct, a, Found(remote_doc), None))
       Delete => {
         guard model.page is Editing(editing) else { fail("mounted doc") }
         let mounted = editing.activation.id
@@ -211,7 +231,8 @@ fn replay_navigation(
           model.workspace.find(mounted) is None,
         )
       }
-      Missing => send(UrlChanged(url(document_href(test_id(404)))))
+      Missing =>
+        send(UrlChanged(url(document_href(model.workspace, test_id(404)))))
       Notes => send(NotesRequested(slots[position]))
       Back => position -= 1
       Forward => position += 1

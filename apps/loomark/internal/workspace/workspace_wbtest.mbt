@@ -295,7 +295,7 @@ test "synced document deletion persists, delivers Delete, and removes locally af
 }
 
 ///|
-test "local delete failure restores doc with SaveFailed and flush_all recovers" {
+test "local delete failure restores doc without clobbering Saved" {
   let id = test_id("9")
   let (ws, eff) = Workspace::empty().import_doc(id, "local", test_time(100.0))
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
@@ -306,13 +306,91 @@ test "local delete failure restores doc with SaveFailed and flush_all recovers" 
   let ws = ws.delete_completed(del_req, id, false)
   let doc = ws.find(id).unwrap()
   assert_false(doc.deleting)
-  assert_eq(doc.save, SaveFailed)
-  assert_eq(ws.local_durability(), Failed)
-
-  let (ws, eff) = ws.flush_all()
-  guard eff is [SaveDoc(r2, _)] else { fail("expected SaveDoc from flush_all") }
-  let (ws, _) = ws.save_completed(r2, id, true)
+  assert_eq(doc.save, Saved)
   assert_eq(ws.local_durability(), Durable)
+}
+
+///|
+test "load_storage preserves SignedIn session and triggers replica sync" {
+  let acct = test_account("user-1")
+  let id = test_id("9")
+  let (ws, _) = Workspace::empty().account_resolved(Resolved(acct, "Writer"))
+  let stored : StoredWorkspace = {
+    docs: [
+      {
+        id,
+        text: "Offline draft",
+        saved_text: Some("Offline draft"),
+        changed_at: test_time(100.0),
+        account: Some(acct),
+        sync: Local,
+        save: Saved,
+        deleting: false,
+        ephemeral: false,
+        edit_seq: 0,
+      },
+    ],
+    editing_hint: Some(id),
+  }
+  let (ws, eff) = ws.load_storage(stored)
+  assert_eq(ws.session, SignedIn(acct, "Writer"))
+  assert_true(ws.find(id) is Some(_))
+  assert_true(eff is [Deliver(_, _, _)])
+}
+
+///|
+test "exact revert to saved_text clears Dirty without extra save and stale seq is ignored" {
+  let id = test_id("a")
+  let ws = Workspace::empty().create(id, test_time(100.0))
+  let (ws, _) = ws.edit(id, "Saved body", test_time(200.0))
+  let seq1 = ws.find(id).unwrap().edit_seq
+  let (ws, eff) = ws.autosave_elapsed(id, seq=seq1)
+  guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
+  let (ws, _) = ws.save_completed(r1, id, true)
+  assert_eq(ws.local_durability(), Durable)
+  let (ws, eff2) = ws.edit(id, "Saved body!", test_time(300.0))
+  assert_eq(eff2, [ScheduleAutosave(id)])
+  let seq2 = ws.find(id).unwrap().edit_seq
+  let (ws_stale, eff_stale) = ws.autosave_elapsed(id, seq=seq1)
+  assert_eq(eff_stale, [])
+  assert_eq(ws_stale, ws)
+  let (ws, eff3) = ws.edit(id, "Saved body", test_time(400.0))
+  assert_eq(eff3, [])
+  assert_true(ws.find(id) is Some({ save: Saved, .. }))
+  assert_eq(ws.local_durability(), Durable)
+  let (_, eff_stale2) = ws.autosave_elapsed(id, seq=seq2)
+  assert_eq(eff_stale2, [])
+}
+
+///|
+test "replica delete persistence failure restores deleting to false" {
+  let acct = test_account("user-1")
+  let id = test_id("b")
+  let (ws, _) = Workspace::empty().account_resolved(Resolved(acct, "Writer"))
+  let stored : StoredWorkspace = {
+    docs: [
+      {
+        id,
+        text: "Synced body",
+        saved_text: Some("Synced body"),
+        changed_at: test_time(100.0),
+        account: Some(acct),
+        sync: Synced(test_rev(1.0), "Synced body"),
+        save: Saved,
+        deleting: false,
+        ephemeral: false,
+        edit_seq: 0,
+      },
+    ],
+    editing_hint: None,
+  }
+  let (ws, _) = ws.load_storage(stored)
+  let (ws, del_eff) = ws.delete(id)
+  guard del_eff is [SaveDoc(r1, _)] else {
+    fail("expected SaveDoc for replica delete")
+  }
+  let (ws, _) = ws.save_completed(r1, id, false)
+  assert_true(ws.find(id) is Some({ deleting: false, save: Saved, .. }))
 }
 
 ///|
@@ -453,12 +531,14 @@ test "encode_doc and decode_storage_entry round-trip" {
   let doc : Doc = {
     id,
     text: "# Title\n\nBody text",
+    saved_text: Some("# Title\n\nBody text"),
     changed_at: test_time(500.0),
     account: Some(acc),
     sync: Synced(test_rev(4.0), "# Title\n\nBody text"),
     save: Saved,
     deleting: false,
     ephemeral: false,
+    edit_seq: 0,
   }
   let key = doc_storage_key(doc)
   let encoded = encode_doc(doc)
@@ -475,26 +555,31 @@ test "derived JSON codec round-trips Local, Synced, UpdateAvailable, and Diverge
     {
       id,
       text: "Local note",
+      saved_text: Some("Local note"),
       changed_at: t,
       account: None,
       sync: Local,
       save: Saved,
       deleting: false,
       ephemeral: false,
+      edit_seq: 0,
     },
     {
       id,
       text: "Synced note",
+      saved_text: Some("Synced note"),
       changed_at: t,
       account: Some(acct),
       sync: Synced(rev, "Synced note"),
       save: Saved,
       deleting: false,
       ephemeral: false,
+      edit_seq: 0,
     },
     {
       id,
       text: "Local copy",
+      saved_text: Some("Local copy"),
       changed_at: t,
       account: Some(acct),
       sync: UpdateAvailable(
@@ -504,16 +589,19 @@ test "derived JSON codec round-trips Local, Synced, UpdateAvailable, and Diverge
       save: Saved,
       deleting: false,
       ephemeral: false,
+      edit_seq: 0,
     },
     {
       id,
       text: "Diverged copy",
+      saved_text: Some("Diverged copy"),
       changed_at: t,
       account: Some(acct),
       sync: Diverged(Some(rev), Deleted(SavedRevision::parse(5.0))),
       save: Saved,
       deleting: true,
       ephemeral: false,
+      edit_seq: 0,
     },
   ]
   for doc in samples {

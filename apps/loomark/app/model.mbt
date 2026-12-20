@@ -26,6 +26,7 @@ using @cmd {batch, none}
 priv enum Page {
   /// What to open when nothing is stored yet.
   Loading(CreationIntent)
+  OpeningNew(EditorMode, Int32)
   Editing(EditingDocument)
   Recovery(OpenFailure)
 }
@@ -135,7 +136,7 @@ fn EditorMode::engaged(self : Self, pane : ScrollPane) -> EditorMode {
 fn Model::active_doc(self : Self) -> Doc? {
   match self.page {
     Editing(editing) => self.workspace.find(editing.activation.id)
-    Loading(_) | Recovery(_) => None
+    Loading(_) | OpeningNew(_, _) | Recovery(_) => None
   }
 }
 
@@ -195,7 +196,7 @@ priv enum Msg {
   PreviewEvent(@editor.EditorEvent)
   PaneEngaged(ScrollPane)
   ViewportChanged(Double)
-  AutosaveElapsed(DocumentId)
+  AutosaveElapsed(DocumentId, Int32)
   DocSaved(Int32, DocumentId, Bool)
   DocDeleted(Int32, DocumentId, Bool)
   VisibilityChanged(Bool)
@@ -208,6 +209,7 @@ priv enum Msg {
   RetryOpen(DocumentId)
   DocumentSelected(DocumentId)
   CreateRequested
+  RetryOpeningNewCreation
   DeleteRequested(DocumentId)
   DeleteCancelled
   DeleteConfirmed(DocumentId)
@@ -216,7 +218,7 @@ priv enum Msg {
   LogoutCompleted(Bool)
   AccountResolved(@workspace.AccountResult)
   DiscoveryCompleted(AccountId, @workspace.DiscoveryResult)
-  RemoteFetched(AccountId, DocumentId, @workspace.RemoteResult)
+  RemoteFetched(AccountId, DocumentId, @workspace.RemoteResult, Int32?)
   DeliveryCompleted(
     AccountId,
     DocumentId,
