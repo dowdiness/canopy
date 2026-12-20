@@ -1,17 +1,5 @@
 ///|
 #derive(Eq)
-priv enum AccountStatus {
-  Checking
-  SignedOut
-  SignedIn(String)
-  SigningOut(String)
-  SignOutUnconfirmed(String)
-  Unavailable
-  SyncUnavailable
-}
-
-///|
-#derive(Eq)
 priv enum LocalDurability {
   NotStarted
   Saving
@@ -20,129 +8,59 @@ priv enum LocalDurability {
 }
 
 ///|
-#derive(Eq)
-priv enum DocumentSync {
-  DeviceOnly
-  SyncAvailable(@documents.StartSync)
-  Linking
-  Unavailable
-  Linked
-}
-
-///|
 priv enum SyncIntent {
   RetryAccount
-  StartSync(@documents.StartSync)
-  AcceptRemote(@documents.AcceptRemote)
-  RetrySync(@sync.Retry)
-  RetrySelection(@sync.SelectionRetry)
+  StartSync(DocumentId)
+  AcceptRemote(DocumentId)
+  RetrySync(DocumentId)
+  RetrySave(DocumentId)
+  RetryOpen(DocumentId)
 }
 
 ///|
-fn account_status(sync : @sync.State) -> AccountStatus {
-  match sync.session() {
-    @sync.Session::Resolving(_) => Checking
-    NoAccount => SignedOut
-    Current(_, _) if sync.observation() is @sync.Observation::Unavailable =>
-      SyncUnavailable
-    Current(_, name) => SignedIn(name)
-    Revoking(attempt) => SigningOut(attempt.name)
-    LogoutUnconfirmed(attempt) => SignOutUnconfirmed(attempt.name)
-    SessionUnavailable => Unavailable
-  }
+#derive(Eq)
+priv struct SyncStatusInput {
+  catalog_unavailable : Bool
+  doc_id : DocumentId?
+  durability : LocalDurability?
+  can_link : Bool
+  sync : @workspace.SyncState?
+  open_failed : DocumentId?
 }
 
 ///|
-fn local_durability(editing : EditingDocument, key : Key) -> LocalDurability? {
-  match editing.documents.save_status(key) {
-    Some(Clean) if editing.documents.is_ephemeral_new(key) => Some(NotStarted)
-    Some(Clean) => Some(Stored)
-    Some(SaveFailed(_)) => Some(NotStored)
-    Some(@documents.SaveStatus::Unsaved) => Some(Saving)
-    None => None
+fn doc_durability(doc : Doc) -> LocalDurability {
+  match doc.save {
+    Saved if doc.ephemeral && doc.text == "" => NotStarted
+    Saved => Stored
+    Dirty | Saving(_) => Saving
+    SaveFailed => NotStored
   }
 }
 
 ///|
 fn document_durability(model : Model) -> LocalDurability? {
-  guard model.page is Editing(editing) else { return None }
-  local_durability(editing, editing.activation.key)
+  model.active_doc().map(doc_durability)
 }
 
 ///|
-fn document_replica_persistence(model : Model) -> @replica_persistence.Status? {
-  guard model.page is Editing(editing) &&
-    editing.documents.replica_owner(editing.activation.key)
-    is Some((account, document_id)) else {
-    return None
+fn sync_status_input(model : Model) -> SyncStatusInput {
+  let doc = model.active_doc()
+  let signed_in = model.workspace.current_account()
+  let can_link = match (doc, signed_in) {
+    (Some(d), Some(_)) =>
+      d.account is None && !(d.ephemeral && d.text == "") && !d.deleting
+    _ => false
   }
-  Some(model.replication.status(account, document_id))
-}
-
-///|
-fn document_sync(model : Model) -> DocumentSync? {
-  guard model.page is Editing(editing) else { return None }
-  let key = editing.activation.key
-  match key {
-    Key::Source(_) =>
-      Some(
-        match model.sync().session() {
-          @sync.Session::Current(account, _) =>
-            match editing.documents.sync_start(key, account) {
-              @documents.SyncStart::Ready(action) => SyncAvailable(action)
-              Starting => Linking
-              Unavailable => DeviceOnly
-            }
-          _ => DeviceOnly
-        },
-      )
-    Replica(account, document_id) =>
-      if editing.documents.snapshot().replica(account, document_id) is Some(_) &&
-        model.sync().session() is @sync.Session::Current(current, _) &&
-        current == account {
-        Some(Linked)
-      } else {
-        Some(Unavailable)
-      }
+  {
+    catalog_unavailable: model.workspace.session is SignedIn(_, _) &&
+    model.workspace.catalog_status is Unavailable,
+    doc_id: doc.map(d => d.id),
+    durability: doc.map(doc_durability),
+    can_link,
+    sync: doc.map(d => d.sync),
+    open_failed: model.workspace.open_failed,
   }
-}
-
-///|
-fn current_replica(
-  model : Model,
-) -> (EditingDocument, DocumentId, DocumentReplica)? {
-  guard model.page is Editing(editing) &&
-    editing.activation.key is Key::Replica(account, document_id) &&
-    editing.documents.snapshot().replica(account, document_id) is Some(durable) &&
-    model.sync().session() is @sync.Session::Current(current, _) &&
-    current == account else {
-    return None
-  }
-  Some((editing, document_id, durable))
-}
-
-///|
-fn document_remote_state(model : Model) -> @documents.RemoteState? {
-  guard current_replica(model) is Some((editing, document_id, durable)) else {
-    return None
-  }
-  Some(
-    editing.documents.remote_state(
-      model.replication.head(durable),
-      model.sync().remote_head(document_id),
-    ),
-  )
-}
-
-///|
-fn document_sync_activity(model : Model) -> @sync.Activity? {
-  guard current_replica(model) is Some((_, _, durable)) else { return None }
-  Some(model.replication.activity(durable))
-}
-
-///|
-fn selection_activity(model : Model) -> @sync.SelectionActivity {
-  model.sync().selection_activity()
 }
 
 ///|
@@ -166,27 +84,7 @@ fn sync_status_button(
 }
 
 ///|
-fn account_status_view(status : AccountStatus, emit : Emit[SyncIntent]) -> Html {
-  match status {
-    SyncUnavailable =>
-      sync_status_button("Retry document connection", Some(RetryAccount), emit)
-    _ => @html.nothing
-  }
-}
-
-///|
-fn local_durability_view(durability : LocalDurability?) -> Html {
-  match durability {
-    Some(NotStored) => sync_status_label("Not saved on this device")
-    _ => @html.nothing
-  }
-}
-
-///|
-fn save_indicator(
-  durability : LocalDurability?,
-  persistence : @replica_persistence.Status?,
-) -> Html {
+fn save_indicator(durability : LocalDurability?) -> Html {
   let (label, icon) = match durability {
     None | Some(NotStarted) =>
       (
@@ -198,8 +96,6 @@ fn save_indicator(
         ),
       )
     Some(NotStored) => ("Not saved", @view.unsaved_icon("block size-4"))
-    Some(Saving) if persistence is Some(Retryable(_, _)) =>
-      ("Not saved", @view.unsaved_icon("block size-4"))
     Some(Saving) => ("Saving on this device", @view.saving_icon("block size-4"))
     Some(Stored) => ("Saved on this device", @view.saved_icon("block size-4"))
   }
@@ -216,99 +112,88 @@ fn save_indicator(
 }
 
 ///|
-fn remote_state_view(
-  remote : @documents.RemoteState?,
-  emit : Emit[SyncIntent],
-) -> Html {
-  match remote {
-    Some(Diverged) => sync_status_label("Conflicting changes")
-    Some(DeletedRemotely) => sync_status_label("Deletion pending")
-    Some(UpdateAvailable(action)) =>
-      sync_status_button("Open update", Some(AcceptRemote(action)), emit)
-    Some(DeletionAvailable(action)) =>
+fn render_sync_status(input : SyncStatusInput, emit : Emit[SyncIntent]) -> Html {
+  let account = if input.catalog_unavailable {
+    sync_status_button("Retry document connection", Some(RetryAccount), emit)
+  } else {
+    @html.nothing
+  }
+  let durability = match (input.durability, input.doc_id) {
+    (Some(NotStored), Some(id)) =>
+      @html.div(class="flex flex-col items-start gap-1", [
+        sync_status_label("Not saved on this device"),
+        sync_status_button("Retry save", Some(RetrySave(id)), emit),
+      ])
+    _ => @html.nothing
+  }
+  let link = match (input.can_link, input.doc_id) {
+    (true, Some(id)) => sync_status_button("Sync", Some(StartSync(id)), emit)
+    _ => @html.nothing
+  }
+  let sync_view = match (input.sync, input.doc_id) {
+    (Some(UpdateAvailable(_, Present(_, _, _))), Some(id)) =>
+      sync_status_button("Open update", Some(AcceptRemote(id)), emit)
+    (Some(UpdateAvailable(_, Deleted(_) | Missing)), Some(id)) =>
       sync_status_button(
         "Remove deleted document",
-        Some(AcceptRemote(action)),
+        Some(AcceptRemote(id)),
         emit,
       )
-    _ => @html.nothing
-  }
-}
-
-///|
-fn replica_persistence_view(persistence : @replica_persistence.Status?) -> Html {
-  match persistence {
-    Some(Retryable(_, _)) =>
-      sync_status_label("Sync information was not saved on this device.")
-    _ => @html.nothing
-  }
-}
-
-///|
-fn activity_view(
-  activity : @sync.Activity?,
-  durability : LocalDurability?,
-  emit : Emit[SyncIntent],
-) -> Html {
-  match activity {
-    Some(Retryable(action)) =>
+    (Some(Diverged(_, Present(_, _, _))), Some(id)) =>
+      @html.div(class="flex flex-col items-start gap-1", [
+        sync_status_label("Conflicting changes"),
+        sync_status_button("Open remote version", Some(AcceptRemote(id)), emit),
+      ])
+    (Some(Diverged(_, Deleted(_) | Missing)), Some(id)) =>
+      @html.div(class="flex flex-col items-start gap-1", [
+        sync_status_label("Deletion pending"),
+        sync_status_button(
+          "Remove deleted document",
+          Some(AcceptRemote(id)),
+          emit,
+        ),
+      ])
+    (Some(Failed(_, _, true)), Some(id)) =>
       @html.div(class="flex flex-col items-start gap-1", [
         sync_status_label(
-          if durability is Some(Stored) {
+          if input.durability is Some(Stored) {
             "Saved on this device. Sync failed."
           } else {
             "Sync failed."
           },
         ),
-        sync_status_button("Retry sync", Some(RetrySync(action)), emit),
+        sync_status_button("Retry sync", Some(RetrySync(id)), emit),
       ])
-    Some(Blocked) => sync_status_label("Sync paused")
+    (Some(Failed(_, _, false)), _) => sync_status_label("Sync paused")
     _ => @html.nothing
   }
+  let opening = match input.open_failed {
+    Some(id) => sync_status_button("Retry opening", Some(RetryOpen(id)), emit)
+    None => @html.nothing
+  }
+  @html.div(
+    class="loomark-menu-attention flex min-w-0 flex-col items-start gap-1 text-xs text-lm-muted empty:hidden",
+    attrs=Attrs::build().role("status").aria_live("polite"),
+    [account, durability, link, sync_view, opening],
+  )
 }
 
 ///|
-fn selection_activity_view(
-  activity : @sync.SelectionActivity,
-  emit : Emit[SyncIntent],
-) -> Html {
-  match activity {
-    Retryable(action) =>
-      sync_status_button("Retry opening", Some(RetrySelection(action)), emit)
-    _ => @html.nothing
-  }
-}
-
-///|
-fn render_document_sync(sync : DocumentSync?, emit : Emit[SyncIntent]) -> Html {
-  match sync {
-    Some(SyncAvailable(action)) =>
-      sync_status_button("Sync", Some(StartSync(action)), emit)
-    _ => @html.nothing
-  }
-}
-
-///|
-fn sync_attention_view(
-  remote : @documents.RemoteState?,
-  persistence : @replica_persistence.Status?,
-  activity : @sync.Activity?,
+fn render_sync_attention(
+  input : SyncStatusInput,
   emit : Emit[SyncIntent],
 ) -> (Html, Bool) {
-  let (notice, action) : (String, (String, SyncIntent)?) = match remote {
-    Some(@documents.RemoteState::UpdateAvailable(action)) =>
-      ("", Some(("Open update", AcceptRemote(action))))
-    Some(@documents.RemoteState::DeletionAvailable(action)) =>
-      ("", Some(("Remove deleted document", AcceptRemote(action))))
-    Some(@documents.RemoteState::Diverged) => ("Conflicting changes", None)
-    Some(@documents.RemoteState::DeletedRemotely) => ("Deletion pending", None)
-    _ =>
-      match (persistence, activity) {
-        (Some(@replica_persistence.Status::Retryable(_, _)), _) => ("", None)
-        (_, Some(@sync.Activity::Retryable(action))) =>
-          ("", Some(("Retry sync", RetrySync(action))))
-        _ => ("", None)
-      }
+  let (notice, action) : (String, (String, SyncIntent)?) = match
+    (input.sync, input.doc_id) {
+    (Some(UpdateAvailable(_, Present(_, _, _))), Some(id)) =>
+      ("", Some(("Open update", AcceptRemote(id))))
+    (Some(UpdateAvailable(_, Deleted(_) | Missing)), Some(id)) =>
+      ("", Some(("Remove deleted document", AcceptRemote(id))))
+    (Some(Diverged(_, Present(_, _, _))), _) => ("Conflicting changes", None)
+    (Some(Diverged(_, Deleted(_) | Missing)), _) => ("Deletion pending", None)
+    (Some(Failed(_, _, true)), Some(id)) =>
+      ("", Some(("Retry sync", RetrySync(id))))
+    _ => ("", None)
   }
   let (action_label, message) = match action {
     Some((label, message)) => (label, Some(message))
@@ -320,22 +205,5 @@ fn sync_attention_view(
       sync_status_button(action_label, message, emit),
     ]),
     !notice.is_empty() || action is Some(_),
-  )
-}
-
-///|
-fn sync_status_view(
-  account : Html,
-  durability : Html,
-  persistence : Html,
-  sync : Html,
-  remote : Html,
-  activity : Html,
-  opening : Html,
-) -> Html {
-  @html.div(
-    class="loomark-menu-attention flex min-w-0 flex-col items-start gap-1 text-xs text-lm-muted empty:hidden",
-    attrs=Attrs::build().role("status").aria_live("polite"),
-    [account, durability, persistence, sync, remote, activity, opening],
   )
 }

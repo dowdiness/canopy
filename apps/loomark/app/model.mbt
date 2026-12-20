@@ -5,19 +5,17 @@ using @rabbita {type Cmd, type Emit, type Html, type Val}
 using @html {type Attrs}
 
 ///|
-using @documents {type Key}
-
-///|
 using @editor {type MarkdownEditor}
 
 ///|
-using @source_repository {
+using @workspace {
   type AccountId,
+  type ChangeTime,
+  type Doc,
   type DocumentId,
-  type DocumentReplica,
-  type IndexKey,
-  type ReplicaWrite,
-  type SavedDocuments,
+  type OpenFailure,
+  type OperationId,
+  type Workspace,
 }
 
 ///|
@@ -28,22 +26,21 @@ using @cmd {batch, none}
 priv enum Page {
   /// Compact viewport, and what to open when nothing is stored yet.
   Loading(Bool, CreationIntent)
-  OpeningNew(OpeningNewContext, CreationIntent)
   Editing(EditingDocument)
-  Recovery(@source_repository.OpenFailure, Bool)
+  Recovery(OpenFailure, Bool)
 }
 
 ///|
 #derive(Eq)
 priv struct Model {
   page : Page
+  workspace : Workspace
   /// Whether the Document index or the Editor is in front.
   screen : Screen
   /// The Document index, kept while the Editor is in front so Back returns
   /// to the same search, scroll position, and card. An embedded Loomark
   /// never draws it.
-  index : @document_index.DocumentIndex[Key]
-  replication : @replication.State
+  index : @document_index.DocumentIndex[DocumentId]
   sign_in : @sign_in.SignIn
   focus_mode : Bool
   imports_pending : Int32
@@ -69,7 +66,7 @@ priv struct Browsing {
   position : Position
   /// The document whose deletion was asked for from its card, so focus
   /// returns to the card rather than to Recent documents.
-  card_deletion : Key?
+  card_deletion : DocumentId?
 }
 
 ///|
@@ -78,8 +75,8 @@ priv struct Browsing {
 #derive(Eq)
 priv enum Position {
   AtIndex
-  OpeningLink(Key)
-  AtDocument(Key)
+  OpeningLink(DocumentId)
+  AtDocument(DocumentId)
 }
 
 ///|
@@ -90,33 +87,32 @@ priv enum ScrollPane {
 }
 
 ///|
-fn Model::sync(self : Self) -> @sync.State {
-  self.replication.protocol()
-}
-
-///|
-fn Model::with_sync(self : Self, sync : @sync.State) -> Self {
-  { ..self, replication: self.replication.with_protocol(sync), }
-}
-
-///|
 fn Model::with_page(self : Self, page : Page) -> Self {
   { ..self, page, }
 }
 
 ///|
-#derive(Eq)
-priv struct OpeningNewContext {
-  documents : @documents.Model
-  mode : EditorMode
-  compact : Bool
-  next_activation_generation : Int32
+fn Model::with_workspace(self : Self, workspace : Workspace) -> Self {
+  { ..self, workspace, }
+}
+
+///|
+fn Model::active_doc(self : Self) -> Doc? {
+  match self.page {
+    Editing(editing) => self.workspace.find(editing.activation.id)
+    Loading(_, _) | Recovery(_, _) => None
+  }
+}
+
+///|
+fn Model::active_text(self : Self) -> String {
+  self.active_doc().map_or("", doc => doc.text)
 }
 
 ///|
 #derive(Eq)
 priv struct Activation {
-  key : Key
+  id : DocumentId
   generation : Int32
 }
 
@@ -124,8 +120,8 @@ priv struct Activation {
 #derive(Eq)
 priv struct EditingDocument {
   activation : Activation
-  documents : @documents.Model
   deletion : DocumentDeletion
+  composing : Bool
   mode : EditorMode
   menu_open : Bool
   compact : Bool
@@ -133,13 +129,6 @@ priv struct EditingDocument {
   /// The reading position held in the pane being read since the latest
   /// Editor-mode change, until the user engages a pane or the text changes.
   reading_anchor : @viewport.ReadingAnchor?
-}
-
-///|
-/// The active document's text as Recent documents last settled it, which
-/// lags typing by a short pause.
-fn EditingDocument::settled_text(self : Self) -> String? {
-  self.documents.settled_text(self.activation.key)
 }
 
 ///|
@@ -159,24 +148,16 @@ priv enum CreationIntent {
 }
 
 ///|
-priv enum DocumentUpdate {
-  Updated(@documents.Transition)
-  Unchanged
-  Obsolete
-  Fault(String)
-}
-
-///|
 #derive(Eq)
 priv enum DocumentDeletion {
   NoDeletion
-  DeleteConfirmation(Key)
+  DeleteConfirmation(DocumentId)
 }
 
 ///|
 #derive(Eq)
 priv struct AccountControlsInput {
-  session : @sync.Session
+  session : @workspace.Session
   sign_in : @sign_in.View
 }
 
@@ -185,11 +166,11 @@ priv enum Msg {
   Notify(String)
   NotificationFocusReturn
   AuthenticationReturned(Bool)
-  Opened(@source_repository.OpenResult)
+  Opened(Result[@workspace.StoredWorkspace, OpenFailure])
   ExampleSelected(Activation, String)
   /// Editor input, stamped with the device clock when it happened.
-  InputChanged(Int32, @editor.InputEdit, @source_repository.ChangeTime)
-  TextChanged(Int32, @text_change.TextChange, @source_repository.ChangeTime)
+  InputChanged(Int32, @editor.InputEdit, ChangeTime)
+  TextChanged(Int32, @text_change.TextChange, ChangeTime)
   CompositionStarted(Int32)
   CompositionEnded(Int32)
   ModeSelected(@editor.Mode)
@@ -203,57 +184,40 @@ priv enum Msg {
   PreviewEvent(@editor.EditorEvent)
   PaneEngaged(ScrollPane)
   ViewportChanged(Double)
-  DocumentMaximumElapsed(Int32)
-  DocumentSaved(@documents.SaveOperation, @source_repository.Document)
-  DocumentSaveFailed(@documents.SaveOperation, @source_repository.SaveFailure)
-  DocumentDeleted(@documents.DeleteOperation, DocumentId)
-  DocumentDeleteFailed(
-    @documents.DeleteOperation,
-    @source_repository.DeleteFailure,
-  )
-  ApplyPendingEdit(Key, Int32)
+  AutosaveElapsed(DocumentId)
+  DocSaved(Int32, DocumentId, Bool)
+  DocDeleted(Int32, DocumentId, Bool)
   VisibilityChanged(Bool)
   PageRestored
   RetryAccount
-  StartSync(@documents.StartSync)
-  AcceptRemote(@documents.AcceptRemote)
-  RetrySync(@sync.Retry)
-  RetrySelection(@sync.SelectionRetry)
-  DocumentSelected(Key)
+  StartSync(DocumentId)
+  AcceptRemote(DocumentId)
+  RetrySync(DocumentId)
+  RetrySave(DocumentId)
+  RetryOpen(DocumentId)
+  DocumentSelected(DocumentId)
   CreateRequested
-  RetryOpeningNewCreation
-  DeleteRequested(Key)
+  DeleteRequested(DocumentId)
   DeleteCancelled
-  DeleteConfirmed(Key)
+  DeleteConfirmed(DocumentId)
   SignIn(@sign_in.Event)
   LogoutRequested
-  LogoutCompleted(@sync.LogoutAttempt, @account_http.LogoutResult)
-  Sync(SyncMsg)
-  IndexMsg(@document_index.Msg[Key])
+  LogoutCompleted(Bool)
+  AccountResolved(@workspace.AccountResult)
+  DiscoveryCompleted(AccountId, @workspace.DiscoveryResult)
+  RemoteFetched(AccountId, DocumentId, @workspace.RemoteResult)
+  DeliveryCompleted(
+    AccountId,
+    DocumentId,
+    OperationId,
+    @workspace.DeliveryResult,
+  )
+  IndexMsg(@document_index.Msg[DocumentId])
   /// A card or New was followed in the Document index.
   UrlRequested(@url.UrlRequest)
   UrlChanged(@url.Url)
   /// `Notes` was chosen in the Editor toolbar.
   NotesRequested(Bool)
   /// Delete document was chosen on this document's card.
-  IndexDeleteRequested(Key)
-}
-
-///|
-priv enum SyncMsg {
-  AccountResolved(Int32, @sync.AccountResult)
-  DiscoveryCompleted(
-    AccountId,
-    @sync.DiscoveryId,
-    @document_http.DiscoveryResult,
-  )
-  ReplicaWriteCompleted(
-    @replica_persistence.Attempt,
-    Result[Unit, @source_repository.ReplicaFailure],
-  )
-  OperationPrepared(@sync.OperationAttempt, @source_repository.OperationId?)
-  DeliveryCompleted(@sync.DeliveryAttempt, @replication.DeliveryResult)
-  RemoteCompleted(@sync.ReadAttempt, @document_http.RemoteResult)
-  OpenCompleted(@sync.OpenAttempt, @document_http.RemoteResult)
-  RecoveryCreated(@sync.RecoveryAttempt, @source_repository.CreateResult)
+  IndexDeleteRequested(DocumentId)
 }

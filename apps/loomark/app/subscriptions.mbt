@@ -11,8 +11,6 @@ fn subscriptions(
     viewport,
     match (model.screen, model.page) {
       (Embedded, _) => @sub.none
-      // Behind the Editor the index is covered, and decides itself what it
-      // still waits for.
       (screen, Editing(_)) =>
         @sub.batch([
           model.index.subscriptions(fonts, emit.map(msg => IndexMsg(msg))),
@@ -34,13 +32,9 @@ fn subscriptions(
         )
       _ => @sub.none
     },
-    match model.page {
-      Editing(editing) =>
-        match editing.settled_text() {
-          Some(text) => reading_face_subscription(window, font_faces, text)
-          None => @sub.none
-        }
-      _ => @sub.none
+    match model.active_doc() {
+      Some(doc) => reading_face_subscription(window, font_faces, doc.text)
+      None => @sub.none
     },
     match model.page {
       Editing(editing) =>
@@ -74,7 +68,6 @@ fn subscriptions(
         )
       _ => @sub.none
     },
-    lead_subscriptions(model.page, emit),
     match model.page {
       Editing({ mode: Split(reading~), .. } as editing) =>
         split_follow_subscription(
@@ -110,9 +103,6 @@ priv struct PlacedText {
 }
 
 ///|
-/// Both the activation key and the responsive panel branch can replace the
-/// textarea. Resolve its node after rendering and release the old placement
-/// and scroll exposure.
 fn text_placement_subscription(
   placement : @viewport.TextPlacement,
   scrolled_away : Cmd,
@@ -152,12 +142,10 @@ fn text_placement_subscription(
           }
           placement = next
           match next {
-            // A new anchor aligns in the mode it was taken for.
             HoldAnchor(_) =>
               connection.after_render(scheduler, placed => {
                 placed.placing.place(placement)
               })
-            // A released anchor must not realign before the next render.
             RevealCaret | FollowPreview =>
               connection.with_attached(placed => placed.placing.place(next))
           }
@@ -173,9 +161,6 @@ priv suberror SplitFollowSubscription {
 }
 
 ///|
-/// Keep the other Split pane showing what the reading pane shows at its top.
-/// Activation and breakpoint changes replace nodes; a reading pane change
-/// reconnects in the other direction.
 fn split_follow_subscription(
   reading : ScrollPane,
   activation : Int32,
@@ -215,32 +200,9 @@ fn split_follow_subscription(
             return
           }
           previous_preview = next
-          // A new rendering moves blocks without resizing either pane.
           connection.after_render(scheduler, following => following.resync())
         },
       })
     },
-  )
-}
-
-///|
-const LEAD_DELAY_MS : Int32 = 250
-
-///|
-fn lead_subscriptions(model : Page, emit : Emit[Msg]) -> @sub.Sub {
-  let pending = match model {
-    Editing(editing) => editing.documents.pending_edits()
-    OpeningNew(preparing, _) => preparing.documents.pending_edits()
-    Loading(_, _) | Recovery(_, _) => []
-  }
-  @sub.batch(
-    pending.map(item => {
-      let (key, revision) = item
-      @timeout.after(
-        "loomark.pending-edit.\{key}-\{revision}",
-        LEAD_DELAY_MS,
-        emit(ApplyPendingEdit(key, revision)),
-      )
-    }),
   )
 }

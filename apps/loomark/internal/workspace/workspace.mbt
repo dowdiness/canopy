@@ -721,3 +721,52 @@ pub fn Workspace::retry_sync(
   let next_doc = { ..doc, sync: reset_sync, }
   self.with_doc(next_doc).maybe_deliver(next_doc)
 }
+
+///|
+pub fn Workspace::discard_ephemeral(self : Self, id : DocumentId) -> Workspace {
+  match self.docs.get(id) {
+    Some(doc) if doc.ephemeral && doc.text == "" => self.without_doc(id)
+    _ => self
+  }
+}
+
+///|
+pub fn Workspace::has_any_docs(self : Self) -> Bool {
+  !self.docs.is_empty()
+}
+
+///|
+pub fn Workspace::is_remote_only(self : Self, id : DocumentId) -> Bool {
+  self.docs.get(id) is None &&
+  self.current_account() is Some(_) &&
+  self.remote_catalog.get(id) is Some(Present(_, _, _, _))
+}
+
+///|
+pub fn Workspace::initial_doc(self : Self) -> DocumentId? {
+  if self.editing_hint is Some(id) &&
+    self.docs.get(id) is Some(doc) &&
+    self.is_visible(doc) {
+    return Some(id)
+  }
+  self.next_local_doc(None)
+}
+
+///|
+pub fn Workspace::next_local_doc(
+  self : Self,
+  excluding : DocumentId?,
+) -> DocumentId? {
+  let candidates : Array[(IndexKey, DocumentId)] = []
+  for id, doc in self.docs {
+    if excluding == Some(id) || !self.is_visible(doc) || doc.deleting {
+      continue
+    }
+    candidates.push((IndexKey(doc.changed_at, id), id))
+  }
+  if candidates.is_empty() {
+    return None
+  }
+  candidates.sort_by_key(item => item.0)
+  Some(candidates[0].1)
+}

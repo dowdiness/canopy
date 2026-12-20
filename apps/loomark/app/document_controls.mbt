@@ -183,16 +183,13 @@ fn document_toolbar(
 fn document_footer(
   mode : @editor.Mode,
   durability : LocalDurability?,
-  persistence : @replica_persistence.Status?,
   attention : (Html, Bool),
   focus_mode : Bool,
   characters : Int32?,
   on_mode : Emit[@editor.Mode],
 ) -> Html {
   let (attention, has_attention) = attention
-  let has_attention = has_attention ||
-    durability == Some(NotStored) ||
-    persistence is Some(@replica_persistence.Status::Retryable(_, _))
+  let has_attention = has_attention || durability == Some(NotStored)
   @html.footer(
     hidden=focus_mode && !has_attention,
     class="loomark-footer flex h-16 shrink-0 items-center justify-between gap-2 px-3 max-[520px]:px-2",
@@ -203,7 +200,7 @@ fn document_footer(
       @html.div(
         class="loomark-footer-status flex min-w-0 flex-1 items-center gap-2",
         [
-          save_indicator(durability, persistence),
+          save_indicator(durability),
           @html.div(class="loomark-sync-attention min-w-0", attention),
         ],
       ),
@@ -211,8 +208,6 @@ fn document_footer(
         class="loomark-bottom-actions flex shrink-0 items-center gap-2",
         attrs=Attrs::build().inert(focus_mode),
         [
-          // The measure stays mounted: inserting it during the first typing
-          // burst would split Chromium's native Undo group.
           @html.span(
             class="loomark-character-count",
             match characters {

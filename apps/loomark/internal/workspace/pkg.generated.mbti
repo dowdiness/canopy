@@ -203,7 +203,7 @@ pub(all) enum Session {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct StoredWorkspace {
+pub(all) struct StoredWorkspace {
   docs : Array[Doc]
   editing_hint : DocumentId?
 }
@@ -239,18 +239,23 @@ pub fn Workspace::current_account(Self) -> AccountId?
 pub fn Workspace::delete(Self, DocumentId) -> (Self, Array[Effect])
 pub fn Workspace::delete_completed(Self, Int32, DocumentId, Bool) -> Self
 pub fn Workspace::delivery_completed(Self, AccountId, DocumentId, OperationId, DeliveryResult) -> (Self, Array[Effect])
+pub fn Workspace::discard_ephemeral(Self, DocumentId) -> Self
 pub fn Workspace::discovery_completed(Self, AccountId, DiscoveryResult) -> (Self, Array[Effect])
 pub fn Workspace::edit(Self, DocumentId, String, ChangeTime) -> (Self, Array[Effect])
 pub fn Workspace::empty() -> Self
 pub fn Workspace::find(Self, DocumentId) -> Doc?
 pub fn Workspace::flush_all(Self) -> (Self, Array[Effect])
 pub fn Workspace::from_storage(StoredWorkspace) -> Self
+pub fn Workspace::has_any_docs(Self) -> Bool
 pub fn Workspace::import_doc(Self, DocumentId, String, ChangeTime) -> (Self, Array[Effect])
+pub fn Workspace::initial_doc(Self) -> DocumentId?
 pub fn Workspace::is_listed(Self, DocumentId) -> Bool
+pub fn Workspace::is_remote_only(Self, DocumentId) -> Bool
 pub fn Workspace::is_visible(Self, Doc) -> Bool
 pub fn Workspace::link_to_account(Self, DocumentId) -> (Self, Array[Effect])
 pub fn Workspace::local_durability(Self) -> LocalDurability
 pub fn Workspace::logout_completed(Self, Bool) -> Self
+pub fn Workspace::next_local_doc(Self, DocumentId?) -> DocumentId?
 pub fn Workspace::open_remote(Self, DocumentId) -> (Self, Array[Effect])
 pub fn Workspace::remote_fetched(Self, AccountId, DocumentId, RemoteResult) -> (Self, Array[Effect])
 pub fn Workspace::retry_account(Self) -> (Self, Array[Effect])

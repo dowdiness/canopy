@@ -336,7 +336,7 @@ pub(all) enum OpenFailure {
 
 ///|
 #derive(Eq, Debug)
-pub struct StoredWorkspace {
+pub(all) struct StoredWorkspace {
   docs : Array[Doc]
   editing_hint : DocumentId?
 }

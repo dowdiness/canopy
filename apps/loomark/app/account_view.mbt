@@ -52,7 +52,7 @@ fn page_restore_subscription(command : Cmd) -> @sub.Sub {
 ///|
 fn account_controls_input(model : Model) -> AccountControlsInput {
   {
-    session: model.sync().session(),
+    session: model.workspace.session,
     sign_in: model.sign_in.view(sign_in_readiness(model)),
   }
 }
@@ -92,7 +92,7 @@ fn account_controls(
       ("Retry sign-in", false, emit(SignIn(retry)))
     Unavailable | Failed(_, retry=None) =>
       match input.session {
-        NoAccount =>
+        SignedOut =>
           (
             if input.sign_in is @sign_in.Failed(_, ..) {
               "Retry sign-in"
@@ -102,10 +102,10 @@ fn account_controls(
             true,
             none,
           )
-        Current(_, _) => ("Sign out", false, emit(LogoutRequested))
-        Revoking(_) => ("Signing out…", true, none)
-        LogoutUnconfirmed(_) => ("Retry sign-out", false, emit(LogoutRequested))
-        Resolving(_) => ("Checking account…", true, none)
+        SignedIn(_, _) => ("Sign out", false, emit(LogoutRequested))
+        SigningOut(_, _) => ("Signing out…", true, none)
+        SignOutFailed(_, _) => ("Retry sign-out", false, emit(LogoutRequested))
+        Checking => ("Checking account…", true, none)
         SessionUnavailable => return @html.nothing
       }
   }
@@ -114,7 +114,7 @@ fn account_controls(
   } else {
     ""
   }
-  let google_sign_in = input.session is NoAccount &&
+  let google_sign_in = input.session is SignedOut &&
     !(input.sign_in is @sign_in.InProgress(_))
   @html.div(class="flex min-w-0 flex-wrap items-center gap-1", [
     @html.span(
@@ -124,13 +124,8 @@ fn account_controls(
       @html.text(progress),
     ),
     match input.session {
-      Current(_, name) =>
+      SignedIn(_, name) | SigningOut(_, name) | SignOutFailed(_, name) =>
         @html.span(class="min-w-0 flex-1 break-words text-sm text-lm-ink", name)
-      Revoking(attempt) | LogoutUnconfirmed(attempt) =>
-        @html.span(
-          class="min-w-0 flex-1 break-words text-sm text-lm-ink",
-          attempt.name,
-        )
       _ => @html.nothing
     },
     @html.button(

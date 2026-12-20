@@ -6,12 +6,8 @@ fn view(
 ) -> Val[Html] {
   let page = model.map(model => model.page)
   let focus_mode = model.map(model => model.focus_mode)
-  // Profiles follow the settled Recent documents source, not each keystroke.
   let profile = model
-    .map(model => {
-      guard model.page is Editing(editing) else { return None }
-      editing.settled_text()
-    })
+    .map(model => model.active_doc().map(doc => doc.text))
     .map(source => source.map(text_profile))
   let japanese = profile.map(profile => profile is Some({ japanese: true, .. }))
   let editor_input : Val[EditorInput?] = model.map2(japanese, (model, japanese) => {
@@ -19,38 +15,28 @@ fn view(
       Editing(editing) =>
         Some({
           activation: editing.activation,
-          show_new_document_hint: local_durability(
-            editing,
-            editing.activation.key,
-          )
-          is Some(NotStarted),
+          show_new_document_hint: document_durability(model) is Some(NotStarted),
           disabled: model.sign_in.blocks_editing(),
-          read_only: editing.deletion_blocks_document_changes(),
+          read_only: editing.deletion_blocks_document_changes(model.workspace),
           mode: editing.mode.kind(),
           preview: editing.preview,
           japanese,
         })
-      Loading(_, _) | OpeningNew(_, _) | Recovery(_, _) => None
+      Loading(_, _) | Recovery(_, _) => None
     }
   })
 
   let compact = page.map(page => {
     match page {
       Loading(compact, _) => compact
-      OpeningNew(opening, _) => opening.compact
       Editing(editing) => editing.compact
       Recovery(_, compact) => compact
     }
   })
   let on_editor : Emit[EditorUiEvent] = emit.map(event => {
     match event {
-      // Runs when the event is dispatched, so the edit carries its own time.
       InputChanged(generation, input) =>
-        Msg::InputChanged(
-          generation,
-          input,
-          @source_repository.ChangeTime::now(),
-        )
+        Msg::InputChanged(generation, input, ChangeTime::now())
       CompositionStarted(generation) => Msg::CompositionStarted(generation)
       CompositionEnded(generation) => Msg::CompositionEnded(generation)
       PaneEngaged(pane) => Msg::PaneEngaged(pane)
@@ -60,10 +46,11 @@ fn view(
   let on_sync : Emit[SyncIntent] = emit.map(intent => {
     match intent {
       RetryAccount => Msg::RetryAccount
-      StartSync(action) => Msg::StartSync(action)
-      AcceptRemote(action) => Msg::AcceptRemote(action)
-      RetrySync(action) => Msg::RetrySync(action)
-      RetrySelection(action) => Msg::RetrySelection(action)
+      StartSync(id) => Msg::StartSync(id)
+      AcceptRemote(id) => Msg::AcceptRemote(id)
+      RetrySync(id) => Msg::RetrySync(id)
+      RetrySave(id) => Msg::RetrySave(id)
+      RetryOpen(id) => Msg::RetryOpen(id)
     }
   })
   let on_account : Emit[AccountIntent] = emit.map(intent => {
@@ -85,54 +72,16 @@ fn view(
     }
   })
   let on_mode = emit.map(mode => ModeSelected(mode))
-  let account = model.map(model => account_status(model.sync()))
   let durability = model.map(document_durability)
-  let replica_persistence = model.map(document_replica_persistence)
-  let document_sync = model.map(document_sync)
-  let document_remote = model.map(document_remote_state)
-  let document_activity = model.map(document_sync_activity)
-  let selection = model.map(selection_activity)
-  let account_view = account.view(account => {
-    account_status_view(account, on_sync)
+  let sync_input = model.map(sync_status_input)
+  let sync_status = sync_input.view(input => render_sync_status(input, on_sync))
+  let sync_attention = sync_input.map(input => {
+    render_sync_attention(input, on_sync)
   })
-  let durability_view = durability.view(durability => {
-    local_durability_view(durability)
-  })
-  let replica_persistence_view = replica_persistence.view(persistence => {
-    replica_persistence_view(persistence)
-  })
-  let document_sync_view = document_sync.view(sync => {
-    render_document_sync(sync, on_sync)
-  })
-  let document_remote_view = document_remote.view(remote => {
-    remote_state_view(remote, on_sync)
-  })
-  let document_activity_view = document_activity.view2(durability, (
-    activity,
-    durability,
-  ) => activity_view(activity, durability, on_sync))
-  let selection_view = selection.view(activity => {
-    selection_activity_view(activity, on_sync)
-  })
-  let sync_status = account_view.view7(
-    durability_view, replica_persistence_view, document_sync_view, document_remote_view,
-    document_activity_view, selection_view, sync_status_view,
-  )
-  let sync_attention = document_remote.map3(
-    replica_persistence,
-    document_activity,
-    (remote, persistence, activity) => {
-      let attention = sync_attention_view(
-        remote, persistence, activity, on_sync,
-      )
-      (attention, persistence)
-    },
-  )
-  let remote_seeds = model.map(remote_documents).map(remote_document_seeds)
-  let recent_seeds = page.map2(remote_seeds, (page, remote) => {
-    match page {
-      Editing(editing) => recent_document_seeds(editing, remote)
-      Loading(_, _) | OpeningNew(_, _) | Recovery(_, _) => @vector.Vector([])
+  let recent_seeds = model.map(model => {
+    match model.page {
+      Editing(editing) => recent_document_seeds(model, editing)
+      Loading(_, _) | Recovery(_, _) => @vector.Vector([])
     }
   })
   let delete_confirmation = page.map(page => {
@@ -142,10 +91,9 @@ fn view(
           DeleteConfirmation(id) => Some(id)
           NoDeletion => None
         }
-      Loading(_, _) | OpeningNew(_, _) | Recovery(_, _) => None
+      Loading(_, _) | Recovery(_, _) => None
     }
   })
-  // Resizing must preserve the sidebar state, so it outlives responsive editor branches.
   let sidebar_state = @sidebar.SidebarProviderState::SidebarProviderState(true)
   let recent_documents_view = @recent_documents.build(
     input=recent_seeds,
@@ -153,7 +101,8 @@ fn view(
     can_create=model.map(model => {
       match model.page {
         Editing(editing) =>
-          editing.can_activate() && !model.sign_in.blocks_editing()
+          editing.can_activate(model.workspace) &&
+          !model.sign_in.blocks_editing()
         _ => false
       }
     }),
@@ -216,12 +165,10 @@ fn view(
     characters,
     focus_mode,
   ) => {
-    let (sync_attention, persistence) = attention
     match mode {
       Some(mode) =>
         document_footer(
-          mode, durability, persistence, sync_attention, focus_mode, characters,
-          on_mode,
+          mode, durability, attention, focus_mode, characters, on_mode,
         )
       None => @html.nothing
     }
@@ -229,7 +176,6 @@ fn view(
   let phase = page.map(page => {
     match page {
       Loading(_, _) => LoadingScreen
-      OpeningNew(_, _) => CreationScreen
       Recovery(failure, _) => RecoveryScreen(failure)
       Editing(_) => EditingScreen
     }
@@ -237,7 +183,7 @@ fn view(
   let focus_disabled = model.map(model => {
     match model.page {
       Editing(editing) =>
-        !editing.can_activate() ||
+        !editing.can_activate(model.workspace) ||
         editing.deletion is DeleteConfirmation(_) ||
         model.sign_in.blocks_editing()
       _ => true
@@ -246,9 +192,6 @@ fn view(
   let focus_controls = focus_mode.map2(focus_disabled, (focused, disabled) => {
     (focused, focus_mode_toggle(focused, disabled, emit(FocusModeToggled)))
   })
-  // The Document index, over the Editor while it is in front. It stays drawn
-  // behind the Editor, so Back finds its scroll position unchanged; an
-  // embedded Loomark has none.
   let browsing = model.map(model => {
     model.screen is Browsing(_) && model.page is Editing(_)
   })
@@ -258,7 +201,7 @@ fn view(
       if has_index {
         @document_index.view(
           model.map(model => model.index),
-          on_delete=emit.map(key => IndexDeleteRequested(key)),
+          on_delete=emit.map(id => IndexDeleteRequested(id)),
           emit.map(msg => IndexMsg(msg)),
         )
       } else {
@@ -298,10 +241,6 @@ fn view(
         editor,
         footer,
         dialog,
-        creation_action: @rui.button(
-          on_click=emit(RetryOpeningNewCreation),
-          "Retry creating",
-        ),
       }
     },
   )
@@ -327,7 +266,8 @@ fn document_tools_input(model : Model) -> DocumentToolsInput? {
 fn toolbar_input(model : Model) -> ToolbarInput? {
   guard model.page is Editing(editing) else { return None }
   Some({
-    can_create: editing.can_activate() && !model.sign_in.blocks_editing(),
+    can_create: editing.can_activate(model.workspace) &&
+    !model.sign_in.blocks_editing(),
     menu_open: editing.menu_open,
     import_disabled: model.sign_in.blocks_editing(),
     has_notes: !(model.screen is Embedded),

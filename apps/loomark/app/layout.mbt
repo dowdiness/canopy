@@ -2,8 +2,7 @@
 #derive(Eq)
 priv enum ScreenPhase {
   LoadingScreen
-  RecoveryScreen(@source_repository.OpenFailure)
-  CreationScreen
+  RecoveryScreen(OpenFailure)
   EditingScreen
 }
 
@@ -20,7 +19,6 @@ priv struct LayoutInput {
   editor : Html
   footer : Html
   dialog : Html
-  creation_action : Html
   /// The Document index, shown over the Editor while `browsing`.
   index : Html
   browsing : Bool
@@ -44,21 +42,13 @@ fn screen_layout(sidebar : @sidebar.SidebarScope, input : LayoutInput) -> Html {
           )
         RecoveryScreen(failure) => {
           let message = match failure {
-            @source_repository.OpenFailure::StorageUnavailable =>
-              "Browser storage is unavailable."
-            @source_repository.OpenFailure::ReadFailed =>
-              "Browser storage failed while reading the document."
+            StorageUnavailable => "Browser storage is unavailable."
           }
           @html.div(
             class="mx-auto w-[min(calc(100%-2rem),36rem)] pt-[max(4rem,20vh)] pb-8 [&_h1]:mt-0 [&_h1]:mb-3 [&_h1]:text-xl [&_h1]:leading-[1.3] [&_p]:m-0 [&_p]:leading-[1.6] [&_p]:text-lm-muted",
             [@html.h1("Document recovery"), @html.p(message)],
           )
         }
-        CreationScreen =>
-          @html.div(
-            class="mx-auto w-[min(calc(100%-2rem),36rem)] pt-[max(4rem,20vh)] pb-8 [&_h1]:mt-0 [&_h1]:mb-3 [&_h1]:text-xl [&_h1]:leading-[1.3] [&_p]:m-0 [&_p]:leading-[1.6]",
-            [@html.h1("New document"), input.creation_action],
-          )
         EditingScreen => {
           let editor_inert = !input.focus_mode &&
             input.compact &&
