@@ -1,0 +1,25 @@
+{
+  "name": "account503-local-only",
+  "schedule": [
+    {
+      "order": 0,
+      "rule": "account",
+      "outcome": "status",
+      "occurrence": 0
+    }
+  ],
+  "expect": {
+    "ui": "local-only",
+    "state": {
+      "serverSaved": false,
+      "receiptCount": 0,
+      "localUsable": true
+    },
+    "calls": {
+      "put": 0
+    },
+    "unhandledRejection": false
+  },
+  "modelSteps": 2,
+  "spec": "tests/model/sync_faults.qnt"
+}
