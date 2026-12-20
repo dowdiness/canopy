@@ -229,7 +229,7 @@ fn[Id : Show] render_row(
       title=label,
       attrs~,
       class="loomark-document-row active:opacity-50",
-      on_click=if seed.selection is Editing {
+      on_click=if seed.selection is Blocked {
         @cmd.none
       } else {
         @cmd.batch([emit(Select(key)), close])

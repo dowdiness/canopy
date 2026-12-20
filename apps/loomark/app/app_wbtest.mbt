@@ -649,7 +649,9 @@ test "LogoutCompleted keeps active replica mounted" {
 }
 
 ///|
-test "sidebar item for active doc is Selectable while browsing index" {
+test "sidebar item for active doc stays Editing while browsing and selecting it enters editor" {
+  let editor = test_editor()
+  let emit = test_emit()
   let model = boot_empty(
     screen=Browsing({ position: AtIndex, card_deletion: None, }),
     first_document=Example("# First"),
@@ -658,5 +660,12 @@ test "sidebar item for active doc is Selectable while browsing index" {
   let rows = listed_rows(model, editing)
   assert_true(rows.length() == 1)
   let (_, seed) = rows[0]
-  assert_true(seed.selection() is Selectable)
+  assert_true(seed.selection() is Editing)
+  let (model, _) = update(
+    model,
+    DocumentSelected(editing.activation.id),
+    emit,
+    editor,
+  )
+  assert_true(model.screen == Writing(AtDocument(editing.activation.id)))
 }

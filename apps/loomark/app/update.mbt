@@ -393,8 +393,13 @@ fn select_document(
   if model.workspace.is_remote_only(id) {
     return apply_ws(model, model.workspace.open_remote(id), emit)
   }
-  guard id != editing.activation.id &&
-    model.workspace.find(id) is Some(doc) &&
+  if id == editing.activation.id {
+    return match model.screen {
+      Browsing(_) => enter_editor(model.cancel_selection(), none)
+      _ => (model.cancel_selection(), none)
+    }
+  }
+  guard model.workspace.find(id) is Some(doc) &&
     model.workspace.is_visible(doc) &&
     !doc.deleting else {
     return (model.cancel_selection(), none)
