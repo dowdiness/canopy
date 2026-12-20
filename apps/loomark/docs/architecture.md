@@ -153,7 +153,7 @@ Loomark exposes a single entry point defined in `apps/loomark/app`:
 pub fn app() -> @rabbita.Val[@rabbita.Html]
 ```
 
-1. **Startup (`app/app.mbt`):** Initializes stable browser handles and kicks off the initial reconciliation of stored documents against IndexedDB via `internal/source_repository`.
+1. **Startup (`app/app.mbt`):** Initializes stable browser handles and kicks off the initial reconciliation of stored documents against IndexedDB via `internal/workspace`.
 2. **Post-Render Wire-up (`app/subscriptions.mbt`):** Resolves visible editor elements (the active `<textarea>`, scroll containers, and split dividers) and attaches typed event observers.
 
 ---
