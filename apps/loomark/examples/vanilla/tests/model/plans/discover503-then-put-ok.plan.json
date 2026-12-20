@@ -24,10 +24,9 @@
     "ui": "synced",
     "state": {
       "serverRevision": 1,
-      "clientAckRevision": 1,
-      "localEditPreserved": true,
       "serverSaved": true,
       "receiptCount": 1,
+      "clientAckRevision": 1,
       "clientAcknowledged": true,
       "pendingOperation": false,
       "distinctOperationIds": 1

@@ -7,315 +7,292 @@
 //   - put      : PUT /api/documents/*  (durable save, commit, receipt replay, ack)
 //
 // Scope: 1 account, 1 document, 1 logical save operation, bounded retries.
-// Server commit (`serverCommit` / `replayReceipt`) is separated from response
-// delivery (`responseLost` / `acceptReceipt`) and client IndexedDB persistence
-// (`persistAcknowledgement`), matching `sync_transition.mbt`, `replication.mbt`,
-// and `server/internal/document_store/store.mbt`.
-//
-// `action step` + `val safety` are checked by `quint run --invariant safety`
-// before each deterministic witness `run` is exported to ITF and compiled into
-// a committed chaosbringer FaultPlan (`plans/*.plan.json`).
+// Sum types (`ClientState`, `InFlight`) make invalid state combinations
+// unrepresentable by construction, matching `sync_transition.mbt`,
+// `replication.mbt`, and `server/internal/document_store/store.mbt`.
 module sync_faults {
-  var accountState: str       // unstarted | fulfilled | unavailable
-  var discoverState: str      // unstarted | fulfilled | unavailable
+  type Account = AccUnstarted | AccFulfilled | AccUnavailable
+  type Discover = DiscUnstarted | DiscFulfilled | DiscUnavailable
+  type ClientState =
+    | ClientIdle
+    | ClientSending(int)                             // persisted PendingOperation(opId)
+    | ClientAwaitingPersist({ opId: int, rev: int }) // receipt accepted, IndexedDB write pending
+    | ClientReady(int)                               // durable baseline revision persisted
+  type InFlight =
+    | NoFlight
+    | PutSent
+    | ResponseReady({ opId: int, rev: int })
+
+  var account: Account
+  var discover: Discover
   var editStarted: bool
-  var clientPhase: str        // none | sending | awaiting-persist | ready
-  var clientOpId: int         // 0 when none, 1 for the logical save operation
-  var sentOpIds: Set[int]     // distinct operationIds transmitted on PUTs
-  var inFlight: str           // none | put-sent | response-ready
-  var responseOpId: int       // operationId carried by an in-flight 200 response
-  var responseRevision: int   // revision carried by an in-flight 200 response
-  var serverRevision: int     // 0 before commit, 1 after commit
-  var receipts: int -> int    // operationId -> committed revision
-  var pendingAckRevision: int // accepted revision awaiting IndexedDB persistence
-  var clientAckRevision: int  // durable baseline revision in IndexedDB
+  var client: ClientState
+  var inFlight: InFlight
+  var serverRevision: int        // 0 before commit, 1 after commit
+  var receipts: int -> int       // operationId -> committed revision
+  var sentOpIds: Set[int]        // distinct operationIds transmitted on PUTs
   var putAttempts: int
-  var localEditPreserved: bool
-  var ui: str                 // idle | syncing | retrying | synced | local-only
+  var ui: str                    // idle | syncing | retrying | synced | local-only
   var log: List[{ kind: str, op: str }]
 
   pure val MAX_PUT_ATTEMPTS = 3
 
-  // --- Derived observables (avoid redundant state variables) ------------
+  // --- Derived observables ----------------------------------------------
   val serverSaved = serverRevision > 0
   val receiptCount = receipts.keys().size()
+  val clientAckRevision = match client {
+    | ClientReady(rev) => rev
+    | _ => 0
+  }
   val clientAcknowledged = clientAckRevision > 0
-  val pendingOperation = clientPhase == "sending" or clientPhase == "awaiting-persist"
+  val pendingOperation = match client {
+    | ClientSending(_) => true
+    | ClientAwaitingPersist(_) => true
+    | _ => false
+  }
   val distinctOperationIds = sentOpIds.size()
 
+  // --- Pure sum-type projections ----------------------------------------
+  pure def isSending(c: ClientState): bool = match c {
+    | ClientSending(_) => true
+    | _ => false
+  }
+
+  pure def sendingOpId(c: ClientState): int = match c {
+    | ClientSending(opId) => opId
+    | _ => 0
+  }
+
+  pure def isAwaitingPersist(c: ClientState): bool = match c {
+    | ClientAwaitingPersist(_) => true
+    | _ => false
+  }
+
+  pure def awaitingRevision(c: ClientState): int = match c {
+    | ClientAwaitingPersist(ack) => ack.rev
+    | _ => 0
+  }
+
+  pure def isResponseReady(f: InFlight): bool = match f {
+    | ResponseReady(_) => true
+    | _ => false
+  }
+
+  pure def readyOpId(f: InFlight): int = match f {
+    | ResponseReady(resp) => resp.opId
+    | _ => 0
+  }
+
+  pure def readyRevision(f: InFlight): int = match f {
+    | ResponseReady(resp) => resp.rev
+    | _ => 0
+  }
+
   action init = all {
-    accountState' = "unstarted",
-    discoverState' = "unstarted",
+    account' = AccUnstarted,
+    discover' = DiscUnstarted,
     editStarted' = false,
-    clientPhase' = "none",
-    clientOpId' = 0,
-    sentOpIds' = Set(),
-    inFlight' = "none",
-    responseOpId' = 0,
-    responseRevision' = 0,
+    client' = ClientIdle,
+    inFlight' = NoFlight,
     serverRevision' = 0,
     receipts' = Map(),
-    pendingAckRevision' = 0,
-    clientAckRevision' = 0,
+    sentOpIds' = Set(),
     putAttempts' = 0,
-    localEditPreserved' = false,
     ui' = "idle",
     log' = List(),
   }
 
   action accountFulfil = all {
-    accountState == "unstarted",
-    accountState' = "fulfilled",
-    discoverState' = discoverState,
+    account == AccUnstarted,
+    account' = AccFulfilled,
+    discover' = discover,
     editStarted' = editStarted,
-    clientPhase' = clientPhase,
-    clientOpId' = clientOpId,
-    sentOpIds' = sentOpIds,
+    client' = client,
     inFlight' = inFlight,
-    responseOpId' = responseOpId,
-    responseRevision' = responseRevision,
     serverRevision' = serverRevision,
     receipts' = receipts,
-    pendingAckRevision' = pendingAckRevision,
-    clientAckRevision' = clientAckRevision,
+    sentOpIds' = sentOpIds,
     putAttempts' = putAttempts,
-    localEditPreserved' = true,
     ui' = ui,
     log' = log.append({ kind: "fulfil", op: "account" }),
   }
 
   action accountUnavailable = all {
-    accountState == "unstarted",
-    accountState' = "unavailable",
-    discoverState' = discoverState,
+    account == AccUnstarted,
+    account' = AccUnavailable,
+    discover' = discover,
     editStarted' = editStarted,
-    clientPhase' = clientPhase,
-    clientOpId' = clientOpId,
-    sentOpIds' = sentOpIds,
+    client' = client,
     inFlight' = inFlight,
-    responseOpId' = responseOpId,
-    responseRevision' = responseRevision,
     serverRevision' = serverRevision,
     receipts' = receipts,
-    pendingAckRevision' = pendingAckRevision,
-    clientAckRevision' = clientAckRevision,
+    sentOpIds' = sentOpIds,
     putAttempts' = putAttempts,
-    localEditPreserved' = true,
     ui' = "local-only",
     log' = log.append({ kind: "status", op: "account" }),
   }
 
   action discoverFulfil = all {
-    accountState == "fulfilled",
-    discoverState == "unstarted",
-    accountState' = accountState,
-    discoverState' = "fulfilled",
+    account == AccFulfilled,
+    discover == DiscUnstarted,
+    account' = account,
+    discover' = DiscFulfilled,
     editStarted' = editStarted,
-    clientPhase' = clientPhase,
-    clientOpId' = clientOpId,
-    sentOpIds' = sentOpIds,
+    client' = client,
     inFlight' = inFlight,
-    responseOpId' = responseOpId,
-    responseRevision' = responseRevision,
     serverRevision' = serverRevision,
     receipts' = receipts,
-    pendingAckRevision' = pendingAckRevision,
-    clientAckRevision' = clientAckRevision,
+    sentOpIds' = sentOpIds,
     putAttempts' = putAttempts,
-    localEditPreserved' = true,
     ui' = ui,
     log' = log.append({ kind: "fulfil", op: "discover" }),
   }
 
   action discoverUnavailable = all {
-    accountState == "fulfilled",
-    discoverState == "unstarted",
-    accountState' = accountState,
-    discoverState' = "unavailable",
+    account == AccFulfilled,
+    discover == DiscUnstarted,
+    account' = account,
+    discover' = DiscUnavailable,
     editStarted' = editStarted,
-    clientPhase' = clientPhase,
-    clientOpId' = clientOpId,
-    sentOpIds' = sentOpIds,
+    client' = client,
     inFlight' = inFlight,
-    responseOpId' = responseOpId,
-    responseRevision' = responseRevision,
     serverRevision' = serverRevision,
     receipts' = receipts,
-    pendingAckRevision' = pendingAckRevision,
-    clientAckRevision' = clientAckRevision,
+    sentOpIds' = sentOpIds,
     putAttempts' = putAttempts,
-    localEditPreserved' = true,
     ui' = ui,
     log' = log.append({ kind: "status", op: "discover" }),
   }
 
   action userTypes = all {
-    accountState != "unstarted",
+    account != AccUnstarted,
     not(editStarted),
-    accountState' = accountState,
-    discoverState' = discoverState,
+    account' = account,
+    discover' = discover,
     editStarted' = true,
-    clientPhase' = clientPhase,
-    clientOpId' = clientOpId,
-    sentOpIds' = sentOpIds,
+    client' = client,
     inFlight' = inFlight,
-    responseOpId' = responseOpId,
-    responseRevision' = responseRevision,
     serverRevision' = serverRevision,
     receipts' = receipts,
-    pendingAckRevision' = pendingAckRevision,
-    clientAckRevision' = clientAckRevision,
+    sentOpIds' = sentOpIds,
     putAttempts' = putAttempts,
-    localEditPreserved' = true,
-    ui' = if (accountState == "fulfilled") "idle" else "local-only",
+    ui' = if (account == AccFulfilled) "idle" else "local-only",
     log' = log.append({ kind: "start", op: "-" }),
   }
 
   // Client persists PendingOperation (`LivePhase::Sending`) and dispatches PUT #1.
   action beginPut = all {
-    accountState == "fulfilled",
+    account == AccFulfilled,
     editStarted,
-    clientPhase == "none",
-    inFlight == "none",
+    client == ClientIdle,
+    inFlight == NoFlight,
     putAttempts == 0,
-    accountState' = accountState,
-    discoverState' = discoverState,
+    account' = account,
+    discover' = discover,
     editStarted' = editStarted,
-    clientPhase' = "sending",
-    clientOpId' = 1,
-    sentOpIds' = sentOpIds.union(Set(1)),
-    inFlight' = "put-sent",
-    responseOpId' = 0,
-    responseRevision' = 0,
+    client' = ClientSending(1),
+    inFlight' = PutSent,
     serverRevision' = serverRevision,
     receipts' = receipts,
-    pendingAckRevision' = pendingAckRevision,
-    clientAckRevision' = clientAckRevision,
+    sentOpIds' = sentOpIds.union(Set(1)),
     putAttempts' = 1,
-    localEditPreserved' = true,
     ui' = "syncing",
     log' = log,
   }
 
   // Request fails before reaching D1 commit (HTTP 503, network reject, or abort).
   action putFailsBeforeCommit(kind: str): bool = all {
-    inFlight == "put-sent",
-    clientPhase == "sending",
-    accountState' = accountState,
-    discoverState' = discoverState,
+    inFlight == PutSent,
+    isSending(client),
+    account' = account,
+    discover' = discover,
     editStarted' = editStarted,
-    clientPhase' = clientPhase,
-    clientOpId' = clientOpId,
-    sentOpIds' = sentOpIds,
-    inFlight' = "none",
-    responseOpId' = 0,
-    responseRevision' = 0,
+    client' = client,
+    inFlight' = NoFlight,
     serverRevision' = serverRevision,
     receipts' = receipts,
-    pendingAckRevision' = pendingAckRevision,
-    clientAckRevision' = clientAckRevision,
+    sentOpIds' = sentOpIds,
     putAttempts' = putAttempts,
-    localEditPreserved' = true,
     ui' = "retrying",
     log' = log.append({ kind: kind, op: "put" }),
   }
 
   // Server atomically commits the new operationId, advancing revision and storing a receipt.
-  // The client has not received the response yet and remains unacknowledged.
+  // Client remains in `ClientSending` and unacknowledged until the response is received and persisted.
   action serverCommit = all {
-    inFlight == "put-sent",
-    clientPhase == "sending",
-    not(clientOpId.in(receipts.keys())),
-    accountState' = accountState,
-    discoverState' = discoverState,
-    editStarted' = editStarted,
-    clientPhase' = clientPhase,
-    clientOpId' = clientOpId,
-    sentOpIds' = sentOpIds,
-    inFlight' = "response-ready",
-    responseOpId' = clientOpId,
-    responseRevision' = serverRevision + 1,
-    serverRevision' = serverRevision + 1,
-    receipts' = receipts.put(clientOpId, serverRevision + 1),
-    pendingAckRevision' = pendingAckRevision,
-    clientAckRevision' = clientAckRevision,
-    putAttempts' = putAttempts,
-    localEditPreserved' = true,
-    ui' = ui,
-    log' = log,
+    inFlight == PutSent,
+    isSending(client),
+    val opId = sendingOpId(client)
+    not(opId.in(receipts.keys())),
+    val nextRev = serverRevision + 1
+    all {
+      account' = account,
+      discover' = discover,
+      editStarted' = editStarted,
+      client' = client,
+      inFlight' = ResponseReady({ opId: sendingOpId(client), rev: nextRev }),
+      serverRevision' = nextRev,
+      receipts' = receipts.put(sendingOpId(client), nextRev),
+      sentOpIds' = sentOpIds,
+      putAttempts' = putAttempts,
+      ui' = ui,
+      log' = log,
+    }
   }
 
   // Server recognizes the already-committed operationId in `loomark_receipt` and
   // replays its saved revision without advancing `serverRevision` or writing again.
   action replayReceipt = all {
-    inFlight == "put-sent",
-    clientPhase == "sending",
-    clientOpId.in(receipts.keys()),
-    accountState' = accountState,
-    discoverState' = discoverState,
+    inFlight == PutSent,
+    isSending(client),
+    sendingOpId(client).in(receipts.keys()),
+    account' = account,
+    discover' = discover,
     editStarted' = editStarted,
-    clientPhase' = clientPhase,
-    clientOpId' = clientOpId,
-    sentOpIds' = sentOpIds,
-    inFlight' = "response-ready",
-    responseOpId' = clientOpId,
-    responseRevision' = receipts.get(clientOpId),
+    client' = client,
+    inFlight' = ResponseReady({ opId: sendingOpId(client), rev: receipts.get(sendingOpId(client)) }),
     serverRevision' = serverRevision,
     receipts' = receipts,
-    pendingAckRevision' = pendingAckRevision,
-    clientAckRevision' = clientAckRevision,
+    sentOpIds' = sentOpIds,
     putAttempts' = putAttempts,
-    localEditPreserved' = true,
     ui' = ui,
     log' = log,
   }
 
   // Committed (or replayed) HTTP 200 response is lost before reaching the client.
-  // Server state remains intact; client stays in `sending` and enters `retrying`.
+  // Server state remains intact; client stays in `ClientSending` and enters `retrying`.
   action responseLost = all {
-    inFlight == "response-ready",
-    clientPhase == "sending",
-    accountState' = accountState,
-    discoverState' = discoverState,
+    isResponseReady(inFlight),
+    isSending(client),
+    account' = account,
+    discover' = discover,
     editStarted' = editStarted,
-    clientPhase' = clientPhase,
-    clientOpId' = clientOpId,
-    sentOpIds' = sentOpIds,
-    inFlight' = "none",
-    responseOpId' = 0,
-    responseRevision' = 0,
+    client' = client,
+    inFlight' = NoFlight,
     serverRevision' = serverRevision,
     receipts' = receipts,
-    pendingAckRevision' = pendingAckRevision,
-    clientAckRevision' = clientAckRevision,
+    sentOpIds' = sentOpIds,
     putAttempts' = putAttempts,
-    localEditPreserved' = true,
     ui' = "retrying",
     log' = log.append({ kind: "loseResponse", op: "put" }),
   }
 
-  // Client retries the pending save reusing the exact persisted `clientOpId`.
+  // Client retries the pending save reusing the exact persisted `opId`.
   action retryPut = all {
-    accountState == "fulfilled",
-    clientPhase == "sending",
-    inFlight == "none",
+    account == AccFulfilled,
+    isSending(client),
+    inFlight == NoFlight,
     ui == "retrying",
     putAttempts < MAX_PUT_ATTEMPTS,
-    accountState' = accountState,
-    discoverState' = discoverState,
+    account' = account,
+    discover' = discover,
     editStarted' = editStarted,
-    clientPhase' = clientPhase,
-    clientOpId' = clientOpId,
-    sentOpIds' = sentOpIds.union(Set(clientOpId)),
-    inFlight' = "put-sent",
-    responseOpId' = 0,
-    responseRevision' = 0,
+    client' = client,
+    inFlight' = PutSent,
     serverRevision' = serverRevision,
     receipts' = receipts,
-    pendingAckRevision' = pendingAckRevision,
-    clientAckRevision' = clientAckRevision,
+    sentOpIds' = sentOpIds.union(Set(sendingOpId(client))),
     putAttempts' = putAttempts + 1,
-    localEditPreserved' = true,
     ui' = "syncing",
     log' = log,
   }
@@ -324,25 +301,19 @@ module sync_faults {
   // and submits the receipt write to IndexedDB (`replication.mbt:finish_delivery`).
   // Durable baseline and UI are not yet converged until persistence completes.
   action acceptReceipt = all {
-    inFlight == "response-ready",
-    clientPhase == "sending",
-    responseOpId == clientOpId,
-    responseRevision == clientAckRevision + 1,
-    accountState' = accountState,
-    discoverState' = discoverState,
+    isSending(client),
+    isResponseReady(inFlight),
+    readyOpId(inFlight) == sendingOpId(client),
+    readyRevision(inFlight) == clientAckRevision + 1,
+    account' = account,
+    discover' = discover,
     editStarted' = editStarted,
-    clientPhase' = "awaiting-persist",
-    clientOpId' = clientOpId,
-    sentOpIds' = sentOpIds,
-    inFlight' = "none",
-    responseOpId' = 0,
-    responseRevision' = 0,
+    client' = ClientAwaitingPersist({ opId: sendingOpId(client), rev: readyRevision(inFlight) }),
+    inFlight' = NoFlight,
     serverRevision' = serverRevision,
     receipts' = receipts,
-    pendingAckRevision' = responseRevision,
-    clientAckRevision' = clientAckRevision,
+    sentOpIds' = sentOpIds,
     putAttempts' = putAttempts,
-    localEditPreserved' = true,
     ui' = ui,
     log' = log.append({ kind: "fulfil", op: "put" }),
   }
@@ -350,46 +321,34 @@ module sync_faults {
   // IndexedDB persistence completes (`replication.mbt:complete`), advancing durable
   // baseline revision, clearing PendingOperation (`LivePhase::Ready`), and settling UI.
   action persistAcknowledgement = all {
-    clientPhase == "awaiting-persist",
-    inFlight == "none",
-    accountState' = accountState,
-    discoverState' = discoverState,
+    isAwaitingPersist(client),
+    inFlight == NoFlight,
+    account' = account,
+    discover' = discover,
     editStarted' = editStarted,
-    clientPhase' = "ready",
-    clientOpId' = clientOpId,
-    sentOpIds' = sentOpIds,
-    inFlight' = "none",
-    responseOpId' = 0,
-    responseRevision' = 0,
+    client' = ClientReady(awaitingRevision(client)),
+    inFlight' = NoFlight,
     serverRevision' = serverRevision,
     receipts' = receipts,
-    pendingAckRevision' = 0,
-    clientAckRevision' = pendingAckRevision,
+    sentOpIds' = sentOpIds,
     putAttempts' = putAttempts,
-    localEditPreserved' = true,
     ui' = "synced",
     log' = log,
   }
 
   action stutter = all {
     ui == "synced"
-      or (accountState == "unavailable" and editStarted)
-      or (clientPhase == "sending" and inFlight == "none" and putAttempts >= MAX_PUT_ATTEMPTS),
-    accountState' = accountState,
-    discoverState' = discoverState,
+      or (account == AccUnavailable and editStarted)
+      or (isSending(client) and inFlight == NoFlight and putAttempts >= MAX_PUT_ATTEMPTS),
+    account' = account,
+    discover' = discover,
     editStarted' = editStarted,
-    clientPhase' = clientPhase,
-    clientOpId' = clientOpId,
-    sentOpIds' = sentOpIds,
+    client' = client,
     inFlight' = inFlight,
-    responseOpId' = responseOpId,
-    responseRevision' = responseRevision,
     serverRevision' = serverRevision,
     receipts' = receipts,
-    pendingAckRevision' = pendingAckRevision,
-    clientAckRevision' = clientAckRevision,
+    sentOpIds' = sentOpIds,
     putAttempts' = putAttempts,
-    localEditPreserved' = localEditPreserved,
     ui' = ui,
     log' = log,
   }
@@ -414,49 +373,45 @@ module sync_faults {
   }
 
   // --- Safety invariants ------------------------------------------------
-  // 1) At-most-once commit: a single logical save produces at most revision 1
-  //    and at most 1 receipt, enforced by real receipt lookup (no clamping).
   val atMostOnceCommit =
     serverRevision <= 1 and
     receiptCount <= 1
 
-  // 2) Receipt consistency: serverSaved iff receipt exists, and every stored
-  //    receipt matches the committed server revision.
   val receiptConsistency =
     (receiptCount == 0 implies serverRevision == 0) and
     (receiptCount > 0 implies
       serverRevision >= 1 and
       receipts.keys().forall(opId => receipts.get(opId) == serverRevision))
 
-  // 3) No phantom acknowledgement: client never acknowledges beyond server state.
   val noPhantomAck =
     clientAckRevision <= serverRevision and
-    pendingAckRevision <= serverRevision and
+    (match client {
+      | ClientAwaitingPersist(ack) => ack.rev <= serverRevision
+      | _ => true
+    }) and
     (clientAcknowledged implies serverSaved)
 
-  // 4) Stable retry identity: every PUT for this logical save reuses operationId 1.
   val stableRetryIdentity =
-    putAttempts == 0 or (clientOpId == 1 and sentOpIds == Set(1))
+    putAttempts == 0 or (
+      sentOpIds == Set(1) and
+      match client {
+        | ClientSending(opId) => opId == 1
+        | ClientAwaitingPersist(ack) => ack.opId == 1
+        | _ => true
+      }
+    )
 
-  // 5) No premature sync completion: UI is "synced" iff durable ack completed
-  //    and no PendingOperation remains.
   val noPrematureSync =
-    (ui == "synced") == (clientPhase == "ready" and clientAcknowledged and not(pendingOperation))
+    (ui == "synced") == (clientAcknowledged and not(pendingOperation))
 
-  // 6) No lost local edit.
-  val noLostLocalEdit =
-    accountState == "unstarted" or localEditPreserved
-
-  // 7) No PUT without an authenticated account.
   val noPutWithoutAccount =
-    accountState != "unavailable" or putAttempts == 0
+    account != AccUnavailable or putAttempts == 0
 
-  // 8) Bounded recovery readiness (distinct from unconditional liveness):
-  //    while retries remain after a lost or failed PUT, the client stays retryable
-  //    rather than deadlocking or claiming sync; if all MAX_PUT_ATTEMPTS fail or
-  //    lose responses, the client remains in `retrying` with preserved local state.
+  // Bounded recovery readiness (distinct from unconditional liveness):
+  // when a PUT has failed or lost its response and no request is in flight,
+  // the client stays retryable rather than deadlocking or claiming sync.
   val boundedRecoveryReady =
-    (clientPhase == "sending" and inFlight == "none" and putAttempts > 0) implies ui == "retrying"
+    (isSending(client) and inFlight == NoFlight and putAttempts > 0) implies ui == "retrying"
 
   val safety =
     atMostOnceCommit and
@@ -464,7 +419,6 @@ module sync_faults {
     noPhantomAck and
     stableRetryIdentity and
     noPrematureSync and
-    noLostLocalEdit and
     noPutWithoutAccount and
     boundedRecoveryReady
 
@@ -596,9 +550,7 @@ module sync_faults {
         distinctOperationIds == 0 and putAttempts == 0
       )
 
-  // --- New commit / response-loss / idempotent-replay witness runs ------
-
-  // 1) Server commits rev=1 + receipt=1, response is lost; client stays unacknowledged.
+  // --- Commit / response-loss / idempotent-replay witness runs ----------
   run putCommitResponseLostTest =
     init
       .then(accountFulfil)
@@ -613,7 +565,6 @@ module sync_faults {
         distinctOperationIds == 1 and putAttempts == 1
       )
 
-  // 2) Server commits, response lost, retry with same operationId replays receipt -> synced.
   run putCommitResponseLostRetryTest =
     init
       .then(accountFulfil)
@@ -632,7 +583,6 @@ module sync_faults {
         distinctOperationIds == 1 and putAttempts == 2
       )
 
-  // 3) Server commits, response lost twice across retries, third PUT replays receipt -> synced.
   run putCommitResponseLostRepeatedTest =
     init
       .then(accountFulfil)
@@ -654,7 +604,6 @@ module sync_faults {
         distinctOperationIds == 1 and putAttempts == 3
       )
 
-  // 4) PUT #1 fails pre-commit (503), PUT #2 commits + loses response, PUT #3 replays -> synced.
   run putPrecommitFailureThenResponseLostTest =
     init
       .then(accountFulfil)
@@ -675,7 +624,6 @@ module sync_faults {
         distinctOperationIds == 1 and putAttempts == 3
       )
 
-  // 5) Server commits, every retry loses response until attempts are exhausted -> stays retrying.
   run putCommitResponseLostExhaustedTest =
     init
       .then(accountFulfil)

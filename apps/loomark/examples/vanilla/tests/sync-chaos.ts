@@ -546,8 +546,10 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
     const operationIds: string[] = []
     captureMutationOperationIds(page, operationIds)
 
-    const faultResponse = await page.request.post(`${ORIGIN}/__e2e__/fault-next-d1`)
-    expect(faultResponse.status()).toBe(204)
+    const faultResponse = await page.request.post(`${ORIGIN}/__e2e__/mutation-faults`, {
+      data: { faults: ["d1-error"] },
+    })
+    expect(faultResponse.status()).toBe(200)
 
     const updated = "# Recovered after real Worker D1 exception\n"
     const failedResponsePromise = page.waitForResponse(response =>

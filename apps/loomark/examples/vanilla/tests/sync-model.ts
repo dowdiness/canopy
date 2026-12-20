@@ -18,27 +18,23 @@ import {
   checkInvariants,
   openActions,
   openWelcomeFromIndex,
-  readStoredDocumentTexts,
-  readStoredReplicas,
+  readLocalDocument,
 } from "./sync-harness"
 
 const here = dirname(fileURLToPath(import.meta.url))
 
-type WorkerMutationDecision = "pass" | "lose-response"
+type WorkerMutationFault = "pass" | "lose-response"
 
 interface WorkerStateSnapshot {
   accountId: string
-  documentCount: number
-  receiptCount: number
-  texts: string[]
   documents: Array<{ id: string; revision: number; text: string }>
   receipts: Array<{ operationId: string; documentId: string; revision: number }>
 }
 
-interface WorkerScheduleStatus {
+interface WorkerFaultStatus {
   scheduled: number
   consumed: number
-  lostCount: number
+  fired: { "lose-response": number; "d1-error": number }
   remaining: number
 }
 
@@ -57,38 +53,43 @@ export function registerSyncModelTests(): void {
     expect(plans.length).toBeGreaterThan(0)
 
     const workerSchedulesPath = join(plansDir, "worker-schedules.json")
-    const workerSchedules: Record<string, WorkerMutationDecision[]> = existsSync(workerSchedulesPath)
-      ? (JSON.parse(readFileSync(workerSchedulesPath, "utf8")) as Record<string, WorkerMutationDecision[]>)
+    const workerSchedules: Record<string, WorkerMutationFault[]> = existsSync(workerSchedulesPath)
+      ? (JSON.parse(readFileSync(workerSchedulesPath, "utf8")) as Record<string, WorkerMutationFault[]>)
       : {}
 
     const typedText = "# Model-driven sync proof\nVerified by Quint + chaosbringer\n"
     const results: PlanRunResult[] = []
 
     for (const plan of plans) {
-      // 1) Reset D1 + Worker fault state before arming this plan's post-commit schedule,
-      //    so `/__e2e__/enter?account=primary` (without reset=1) preserves the armed schedule.
       const resetRes = await fetch(`${ORIGIN}/__e2e__/session`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ account: "primary", reset: true }),
       })
       expect(resetRes.status).toBe(200)
+      const { id: primaryAccountId } = await resetRes.json() as { id: string }
 
-      const workerDecisions = workerSchedules[plan.name] ?? []
-      const expectedLostCount = workerDecisions.filter(d => d === "lose-response").length
-      if (workerDecisions.length > 0) {
-        const scheduleRes = await fetch(`${ORIGIN}/__e2e__/mutation-response-schedule`, {
+      const workerFaults = workerSchedules[plan.name] ?? []
+      const expectedLostCount = workerFaults.filter(d => d === "lose-response").length
+      if (workerFaults.length > 0) {
+        const scheduleRes = await fetch(`${ORIGIN}/__e2e__/mutation-faults`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ decisions: workerDecisions }),
+          body: JSON.stringify({ faults: workerFaults }),
         })
         expect(scheduleRes.status).toBe(200)
       }
 
-      // Derive exact retry click count from the Quint model's planned PUT attempts (no hardcoding).
+      // Derive retry clicks and expected wire-level PUT observations directly from the FaultPlan.
       const plannedPutCalls = plan.expect.calls?.put ?? 0
       const retryClicks = Math.max(0, plannedPutCalls - 1)
-      const observedOperationIds: string[] = []
+      // Runtime-layer faults (`reject`, `abort`) fail inside window.fetch before Chromium emits
+      // a network request, whereas `status` and `pass` steps emit real HTTP PUTs observed by Playwright.
+      const expectedNetworkPutCount = plan.schedule.filter(
+        step => step.rule === "put" && (step.outcome === "pass" || step.outcome === "status"),
+      ).length
+
+      const wireOperationIds: string[] = []
       let observedDocumentId: string | undefined
 
       const result = await runPlan(plan, {
@@ -103,8 +104,7 @@ export function registerSyncModelTests(): void {
           put: { urlPattern: /\/api\/documents\/[^/?]+(\?|$)/, methods: ["PUT"] },
         },
         action: async (page) => {
-          // Pure UI driver — never peeks at D1 or backend state.
-          captureMutationOperationIds(page, observedOperationIds, { method: "PUT" })
+          captureMutationOperationIds(page, wireOperationIds, { method: "PUT" })
           page.on("request", request => {
             if (request.method() === "PUT" && request.url().startsWith(`${ORIGIN}/api/documents/`)) {
               observedDocumentId = new URL(request.url()).pathname.slice("/api/documents/".length)
@@ -132,7 +132,6 @@ export function registerSyncModelTests(): void {
           }
         },
         uiProbe: async (page) => {
-          // Pure DOM probe — never peeks at D1 or backend state.
           const footer = page.locator(".loomark-footer")
           if (await footer.getByRole("button", { name: "Retry sync" }).isVisible()) {
             return "retrying"
@@ -156,23 +155,14 @@ export function registerSyncModelTests(): void {
         },
         stateProbe: async (page) => {
           const d1 = await fetch(`${ORIGIN}/__e2e__/state?account=primary`).then(r => r.json()) as WorkerStateSnapshot
-          const editorValue = await page.getByRole("textbox", { name: "Text" }).inputValue()
-          const storedTexts = await readStoredDocumentTexts(page)
-
           const docId = observedDocumentId ?? d1.documents[0]?.id
-          const replicas = await readStoredReplicas(page, {
-            accountId: d1.accountId,
-            ...(docId ? { documentId: docId } : {}),
-          })
-          const replica = replicas.length === 1 ? replicas[0] : replicas.find(r => r.currentText === typedText)
+          const local = await readLocalDocument(page, d1.accountId, docId)
 
           const serverDoc = d1.documents.length === 1 ? d1.documents[0] : undefined
-          const serverSaved =
-            d1.documentCount === 1
-            && serverDoc !== undefined
-            && serverDoc.text === typedText
+          const serverSaved = serverDoc !== undefined && serverDoc.text === typedText
           const serverRevision = serverDoc?.revision ?? 0
 
+          const replica = local.kind === "replica" ? local.replica : undefined
           const pendingOperation =
             replica !== undefined && (replica.phaseKind === "sending" || replica.pendingOperationId !== null)
           const clientAckRevision = replica?.baselineKind === "present" ? replica.baselineRevision : 0
@@ -184,46 +174,57 @@ export function registerSyncModelTests(): void {
             && replica.baselineRevision > 0
             && replica.pendingOperationId === null
 
-          const allOpIds = new Set<string>(observedOperationIds)
-          if (replica?.pendingOperationId) allOpIds.add(replica.pendingOperationId)
-          for (const receipt of d1.receipts) allOpIds.add(receipt.operationId)
-          const distinctOperationIds = allOpIds.size
-
-          const localEditPreserved =
-            editorValue === typedText
-            && (replica ? replica.currentText === typedText : storedTexts.includes(typedText))
+          // Verify wire, IndexedDB, and D1 operationIds independently (never mask missing wire captures).
+          if (wireOperationIds.length < expectedNetworkPutCount) {
+            throw new Error(
+              `plan "${plan.name}": expected at least ${expectedNetworkPutCount} wire PUT operationId(s), observed ${wireOperationIds.length}`,
+            )
+          }
+          const wireDistinct = new Set(wireOperationIds)
+          const receiptDistinct = new Set(d1.receipts.map(r => r.operationId))
+          const crossLayerIds = new Set<string>([...wireDistinct, ...receiptDistinct])
+          if (replica?.pendingOperationId) crossLayerIds.add(replica.pendingOperationId)
 
           return {
             serverSaved,
             serverRevision,
-            receiptCount: d1.receiptCount,
+            receiptCount: d1.receipts.length,
             clientAckRevision,
             clientAcknowledged,
             pendingOperation,
-            distinctOperationIds,
-            localEditPreserved,
+            distinctOperationIds: crossLayerIds.size,
           }
         },
         uiInvariants: {
           "*": async (page) => {
             const failures = await checkInvariants(page, BASE_SAFETY_INVARIANTS)
+            const editorValue = await page.getByRole("textbox", { name: "Text" }).inputValue()
+            if (editorValue !== typedText) {
+              failures.push(`editor text drifted: expected exact typedText (${typedText.length} chars), got ${editorValue.length} chars`)
+            }
+            const local = await readLocalDocument(page, primaryAccountId, observedDocumentId)
+            const persistedOk = local.kind === "replica"
+              ? local.replica.currentText === typedText
+              : local.texts.includes(typedText)
+            if (!persistedOk) {
+              failures.push(`local ${local.kind} storage does not contain exact typedText`)
+            }
             return failures.length > 0 ? failures.join("; ") : undefined
           },
         },
       })
 
-      // Verify post-commit Worker response-loss faults actually fired as scheduled.
-      if (workerDecisions.length > 0) {
-        const status = await fetch(`${ORIGIN}/__e2e__/mutation-response-schedule`)
-          .then(r => r.json()) as WorkerScheduleStatus
+      if (workerFaults.length > 0) {
+        const status = await fetch(`${ORIGIN}/__e2e__/mutation-faults`)
+          .then(r => r.json()) as WorkerFaultStatus
         expect(
-          status.lostCount,
-          `plan "${plan.name}": expected ${expectedLostCount} post-commit response loss(es) in Worker, got ${status.lostCount}`,
+          status.fired["lose-response"],
+          `plan "${plan.name}": expected ${expectedLostCount} post-commit response loss(es) in Worker, got ${status.fired["lose-response"]}`,
         ).toBe(expectedLostCount)
         expect(
           status.consumed,
-          `plan "${plan.name}": expected all ${workerDecisions.length} Worker schedule entries to be consumed, got ${status.consumed}`,
-        ).toBe(workerDecisions.length)
+          `plan "${plan.name}": expected all ${workerFaults.length} Worker fault entries to be consumed, got ${status.consumed}`,
+        ).toBe(workerFaults.length)
       }
 
       results.push(result)

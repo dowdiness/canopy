@@ -24,6 +24,23 @@ const quintBin =
 const plansDir = join(here, "plans")
 const WORKER_SCHEDULES_FILE = "worker-schedules.json"
 
+function decodeClientState(client) {
+  if (!client || typeof client !== "object" || typeof client.tag !== "string") {
+    throw new Error(`Unexpected Quint ClientState in ITF trace: ${JSON.stringify(client)}`)
+  }
+  switch (client.tag) {
+    case "ClientReady":
+      return { clientAckRevision: Number(client.value), pendingOperation: false }
+    case "ClientSending":
+    case "ClientAwaitingPersist":
+      return { clientAckRevision: 0, pendingOperation: true }
+    case "ClientIdle":
+      return { clientAckRevision: 0, pendingOperation: false }
+    default:
+      throw new Error(`Unknown Quint ClientState tag: ${client.tag}`)
+  }
+}
+
 // 1) Model-check the nondeterministic state machine against `safety`.
 //    `max-steps 20` covers the longest 3-attempt commit/response-loss/recovery path (13+ steps).
 execFileSync(
@@ -78,15 +95,14 @@ try {
       name: planName,
       spec: "tests/model/sync_faults.qnt",
       actionOutcomes: { loseResponse: "pass" },
-      stateVars: ["serverRevision", "clientAckRevision", "localEditPreserved"],
+      stateVars: ["serverRevision"],
       callsVars: { put: "putAttempts" },
     })
 
+    const { clientAckRevision, pendingOperation } = decodeClientState(last.vars.client)
+    const serverRevision = Number(last.vars.serverRevision)
     const receipts = last.vars.receipts
     const sentOpIds = last.vars.sentOpIds
-    const clientPhase = last.vars.clientPhase
-    const serverRevision = Number(last.vars.serverRevision)
-    const clientAckRevision = Number(last.vars.clientAckRevision)
     const receiptCount =
       receipts && typeof receipts === "object" && !Array.isArray(receipts)
         ? Object.keys(receipts).length
@@ -99,8 +115,9 @@ try {
       ...plan.expect.state,
       serverSaved: serverRevision > 0,
       receiptCount,
+      clientAckRevision,
       clientAcknowledged: clientAckRevision > 0,
-      pendingOperation: clientPhase === "sending" || clientPhase === "awaiting-persist",
+      pendingOperation,
       distinctOperationIds,
     }
     validatePlan(plan)

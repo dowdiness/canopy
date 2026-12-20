@@ -27,6 +27,10 @@ export interface StoredReplica {
   currentText: string | null
 }
 
+export type LocalDocumentStorage =
+  | { kind: "replica"; replica: StoredReplica }
+  | { kind: "source"; texts: string[] }
+
 export const BASE_SAFETY_INVARIANTS: readonly Invariant[] = [
   notBlank({ minText: 5 }),
   renderedGarbage(),
@@ -162,22 +166,34 @@ export function decodeStoredReplica(key: string, value: unknown): StoredReplica 
   }
 }
 
-export async function readStoredReplicas(
+export async function readLocalDocument(
   page: Page,
-  filter?: { accountId?: string; documentId?: string },
-): Promise<StoredReplica[]> {
+  accountId: string,
+  documentId?: string,
+): Promise<LocalDocumentStorage> {
   const records = await scanStoreRecords(page)
   const replicas: StoredReplica[] = []
+  const sourceTexts: string[] = []
   for (const record of records) {
     if (typeof record.key !== "string" || typeof record.value !== "string") continue
-    if (!record.key.startsWith(REPLICA_KEY_PREFIX)) continue
-    const replica = decodeStoredReplica(record.key, record.value)
-    if (!replica) continue
-    if (filter?.accountId && replica.accountId !== filter.accountId) continue
-    if (filter?.documentId && replica.documentId !== filter.documentId) continue
-    replicas.push(replica)
+    if (record.key.startsWith(REPLICA_KEY_PREFIX)) {
+      const replica = decodeStoredReplica(record.key, record.value)
+      if (!replica) continue
+      if (replica.accountId !== accountId) continue
+      if (documentId && replica.documentId !== documentId) continue
+      replicas.push(replica)
+    } else if (record.key.startsWith(SOURCE_KEY_PREFIX)) {
+      const parsed = JSON.parse(record.value) as { text?: unknown }
+      if (typeof parsed.text === "string") sourceTexts.push(parsed.text)
+    }
   }
-  return replicas
+  if (replicas.length > 1) {
+    throw new Error(`Expected at most 1 replica for account=${accountId}, found ${replicas.length}`)
+  }
+  if (replicas.length === 1) {
+    return { kind: "replica", replica: replicas[0] }
+  }
+  return { kind: "source", texts: sourceTexts }
 }
 
 export async function readStoredDocumentTexts(page: Page): Promise<string[]> {

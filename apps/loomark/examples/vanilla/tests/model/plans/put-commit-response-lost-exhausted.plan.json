@@ -36,10 +36,9 @@
     "ui": "retrying",
     "state": {
       "serverRevision": 1,
-      "clientAckRevision": 0,
-      "localEditPreserved": true,
       "serverSaved": true,
       "receiptCount": 1,
+      "clientAckRevision": 0,
       "clientAcknowledged": false,
       "pendingOperation": true,
       "distinctOperationIds": 1
