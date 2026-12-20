@@ -128,31 +128,26 @@ fn resolve_route(
   id : DocumentId,
   url_account : AccountId?,
 ) -> RouteResolution {
+  guard url_account is Some(expected) else {
+    return if model.workspace.is_listed(id) { Found } else { Missing }
+  }
   if model.workspace.rechecking {
     return Pending
   }
-  if url_account is Some(expected) {
-    match model.workspace.session {
-      Checking => return Pending
-      SessionUnavailable => return Unavailable
-      SignedIn(acc, _) if acc != expected => return Missing
-      SignedOut | SigningOut(_, _) | SignOutFailed(_, _) => return Missing
-      SignedIn(_, _) => ()
-    }
+  match model.workspace.session {
+    Checking => return Pending
+    SessionUnavailable => return Unavailable
+    SignedIn(acc, _) if acc != expected => return Missing
+    SignedOut | SigningOut(_, _) | SignOutFailed(_, _) => return Missing
+    SignedIn(_, _) => ()
   }
   if model.workspace.is_listed(id) {
     return Found
   }
-  match model.workspace.session {
-    Checking => Pending
-    SessionUnavailable => Unavailable
-    SignedIn(_, _) =>
-      match model.workspace.catalog_status {
-        Idle | Loading => Pending
-        Ready => Missing
-        Unavailable => Unavailable
-      }
-    SignedOut | SigningOut(_, _) | SignOutFailed(_, _) => Missing
+  match model.workspace.catalog_status {
+    Idle | Loading => Pending
+    Ready => Missing
+    Unavailable => Unavailable
   }
 }
 

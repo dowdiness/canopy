@@ -246,16 +246,20 @@ test "routing to missing document redirects to index once signed out" {
   let editor = test_editor()
   let emit = test_emit()
   let missing_id = test_id(404)
+  let acct = test_account(1)
   let model = boot_empty(
     screen=Browsing({
-      position: OpeningLink(missing_id, None),
+      position: OpeningLink(missing_id, Some(acct)),
       card_deletion: None,
     }),
   )
-  // While session is Checking, route stays Pending on OpeningLink
+  // While session is Checking, account-scoped route stays Pending on OpeningLink
   assert_true(
     model.screen ==
-    Browsing({ position: OpeningLink(missing_id, None), card_deletion: None, }),
+    Browsing({
+      position: OpeningLink(missing_id, Some(acct)),
+      card_deletion: None,
+    }),
   )
   // Once SignedOut, Missing resolves to AtIndex
   let (model, _) = update(model, AccountResolved(SignedOut), emit, editor)
@@ -269,9 +273,10 @@ test "routing stays on OpeningLink when account session is unavailable" {
   let editor = test_editor()
   let emit = test_emit()
   let target_id = test_id(503)
+  let acct = test_account(1)
   let model = boot_empty(
     screen=Browsing({
-      position: OpeningLink(target_id, None),
+      position: OpeningLink(target_id, Some(acct)),
       card_deletion: None,
     }),
   )
@@ -283,7 +288,10 @@ test "routing stays on OpeningLink when account session is unavailable" {
   )
   assert_true(
     model.screen ==
-    Browsing({ position: OpeningLink(target_id, None), card_deletion: None, }),
+    Browsing({
+      position: OpeningLink(target_id, Some(acct)),
+      card_deletion: None,
+    }),
   )
 }
 
@@ -706,4 +714,61 @@ test "selecting local doc from Browsing enters Writing synchronously before UrlC
   )
   assert_true(after_url.screen == Writing(AtDocument(id)))
   assert_false(@debug.to_string(url_cmd).contains("Nav"))
+}
+
+///|
+test "missing source link settles immediately on Opened without waiting for account" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let missing_id = test_id(99)
+  let replica_id = test_id(1)
+  let acct = test_account(1)
+  let rep_text = "# Synced\n"
+  let rep_key = @workspace.replica_storage_key(acct, replica_id)
+  let header = Json::object({
+    "account_id": Json::string(acct.value()),
+    "document_id": Json::string(replica_id.value()),
+    "state": Json::object({
+      "kind": Json::string("live"),
+      "current": Json::number(0.0),
+      "changed_at": Json::number(1000.0),
+      "baseline": Json::object({ "kind": Json::string("missing") }),
+      "phase": Json::object({ "kind": Json::string("ready") }),
+    }),
+    "recovery_document_id": Json::null(),
+    "text_lengths": Json::array([Json::number(rep_text.length().to_double())]),
+  }).stringify()
+  let raw_replica = "loomark-replica\n" +
+    header.length().to_string() +
+    "\n" +
+    header +
+    rep_text
+  guard @workspace.decode_storage_entry(rep_key, raw_replica) is Some(replica) else {
+    abort("expected replica to decode")
+  }
+  let screen = Screen::Browsing({
+    position: OpeningLink(missing_id, None),
+    card_deletion: None,
+  })
+  let (model, _) = initial_state(emit, false, NewDocument, screen)
+  let (model, _) = update(
+    model,
+    Opened(Ok({ docs: [replica], editing_hint: None, })),
+    emit,
+    editor,
+    fresh_id=() => Some(test_id(2)),
+    now=() => test_time(2000.0),
+  )
+  // Source link is purely local: settles to AtIndex immediately even while Checking.
+  assert_true(model.screen is Browsing({ position: AtIndex, .. }))
+  // Selecting the replica after AccountResolved activates it cleanly.
+  let (model, _) = update(
+    model,
+    AccountResolved(Resolved(acct, "Account A")),
+    emit,
+    editor,
+  )
+  let (model, _) = update(model, DocumentSelected(replica_id), emit, editor)
+  assert_true(model.screen is Writing(AtDocument(id)) && id == replica_id)
+  assert_eq(model.active_text(), "# Synced\n")
 }

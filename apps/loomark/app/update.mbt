@@ -205,7 +205,6 @@ fn initial_state(
     },
     batch([
       @workspace.open_storage(emit.map(result => Opened(result))),
-      @account_http.resolve(emit.map(result => AccountResolved(result))),
       @cmd.perform(failed => emit(AuthenticationReturned(failed)), () => {
         consume_authentication_error()
       }),
@@ -451,7 +450,14 @@ fn reduce(
           create_document(model, intent, emit, editor, fresh_id~, now~)
         }
       }
-      (model, batch([page_cmd, load_cmd]))
+      (
+        model,
+        batch([
+          page_cmd,
+          load_cmd,
+          @account_http.resolve(emit.map(result => AccountResolved(result))),
+        ]),
+      )
     }
     Opened(Err(failure)) if model.page is Loading(_) =>
       ({ ..model, page: Recovery(failure), }, none)
