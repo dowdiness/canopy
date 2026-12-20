@@ -8,17 +8,23 @@ import {
 }
 
 // Values
-pub fn decode_doc(String) -> Doc?
+pub fn decode_storage_entry(String, String) -> Doc?
 
-pub fn delete_doc(DocumentId, @cmd.Emit[Bool]) -> @cmd.Cmd
+pub fn delete_doc(DocumentId, @cmd.Emit[Bool], account? : AccountId) -> @cmd.Cmd
+
+pub fn doc_storage_key(Doc) -> String
 
 pub fn encode_doc(Doc) -> String
 
 pub fn open_storage(@cmd.Emit[Result[StoredWorkspace, OpenFailure]]) -> @cmd.Cmd
 
+pub fn replica_storage_key(AccountId, DocumentId) -> String
+
 pub fn save_doc(Doc, @cmd.Emit[Bool]) -> @cmd.Cmd
 
 pub fn save_editing_hint(DocumentId) -> @cmd.Cmd
+
+pub fn source_storage_key(DocumentId) -> String
 
 // Errors
 pub(all) suberror InvalidValue {
@@ -264,6 +270,7 @@ pub fn Workspace::local_durability(Self) -> LocalDurability
 pub fn Workspace::logout_completed(Self, Bool) -> Self
 pub fn Workspace::next_local_doc(Self, DocumentId?) -> DocumentId?
 pub fn Workspace::open_remote(Self, DocumentId) -> (Self, Array[Effect])
+pub fn Workspace::recheck_account(Self) -> (Self, Array[Effect])
 pub fn Workspace::remote_fetched(Self, AccountId, DocumentId, RemoteResult) -> (Self, Array[Effect])
 pub fn Workspace::retry_account(Self) -> (Self, Array[Effect])
 pub fn Workspace::retry_save(Self, DocumentId) -> (Self, Array[Effect])

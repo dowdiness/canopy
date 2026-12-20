@@ -447,7 +447,7 @@ test "save failure, stale save_completed, and dirty-during-saving re-persist" {
 }
 
 ///|
-test "encode_doc and decode_doc round-trip" {
+test "encode_doc and decode_storage_entry round-trip" {
   let id = test_id("3")
   let acc = test_account("user-2")
   let doc : Doc = {
@@ -460,8 +460,9 @@ test "encode_doc and decode_doc round-trip" {
     deleting: false,
     ephemeral: false,
   }
+  let key = doc_storage_key(doc)
   let encoded = encode_doc(doc)
-  assert_eq(decode_doc(encoded), Some(doc))
+  assert_eq(decode_storage_entry(key, encoded), Some(doc))
 }
 
 ///|
@@ -516,7 +517,45 @@ test "derived JSON codec round-trips Local, Synced, UpdateAvailable, and Diverge
     },
   ]
   for doc in samples {
-    assert_eq(decode_doc(encode_doc(doc)), Some(doc))
+    assert_eq(
+      decode_storage_entry(doc_storage_key(doc), encode_doc(doc)),
+      Some(doc),
+    )
   }
-  assert_eq(decode_doc("{\"id\":\"not-a-uuid\"}"), None)
+  assert_eq(
+    decode_storage_entry(
+      "source/v1/bad", "{\"document_id\":\"bad\",\"text\":\"x\",\"changed_at\":0}",
+    ),
+    None,
+  )
+  // Legacy encodeReadyReplica fixture without workspace_sync field decodes cleanly.
+  let legacy_header = "{\"account_id\":\"user-1\",\"document_id\":\"11111111-1111-4111-8111-000000000042\",\"generation\":0,\"state\":{\"kind\":\"live\",\"current\":0,\"changed_at\":0,\"baseline\":{\"kind\":\"missing\"},\"phase\":{\"kind\":\"ready\"}},\"recovery_document_id\":null,\"text_lengths\":[5]}"
+  let legacy_raw = "loomark-replica\n" +
+    legacy_header.length().to_string() +
+    "\n" +
+    legacy_header +
+    "hello"
+  let legacy_doc = decode_storage_entry(
+    replica_storage_key(acct, id),
+    legacy_raw,
+  )
+  assert_true(
+    legacy_doc is Some({ text: "hello", account: Some(_), sync: Local, .. }),
+  )
+}
+
+///|
+test "remote_fetched Tombstone removes remote-only document from catalog" {
+  let acc = test_account("acct-1")
+  let id = test_id("9")
+  let (ws, _) = Workspace::empty().account_resolved(Resolved(acc, "Alice"))
+  let (ws, _) = ws.discovery_completed(
+    acc,
+    Discovered([Present(id, test_rev(1.0), "Preview", test_time(100.0))]),
+  )
+  assert_true(ws.is_listed(id))
+  let (ws, _) = ws.open_remote(id)
+  let (ws, _) = ws.remote_fetched(acc, id, Found(Deleted(test_rev(2.0))))
+  assert_eq(ws.opening_remote, None)
+  assert_eq(ws.is_listed(id), false)
 }

@@ -438,6 +438,16 @@ pub fn Workspace::retry_account(self : Self) -> (Workspace, Array[Effect]) {
 }
 
 ///|
+pub fn Workspace::recheck_account(self : Self) -> (Workspace, Array[Effect]) {
+  match self.session {
+    SignedIn(_, _) => (self, [ResolveAccount])
+    SessionUnavailable | SignedOut =>
+      ({ ..self, session: Checking, }, [ResolveAccount])
+    Checking | SigningOut(_, _) | SignOutFailed(_, _) => (self, [])
+  }
+}
+
+///|
 pub fn Workspace::account_resolved(
   self : Self,
   result : AccountResult,
@@ -458,11 +468,30 @@ pub fn Workspace::account_resolved(
     AccountUnavailable =>
       ({ ..self, session: SessionUnavailable, catalog_status: Idle, }, [])
     Resolved(acc, name) => {
+      let same_account = self.current_account() == Some(acc)
       let mut state = {
         ..self,
         session: SignedIn(acc, name),
-        remote_catalog: Map([]),
-        catalog_status: Loading,
+        remote_catalog: if same_account {
+          self.remote_catalog
+        } else {
+          Map([])
+        },
+        catalog_status: if same_account && self.catalog_status is Ready {
+          Ready
+        } else {
+          Loading
+        },
+        opening_remote: if same_account {
+          self.opening_remote
+        } else {
+          None
+        },
+        open_failed: if same_account {
+          self.open_failed
+        } else {
+          None
+        },
       }
       let effects : Array[Effect] = [Discover(acc)]
       for _, doc in state.docs {
@@ -580,7 +609,8 @@ pub fn Workspace::remote_fetched(
         (self, [])
       }
     Found(remote) => {
-      let state = if self.opening_remote == Some(id) {
+      let was_opening = self.opening_remote == Some(id)
+      let state = if was_opening {
         { ..self, opening_remote: None, open_failed: None, }
       } else {
         self
@@ -589,6 +619,7 @@ pub fn Workspace::remote_fetched(
         None =>
           match remote {
             Present(rev, text, changed_at) => {
+              guard was_opening else { return (state, []) }
               let doc : Doc = {
                 id,
                 text,
@@ -601,7 +632,11 @@ pub fn Workspace::remote_fetched(
               }
               state.persist_doc(doc)
             }
-            Deleted(_) | Missing => (state, [])
+            Deleted(_) | Missing => {
+              let catalog = state.remote_catalog.copy()
+              catalog.remove(id)
+              ({ ..state, remote_catalog: catalog, }, [])
+            }
           }
         Some(doc) => {
           let base_rev = sync_base_revision(doc.sync)

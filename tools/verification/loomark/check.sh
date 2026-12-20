@@ -41,10 +41,10 @@ check_mutation() {
   jq -r --arg name "$name" '"Detected missing \($name): " + ([.states[].event.tag] | join(" → "))' "$name.json"
   mv "$spec.bak" "$spec"
 }
-check_mutation preview 's/not(working)/state.baseline == 0/' \
-  '.s.phase.tag != "SignedOut" and .rows."#bigint" == "0" and .s.baseline."#bigint" == "1"'
-check_mutation retry 's/canRetry(after)/(canRetry(after) and after.baseline == 0)/' \
-  '.s.phase.tag == "Failed" and .s.wanted and (.retry | not) and .s.baseline."#bigint" == "1"'
+check_mutation preview 's/not(working)/state.stored/' \
+  '.s.phase.tag != "SignedOut" and .rows."#bigint" == "0" and (.s.stored | not)'
+check_mutation retry 's/canRetry(after)/false/' \
+  '.s.phase.tag == "Failed" and .s.wanted and (.retry | not)'
 
 # Quint can exit successfully with zero matches. Check every run declaration,
 # including imported scenarios, before separating the exported traces.
@@ -56,12 +56,12 @@ run_tests() {
     jq '{failed, errors}' "$result" >&2
     exit 1
   fi
-  jq -er --arg module "$module" '
+  jq -er --arg mod "$module" '
     [.modules[].declarations[] | select(.qualifier == "run") | .name] as $runs |
     if ($runs | sort) != (.passed | sort) or .ignored != [] or .failed != [] or
-       ($module != "OpeningEdges" and (.passed | index("mutationsTest")) == null)
-    then error("\($module): declared=\($runs), passed=\(.passed), ignored=\(.ignored), failed=\(.failed)")
-    else "\($module): \(.passed | length) tests passed" end' "$result"
+       ($mod != "OpeningEdges" and (.passed | index("mutationsTest")) == null)
+    then error("\($mod): declared=\($runs), passed=\(.passed), ignored=\(.ignored), failed=\(.failed)")
+    else "\($mod): \(.passed | length) tests passed" end' "$result"
 }
 run_tests Startup
 run_tests Import
@@ -103,7 +103,7 @@ done
 
 sort -u -o expected expected
 count=$(wc -l < expected)
-[[ $count -eq $((86 + 1327)) ]] || { echo "Incomplete edge export: $count distinct paths" >&2; exit 1; }
+[[ $count -eq 1342 ]] || { echo "Incomplete edge export: $count distinct paths" >&2; exit 1; }
 for file in opening_cases_wbtest.mbt navigation_cases_wbtest.mbt; do
   if [[ ${1:-} == --update ]]; then cp "$file" "$app/$file"; fi
   diff -u "$app/$file" "$file"

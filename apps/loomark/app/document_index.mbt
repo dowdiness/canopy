@@ -16,7 +16,8 @@ fn index_route(url : @url.Url) -> IndexRoute? {
       path
       .strip_prefix("/d/")
       .bind(raw => {
-        Some(CardFromIndex(DocumentId::parse(raw.to_owned()))) catch {
+        let candidate = raw.strip_prefix("source/36/").unwrap_or(raw)
+        Some(CardFromIndex(DocumentId::parse(candidate.to_owned()))) catch {
           _ => None
         }
       })

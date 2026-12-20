@@ -10,12 +10,20 @@ fn compact_viewport(width : Double) -> Bool {
 }
 
 ///|
-fn run_workspace_effect(effect : @workspace.Effect, emit : Emit[Msg]) -> Cmd {
+fn run_workspace_effect(
+  effect : @workspace.Effect,
+  workspace : Workspace,
+  emit : Emit[Msg],
+) -> Cmd {
   match effect {
     SaveDoc(req_id, doc) =>
       @workspace.save_doc(doc, emit.map(ok => DocSaved(req_id, doc.id, ok)))
     DeleteDoc(req_id, id) =>
-      @workspace.delete_doc(id, emit.map(ok => DocDeleted(req_id, id, ok)))
+      @workspace.delete_doc(
+        id,
+        emit.map(ok => DocDeleted(req_id, id, ok)),
+        account?=workspace.find(id).bind(doc => doc.account),
+      )
     SaveEditingHint(id) => @workspace.save_editing_hint(id)
     ResolveAccount =>
       @account_http.resolve(emit.map(result => AccountResolved(result)))
@@ -49,12 +57,13 @@ fn run_workspace_effect(effect : @workspace.Effect, emit : Emit[Msg]) -> Cmd {
 ///|
 fn run_workspace_effects(
   effects : Array[@workspace.Effect],
+  workspace : Workspace,
   emit : Emit[Msg],
 ) -> Cmd {
   if effects.is_empty() {
     none
   } else {
-    batch(effects.map(effect => run_workspace_effect(effect, emit)))
+    batch(effects.map(effect => run_workspace_effect(effect, workspace, emit)))
   }
 }
 
@@ -65,7 +74,7 @@ fn apply_ws(
   emit : Emit[Msg],
 ) -> (Model, Cmd) {
   let (workspace, effects) = transition
-  ({ ..model, workspace, }, run_workspace_effects(effects, emit))
+  ({ ..model, workspace, }, run_workspace_effects(effects, workspace, emit))
 }
 
 ///|
@@ -238,7 +247,7 @@ fn create_document(
   )
   let command = batch([
     surface,
-    run_workspace_effects(ws_effects, emit),
+    run_workspace_effects(ws_effects, workspace, emit),
     if intent is Example(_) {
       caret_at_start_after_render()
     } else {
@@ -442,7 +451,7 @@ fn reduce(
       )
       (
         { ..model, workspace, page: Editing({ ..editing, preview, }), },
-        batch([render, run_workspace_effects(ws_effects, emit)]),
+        batch([render, run_workspace_effects(ws_effects, workspace, emit)]),
       )
     }
     CompositionStarted(generation) if model.page is Editing(editing) &&
@@ -640,8 +649,9 @@ fn reduce(
     }
     VisibilityChanged(true) =>
       apply_ws(model, model.workspace.flush_all(), emit)
-    VisibilityChanged(false) | RetryAccount =>
-      apply_ws(model, model.workspace.retry_account(), emit)
+    VisibilityChanged(false) =>
+      apply_ws(model, model.workspace.recheck_account(), emit)
+    RetryAccount => apply_ws(model, model.workspace.retry_account(), emit)
     AuthenticationReturned(_) | PageRestored | SignIn(_) =>
       update_sign_in(model, msg, emit)
     LogoutRequested => apply_ws(model, model.workspace.begin_logout(), emit)
@@ -731,7 +741,8 @@ fn reduce(
     }
     RetrySync(id) => apply_ws(model, model.workspace.retry_sync(id), emit)
     RetrySave(id) => apply_ws(model, model.workspace.retry_save(id), emit)
-    RetryOpen(id) => apply_ws(model, model.workspace.open_remote(id), emit)
+    RetryOpen(id) if model.workspace.open_failed == Some(id) =>
+      apply_ws(model, model.workspace.open_remote(id), emit)
     DocumentSelected(id) => select_document(model, id, emit, editor)
     _ => (model, none)
   }

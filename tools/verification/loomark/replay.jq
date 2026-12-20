@@ -9,6 +9,6 @@ foreach inputs as $trace ({seen: {}};
   reduce ($trace | edges) as $edge (.; .seen[$edge] = true);
   select(.keep) |
   "///|\ntest \"opening: \(.name)\" { replay_opening([",
-  ($trace.states[] | "(\(.event.tag), \(.s.active.tag), \(.s.baseline."#bigint"), \(.s.retained."#bigint"), \(.rows."#bigint"), \(.retry), \(.effect.tag)),"),
+  ($trace.states[] | "(\(.event.tag), \(.s.active.tag), \(.s.stored), \(.rows."#bigint"), \(.retry), \(.effect.tag)),"),
   "]) }"
 )
