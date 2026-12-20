@@ -36,59 +36,28 @@ const accounts = {
     name: "Chaos account",
     email: "chaos@loomark.test",
   },
-  chaosDiscovery: {
-    id: "77777777-7777-4777-8777-777777777777",
-    name: "Chaos discovery account",
-    email: "chaos-discovery@loomark.test",
-  },
-  chaosConflict: {
-    id: "88888888-8888-4888-8888-888888888888",
-    name: "Chaos conflict account",
-    email: "chaos-conflict@loomark.test",
-  },
-  chaosModel: {
-    id: "99999999-9999-4999-8999-999999999999",
-    name: "Chaos model account",
-    email: "chaos-model@loomark.test",
-  },
-  chaosSafety: {
-    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-    name: "Chaos safety account",
-    email: "chaos-safety@loomark.test",
-  },
-  chaosAuth: {
-    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-    name: "Chaos auth account",
-    email: "chaos-auth@loomark.test",
-  },
-  chaosOffline: {
-    id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-    name: "Chaos offline account",
-    email: "chaos-offline@loomark.test",
-  },
-  chaosServer: {
-    id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-    name: "Chaos server account",
-    email: "chaos-server@loomark.test",
-  },
-  chaosCrawl: {
-    id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
-    name: "Chaos crawl account",
-    email: "chaos-crawl@loomark.test",
-  },
 } as const
 
 type AccountKey = keyof typeof accounts
+type MutationFault = "lose-response" | "d1-error"
 
-let loseNextMutationResponse = false
-let failNextDocumentD1 = false
+let nextMutationFault: MutationFault | null = null
 
 function lookupAccount(name: string | undefined) {
   if (!name || !(name in accounts)) return undefined
   return accounts[name as AccountKey]
 }
 
-async function loginAccount(account: (typeof accounts)[AccountKey], env: Env) {
+async function resetAccountData(accountId: string, env: Env): Promise<void> {
+  await env.AUTH_DB.prepare("DELETE FROM loomark_receipt WHERE owner = ?").bind(accountId).run()
+  await env.AUTH_DB.prepare("DELETE FROM loomark_document WHERE owner = ?").bind(accountId).run()
+}
+
+async function sessionHeaders(
+  account: (typeof accounts)[AccountKey],
+  env: Env,
+  extra: Record<string, string>,
+): Promise<Headers> {
   const auth = betterAuth({ ...createAuth(env).options, plugins: [testUtils()] })
   const { test } = await auth.$context
   const existing = await env.AUTH_DB.prepare('SELECT "id" FROM "user" WHERE "id" = ?')
@@ -102,48 +71,31 @@ async function loginAccount(account: (typeof accounts)[AccountKey], env: Env) {
       emailVerified: true,
     }))
   }
-  return test.login({ userId: account.id })
-}
-
-async function createSession(request: Request, env: Env): Promise<Response> {
-  const body = await request.json<{ account?: string }>()
-  const account = lookupAccount(body.account)
-  if (!account) return Response.json({ error: "unknown_account" }, { status: 400 })
-
-  const login = await loginAccount(account, env)
-  const headers = new Headers({
-    "Content-Type": "application/json",
-    "Cache-Control": "no-store",
-  })
+  const login = await test.login({ userId: account.id })
+  const headers = new Headers({ "Cache-Control": "no-store", ...extra })
   for (const cookie of login.cookies) {
     headers.append(
       "Set-Cookie",
       `${cookie.name}=${cookie.value}; Path=${cookie.path}; HttpOnly; SameSite=${cookie.sameSite ?? "Lax"}`,
     )
   }
+  return headers
+}
+
+async function createSession(request: Request, env: Env): Promise<Response> {
+  const body = await request.json<{ account?: string; reset?: boolean }>()
+  const account = lookupAccount(body.account)
+  if (!account) return Response.json({ error: "unknown_account" }, { status: 400 })
+  if (body.reset) await resetAccountData(account.id, env)
+  const headers = await sessionHeaders(account, env, { "Content-Type": "application/json" })
   return new Response(JSON.stringify(account), { headers })
 }
 
 async function enterSignedIn(url: URL, env: Env): Promise<Response> {
   const account = lookupAccount(url.searchParams.get("account") ?? undefined)
   if (!account) return Response.json({ error: "unknown_account" }, { status: 400 })
-
-  if (url.searchParams.get("reset") === "1") {
-    await env.AUTH_DB.prepare("DELETE FROM loomark_receipt WHERE owner = ?").bind(account.id).run()
-    await env.AUTH_DB.prepare("DELETE FROM loomark_document WHERE owner = ?").bind(account.id).run()
-  }
-
-  const login = await loginAccount(account, env)
-  const headers = new Headers({
-    Location: "/",
-    "Cache-Control": "no-store",
-  })
-  for (const cookie of login.cookies) {
-    headers.append(
-      "Set-Cookie",
-      `${cookie.name}=${cookie.value}; Path=${cookie.path}; HttpOnly; SameSite=${cookie.sameSite ?? "Lax"}`,
-    )
-  }
+  if (url.searchParams.get("reset") === "1") await resetAccountData(account.id, env)
+  const headers = await sessionHeaders(account, env, { Location: "/" })
   return new Response(null, { status: 302, headers })
 }
 
@@ -178,8 +130,8 @@ function withFaultyDocumentDb(env: Env): Env {
     get(target, prop, receiver) {
       if (prop === "prepare") {
         return (query: string) => {
-          if (failNextDocumentD1 && query.includes("loomark_")) {
-            failNextDocumentD1 = false
+          if (nextMutationFault === "d1-error" && query.includes("loomark_")) {
+            nextMutationFault = null
             throw new Error("D1_ERROR: simulated internal storage fault (SECRET_SQL_TOKEN)")
           }
           return target.prepare(query)
@@ -205,20 +157,20 @@ export default {
       return readAccountState(url, env)
     }
     if (url.pathname === "/__e2e__/lose-next-mutation-response" && request.method === "POST") {
-      loseNextMutationResponse = true
+      nextMutationFault = "lose-response"
       return new Response(null, { status: 204 })
     }
     if (url.pathname === "/__e2e__/fault-next-d1" && request.method === "POST") {
-      failNextDocumentD1 = true
+      nextMutationFault = "d1-error"
       return new Response(null, { status: 204 })
     }
 
     const mutation = url.pathname.startsWith("/api/documents/") &&
       (request.method === "PUT" || request.method === "DELETE")
-    const runtimeEnv = mutation && failNextDocumentD1 ? withFaultyDocumentDb(env) : env
+    const runtimeEnv = mutation && nextMutationFault === "d1-error" ? withFaultyDocumentDb(env) : env
     const response = await production.fetch(request, runtimeEnv)
-    if (mutation && loseNextMutationResponse && response.status === 200) {
-      loseNextMutationResponse = false
+    if (mutation && nextMutationFault === "lose-response" && response.status === 200) {
+      nextMutationFault = null
       return Response.json({ error: "response_lost" }, { status: 503 })
     }
     return response
