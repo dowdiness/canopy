@@ -12,11 +12,14 @@ import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { scanStoreRecords } from "./document-store"
-import { projectSyncState, type WorkerStateSnapshot } from "./model/sync-probe.mjs"
+import {
+  projectSyncState,
+  type ObservedPut,
+  type WorkerStateSnapshot,
+} from "./model/sync-probe.mjs"
 import {
   BASE_SAFETY_INVARIANTS,
   ORIGIN,
-  captureMutationOperationIds,
   checkInvariants,
   openActions,
   openWelcomeFromIndex,
@@ -85,8 +88,7 @@ export function registerSyncModelTests(): void {
         step => step.rule === "put" && (step.outcome === "pass" || step.outcome === "status"),
       ).length
 
-      const wireOperationIds: string[] = []
-      let observedDocumentId: string | undefined
+      const observedPuts: ObservedPut[] = []
 
       const result = await runPlan(plan, {
         baseUrl: `${ORIGIN}/__e2e__/enter?account=primary`,
@@ -100,11 +102,18 @@ export function registerSyncModelTests(): void {
           put: { urlPattern: /\/api\/documents\/[^/?]+(\?|$)/, methods: ["PUT"] },
         },
         action: async (page) => {
-          captureMutationOperationIds(page, wireOperationIds, { method: "PUT" })
           page.on("request", request => {
-            if (request.method() === "PUT" && request.url().startsWith(`${ORIGIN}/api/documents/`)) {
-              observedDocumentId = new URL(request.url()).pathname.slice("/api/documents/".length)
-            }
+            if (request.method() !== "PUT") return
+            if (!request.url().startsWith(`${ORIGIN}/api/documents/`)) return
+            const documentId = new URL(request.url()).pathname.slice("/api/documents/".length)
+            const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>
+            observedPuts.push({
+              documentId,
+              operationId: body.operationId as string,
+              baseRevision: body.baseRevision as number,
+              text: body.text as string,
+              changedAt: body.changedAt as number,
+            })
           })
 
           await openWelcomeFromIndex(page)
@@ -155,9 +164,8 @@ export function registerSyncModelTests(): void {
           return projectSyncState({
             planName: plan.name,
             typedText,
-            observedDocumentId,
             expectedNetworkPutCount,
-            wireOperationIds,
+            observedPuts,
             d1,
             records,
           })
@@ -169,7 +177,7 @@ export function registerSyncModelTests(): void {
             if (editorValue !== typedText) {
               failures.push(`editor text drifted: expected exact typedText (${typedText.length} chars), got ${editorValue.length} chars`)
             }
-            const local = await readLocalDocument(page, primaryAccountId, observedDocumentId)
+            const local = await readLocalDocument(page, primaryAccountId, observedPuts[0]?.documentId)
             const persistedOk = local.kind === "replica"
               ? local.replica.currentText === typedText
               : local.texts.includes(typedText)

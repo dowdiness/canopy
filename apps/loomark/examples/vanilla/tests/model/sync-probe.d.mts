@@ -12,16 +12,26 @@ export interface StoredReplica {
   baselineKind: string | null
   baselineRevision: number
   baselineText: string | null
+  baselineChangedAt: number | null
   pendingOperationKind: string | null
   pendingOperationId: string | null
   pendingBaseRevision: number | null
   pendingOperationText: string | null
+  pendingChangedAt: number | null
   currentText: string | null
 }
 
 export type LocalDocumentStorage =
   | { kind: "replica"; replica: StoredReplica }
   | { kind: "source"; texts: string[] }
+
+export interface ObservedPut {
+  documentId: string
+  operationId: string
+  baseRevision: number
+  text: string
+  changedAt: number
+}
 
 export interface WorkerStateSnapshot {
   accountId: string
@@ -55,9 +65,8 @@ export function selectLocalDocument(
 export function projectSyncState(input: {
   planName: string
   typedText: string
-  observedDocumentId?: string
   expectedNetworkPutCount: number
-  wireOperationIds: readonly string[]
+  observedPuts: readonly ObservedPut[]
   d1: WorkerStateSnapshot
   records: readonly StoreRecord[]
 }): ProjectedSyncState

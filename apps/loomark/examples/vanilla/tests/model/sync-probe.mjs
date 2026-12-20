@@ -11,6 +11,10 @@ export function expectedReplicaKey(accountId, documentId) {
   return `${REPLICA_KEY_PREFIX}${accountId.length}/${accountId}/${documentId}`
 }
 
+function isValidChangeTime(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+}
+
 function resolveInternedText(index, texts) {
   if (!Number.isSafeInteger(index) || index < 0 || index >= texts.length) return null
   return texts[index]
@@ -21,7 +25,7 @@ function resolveInternedText(index, texts) {
  * `loomark-replica\n<headerLen>\n<JSON header><concatenated interned texts>`
  *
  * Enforces key-to-header identity parity (`replica/<len>/<account_id>/<document_id>`)
- * matching production `sync_codec.mbt`.
+ * and structural layout matching production `sync_codec.mbt`.
  */
 export function decodeStoredReplica(key, value) {
   if (typeof value !== "string" || !value.startsWith("loomark-replica\n")) return null
@@ -40,10 +44,16 @@ export function decodeStoredReplica(key, value) {
     || header.account_id.length === 0
     || typeof header.document_id !== "string"
     || header.document_id.length === 0
-    || typeof header.state?.kind !== "string"
+    || !header.state
+    || typeof header.state !== "object"
+    || typeof header.state.kind !== "string"
     || !Array.isArray(header.text_lengths)
     || !header.text_lengths.every((length) => Number.isSafeInteger(length) && length >= 0)
   ) return null
+
+  // Production `sync_codec.mbt` stores pending operations strictly under `state.phase.operation`,
+  // never directly on `state.operation`.
+  if ("operation" in header.state) return null
 
   const expectedKey = expectedReplicaKey(header.account_id, header.document_id)
   const keyMatchesHeader = key === expectedKey
@@ -62,20 +72,39 @@ export function decodeStoredReplica(key, value) {
     : null
 
   const baseline = header.state.baseline
-  const baselineKind = typeof baseline?.kind === "string" ? baseline.kind : null
-  const baselineRevision =
-    baselineKind === "present" && typeof baseline?.revision === "number"
-      ? baseline.revision
-      : 0
-  const baselineText =
-    baselineKind === "present"
-      ? resolveInternedText(baseline?.text, texts)
-      : null
+  let baselineKind = null
+  let baselineRevision = 0
+  let baselineText = null
+  let baselineChangedAt = null
 
-  const phaseKind = typeof header.state.phase?.kind === "string"
-    ? header.state.phase.kind
-    : null
-  const pendingOp = header.state.phase?.operation ?? header.state.operation
+  if (header.state.kind === "live" || header.state.kind === "deleting") {
+    if (!baseline || typeof baseline !== "object" || typeof baseline.kind !== "string") {
+      return null
+    }
+    if (baseline.kind === "missing") {
+      if (Object.keys(baseline).length !== 1) return null
+      baselineKind = "missing"
+    } else if (baseline.kind === "present") {
+      if (
+        typeof baseline.revision !== "number"
+        || !Number.isSafeInteger(baseline.revision)
+        || baseline.revision < 1
+        || !isValidChangeTime(baseline.changed_at)
+      ) return null
+      const resolvedBaselineText = resolveInternedText(baseline.text, texts)
+      if (resolvedBaselineText === null) return null
+      baselineKind = "present"
+      baselineRevision = baseline.revision
+      baselineText = resolvedBaselineText
+      baselineChangedAt = baseline.changed_at
+    } else {
+      return null
+    }
+  }
+
+  const phase = header.state.phase
+  const phaseKind = typeof phase?.kind === "string" ? phase.kind : null
+  const pendingOp = phase && typeof phase === "object" && "operation" in phase ? phase.operation : undefined
   const pendingOperationKind = typeof pendingOp?.kind === "string" ? pendingOp.kind : null
   const pendingOperationId =
     typeof pendingOp?.operation_id === "string" && pendingOp.operation_id.length > 0
@@ -89,6 +118,7 @@ export function decodeStoredReplica(key, value) {
     pendingOperationKind === "save"
       ? resolveInternedText(pendingOp?.text, texts)
       : null
+  const pendingChangedAt = isValidChangeTime(pendingOp?.changed_at) ? pendingOp.changed_at : null
 
   return {
     key,
@@ -101,10 +131,12 @@ export function decodeStoredReplica(key, value) {
     baselineKind,
     baselineRevision,
     baselineText,
+    baselineChangedAt,
     pendingOperationKind,
     pendingOperationId,
     pendingBaseRevision,
     pendingOperationText,
+    pendingChangedAt,
     currentText,
   }
 }
@@ -145,19 +177,61 @@ export function selectLocalDocument(records, accountId, documentId) {
 
 /**
  * Projects raw IndexedDB records, D1 worker state, and wire-captured PUT
- * operationIds into the model's `expect.state` observables while enforcing
- * protocol-level structural and cross-layer identity invariants.
+ * requests into the model's `expect.state` observables while enforcing
+ * protocol-level structural, retry-identity, and cross-layer invariants.
  */
 export function projectSyncState({
   planName,
   typedText,
-  observedDocumentId,
   expectedNetworkPutCount,
-  wireOperationIds,
+  observedPuts,
   d1,
   records,
 }) {
-  const local = selectLocalDocument(records, d1.accountId, observedDocumentId ?? d1.documents[0]?.id)
+  if (observedPuts.length < expectedNetworkPutCount) {
+    throw new Error(
+      `plan "${planName}": expected at least ${expectedNetworkPutCount} wire PUT request(s), observed ${observedPuts.length}`,
+    )
+  }
+
+  // Validate every observed wire PUT and enforce full single-operation retry identity
+  // (documentId, baseRevision, text, changedAt must remain identical across all attempts).
+  for (let i = 0; i < observedPuts.length; i += 1) {
+    const put = observedPuts[i]
+    if (typeof put.documentId !== "string" || put.documentId.length === 0) {
+      throw new Error(`plan "${planName}": wire PUT #${i} is missing documentId`)
+    }
+    if (typeof put.operationId !== "string" || put.operationId.length === 0) {
+      throw new Error(`plan "${planName}": wire PUT #${i} is missing operationId`)
+    }
+    if (put.baseRevision !== 0) {
+      throw new Error(
+        `plan "${planName}": wire PUT #${i} baseRevision (${put.baseRevision}) does not match expected 0`,
+      )
+    }
+    if (put.text !== typedText) {
+      throw new Error(`plan "${planName}": wire PUT #${i} text does not match typedText`)
+    }
+    if (!isValidChangeTime(put.changedAt)) {
+      throw new Error(`plan "${planName}": wire PUT #${i} has invalid changedAt (${put.changedAt})`)
+    }
+    if (i > 0) {
+      const first = observedPuts[0]
+      if (put.documentId !== first.documentId) {
+        throw new Error(
+          `plan "${planName}": wire PUT #${i} documentId "${put.documentId}" does not match initial PUT documentId "${first.documentId}"`,
+        )
+      }
+      if (put.changedAt !== first.changedAt) {
+        throw new Error(
+          `plan "${planName}": wire PUT #${i} changedAt (${put.changedAt}) does not match initial PUT changedAt (${first.changedAt})`,
+        )
+      }
+    }
+  }
+
+  const wirePut = observedPuts[0]
+  const local = selectLocalDocument(records, d1.accountId)
   const replica = local.kind === "replica" ? local.replica : undefined
 
   if (d1.documents.length > 1) {
@@ -166,14 +240,14 @@ export function projectSyncState({
   const serverDoc = d1.documents.length === 1 ? d1.documents[0] : undefined
 
   // Cross-layer document identity: PUT URL <-> IndexedDB Replica <-> D1 Document <-> D1 Receipt.
-  if (observedDocumentId && serverDoc && serverDoc.id !== observedDocumentId) {
+  if (wirePut && serverDoc && serverDoc.id !== wirePut.documentId) {
     throw new Error(
-      `plan "${planName}": server document id "${serverDoc.id}" does not match PUT document id "${observedDocumentId}"`,
+      `plan "${planName}": server document id "${serverDoc.id}" does not match PUT document id "${wirePut.documentId}"`,
     )
   }
-  if (observedDocumentId && replica && replica.documentId !== observedDocumentId) {
+  if (wirePut && replica && replica.documentId !== wirePut.documentId) {
     throw new Error(
-      `plan "${planName}": replica document id "${replica.documentId}" does not match PUT document id "${observedDocumentId}"`,
+      `plan "${planName}": replica document id "${replica.documentId}" does not match PUT document id "${wirePut.documentId}"`,
     )
   }
   if (serverDoc && replica && serverDoc.id !== replica.documentId) {
@@ -190,7 +264,8 @@ export function projectSyncState({
     }
   }
 
-  // Validate `Sending` pending operation completeness (mirrors production decoder & retry requirements).
+  // Validate `Sending` pending operation completeness and wire-payload parity
+  // (mirrors `sync_codec.mbt` and server request_hash `[id, base_revision, text, changed_at]`).
   let pendingOperation = false
   if (replica) {
     if (replica.phaseKind === "sending") {
@@ -212,8 +287,20 @@ export function projectSyncState({
           `plan "${planName}": Sending replica pending operation text does not match typedText`,
         )
       }
+      if (replica.pendingChangedAt === null) {
+        throw new Error(`plan "${planName}": Sending replica is missing valid pending changed_at`)
+      }
+      if (wirePut && replica.pendingChangedAt !== wirePut.changedAt) {
+        throw new Error(
+          `plan "${planName}": Sending replica pending changed_at (${replica.pendingChangedAt}) does not match wire PUT changedAt (${wirePut.changedAt})`,
+        )
+      }
       pendingOperation = true
-    } else if (replica.pendingOperationId !== null || replica.pendingOperationKind !== null) {
+    } else if (
+      replica.pendingOperationId !== null
+      || replica.pendingOperationKind !== null
+      || replica.pendingChangedAt !== null
+    ) {
       throw new Error(
         `plan "${planName}": non-Sending replica (phase=${replica.phaseKind}) unexpectedly carries a pending operation`,
       )
@@ -223,7 +310,8 @@ export function projectSyncState({
   const serverSaved = serverDoc !== undefined && serverDoc.text === typedText
   const serverRevision = serverDoc?.revision ?? 0
 
-  // Sync completion requires durable Ready phase, baseline revision > 0, AND baseline text matching current/typed text.
+  // Sync completion requires durable Ready phase, baseline revision > 0, baseline text matching
+  // current/typed text, and baseline changed_at matching the acknowledged PUT.
   const clientAckRevision = replica?.baselineKind === "present" ? replica.baselineRevision : 0
   const clientAcknowledged =
     replica !== undefined
@@ -233,17 +321,15 @@ export function projectSyncState({
     && replica.baselineRevision > 0
     && replica.baselineText === typedText
     && replica.baselineText === replica.currentText
+    && replica.baselineChangedAt !== null
+    && (wirePut === undefined || replica.baselineChangedAt === wirePut.changedAt)
     && replica.pendingOperationId === null
 
   // Verify wire, IndexedDB pendingOperationId, and D1 receipt operationIds independently.
-  if (wireOperationIds.length < expectedNetworkPutCount) {
-    throw new Error(
-      `plan "${planName}": expected at least ${expectedNetworkPutCount} wire PUT operationId(s), observed ${wireOperationIds.length}`,
-    )
-  }
-  const wireDistinct = new Set(wireOperationIds)
-  const receiptDistinct = new Set(d1.receipts.map((r) => r.operationId))
-  const crossLayerIds = new Set([...wireDistinct, ...receiptDistinct])
+  const crossLayerIds = new Set([
+    ...observedPuts.map((p) => p.operationId),
+    ...d1.receipts.map((r) => r.operationId),
+  ])
   if (replica?.pendingOperationId) crossLayerIds.add(replica.pendingOperationId)
 
   return {

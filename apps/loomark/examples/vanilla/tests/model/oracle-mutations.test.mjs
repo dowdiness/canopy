@@ -2,8 +2,9 @@
  * Browser-free end-to-end probe + oracle mutation tests.
  *
  * Feeds real `sync_codec.mbt`-encoded IndexedDB replica payloads, D1 snapshots,
- * and wire PUT operationIds through the exact shared `decodeStoredReplica` ->
- * `projectSyncState` -> `evaluatePlanOracle` pipeline used by Playwright.
+ * and full wire PUT requests (`ObservedPut[]`) through the exact shared
+ * `decodeStoredReplica` -> `projectSyncState` -> `evaluatePlanOracle` pipeline
+ * used by Playwright.
  */
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -17,12 +18,24 @@ const plansDir = join(dirname(fileURLToPath(import.meta.url)), "plans")
 const ACCOUNT_ID = "11111111-1111-4111-8111-111111111111"
 const DOC_ID = "doc-alpha"
 const OP_ID = "op-0001"
+const CHANGED_AT = 1000
 const TYPED_TEXT = "# Model-driven sync proof\nVerified by Quint + chaosbringer\n"
 
 function loadPlan(name) {
   const plan = JSON.parse(readFileSync(join(plansDir, `${name}.plan.json`), "utf8"))
   validatePlan(plan)
   return plan
+}
+
+function makePut(overrides = {}) {
+  return {
+    documentId: DOC_ID,
+    operationId: OP_ID,
+    baseRevision: 0,
+    text: TYPED_TEXT,
+    changedAt: CHANGED_AT,
+    ...overrides,
+  }
 }
 
 /** Encodes a replica record in the exact `sync_codec.mbt` wire format. */
@@ -33,6 +46,7 @@ function encodeReplicaRecord({
   currentText = TYPED_TEXT,
   baseline = { kind: "missing" },
   phase = { kind: "ready" },
+  misplacedStateOperation,
 }) {
   const texts = []
   const intern = (text) => {
@@ -42,29 +56,44 @@ function encodeReplicaRecord({
     return texts.length - 1
   }
 
-  const encodedBaseline =
-    baseline.kind === "present"
-      ? {
-          kind: "present",
-          revision: baseline.revision,
-          text: intern(baseline.text),
-          changed_at: 1000,
-        }
-      : { kind: "missing" }
+  const encodeOp = (op) => ({
+    ...(op.kind !== undefined ? { kind: op.kind } : {}),
+    ...(op.operation_id !== undefined ? { operation_id: op.operation_id } : {}),
+    ...(op.base_revision !== undefined ? { base_revision: op.base_revision } : {}),
+    ...(op.text !== undefined ? { text: intern(op.text) } : {}),
+    ...("changed_at" in op
+      ? (op.changed_at !== undefined ? { changed_at: op.changed_at } : {})
+      : { changed_at: CHANGED_AT }),
+  })
+
+  let encodedBaseline
+  if (baseline !== null) {
+    encodedBaseline =
+      baseline.kind === "present"
+        ? {
+            kind: "present",
+            revision: baseline.revision,
+            text: intern(baseline.text),
+            changed_at: baseline.changed_at ?? CHANGED_AT,
+          }
+        : { kind: baseline.kind }
+  }
 
   let encodedPhase = { kind: phase.kind }
   if (phase.operation !== undefined) {
-    const op = phase.operation
     encodedPhase = {
       kind: phase.kind,
-      operation: {
-        ...(op.kind !== undefined ? { kind: op.kind } : {}),
-        ...(op.operation_id !== undefined ? { operation_id: op.operation_id } : {}),
-        ...(op.base_revision !== undefined ? { base_revision: op.base_revision } : {}),
-        ...(op.text !== undefined ? { text: intern(op.text) } : {}),
-        changed_at: 1000,
-      },
+      operation: encodeOp(phase.operation),
     }
+  }
+
+  const state = {
+    kind: "live",
+    current: intern(currentText),
+    changed_at: CHANGED_AT,
+    ...(encodedBaseline !== undefined ? { baseline: encodedBaseline } : {}),
+    phase: encodedPhase,
+    ...(misplacedStateOperation !== undefined ? { operation: encodeOp(misplacedStateOperation) } : {}),
   }
 
   const header = {
@@ -73,16 +102,8 @@ function encodeReplicaRecord({
     generation: 1,
     recovery_document_id: null,
     text_lengths: texts.map((t) => t.length),
-    state: {
-      kind: "live",
-      current: intern(currentText),
-      changed_at: 1000,
-      baseline: encodedBaseline,
-      phase: encodedPhase,
-    },
+    state,
   }
-  // Re-sync text_lengths after interning `currentText`.
-  header.text_lengths = texts.map((t) => t.length)
   const headerJson = JSON.stringify(header)
   const key = storageKey ?? expectedReplicaKey(accountId, documentId)
   return {
@@ -91,7 +112,7 @@ function encodeReplicaRecord({
   }
 }
 
-function evaluateScenario(planName, { ui, observedDocumentId = DOC_ID, wireOperationIds, d1, records }) {
+function evaluateScenario(planName, { ui, observedPuts, d1, records }) {
   const plan = loadPlan(planName)
   const expectedNetworkPutCount = plan.schedule.filter(
     (step) => step.rule === "put" && (step.outcome === "pass" || step.outcome === "status"),
@@ -103,9 +124,8 @@ function evaluateScenario(planName, { ui, observedDocumentId = DOC_ID, wireOpera
     state = projectSyncState({
       planName: plan.name,
       typedText: TYPED_TEXT,
-      observedDocumentId,
       expectedNetworkPutCount,
-      wireOperationIds,
+      observedPuts,
       d1,
       records,
     })
@@ -147,7 +167,7 @@ const cleanSendingReplica = encodeReplicaRecord({
   baseline: { kind: "missing" },
   phase: {
     kind: "sending",
-    operation: { kind: "save", operation_id: OP_ID, base_revision: 0, text: TYPED_TEXT },
+    operation: { kind: "save", operation_id: OP_ID, base_revision: 0, text: TYPED_TEXT, changed_at: CHANGED_AT },
   },
 })
 
@@ -156,7 +176,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
     assert.deepEqual(
       evaluateScenario("put-commit-response-lost", {
         ui: "retrying",
-        wireOperationIds: [OP_ID],
+        observedPuts: [makePut()],
         d1: cleanSyncedD1,
         records: [cleanSendingReplica],
       }),
@@ -165,7 +185,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
     assert.deepEqual(
       evaluateScenario("put-commit-response-lost-retry", {
         ui: "synced",
-        wireOperationIds: [OP_ID, OP_ID],
+        observedPuts: [makePut(), makePut()],
         d1: cleanSyncedD1,
         records: [cleanReadyReplica],
       }),
@@ -174,7 +194,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
     assert.deepEqual(
       evaluateScenario("put-clean-pass", {
         ui: "synced",
-        wireOperationIds: [OP_ID],
+        observedPuts: [makePut()],
         d1: cleanSyncedD1,
         records: [cleanReadyReplica],
       }),
@@ -183,7 +203,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
     assert.deepEqual(
       evaluateScenario("put-reject-then-response-lost", {
         ui: "synced",
-        wireOperationIds: [OP_ID, OP_ID],
+        observedPuts: [makePut(), makePut()],
         d1: cleanSyncedD1,
         records: [cleanReadyReplica],
       }),
@@ -194,7 +214,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
   it("rejects revision increment on same-operationId retry", () => {
     const mismatches = evaluateScenario("put-commit-response-lost-retry", {
       ui: "synced",
-      wireOperationIds: [OP_ID, OP_ID],
+      observedPuts: [makePut(), makePut()],
       d1: {
         accountId: ACCOUNT_ID,
         documents: [{ id: DOC_ID, revision: 2, text: TYPED_TEXT }],
@@ -213,7 +233,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
   it("rejects marking an unacknowledged save as synced", () => {
     const mismatches = evaluateScenario("put-commit-response-lost", {
       ui: "synced",
-      wireOperationIds: [OP_ID],
+      observedPuts: [makePut()],
       d1: cleanSyncedD1,
       records: [cleanSendingReplica],
     })
@@ -223,7 +243,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
   it("rejects rotating operationId on retry", () => {
     const mismatches = evaluateScenario("put-commit-response-lost-retry", {
       ui: "synced",
-      wireOperationIds: [OP_ID, "op-0002"],
+      observedPuts: [makePut(), makePut({ operationId: "op-0002" })],
       d1: {
         accountId: ACCOUNT_ID,
         documents: [{ id: DOC_ID, revision: 1, text: TYPED_TEXT }],
@@ -241,7 +261,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
   it("rejects replica remaining in Sending after acknowledgement", () => {
     const mismatches = evaluateScenario("put-commit-response-lost-retry", {
       ui: "synced",
-      wireOperationIds: [OP_ID, OP_ID],
+      observedPuts: [makePut(), makePut()],
       d1: cleanSyncedD1,
       records: [cleanSendingReplica],
     })
@@ -252,7 +272,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
   it("rejects missing baseline revision update after acknowledgement", () => {
     const mismatches = evaluateScenario("put-commit-response-lost-retry", {
       ui: "synced",
-      wireOperationIds: [OP_ID, OP_ID],
+      observedPuts: [makePut(), makePut()],
       d1: cleanSyncedD1,
       records: [
         encodeReplicaRecord({
@@ -267,7 +287,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
   it("rejects partial text loss (heading only) in D1", () => {
     const mismatches = evaluateScenario("put-clean-pass", {
       ui: "synced",
-      wireOperationIds: [OP_ID],
+      observedPuts: [makePut()],
       d1: {
         accountId: ACCOUNT_ID,
         documents: [{ id: DOC_ID, revision: 1, text: "# Model-driven sync proof\n" }],
@@ -281,7 +301,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
   it("rejects Sending replica with missing pending operationId (P1)", () => {
     const mismatches = evaluateScenario("put-commit-response-lost", {
       ui: "retrying",
-      wireOperationIds: [OP_ID],
+      observedPuts: [makePut()],
       d1: cleanSyncedD1,
       records: [
         encodeReplicaRecord({
@@ -299,7 +319,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
   it("rejects Sending replica with missing operation object (P1)", () => {
     const mismatches = evaluateScenario("put-commit-response-lost", {
       ui: "retrying",
-      wireOperationIds: [OP_ID],
+      observedPuts: [makePut()],
       d1: cleanSyncedD1,
       records: [
         encodeReplicaRecord({
@@ -314,7 +334,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
   it("rejects Sending replica whose pending operation text mutated (P1)", () => {
     const mismatches = evaluateScenario("put-commit-response-lost", {
       ui: "retrying",
-      wireOperationIds: [OP_ID],
+      observedPuts: [makePut()],
       d1: cleanSyncedD1,
       records: [
         encodeReplicaRecord({
@@ -332,8 +352,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
   it("rejects D1 document/receipt saved under a different documentId than PUT and IndexedDB (P2)", () => {
     const mismatches = evaluateScenario("put-commit-response-lost-retry", {
       ui: "synced",
-      observedDocumentId: DOC_ID,
-      wireOperationIds: [OP_ID, OP_ID],
+      observedPuts: [makePut(), makePut()],
       d1: {
         accountId: ACCOUNT_ID,
         documents: [{ id: "doc-beta", revision: 1, text: TYPED_TEXT }],
@@ -347,7 +366,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
   it("rejects IndexedDB replica whose storage key disagrees with header identity (P2)", () => {
     const mismatches = evaluateScenario("put-commit-response-lost-retry", {
       ui: "synced",
-      wireOperationIds: [OP_ID, OP_ID],
+      observedPuts: [makePut(), makePut()],
       d1: cleanSyncedD1,
       records: [
         encodeReplicaRecord({
@@ -363,7 +382,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
   it("rejects Ready replica whose baseline text is stale despite revision=1 (P2)", () => {
     const mismatches = evaluateScenario("put-commit-response-lost-retry", {
       ui: "synced",
-      wireOperationIds: [OP_ID, OP_ID],
+      observedPuts: [makePut(), makePut()],
       d1: cleanSyncedD1,
       records: [
         encodeReplicaRecord({
@@ -374,5 +393,111 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
       ],
     })
     assert.ok(mismatches.some((m) => m.field === "state" && m.detail.includes("clientAcknowledged")))
+  })
+
+  it("rejects Sending replica with missing operation.changed_at (P2)", () => {
+    const mismatches = evaluateScenario("put-commit-response-lost", {
+      ui: "retrying",
+      observedPuts: [makePut()],
+      d1: cleanSyncedD1,
+      records: [
+        encodeReplicaRecord({
+          baseline: { kind: "missing" },
+          phase: {
+            kind: "sending",
+            operation: {
+              kind: "save",
+              operation_id: OP_ID,
+              base_revision: 0,
+              text: TYPED_TEXT,
+              changed_at: undefined,
+            },
+          },
+        }),
+      ],
+    })
+    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("missing valid pending changed_at")))
+  })
+
+  it("rejects Sending replica whose pending changed_at diverges from wire PUT (P2)", () => {
+    const mismatches = evaluateScenario("put-commit-response-lost", {
+      ui: "retrying",
+      observedPuts: [makePut({ changedAt: 1000 })],
+      d1: cleanSyncedD1,
+      records: [
+        encodeReplicaRecord({
+          baseline: { kind: "missing" },
+          phase: {
+            kind: "sending",
+            operation: {
+              kind: "save",
+              operation_id: OP_ID,
+              base_revision: 0,
+              text: TYPED_TEXT,
+              changed_at: 1001,
+            },
+          },
+        }),
+      ],
+    })
+    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("does not match wire PUT changedAt")))
+  })
+
+  it("rejects Sending replica with missing baseline field (P2)", () => {
+    const mismatches = evaluateScenario("put-commit-response-lost", {
+      ui: "retrying",
+      observedPuts: [makePut()],
+      d1: cleanSyncedD1,
+      records: [
+        encodeReplicaRecord({
+          baseline: null,
+          phase: {
+            kind: "sending",
+            operation: { kind: "save", operation_id: OP_ID, base_revision: 0, text: TYPED_TEXT },
+          },
+        }),
+      ],
+    })
+    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("Malformed replica record")))
+  })
+
+  it("rejects replica with pending operation misplaced on state instead of state.phase (P2)", () => {
+    const mismatches = evaluateScenario("put-commit-response-lost", {
+      ui: "retrying",
+      observedPuts: [makePut()],
+      d1: cleanSyncedD1,
+      records: [
+        encodeReplicaRecord({
+          baseline: { kind: "missing" },
+          phase: { kind: "sending" },
+          misplacedStateOperation: { kind: "save", operation_id: OP_ID, base_revision: 0, text: TYPED_TEXT },
+        }),
+      ],
+    })
+    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("Malformed replica record")))
+  })
+
+  it("rejects retry PUT whose documentId changes mid-retry (B -> A) (P2)", () => {
+    const mismatches = evaluateScenario("put-status503-retry", {
+      ui: "synced",
+      observedPuts: [makePut({ documentId: "doc-beta" }), makePut({ documentId: DOC_ID })],
+      d1: cleanSyncedD1,
+      records: [cleanReadyReplica],
+    })
+    assert.ok(
+      mismatches.some((m) => m.field === "probeError" && m.detail.includes("does not match initial PUT documentId")),
+    )
+  })
+
+  it("rejects retry PUT whose changedAt changes mid-retry (1000 -> 1001) (P2)", () => {
+    const mismatches = evaluateScenario("put-commit-response-lost-retry", {
+      ui: "synced",
+      observedPuts: [makePut({ changedAt: 1000 }), makePut({ changedAt: 1001 })],
+      d1: cleanSyncedD1,
+      records: [cleanReadyReplica],
+    })
+    assert.ok(
+      mismatches.some((m) => m.field === "probeError" && m.detail.includes("does not match initial PUT changedAt")),
+    )
   })
 })
