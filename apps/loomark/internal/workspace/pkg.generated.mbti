@@ -1,0 +1,264 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/loomark/internal/workspace"
+
+import {
+  "moonbit-community/rabbita/cmd",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn decode_doc(String) -> Doc?
+
+pub fn delete_doc(DocumentId, @cmd.Emit[Bool]) -> @cmd.Cmd
+
+pub fn encode_doc(Doc) -> String
+
+pub fn open_storage(@cmd.Emit[Result[StoredWorkspace, OpenFailure]]) -> @cmd.Cmd
+
+pub fn save_doc(Doc, @cmd.Emit[Bool]) -> @cmd.Cmd
+
+pub fn save_editing_hint(DocumentId) -> @cmd.Cmd
+
+// Errors
+pub(all) suberror InvalidValue {
+  InvalidDocumentId
+  InvalidAccountId
+  InvalidOperationId
+  InvalidRevision
+  InvalidChangeTime
+}
+
+// Types and methods
+#derive(Eq, Hash, @debug.Debug)
+pub struct AccountId(String)
+pub fn AccountId::parse(String) -> Self raise InvalidValue
+pub fn AccountId::value(Self) -> String
+pub impl Compare for AccountId
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AccountResult {
+  SignedOut
+  Resolved(AccountId, String)
+  AccountUnavailable
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CatalogStatus {
+  Idle
+  Loading
+  Ready
+  Unavailable
+}
+
+#derive(Eq, @debug.Debug)
+pub struct ChangeTime(Double)
+pub fn ChangeTime::now() -> Self
+pub fn ChangeTime::parse(Double) -> Self raise InvalidValue
+pub fn ChangeTime::value(Self) -> Double
+pub impl Compare for ChangeTime
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DeliveryResult {
+  Acknowledged(SavedRevision)
+  RevisionConflict
+  AccountChanged
+  DocumentTooLarge
+  OperationRejected
+  Unavailable
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DiscoveryResult {
+  Discovered(Array[RemoteEntry])
+  AccountChanged
+  Unavailable
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Doc {
+  id : DocumentId
+  text : String
+  changed_at : ChangeTime
+  account : AccountId?
+  sync : SyncState
+  save : SaveState
+  deleting : Bool
+  ephemeral : Bool
+}
+pub fn Doc::name(Self) -> String
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct DocumentId(String)
+pub fn DocumentId::generate() -> Self
+pub fn DocumentId::parse(String) -> Self raise InvalidValue
+pub fn DocumentId::value(Self) -> String
+pub impl Compare for DocumentId
+pub impl Show for DocumentId
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Effect {
+  SaveDoc(Int32, Doc)
+  DeleteDoc(Int32, DocumentId)
+  SaveEditingHint(DocumentId)
+  ResolveAccount
+  SignOut
+  Discover(AccountId)
+  FetchRemote(AccountId, DocumentId)
+  Deliver(AccountId, DocumentId, PendingOp)
+  ScheduleAutosave(DocumentId)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct IndexKey(ChangeTime, DocumentId)
+pub impl Compare for IndexKey
+
+#derive(Eq, @debug.Debug)
+pub struct ListedDoc {
+  id : DocumentId
+  text : String
+  changed_at : ChangeTime
+  remote_only : Bool
+  deleting : Bool
+  save_failed : Bool
+  sync_failed : Bool
+  update_available : Bool
+  diverged : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LocalDurability {
+  Durable
+  Saving
+  Failed
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum OpenFailure {
+  StorageUnavailable
+}
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct OperationId(String)
+pub fn OperationId::generate() -> Self
+pub fn OperationId::parse(String) -> Self raise InvalidValue
+pub fn OperationId::value(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PendingContent {
+  Save(String, ChangeTime)
+  Delete
+}
+
+#derive(Eq, @debug.Debug)
+pub struct PendingOp {
+  id : OperationId
+  base_revision : Double
+  content : PendingContent
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RemoteDocument {
+  Missing
+  Present(SavedRevision, String, ChangeTime)
+  Deleted(SavedRevision)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RemoteEntry {
+  Present(DocumentId, SavedRevision, String, ChangeTime)
+  Deleted(DocumentId, SavedRevision)
+}
+pub fn RemoteEntry::document_id(Self) -> DocumentId
+pub fn RemoteEntry::revision(Self) -> SavedRevision
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RemoteResult {
+  Found(RemoteDocument)
+  AccountChanged
+  Unavailable
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SaveState {
+  Saved
+  Dirty
+  Saving(Int32)
+  SaveFailed
+}
+
+#derive(Eq, @debug.Debug)
+pub struct SavedRevision(Double)
+pub fn SavedRevision::parse(Double) -> Self raise InvalidValue
+pub fn SavedRevision::value(Self) -> Double
+pub impl Compare for SavedRevision
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Session {
+  Checking
+  SignedOut
+  SignedIn(AccountId, String)
+  SigningOut(AccountId, String)
+  SignOutFailed(AccountId, String)
+  SessionUnavailable
+}
+
+#derive(Eq, @debug.Debug)
+pub struct StoredWorkspace {
+  docs : Array[Doc]
+  editing_hint : DocumentId?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SyncState {
+  Local
+  Synced(SavedRevision, String)
+  Pending(SavedRevision?, String?, PendingOp)
+  UpdateAvailable(SavedRevision?, RemoteDocument)
+  Diverged(SavedRevision?, RemoteDocument)
+  Failed(SavedRevision?, String?, Bool)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Workspace {
+  session : Session
+  docs : Map[DocumentId, Doc]
+  remote_catalog : Map[DocumentId, RemoteEntry]
+  catalog_status : CatalogStatus
+  opening_remote : DocumentId?
+  open_failed : DocumentId?
+  editing_hint : DocumentId?
+  // private fields
+}
+pub fn Workspace::accept_remote(Self, DocumentId) -> (Self, Array[Effect])
+pub fn Workspace::account_resolved(Self, AccountResult) -> (Self, Array[Effect])
+pub fn Workspace::autosave_elapsed(Self, DocumentId) -> (Self, Array[Effect])
+pub fn Workspace::begin_logout(Self) -> (Self, Array[Effect])
+pub fn Workspace::cancel_open(Self) -> Self
+pub fn Workspace::create(Self, DocumentId, ChangeTime) -> Self
+pub fn Workspace::current_account(Self) -> AccountId?
+pub fn Workspace::delete(Self, DocumentId) -> (Self, Array[Effect])
+pub fn Workspace::delete_completed(Self, Int32, DocumentId, Bool) -> Self
+pub fn Workspace::delivery_completed(Self, AccountId, DocumentId, OperationId, DeliveryResult) -> (Self, Array[Effect])
+pub fn Workspace::discovery_completed(Self, AccountId, DiscoveryResult) -> (Self, Array[Effect])
+pub fn Workspace::edit(Self, DocumentId, String, ChangeTime) -> (Self, Array[Effect])
+pub fn Workspace::empty() -> Self
+pub fn Workspace::find(Self, DocumentId) -> Doc?
+pub fn Workspace::flush_all(Self) -> (Self, Array[Effect])
+pub fn Workspace::from_storage(StoredWorkspace) -> Self
+pub fn Workspace::import_doc(Self, DocumentId, String, ChangeTime) -> (Self, Array[Effect])
+pub fn Workspace::is_listed(Self, DocumentId) -> Bool
+pub fn Workspace::is_visible(Self, Doc) -> Bool
+pub fn Workspace::link_to_account(Self, DocumentId) -> (Self, Array[Effect])
+pub fn Workspace::local_durability(Self) -> LocalDurability
+pub fn Workspace::logout_completed(Self, Bool) -> Self
+pub fn Workspace::open_remote(Self, DocumentId) -> (Self, Array[Effect])
+pub fn Workspace::remote_fetched(Self, AccountId, DocumentId, RemoteResult) -> (Self, Array[Effect])
+pub fn Workspace::retry_account(Self) -> (Self, Array[Effect])
+pub fn Workspace::retry_save(Self, DocumentId) -> (Self, Array[Effect])
+pub fn Workspace::retry_sync(Self, DocumentId) -> (Self, Array[Effect])
+pub fn Workspace::save_completed(Self, Int32, DocumentId, Bool) -> (Self, Array[Effect])
+pub fn Workspace::visible_docs(Self) -> Array[ListedDoc]
+
+// Type aliases
+
+// Traits

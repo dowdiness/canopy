@@ -1,0 +1,12 @@
+import {
+  "moonbitlang/async/js_async",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/double",
+  "moonbitlang/core/json",
+  "dowdiness/loomark/internal/document_lead",
+  "moonbit-community/rabbita/cmd",
+}
+
+supported_targets = "js"
+
+warnings = "-alert_experimental"
