@@ -71,6 +71,7 @@ try {
       callsVars: { put: "putAttempts" },
     })
     plan.spec = "tests/model/sync_faults.qnt"
+    plan.expect.unhandledRejection = false
     validatePlan(plan)
     generated.set(`${planName}.plan.json`, `${JSON.stringify(plan, null, 2)}\n`)
   }

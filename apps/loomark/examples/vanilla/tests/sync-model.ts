@@ -10,7 +10,14 @@ import {
 import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { BASE_SAFETY_INVARIANTS, checkInvariants, openActions, ORIGIN } from "./sync-harness"
+import {
+  BASE_SAFETY_INVARIANTS,
+  ORIGIN,
+  checkInvariants,
+  openActions,
+  openWelcomeFromIndex,
+  readStoredDocumentTexts,
+} from "./sync-harness"
 
 const here = dirname(fileURLToPath(import.meta.url))
 // Mirrors MAX_PUT_ATTEMPTS = 3 in sync_faults.qnt (1 initial Sync + up to 2 Retry sync clicks).
@@ -45,10 +52,8 @@ export function registerSyncModelTests(): void {
       },
       action: async (page) => {
         // Pure UI driver — never peeks at D1 or backend state.
-        await page.getByRole("link", { name: /^Welcome to Loomark/ }).click()
-        const editor = page.getByRole("textbox", { name: "Text" })
-        await expect(editor).toBeVisible()
-        await expect(editor).toHaveValue(/Welcome to Loomark/)
+        await openWelcomeFromIndex(page)
+        const editor = page.locator("#loomark-editor:not([inert]) #loomark-text")
         await editor.fill(typedText)
         await expect(editor).toHaveValue(typedText)
 
@@ -74,10 +79,16 @@ export function registerSyncModelTests(): void {
           return "retrying"
         }
         const footerText = (await footer.textContent()) ?? ""
-        if (footerText.includes("Sync paused")) return "paused"
         if (footerText.includes("Not saved")) return "unsaved"
+
         await openActions(page)
         const menu = page.locator("#loomark-more-actions-content")
+        const menuAttention = (await menu.locator(".loomark-menu-attention").textContent()) ?? ""
+        if (menuAttention.includes("Sync paused")) return "paused"
+        if (menuAttention.includes("Not saved")) return "unsaved"
+        if (await menu.getByRole("button", { name: "Retry sync", exact: true }).isVisible()) {
+          return "retrying"
+        }
         if (!await menu.getByRole("button", { name: "Sign out", exact: true }).isVisible()) {
           return "local-only"
         }
@@ -91,10 +102,11 @@ export function registerSyncModelTests(): void {
           texts: string[]
         }
         const editorValue = await page.getByRole("textbox", { name: "Text" }).inputValue()
+        const storedTexts = await readStoredDocumentTexts(page)
         return {
-          serverSaved: d1.documentCount === 1 && d1.texts.some(text => text.includes("Model-driven sync proof")),
+          serverSaved: d1.documentCount === 1 && d1.texts[0] === typedText,
           receiptCount: d1.receiptCount,
-          localUsable: editorValue.includes("Model-driven sync proof"),
+          localUsable: editorValue === typedText && storedTexts.includes(typedText),
         }
       },
       uiInvariants: {

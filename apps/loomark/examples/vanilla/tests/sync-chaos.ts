@@ -283,7 +283,7 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
         expect.objectContaining({ rule: "catalog-corrupt-200-once", injected: 1 }),
       ])
 
-      // 3) Reload with hung catalog request that times out after 1.5s: still editable, no crash.
+      // 3) Reload with hung catalog request that aborts after 1.5s: still editable after timeout, no crash.
       await swapFault({
         network: [
           faults.hang({
@@ -295,9 +295,16 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
           }),
         ],
       })
+      const hangFailed = page.waitForEvent("requestfailed", request =>
+        request.method() === "GET" && catalogUrl.test(request.url()))
       await page.reload()
-      await expect(editor).toHaveValue(localNote)
-      await expect.poll(() => activeFault!.stats()[0]?.injected ?? 0, { timeout: 10_000 }).toBe(1)
+      await hangFailed
+      expect(activeFault!.stats()).toEqual([
+        expect.objectContaining({ rule: "catalog-hang-once", injected: 1 }),
+      ])
+      const editedAfterTimeout = "# Local note edited after catalog timeout\n"
+      await editor.fill(editedAfterTimeout)
+      await expect(editor).toHaveValue(editedAfterTimeout)
 
       // 4) Once catalog recovers, remote document is discovered cleanly alongside the local note.
       await swapFault()

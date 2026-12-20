@@ -41,7 +41,8 @@
     },
     "calls": {
       "put": 3
-    }
+    },
+    "unhandledRejection": false
   },
   "modelSteps": 6,
   "spec": "tests/model/sync_faults.qnt"

@@ -6,8 +6,11 @@ import {
   watchUnhandledRejections,
   type Invariant,
 } from "chaosbringer"
+import { SOURCE_KEY_PREFIX, scanStoreRecords } from "./document-store"
 
 export const ORIGIN = "http://127.0.0.1:4327"
+const WELCOME_PATTERN = /^# Welcome to Loomark\n/
+const REPLICA_KEY_PREFIX = "replica/"
 
 export type SyncAccount = "primary" | "secondary"
 
@@ -70,6 +73,48 @@ export function captureMutationOperationIds(
   })
 }
 
+function decodeReplicaCurrentText(value: unknown): string | null {
+  if (typeof value !== "string" || !value.startsWith("loomark-replica\n")) return null
+  const lengthStart = "loomark-replica\n".length
+  const lengthEnd = value.indexOf("\n", lengthStart)
+  if (lengthEnd < 0) return null
+  const headerLength = Number(value.slice(lengthStart, lengthEnd))
+  if (!Number.isSafeInteger(headerLength) || headerLength < 0) return null
+  const headerStart = lengthEnd + 1
+  const header = JSON.parse(value.slice(headerStart, headerStart + headerLength)) as {
+    state?: { kind?: unknown; current?: unknown }
+    text_lengths?: unknown
+  }
+  if (
+    header.state?.kind !== "live"
+    || !Number.isSafeInteger(header.state.current)
+    || !Array.isArray(header.text_lengths)
+    || !header.text_lengths.every(length => Number.isSafeInteger(length) && length >= 0)
+  ) return null
+  const current = header.state.current as number
+  const lengths = header.text_lengths as number[]
+  if (current < 0 || current >= lengths.length) return null
+  const start = headerStart + headerLength
+    + lengths.slice(0, current).reduce((sum, length) => sum + length, 0)
+  return value.slice(start, start + lengths[current])
+}
+
+export async function readStoredDocumentTexts(page: Page): Promise<string[]> {
+  const records = await scanStoreRecords(page)
+  const texts: string[] = []
+  for (const record of records) {
+    if (typeof record.key !== "string" || typeof record.value !== "string") continue
+    if (record.key.startsWith(SOURCE_KEY_PREFIX)) {
+      const parsed = JSON.parse(record.value) as { text?: unknown }
+      if (typeof parsed.text === "string") texts.push(parsed.text)
+    } else if (record.key.startsWith(REPLICA_KEY_PREFIX)) {
+      const text = decodeReplicaCurrentText(record.value)
+      if (text !== null) texts.push(text)
+    }
+  }
+  return texts
+}
+
 export async function openActions(page: Page): Promise<void> {
   const toggle = page.getByRole("button", { name: "More actions" })
   if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click()
@@ -83,13 +128,22 @@ export async function openDocuments(page: Page): Promise<void> {
   await expect(toggle).toHaveAttribute("aria-expanded", "true")
 }
 
-// A fresh profile starts on the Document index; open its Welcome card and wait for hydration.
+// Wait for the Welcome card transition and initial IndexedDB repository seed to complete
+// before typing, so startup initialization cannot race with user edits.
+export async function openWelcomeFromIndex(page: Page): Promise<void> {
+  await page.getByRole("link", { name: /^Welcome to Loomark/ }).click()
+  await expect(page.locator("#loomark-index")).toBeHidden()
+  const editor = page.locator("#loomark-editor:not([inert]) #loomark-text")
+  await expect(editor).toBeVisible()
+  await expect(editor).toHaveValue(WELCOME_PATTERN)
+  await expect.poll(async () =>
+    (await readStoredDocumentTexts(page)).some(text => WELCOME_PATTERN.test(text)),
+  ).toBe(true)
+}
+
 export async function openWelcome(page: Page): Promise<void> {
   await page.goto("/")
-  await page.getByRole("link", { name: /^Welcome to Loomark/ }).click()
-  const editor = page.getByRole("textbox", { name: "Text" })
-  await expect(editor).toBeVisible()
-  await expect(editor).toHaveValue(/Welcome to Loomark/)
+  await openWelcomeFromIndex(page)
 }
 
 export async function expectSynced(page: Page, documentId: string): Promise<void> {
