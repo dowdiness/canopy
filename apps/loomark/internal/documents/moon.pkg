@@ -1,6 +1,2 @@
-import {
-  "dowdiness/loomark/internal/source_repository",
-  "dowdiness/loomark/internal/replica_persistence",
-}
-
-supported_targets = "js"
+// Obsolete legacy package — pending local `git rm -r apps/loomark/internal/documents`.
+supported_targets = "wasm"
