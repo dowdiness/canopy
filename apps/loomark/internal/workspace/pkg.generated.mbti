@@ -4,6 +4,7 @@ package "dowdiness/loomark/internal/workspace"
 import {
   "moonbit-community/rabbita/cmd",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 // Values
@@ -34,6 +35,8 @@ pub struct AccountId(String)
 pub fn AccountId::parse(String) -> Self raise InvalidValue
 pub fn AccountId::value(Self) -> String
 pub impl Compare for AccountId
+pub impl @json.FromJson for AccountId
+pub impl @json.ToJson for AccountId
 
 #derive(Eq, @debug.Debug)
 pub(all) enum AccountResult {
@@ -50,12 +53,13 @@ pub(all) enum CatalogStatus {
   Unavailable
 }
 
-#derive(Eq, @debug.Debug)
+#derive(Compare, Eq, @debug.Debug)
 pub struct ChangeTime(Double)
 pub fn ChangeTime::now() -> Self
 pub fn ChangeTime::parse(Double) -> Self raise InvalidValue
 pub fn ChangeTime::value(Self) -> Double
-pub impl Compare for ChangeTime
+pub impl @json.FromJson for ChangeTime
+pub impl @json.ToJson for ChangeTime
 
 #derive(Eq, @debug.Debug)
 pub(all) enum DeliveryResult {
@@ -94,6 +98,8 @@ pub fn DocumentId::parse(String) -> Self raise InvalidValue
 pub fn DocumentId::value(Self) -> String
 pub impl Compare for DocumentId
 pub impl Show for DocumentId
+pub impl @json.FromJson for DocumentId
+pub impl @json.ToJson for DocumentId
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Effect {
@@ -156,7 +162,7 @@ pub(all) struct PendingOp {
   content : PendingContent
 }
 
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum RemoteDocument {
   Missing
   Present(SavedRevision, String, ChangeTime)
@@ -186,11 +192,12 @@ pub(all) enum SaveState {
   SaveFailed
 }
 
-#derive(Eq, @debug.Debug)
+#derive(Compare, Eq, @debug.Debug)
 pub struct SavedRevision(Double)
 pub fn SavedRevision::parse(Double) -> Self raise InvalidValue
 pub fn SavedRevision::value(Self) -> Double
-pub impl Compare for SavedRevision
+pub impl @json.FromJson for SavedRevision
+pub impl @json.ToJson for SavedRevision
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Session {

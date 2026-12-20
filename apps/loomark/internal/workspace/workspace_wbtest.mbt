@@ -124,3 +124,60 @@ test "encode_doc and decode_doc round-trip" {
   let encoded = encode_doc(doc)
   assert_eq(decode_doc(encoded), Some(doc))
 }
+
+///|
+test "derived JSON codec round-trips Local, Synced, UpdateAvailable, and Diverged docs" {
+  let id = DocumentId::parse("11111111-1111-4111-8111-000000000042")
+  let acct = AccountId::parse("user-1")
+  let rev = SavedRevision::parse(3.0)
+  let t = ChangeTime::parse(1700000000000.0)
+  let samples : Array[Doc] = [
+    {
+      id,
+      text: "Local note",
+      changed_at: t,
+      account: None,
+      sync: Local,
+      save: Saved,
+      deleting: false,
+      ephemeral: false,
+    },
+    {
+      id,
+      text: "Synced note",
+      changed_at: t,
+      account: Some(acct),
+      sync: Synced(rev, "Synced note"),
+      save: Saved,
+      deleting: false,
+      ephemeral: false,
+    },
+    {
+      id,
+      text: "Local copy",
+      changed_at: t,
+      account: Some(acct),
+      sync: UpdateAvailable(
+        Some(rev),
+        Present(SavedRevision::parse(4.0), "Remote", t),
+      ),
+      save: Saved,
+      deleting: false,
+      ephemeral: false,
+    },
+    {
+      id,
+      text: "Diverged copy",
+      changed_at: t,
+      account: Some(acct),
+      sync: Diverged(Some(rev), Deleted(SavedRevision::parse(5.0))),
+      save: Saved,
+      deleting: true,
+      ephemeral: false,
+    },
+  ]
+  for doc in samples {
+    assert_eq(decode_doc(encode_doc(doc)), Some(doc))
+  }
+  assert_eq(decode_doc("{\"id\":\"not-a-uuid\"}"), None)
+}

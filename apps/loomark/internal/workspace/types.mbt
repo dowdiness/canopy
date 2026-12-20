@@ -67,6 +67,19 @@ pub impl Compare for DocumentId with fn compare(self, other) {
 }
 
 ///|
+pub impl ToJson for DocumentId with fn to_json(self) {
+  ToJson::to_json(self.0)
+}
+
+///|
+pub impl @json.FromJson for DocumentId with fn from_json(json, path) {
+  let raw : String = @json.from_json(json, path~)
+  DocumentId::parse(raw) catch {
+    _ => raise @json.JsonDecodeError((path, "invalid document id"))
+  }
+}
+
+///|
 #derive(Eq, Hash, Debug)
 pub struct AccountId(String)
 
@@ -86,6 +99,19 @@ pub fn AccountId::value(self : Self) -> String {
 ///|
 pub impl Compare for AccountId with fn compare(self, other) {
   self.0.lexical_compare(other.0)
+}
+
+///|
+pub impl ToJson for AccountId with fn to_json(self) {
+  ToJson::to_json(self.0)
+}
+
+///|
+pub impl @json.FromJson for AccountId with fn from_json(json, path) {
+  let raw : String = @json.from_json(json, path~)
+  AccountId::parse(raw) catch {
+    _ => raise @json.JsonDecodeError((path, "invalid account id"))
+  }
 }
 
 ///|
@@ -109,7 +135,7 @@ pub fn OperationId::value(self : Self) -> String {
 }
 
 ///|
-#derive(Eq, Debug)
+#derive(Eq, Compare, Debug)
 pub struct ChangeTime(Double)
 
 ///|
@@ -133,12 +159,20 @@ pub fn ChangeTime::value(self : Self) -> Double {
 }
 
 ///|
-pub impl Compare for ChangeTime with fn compare(self, other) {
-  self.0.compare(other.0)
+pub impl ToJson for ChangeTime with fn to_json(self) {
+  ToJson::to_json(self.0)
 }
 
 ///|
-#derive(Eq, Debug)
+pub impl @json.FromJson for ChangeTime with fn from_json(json, path) {
+  let raw : Double = @json.from_json(json, path~)
+  ChangeTime::parse(raw) catch {
+    _ => raise @json.JsonDecodeError((path, "invalid change time"))
+  }
+}
+
+///|
+#derive(Eq, Compare, Debug)
 pub struct SavedRevision(Double)
 
 ///|
@@ -157,8 +191,16 @@ pub fn SavedRevision::value(self : Self) -> Double {
 }
 
 ///|
-pub impl Compare for SavedRevision with fn compare(self, other) {
-  self.0.compare(other.0)
+pub impl ToJson for SavedRevision with fn to_json(self) {
+  ToJson::to_json(self.0)
+}
+
+///|
+pub impl @json.FromJson for SavedRevision with fn from_json(json, path) {
+  let raw : Double = @json.from_json(json, path~)
+  SavedRevision::parse(raw) catch {
+    _ => raise @json.JsonDecodeError((path, "invalid saved revision"))
+  }
 }
 
 ///|
@@ -177,7 +219,7 @@ pub impl Compare for IndexKey with fn compare(self, other) {
 }
 
 ///|
-#derive(Eq, Debug)
+#derive(Eq, Debug, ToJson, @json.FromJson)
 pub(all) enum RemoteDocument {
   Missing
   Present(SavedRevision, String, ChangeTime)
