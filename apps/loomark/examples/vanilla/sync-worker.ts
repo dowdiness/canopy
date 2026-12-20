@@ -19,9 +19,13 @@ const accounts = {
 } as const
 
 type AccountKey = keyof typeof accounts
-type MutationFault = "lose-response" | "d1-error"
+type MutationFault = "pass" | "lose-response" | "d1-error"
 
-let nextMutationFault: MutationFault | null = null
+let mutationFaultQueue: {
+  faults: MutationFault[]
+  index: number
+  fired: Record<Exclude<MutationFault, "pass">, number>
+} | null = null
 
 function lookupAccount(name: string | undefined) {
   if (!name || !(name in accounts)) return undefined
@@ -29,7 +33,7 @@ function lookupAccount(name: string | undefined) {
 }
 
 async function resetAccountData(accountId: string, env: Env): Promise<void> {
-  nextMutationFault = null
+  mutationFaultQueue = null
   await env.AUTH_DB.prepare("DELETE FROM loomark_receipt WHERE owner = ?").bind(accountId).run()
   await env.AUTH_DB.prepare("DELETE FROM loomark_document WHERE owner = ?").bind(accountId).run()
 }
@@ -90,29 +94,38 @@ async function readAccountState(url: URL, env: Env): Promise<Response> {
     .bind(account.id)
     .all<{ id: string; revision: number; text: string | null; deleted: number }>()
   const receipts = await env.AUTH_DB.prepare(
-    "SELECT COUNT(*) AS count FROM loomark_receipt WHERE owner = ?",
+    "SELECT operation_id, document_id, revision FROM loomark_receipt WHERE owner = ? ORDER BY revision, operation_id",
   )
     .bind(account.id)
-    .first<{ count: number }>()
+    .all<{ operation_id: string; document_id: string; revision: number }>()
 
   const liveDocs = docs.results.filter((row) => row.deleted === 0)
   return Response.json(
     {
-      documentCount: liveDocs.length,
-      receiptCount: Number(receipts?.count ?? 0),
-      texts: liveDocs.map((row) => row.text ?? ""),
+      accountId: account.id,
+      documents: liveDocs.map((row) => ({
+        id: row.id,
+        revision: Number(row.revision),
+        text: row.text ?? "",
+      })),
+      receipts: receipts.results.map((row) => ({
+        operationId: row.operation_id,
+        documentId: row.document_id,
+        revision: Number(row.revision),
+      })),
     },
     { headers: { "Cache-Control": "no-store" } },
   )
 }
 
 function withFaultyDocumentDb(env: Env): Env {
+  let tripped = false
   const faultyDb = new Proxy(env.AUTH_DB, {
     get(target, prop, receiver) {
       if (prop === "prepare") {
         return (query: string) => {
-          if (nextMutationFault === "d1-error" && query.includes("loomark_")) {
-            nextMutationFault = null
+          if (!tripped && query.includes("loomark_")) {
+            tripped = true
             throw new Error("D1_ERROR: simulated internal storage fault (SECRET_SQL_TOKEN)")
           }
           return target.prepare(query)
@@ -123,6 +136,15 @@ function withFaultyDocumentDb(env: Env): Env {
     },
   })
   return { ...env, AUTH_DB: faultyDb }
+}
+
+function takeNextMutationFault(): MutationFault | null {
+  if (!mutationFaultQueue || mutationFaultQueue.index >= mutationFaultQueue.faults.length) {
+    return null
+  }
+  const fault = mutationFaultQueue.faults[mutationFaultQueue.index]
+  mutationFaultQueue.index += 1
+  return fault
 }
 
 export default {
@@ -137,21 +159,46 @@ export default {
     if (url.pathname === "/__e2e__/state" && request.method === "GET") {
       return readAccountState(url, env)
     }
-    if (url.pathname === "/__e2e__/lose-next-mutation-response" && request.method === "POST") {
-      nextMutationFault = "lose-response"
-      return new Response(null, { status: 204 })
+    if (url.pathname === "/__e2e__/mutation-faults" && request.method === "POST") {
+      const body = await request.json<{ faults?: unknown }>()
+      const faults = Array.isArray(body.faults)
+        ? body.faults.filter(
+            (item): item is MutationFault =>
+              item === "pass" || item === "lose-response" || item === "d1-error",
+          )
+        : []
+      mutationFaultQueue = faults.length > 0
+        ? { faults, index: 0, fired: { "lose-response": 0, "d1-error": 0 } }
+        : null
+      return Response.json(
+        { scheduled: faults.length },
+        { headers: { "Cache-Control": "no-store" } },
+      )
     }
-    if (url.pathname === "/__e2e__/fault-next-d1" && request.method === "POST") {
-      nextMutationFault = "d1-error"
-      return new Response(null, { status: 204 })
+    if (url.pathname === "/__e2e__/mutation-faults" && request.method === "GET") {
+      return Response.json(
+        mutationFaultQueue
+          ? {
+              scheduled: mutationFaultQueue.faults.length,
+              consumed: mutationFaultQueue.index,
+              fired: mutationFaultQueue.fired,
+              remaining: mutationFaultQueue.faults.length - mutationFaultQueue.index,
+            }
+          : { scheduled: 0, consumed: 0, fired: { "lose-response": 0, "d1-error": 0 }, remaining: 0 },
+        { headers: { "Cache-Control": "no-store" } },
+      )
     }
 
     const mutation = url.pathname.startsWith("/api/documents/") &&
       (request.method === "PUT" || request.method === "DELETE")
-    const runtimeEnv = mutation && nextMutationFault === "d1-error" ? withFaultyDocumentDb(env) : env
+    const fault = mutation ? takeNextMutationFault() : null
+    if (fault === "d1-error" && mutationFaultQueue) {
+      mutationFaultQueue.fired["d1-error"] += 1
+    }
+    const runtimeEnv = fault === "d1-error" ? withFaultyDocumentDb(env) : env
     const response = await production.fetch(request, runtimeEnv)
-    if (mutation && nextMutationFault === "lose-response" && response.status === 200) {
-      nextMutationFault = null
+    if (fault === "lose-response" && response.status === 200) {
+      if (mutationFaultQueue) mutationFaultQueue.fired["lose-response"] += 1
       return Response.json({ error: "response_lost" }, { status: 503 })
     }
     return response

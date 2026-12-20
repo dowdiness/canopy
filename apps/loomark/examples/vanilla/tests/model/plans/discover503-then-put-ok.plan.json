@@ -23,15 +23,19 @@
   "expect": {
     "ui": "synced",
     "state": {
+      "serverRevision": 1,
       "serverSaved": true,
       "receiptCount": 1,
-      "localUsable": true
+      "clientAckRevision": 1,
+      "clientAcknowledged": true,
+      "pendingOperation": false,
+      "distinctOperationIds": 1
     },
     "calls": {
       "put": 1
     },
     "unhandledRejection": false
   },
-  "modelSteps": 4,
+  "modelSteps": 7,
   "spec": "tests/model/sync_faults.qnt"
 }

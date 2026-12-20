@@ -7,12 +7,19 @@ import {
   type Invariant,
 } from "chaosbringer"
 import { SOURCE_KEY_PREFIX, scanStoreRecords } from "./document-store"
+import {
+  REPLICA_KEY_PREFIX,
+  decodeStoredReplica,
+  selectLocalDocument,
+  type LocalDocumentStorage,
+  type StoredReplica,
+} from "./model/sync-probe.mjs"
 
 export const ORIGIN = "http://127.0.0.1:4327"
 const WELCOME_PATTERN = /^# Welcome to Loomark\n/
-const REPLICA_KEY_PREFIX = "replica/"
 
 export type SyncAccount = "primary" | "secondary"
+export { decodeStoredReplica, type LocalDocumentStorage, type StoredReplica }
 
 export const BASE_SAFETY_INVARIANTS: readonly Invariant[] = [
   notBlank({ minText: 5 }),
@@ -73,30 +80,13 @@ export function captureMutationOperationIds(
   })
 }
 
-function decodeReplicaCurrentText(value: unknown): string | null {
-  if (typeof value !== "string" || !value.startsWith("loomark-replica\n")) return null
-  const lengthStart = "loomark-replica\n".length
-  const lengthEnd = value.indexOf("\n", lengthStart)
-  if (lengthEnd < 0) return null
-  const headerLength = Number(value.slice(lengthStart, lengthEnd))
-  if (!Number.isSafeInteger(headerLength) || headerLength < 0) return null
-  const headerStart = lengthEnd + 1
-  const header = JSON.parse(value.slice(headerStart, headerStart + headerLength)) as {
-    state?: { kind?: unknown; current?: unknown }
-    text_lengths?: unknown
-  }
-  if (
-    header.state?.kind !== "live"
-    || !Number.isSafeInteger(header.state.current)
-    || !Array.isArray(header.text_lengths)
-    || !header.text_lengths.every(length => Number.isSafeInteger(length) && length >= 0)
-  ) return null
-  const current = header.state.current as number
-  const lengths = header.text_lengths as number[]
-  if (current < 0 || current >= lengths.length) return null
-  const start = headerStart + headerLength
-    + lengths.slice(0, current).reduce((sum, length) => sum + length, 0)
-  return value.slice(start, start + lengths[current])
+export async function readLocalDocument(
+  page: Page,
+  accountId: string,
+  documentId?: string,
+): Promise<LocalDocumentStorage> {
+  const records = await scanStoreRecords(page)
+  return selectLocalDocument(records, accountId, documentId)
 }
 
 export async function readStoredDocumentTexts(page: Page): Promise<string[]> {
@@ -108,8 +98,10 @@ export async function readStoredDocumentTexts(page: Page): Promise<string[]> {
       const parsed = JSON.parse(record.value) as { text?: unknown }
       if (typeof parsed.text === "string") texts.push(parsed.text)
     } else if (record.key.startsWith(REPLICA_KEY_PREFIX)) {
-      const text = decodeReplicaCurrentText(record.value)
-      if (text !== null) texts.push(text)
+      const replica = decodeStoredReplica(record.key, record.value)
+      if (replica?.currentText !== null && replica?.currentText !== undefined) {
+        texts.push(replica.currentText)
+      }
     }
   }
   return texts

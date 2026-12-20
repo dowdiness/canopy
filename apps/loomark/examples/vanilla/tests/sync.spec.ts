@@ -161,8 +161,9 @@ test("durable operation survives a lost response, browser close, and Worker rest
   await openActions(page)
   const sync = page.locator("#loomark-more-actions-content").getByRole("button", { name: "Sync", exact: true })
   await expect(sync).toBeVisible()
-  expect((await page.request.post(`${ORIGIN}/__e2e__/lose-next-mutation-response`)).status())
-    .toBe(204)
+  expect((await page.request.post(`${ORIGIN}/__e2e__/mutation-faults`, {
+    data: { faults: ["lose-response"] },
+  })).status()).toBe(200)
   await sync.click()
   await expect(page.locator(".loomark-footer").getByRole("button", { name: "Retry sync" })).toBeVisible()
   const committed = await page.request.get(`${ORIGIN}/api/documents`, {
@@ -208,8 +209,9 @@ test("synchronized deletion survives a lost response and restart", async () => {
   const id = await createSynced(page, "# Delete proof\n")
   captureMutationOperationIds(page, operationIds, { method: "DELETE" })
 
-  expect((await page.request.post(`${ORIGIN}/__e2e__/lose-next-mutation-response`)).status())
-    .toBe(204)
+  expect((await page.request.post(`${ORIGIN}/__e2e__/mutation-faults`, {
+    data: { faults: ["lose-response"] },
+  })).status()).toBe(200)
   await openDocuments(page)
   const row = page.getByRole("button", { name: "Delete proof", exact: true }).locator("..")
   await row.getByRole("button", { name: 'Delete "Delete proof"', exact: true }).click()

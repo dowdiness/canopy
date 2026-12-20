@@ -11,9 +11,13 @@
   "expect": {
     "ui": "local-only",
     "state": {
+      "serverRevision": 0,
       "serverSaved": false,
       "receiptCount": 0,
-      "localUsable": true
+      "clientAckRevision": 0,
+      "clientAcknowledged": false,
+      "pendingOperation": false,
+      "distinctOperationIds": 0
     },
     "calls": {
       "put": 0

@@ -1,0 +1,53 @@
+{
+  "name": "put-precommit-failure-then-response-lost",
+  "schedule": [
+    {
+      "order": 0,
+      "rule": "account",
+      "outcome": "pass",
+      "occurrence": 0
+    },
+    {
+      "order": 1,
+      "rule": "discover",
+      "outcome": "pass",
+      "occurrence": 0
+    },
+    {
+      "order": 2,
+      "rule": "put",
+      "outcome": "status",
+      "occurrence": 0
+    },
+    {
+      "order": 3,
+      "rule": "put",
+      "outcome": "pass",
+      "occurrence": 1
+    },
+    {
+      "order": 4,
+      "rule": "put",
+      "outcome": "pass",
+      "occurrence": 2
+    }
+  ],
+  "expect": {
+    "ui": "synced",
+    "state": {
+      "serverRevision": 1,
+      "serverSaved": true,
+      "receiptCount": 1,
+      "clientAckRevision": 1,
+      "clientAcknowledged": true,
+      "pendingOperation": false,
+      "distinctOperationIds": 1
+    },
+    "calls": {
+      "put": 3
+    },
+    "unhandledRejection": false
+  },
+  "modelSteps": 12,
+  "spec": "tests/model/sync_faults.qnt"
+}

@@ -28,6 +28,7 @@ fi
   cd "$LOOMARK_ROOT/examples/vanilla"
   npm ci
   npm run test:model:check
+  npm run test:model:oracle
   npx tsc --noEmit -p tsconfig.sync.json
   PLAYWRIGHT_HTML_OPEN=never node ./node_modules/playwright/cli.js \
     test --config=playwright.sync.config.ts "$@"
