@@ -7,41 +7,37 @@ fn listed_rows(
   model.workspace
   .visible_docs()
   .map(item => {
-    let selection = if item.id == editing.activation.id {
-      @recent_documents.Selection::Editing
+    let doc = model.workspace.find(item.id)
+    let selection : @recent_documents.Selection = if item.id ==
+      editing.activation.id {
+      Editing
     } else if can_activate && !item.deleting {
-      @recent_documents.Selection::Selectable
+      Selectable
     } else {
-      @recent_documents.Selection::Blocked
+      Blocked
     }
-    let deletion = if item.remote_only {
-      @recent_documents.DeletionAvailability::Blocked
+    let deletion : @recent_documents.DeletionAvailability = if item.remote_only {
+      Blocked
     } else if item.deleting {
-      @recent_documents.DeletionAvailability::Pending
+      Pending
     } else {
-      let scope = match model.workspace.find(item.id) {
-        Some(doc) if doc.account is Some(_) =>
-          @recent_documents.DeletionScope::AllDevices
-        _ => @recent_documents.DeletionScope::ThisBrowser
-      }
-      let deletable = match model.workspace.find(item.id) {
-        Some(doc) => !(doc.ephemeral && doc.text == "")
-        None => false
-      }
-      if deletable {
-        @recent_documents.DeletionAvailability::Available(scope)
-      } else {
-        @recent_documents.DeletionAvailability::Blocked
+      match doc {
+        Some(doc) if !(doc.ephemeral && doc.text == "") =>
+          Available(
+            if doc.account is Some(_) {
+              AllDevices
+            } else {
+              ThisBrowser
+            },
+          )
+        _ => Blocked
       }
     }
-    let status = if item.save_failed ||
-      (
-        model.workspace.find(item.id) is Some(doc) &&
-        doc.save is (Dirty | Saving(_))
-      ) {
-      @recent_documents.RowStatus::Unsaved
+    let status : @recent_documents.RowStatus = if item.save_failed ||
+      (doc is Some(doc) && doc.save is (Dirty | Saving(_))) {
+      Unsaved
     } else {
-      @recent_documents.RowStatus::Saved
+      Saved
     }
     (
       item.changed_at,

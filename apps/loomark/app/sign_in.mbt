@@ -10,7 +10,7 @@ fn sign_in_readiness(model : Model) -> @sign_in.Readiness {
       }
       let editor : @sign_in.Editor = if model.imports_pending > 0 {
         Importing
-      } else if editing.deletion != NoDeletion {
+      } else if editing.delete_target is Some(_) {
         ConfirmingDelete
       } else {
         Ready
@@ -52,14 +52,18 @@ fn update_sign_in(model : Model, msg : Msg, emit : Emit[Msg]) -> (Model, Cmd) {
     match model.sign_in.view(sign_in_readiness(model)) {
       @sign_in.Failed(@sign_in.Save(_), ..) =>
         commands.push(
-          notify(
-            emit, "Couldn’t save changes. You have not left this page. Retry sign-in to save again.",
+          emit(
+            Notify(
+              "Couldn’t save changes. You have not left this page. Retry sign-in to save again.",
+            ),
           ),
         )
       Failed(Authentication, ..) =>
         commands.push(
-          notify(
-            emit, "Couldn’t sign in with Google. Your documents remain on this device.",
+          emit(
+            Notify(
+              "Couldn’t sign in with Google. Your documents remain on this device.",
+            ),
           ),
         )
       _ => ()
@@ -68,9 +72,8 @@ fn update_sign_in(model : Model, msg : Msg, emit : Emit[Msg]) -> (Model, Cmd) {
   for effect in transition.effects {
     match effect {
       @sign_in.SaveChanges => {
-        let (workspace, ws_effects) = model.workspace.flush_all()
-        let saved = model.with_workspace(workspace)
-        commands.push(run_workspace_effects(ws_effects, emit))
+        let (saved, ws_cmd) = apply_ws(model, model.workspace.flush_all(), emit)
+        commands.push(ws_cmd)
         let (advanced, next) = update_sign_in(
           saved,
           SignIn(@sign_in.Refresh),
@@ -92,9 +95,13 @@ fn update_sign_in(model : Model, msg : Msg, emit : Emit[Msg]) -> (Model, Cmd) {
           commands.push(focus_after_render(editor_focus_id(editing.mode)))
         }
       CheckAccount => {
-        let (workspace, ws_effects) = model.workspace.retry_account()
-        model = model.with_workspace(workspace)
-        commands.push(run_workspace_effects(ws_effects, emit))
+        let (next, ws_cmd) = apply_ws(
+          model,
+          model.workspace.retry_account(),
+          emit,
+        )
+        model = next
+        commands.push(ws_cmd)
       }
     }
   }

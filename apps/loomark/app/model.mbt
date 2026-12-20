@@ -24,16 +24,17 @@ using @cmd {batch, none}
 ///|
 #derive(Eq)
 priv enum Page {
-  /// Compact viewport, and what to open when nothing is stored yet.
-  Loading(Bool, CreationIntent)
+  /// What to open when nothing is stored yet.
+  Loading(CreationIntent)
   Editing(EditingDocument)
-  Recovery(OpenFailure, Bool)
+  Recovery(OpenFailure)
 }
 
 ///|
 #derive(Eq)
 priv struct Model {
   page : Page
+  compact : Bool
   workspace : Workspace
   /// Whether the Document index or the Editor is in front.
   screen : Screen
@@ -49,14 +50,10 @@ priv struct Model {
 }
 
 ///|
-/// Which screen is in front. The Editor always holds a document, so the
-/// Document index can show over it, and choosing a card is a Document switch.
 #derive(Eq)
 priv enum Screen {
   Browsing(Browsing)
-  /// The Editor is in front.
   Writing(Position)
-  /// Loomark is embedded in another page: the Editor alone, with no index.
   Embedded
 }
 
@@ -64,14 +61,10 @@ priv enum Screen {
 #derive(Eq)
 priv struct Browsing {
   position : Position
-  /// The document whose deletion was asked for from its card, so focus
-  /// returns to the card rather than to Recent documents.
   card_deletion : DocumentId?
 }
 
 ///|
-/// The same history entry can be in front of either screen. A pending link
-/// survives a retired GET; abandoning it still occupies the document slot.
 #derive(Eq)
 priv enum Position {
   AtIndex
@@ -87,20 +80,62 @@ priv enum ScrollPane {
 }
 
 ///|
-fn Model::with_page(self : Self, page : Page) -> Self {
-  { ..self, page, }
+fn ScrollPane::name(self : Self) -> String {
+  match self {
+    TextPane => "text"
+    PreviewPane => "preview"
+  }
 }
 
 ///|
-fn Model::with_workspace(self : Self, workspace : Workspace) -> Self {
-  { ..self, workspace, }
+#derive(Eq)
+priv enum EditorMode {
+  Text
+  Preview
+  /// `reading` is the pane the user last engaged; the other pane follows it.
+  Split(reading~ : ScrollPane)
+}
+
+///|
+fn EditorMode::kind(self : Self) -> @editor.Mode {
+  match self {
+    Text => Text
+    Preview => Preview
+    Split(..) => Split
+  }
+}
+
+///|
+fn EditorMode::reading_pane(self : Self) -> ScrollPane {
+  match self {
+    Text => TextPane
+    Preview => PreviewPane
+    Split(reading~) => reading
+  }
+}
+
+///|
+fn EditorMode::chosen(self : Self, kind : @editor.Mode) -> EditorMode {
+  match kind {
+    Text => Text
+    Preview => Preview
+    Split => Split(reading=self.reading_pane())
+  }
+}
+
+///|
+fn EditorMode::engaged(self : Self, pane : ScrollPane) -> EditorMode {
+  match self {
+    Split(..) => Split(reading=pane)
+    mode => mode
+  }
 }
 
 ///|
 fn Model::active_doc(self : Self) -> Doc? {
   match self.page {
     Editing(editing) => self.workspace.find(editing.activation.id)
-    Loading(_, _) | Recovery(_, _) => None
+    Loading(_) | Recovery(_) => None
   }
 }
 
@@ -120,11 +155,10 @@ priv struct Activation {
 #derive(Eq)
 priv struct EditingDocument {
   activation : Activation
-  deletion : DocumentDeletion
+  delete_target : DocumentId?
   composing : Bool
   mode : EditorMode
   menu_open : Bool
-  compact : Bool
   preview : @editor.EditorState
   /// The reading position held in the pane being read since the latest
   /// Editor-mode change, until the user engages a pane or the text changes.
@@ -133,32 +167,9 @@ priv struct EditingDocument {
 
 ///|
 #derive(Eq)
-priv enum EditorMode {
-  Text
-  Preview
-  /// `reading` is the pane the user last engaged; the other pane follows it.
-  Split(reading~ : ScrollPane)
-}
-
-///|
-#derive(Eq)
 priv enum CreationIntent {
   NewDocument
   Example(String)
-}
-
-///|
-#derive(Eq)
-priv enum DocumentDeletion {
-  NoDeletion
-  DeleteConfirmation(DocumentId)
-}
-
-///|
-#derive(Eq)
-priv struct AccountControlsInput {
-  session : @workspace.Session
-  sign_in : @sign_in.View
 }
 
 ///|
@@ -213,11 +224,8 @@ priv enum Msg {
     @workspace.DeliveryResult,
   )
   IndexMsg(@document_index.Msg[DocumentId])
-  /// A card or New was followed in the Document index.
   UrlRequested(@url.UrlRequest)
   UrlChanged(@url.Url)
-  /// `Notes` was chosen in the Editor toolbar.
   NotesRequested(Bool)
-  /// Delete document was chosen on this document's card.
   IndexDeleteRequested(DocumentId)
 }

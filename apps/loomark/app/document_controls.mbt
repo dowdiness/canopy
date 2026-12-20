@@ -1,19 +1,8 @@
 ///|
-priv enum DocumentIntent {
-  CreateRequested
-  MenuToggled
-  ImportFilesSelected(FixedArray[@browser.File])
-  ExportRequested
-  ExampleSelected(Activation, String)
-  NotesRequested(Bool)
-}
-
-///|
 #derive(Eq)
 priv struct DocumentToolsInput {
   activation : Activation
-  examples_disabled : Bool
-  import_disabled : Bool
+  disabled : Bool
 }
 
 ///|
@@ -22,7 +11,6 @@ priv struct ToolbarInput {
   can_create : Bool
   menu_open : Bool
   import_disabled : Bool
-  /// Whether the Document index is behind the Editor for `Notes` to return to.
   has_notes : Bool
 }
 
@@ -62,7 +50,7 @@ fn focus_mode_toggle(active : Bool, disabled : Bool, toggle : Cmd) -> Html {
 fn file_actions(
   input_id : String,
   import_disabled : Bool,
-  emit : Emit[DocumentIntent],
+  emit : Emit[Msg],
 ) -> Html {
   let action_class = "flex min-h-9 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-md border border-lm-rule bg-lm-surface px-2 py-1.5 text-xs text-lm-muted transition-colors duration-150 hover:bg-lm-accent-soft hover:text-lm-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-lm-accent max-[641px]:min-h-11"
   @html.div(class="grid min-w-0 grid-cols-2 gap-2", [
@@ -102,15 +90,15 @@ fn file_actions(
 fn sidebar_tools(
   input : DocumentToolsInput,
   close_after_action : Cmd,
-  emit : Emit[DocumentIntent],
+  emit : Emit[Msg],
 ) -> Html {
   @sidebar.sidebar_footer(class="border-t border-lm-rule", [
     @examples.examples_bar(
       emit.map(text => ExampleSelected(input.activation, text)),
       close_after_action,
-      disabled=input.examples_disabled,
+      disabled=input.disabled,
     ),
-    file_actions("loomark-import", input.import_disabled, emit),
+    file_actions("loomark-import", input.disabled, emit),
   ])
 }
 
@@ -120,7 +108,7 @@ fn document_toolbar(
   account : Html,
   sync_status : Html,
   focus_mode : Bool,
-  emit : Emit[DocumentIntent],
+  emit : Emit[Msg],
 ) -> Html {
   @html.header(
     class="loomark-topbar flex h-12 shrink-0 items-center justify-end gap-1 px-6 max-[520px]:h-[52px] max-[520px]:px-3",
@@ -186,7 +174,7 @@ fn document_footer(
   attention : (Html, Bool),
   focus_mode : Bool,
   characters : Int32?,
-  on_mode : Emit[@editor.Mode],
+  emit : Emit[Msg],
 ) -> Html {
   let (attention, has_attention) = attention
   let has_attention = has_attention || durability == Some(NotStored)
@@ -223,9 +211,9 @@ fn document_footer(
               variant=@rui.TabsDefault,
               aria_label="Editor mode",
               [
-                mode_tab(Text, mode, on_mode),
-                mode_tab(Split, mode, on_mode),
-                mode_tab(Preview, mode, on_mode),
+                mode_tab(Text, mode, emit),
+                mode_tab(Split, mode, emit),
+                mode_tab(Preview, mode, emit),
               ],
             ),
           ),

@@ -1,35 +1,25 @@
-// The Document index as the app hosts it: its cards are the Recent documents
-// entries, and choosing one is a Document switch in the Editor behind it.
-
 ///|
-/// What a URL fragment names, parsed once. Any other fragment, such as a
-/// heading anchor followed in Preview, names nothing and leaves the screen.
 priv enum IndexRoute {
-  /// The Document index itself: no fragment, or `#/`.
   IndexPage
   NewFromIndex
-  /// The document whose id the fragment holds.
   CardFromIndex(DocumentId)
 }
 
 ///|
 fn index_route(url : @url.Url) -> IndexRoute? {
   let fragment = url.fragment.unwrap_or("")
-  let path = if fragment.has_prefix("#") {
-    fragment.exact_view(start=1).to_owned()
-  } else {
-    fragment
-  }
-  if path == "" || path == "/" {
-    Some(IndexPage)
-  } else if path == "/new" {
-    Some(NewFromIndex)
-  } else if path.has_prefix("/d/") {
-    let raw = path.exact_view(start=3).to_owned()
-    let parsed = Some(DocumentId::parse(raw)) catch { _ => None }
-    parsed.map(id => CardFromIndex(id))
-  } else {
-    None
+  let path = fragment.strip_prefix("#").unwrap_or(fragment[:])
+  match path {
+    "" | "/" => Some(IndexPage)
+    "/new" => Some(NewFromIndex)
+    _ =>
+      path
+      .strip_prefix("/d/")
+      .bind(raw => {
+        Some(CardFromIndex(DocumentId::parse(raw.to_owned()))) catch {
+          _ => None
+        }
+      })
   }
 }
 
@@ -39,8 +29,6 @@ fn document_href(id : DocumentId) -> String {
 }
 
 ///|
-/// The screen Loomark starts on: the document a startup URL names, otherwise
-/// the Document index.
 fn startup_screen(url : @url.Url?) -> Screen {
   let position = match url.bind(index_route) {
     Some(CardFromIndex(id)) => Position::OpeningLink(id)
@@ -50,7 +38,6 @@ fn startup_screen(url : @url.Url?) -> Screen {
 }
 
 ///|
-/// An index with nothing listed yet.
 fn empty_index() -> @document_index.DocumentIndex[DocumentId] {
   @document_index.DocumentIndex([][:], new_href="#/new")
 }
@@ -110,22 +97,17 @@ fn resolve_route(model : Model, id : DocumentId) -> RouteResolution {
 }
 
 ///|
-/// What the screen does with a message before `reduce` sees it.
 priv enum Browse {
   Handled(Model, Cmd)
-  /// `msg`, or the opening intent a link stands for, goes on to `reduce`.
   Forward(Model, Msg)
 }
 
 ///|
-/// Keep the index mounted while the editor is in front.
 fn with_browsing(model : Model, browsing : Browsing) -> Model {
   { ..model, index: model.index.shown(), screen: Browsing(browsing), }
 }
 
 ///|
-/// Only an explicit open can uncover the editor. Reconciliation after a
-/// deletion may change the mounted document without leaving the index.
 fn enter_editor(model : Model, command : Cmd) -> (Model, Cmd) {
   guard model.page is Editing(editing) else { return (model, command) }
   let position = match model.screen {
@@ -148,7 +130,6 @@ fn enter_editor(model : Model, command : Cmd) -> (Model, Cmd) {
 }
 
 ///|
-/// Both commands emit UrlChanged. Only the first choice adds history.
 fn Position::navigate(self : Self, href : String) -> Cmd {
   match self {
     AtIndex => @browser.push_document(href)
@@ -157,7 +138,6 @@ fn Position::navigate(self : Self, href : String) -> Cmd {
 }
 
 ///|
-/// Navigation can supersede an open even when the mounted editor stays put.
 fn Model::cancel_selection(self : Self) -> Self {
   let screen = match self.screen {
     Browsing({ position: OpeningLink(id), .. } as browsing) =>
@@ -169,7 +149,6 @@ fn Model::cancel_selection(self : Self) -> Self {
 }
 
 ///|
-/// The index in front again after the Editor held `editing`'s document.
 fn return_to_index(model : Model, editing : EditingDocument) -> Model {
   let seeds = index_seeds(model, editing)
   {
@@ -221,12 +200,12 @@ fn browse_index(
 ) -> Browse {
   match msg {
     DocumentSelected(id) => request_card(model, browsing, id)
-    UrlRequested(Internal(url)) if index_route(url) is Some(CardFromIndex(id)) =>
-      request_card(model, browsing, id)
-    UrlRequested(Internal(url)) if index_route(url) is Some(NewFromIndex) =>
-      Forward(model, CreateRequested)
     UrlRequested(Internal(url)) =>
-      Handled(model, @nav.push_url("#" + url.fragment.unwrap_or("/")))
+      match index_route(url) {
+        Some(CardFromIndex(id)) => request_card(model, browsing, id)
+        Some(NewFromIndex) => Forward(model, CreateRequested)
+        _ => Handled(model, @nav.push_url("#" + url.fragment.unwrap_or("/")))
+      }
     UrlRequested(External(href)) => Handled(model, @nav.load(href))
     IndexDeleteRequested(id) =>
       Forward(
@@ -236,10 +215,10 @@ fn browse_index(
     DeleteRequested(_) =>
       Forward(with_browsing(model, { ..browsing, card_deletion: None, }), msg)
     DeleteCancelled if browsing.card_deletion is Some(id) &&
-      editing.deletion is DeleteConfirmation(_) =>
+      editing.delete_target is Some(_) =>
       Handled(
         with_browsing(
-          { ..model, page: Editing({ ..editing, deletion: NoDeletion, }), },
+          { ..model, page: Editing({ ..editing, delete_target: None, }), },
           { ..browsing, card_deletion: None, },
         ),
         @browser.focus_after_render(@document_index.card_delete_dom_id(id)),
@@ -264,7 +243,6 @@ fn request_card(model : Model, browsing : Browsing, id : DocumentId) -> Browse {
 }
 
 ///|
-/// Record the browser's destination even before a working copy exists.
 fn accept_url(model : Model, url : @url.Url) -> Browse {
   let position = match index_route(url) {
     None => return Handled(model, none)

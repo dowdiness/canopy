@@ -73,7 +73,7 @@ test "startup with storage unavailable enters recovery screen" {
   let emit = test_emit()
   let (model, _) = initial_state(emit, false, NewDocument, Embedded)
   let (model, _) = update(model, Opened(Err(StorageUnavailable)), emit, editor)
-  assert_true(model.page is Recovery(StorageUnavailable, false))
+  assert_true(model.page is Recovery(StorageUnavailable))
 }
 
 ///|
@@ -131,7 +131,7 @@ test "deleting last document reconciles to a fresh empty document" {
   let model = boot_empty(first_document=Example("Note 1"))
   let (model, _) = update(model, DeleteRequested(test_id(1)), emit, editor)
   guard model.page is Editing(editing) else { abort("expected Editing") }
-  assert_true(editing.deletion == DeleteConfirmation(test_id(1)))
+  assert_true(editing.delete_target == Some(test_id(1)))
   let (model, _) = update(
     model,
     DeleteConfirmed(test_id(1)),

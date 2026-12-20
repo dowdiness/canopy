@@ -8,16 +8,6 @@ priv enum LocalDurability {
 }
 
 ///|
-priv enum SyncIntent {
-  RetryAccount
-  StartSync(DocumentId)
-  AcceptRemote(DocumentId)
-  RetrySync(DocumentId)
-  RetrySave(DocumentId)
-  RetryOpen(DocumentId)
-}
-
-///|
 #derive(Eq)
 priv struct SyncStatusInput {
   catalog_unavailable : Bool
@@ -46,8 +36,7 @@ fn document_durability(model : Model) -> LocalDurability? {
 ///|
 fn sync_status_input(model : Model) -> SyncStatusInput {
   let doc = model.active_doc()
-  let signed_in = model.workspace.current_account()
-  let can_link = match (doc, signed_in) {
+  let can_link = match (doc, model.workspace.current_account()) {
     (Some(d), Some(_)) =>
       d.account is None && !(d.ephemeral && d.text == "") && !d.deleting
     _ => false
@@ -69,11 +58,7 @@ fn sync_status_label(text : String) -> Html {
 }
 
 ///|
-fn sync_status_button(
-  text : String,
-  message : SyncIntent?,
-  emit : Emit[SyncIntent],
-) -> Html {
+fn sync_status_button(text : String, message : Msg?, emit : Emit[Msg]) -> Html {
   @html.button(
     type_="button",
     hidden=message is None,
@@ -81,6 +66,19 @@ fn sync_status_button(
     on_click?=message.map(m => emit(m)),
     text,
   )
+}
+
+///|
+fn sync_status_block(
+  notice : String,
+  button : String,
+  msg : Msg,
+  emit : Emit[Msg],
+) -> Html {
+  @html.div(class="flex flex-col items-start gap-1", [
+    sync_status_label(notice),
+    sync_status_button(button, Some(msg), emit),
+  ])
 }
 
 ///|
@@ -112,7 +110,7 @@ fn save_indicator(durability : LocalDurability?) -> Html {
 }
 
 ///|
-fn render_sync_status(input : SyncStatusInput, emit : Emit[SyncIntent]) -> Html {
+fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
   let account = if input.catalog_unavailable {
     sync_status_button("Retry document connection", Some(RetryAccount), emit)
   } else {
@@ -120,10 +118,12 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[SyncIntent]) -> Html 
   }
   let durability = match (input.durability, input.doc_id) {
     (Some(NotStored), Some(id)) =>
-      @html.div(class="flex flex-col items-start gap-1", [
-        sync_status_label("Not saved on this device"),
-        sync_status_button("Retry save", Some(RetrySave(id)), emit),
-      ])
+      sync_status_block(
+        "Not saved on this device",
+        "Retry save",
+        RetrySave(id),
+        emit,
+      )
     _ => @html.nothing
   }
   let link = match (input.can_link, input.doc_id) {
@@ -140,30 +140,30 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[SyncIntent]) -> Html 
         emit,
       )
     (Some(Diverged(_, Present(_, _, _))), Some(id)) =>
-      @html.div(class="flex flex-col items-start gap-1", [
-        sync_status_label("Conflicting changes"),
-        sync_status_button("Open remote version", Some(AcceptRemote(id)), emit),
-      ])
+      sync_status_block(
+        "Conflicting changes",
+        "Open remote version",
+        AcceptRemote(id),
+        emit,
+      )
     (Some(Diverged(_, Deleted(_) | Missing)), Some(id)) =>
-      @html.div(class="flex flex-col items-start gap-1", [
-        sync_status_label("Deletion pending"),
-        sync_status_button(
-          "Remove deleted document",
-          Some(AcceptRemote(id)),
-          emit,
-        ),
-      ])
+      sync_status_block(
+        "Deletion pending",
+        "Remove deleted document",
+        AcceptRemote(id),
+        emit,
+      )
     (Some(Failed(_, _, true)), Some(id)) =>
-      @html.div(class="flex flex-col items-start gap-1", [
-        sync_status_label(
-          if input.durability is Some(Stored) {
-            "Saved on this device. Sync failed."
-          } else {
-            "Sync failed."
-          },
-        ),
-        sync_status_button("Retry sync", Some(RetrySync(id)), emit),
-      ])
+      sync_status_block(
+        if input.durability is Some(Stored) {
+          "Saved on this device. Sync failed."
+        } else {
+          "Sync failed."
+        },
+        "Retry sync",
+        RetrySync(id),
+        emit,
+      )
     (Some(Failed(_, _, false)), _) => sync_status_label("Sync paused")
     _ => @html.nothing
   }
@@ -181,9 +181,9 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[SyncIntent]) -> Html 
 ///|
 fn render_sync_attention(
   input : SyncStatusInput,
-  emit : Emit[SyncIntent],
+  emit : Emit[Msg],
 ) -> (Html, Bool) {
-  let (notice, action) : (String, (String, SyncIntent)?) = match
+  let (notice, action) : (String, (String, Msg)?) = match
     (input.sync, input.doc_id) {
     (Some(UpdateAvailable(_, Present(_, _, _))), Some(id)) =>
       ("", Some(("Open update", AcceptRemote(id))))
