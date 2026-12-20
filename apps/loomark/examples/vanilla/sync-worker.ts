@@ -6,35 +6,15 @@ import { createAuth } from "../../server/auth"
 import production from "../../server/index"
 
 const accounts = {
-  phone: {
+  primary: {
     id: "11111111-1111-4111-8111-111111111111",
-    name: "Phone account",
-    email: "phone@loomark.test",
+    name: "Primary account",
+    email: "primary@loomark.test",
   },
-  conflict: {
-    id: "33333333-3333-4333-8333-333333333333",
-    name: "Conflict account",
-    email: "conflict@loomark.test",
-  },
-  deletion: {
-    id: "55555555-5555-4555-8555-555555555555",
-    name: "Deletion account",
-    email: "deletion@loomark.test",
-  },
-  accountA: {
-    id: "44444444-4444-4444-8444-444444444444",
-    name: "Account A",
-    email: "account-a@loomark.test",
-  },
-  other: {
+  secondary: {
     id: "22222222-2222-4222-8222-222222222222",
-    name: "Other account",
-    email: "other@loomark.test",
-  },
-  chaos: {
-    id: "66666666-6666-4666-8666-666666666666",
-    name: "Chaos account",
-    email: "chaos@loomark.test",
+    name: "Secondary account",
+    email: "secondary@loomark.test",
   },
 } as const
 
@@ -49,6 +29,7 @@ function lookupAccount(name: string | undefined) {
 }
 
 async function resetAccountData(accountId: string, env: Env): Promise<void> {
+  nextMutationFault = null
   await env.AUTH_DB.prepare("DELETE FROM loomark_receipt WHERE owner = ?").bind(accountId).run()
   await env.AUTH_DB.prepare("DELETE FROM loomark_document WHERE owner = ?").bind(accountId).run()
 }

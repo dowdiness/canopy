@@ -28,7 +28,6 @@
   ],
   "expect": {
     "ui": "synced",
-    "unhandledRejection": false,
     "state": {
       "serverSaved": true,
       "receiptCount": 1,

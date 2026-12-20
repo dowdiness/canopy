@@ -1,0 +1,48 @@
+{
+  "name": "put-exhausted-retrying",
+  "schedule": [
+    {
+      "order": 0,
+      "rule": "account",
+      "outcome": "pass",
+      "occurrence": 0
+    },
+    {
+      "order": 1,
+      "rule": "discover",
+      "outcome": "pass",
+      "occurrence": 0
+    },
+    {
+      "order": 2,
+      "rule": "put",
+      "outcome": "status",
+      "occurrence": 0
+    },
+    {
+      "order": 3,
+      "rule": "put",
+      "outcome": "status",
+      "occurrence": 1
+    },
+    {
+      "order": 4,
+      "rule": "put",
+      "outcome": "status",
+      "occurrence": 2
+    }
+  ],
+  "expect": {
+    "ui": "retrying",
+    "state": {
+      "serverSaved": false,
+      "receiptCount": 0,
+      "localUsable": true
+    },
+    "calls": {
+      "put": 3
+    }
+  },
+  "modelSteps": 6,
+  "spec": "tests/model/sync_faults.qnt"
+}

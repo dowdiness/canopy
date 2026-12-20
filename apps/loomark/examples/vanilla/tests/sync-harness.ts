@@ -8,9 +8,8 @@ import {
 } from "chaosbringer"
 
 export const ORIGIN = "http://127.0.0.1:4327"
-export const CHAOS_ACCOUNT = "66666666-6666-4666-8666-666666666666"
 
-export type SyncAccount = "phone" | "conflict" | "deletion" | "accountA" | "other" | "chaos"
+export type SyncAccount = "primary" | "secondary"
 
 export const BASE_SAFETY_INVARIANTS: readonly Invariant[] = [
   notBlank({ minText: 5 }),
@@ -54,21 +53,27 @@ export async function watchChaosPage(page: Page) {
   }
 }
 
-export function captureMutationOperationIds(page: Page, operationIds: string[]): void {
+export function captureMutationOperationIds(
+  page: Page,
+  operationIds: string[],
+  options?: { method?: "PUT" | "DELETE"; documentId?: string },
+): void {
   page.on("request", request => {
-    if (
-      request.url().startsWith(`${ORIGIN}/api/documents/`) &&
-      (request.method() === "PUT" || request.method() === "DELETE")
-    ) {
-      const body = JSON.parse(request.postData() ?? "{}") as { operationId?: string }
-      if (body.operationId) operationIds.push(body.operationId)
-    }
+    const method = request.method()
+    if (options?.method ? method !== options.method : method !== "PUT" && method !== "DELETE") return
+    const matchesUrl = options?.documentId
+      ? request.url().endsWith(`/api/documents/${options.documentId}`)
+      : request.url().startsWith(`${ORIGIN}/api/documents/`)
+    if (!matchesUrl) return
+    const body = JSON.parse(request.postData() ?? "{}") as { operationId?: string }
+    if (body.operationId) operationIds.push(body.operationId)
   })
 }
 
 export async function openActions(page: Page): Promise<void> {
   const toggle = page.getByRole("button", { name: "More actions" })
   if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click()
+  await expect(page.locator("#loomark-more-actions-content")).toBeVisible()
 }
 
 export async function openDocuments(page: Page): Promise<void> {

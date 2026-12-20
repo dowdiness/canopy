@@ -20,11 +20,6 @@ import {
 } from "./sync-harness"
 import { registerSyncModelTests } from "./sync-model"
 
-const ACCOUNT = "11111111-1111-4111-8111-111111111111"
-const CONFLICT_ACCOUNT = "33333333-3333-4333-8333-333333333333"
-const DELETION_ACCOUNT = "55555555-5555-4555-8555-555555555555"
-const ACCOUNT_A = "44444444-4444-4444-8444-444444444444"
-const OTHER_ACCOUNT = "22222222-2222-4222-8222-222222222222"
 const here = dirname(fileURLToPath(import.meta.url))
 const loomarkRoot = resolve(here, "../../..")
 const wrangler = join(loomarkRoot, "node_modules/.bin/wrangler")
@@ -157,7 +152,7 @@ test("durable operation survives a lost response, browser close, and Worker rest
   const exact = "# Restart proof\nスマホからの正確な本文 🌳\n"
   const operationIds: string[] = []
   let phone = await openProfile("restart-phone", true)
-  await signIn(phone, "phone")
+  const account = await signIn(phone, "primary", { reset: true })
   let page = phone.pages()[0] ?? await phone.newPage()
   captureMutationOperationIds(page, operationIds)
   await openWelcome(page)
@@ -171,7 +166,7 @@ test("durable operation survives a lost response, browser close, and Worker rest
   await sync.click()
   await expect(page.locator(".loomark-footer").getByRole("button", { name: "Retry sync" })).toBeVisible()
   const committed = await page.request.get(`${ORIGIN}/api/documents`, {
-    headers: { "X-Loomark-Account": ACCOUNT },
+    headers: { "X-Loomark-Account": account.id },
   })
   const catalog = await committed.json() as { documents: Array<{ id: string; revision: number }> }
   expect(catalog).toMatchObject({ documents: [{ id: expect.any(String), revision: 1 }] })
@@ -181,10 +176,10 @@ test("durable operation survives a lost response, browser close, and Worker rest
   await restartWorker()
 
   const pc = await openProfile("restart-pc")
-  await signIn(pc, "phone")
+  await signIn(pc, "primary")
   const pcPage = pc.pages()[0] ?? await pc.newPage()
   const persisted = await pcPage.request.get(`${ORIGIN}/api/documents`, {
-    headers: { "X-Loomark-Account": ACCOUNT },
+    headers: { "X-Loomark-Account": account.id },
   })
   expect(await persisted.json()).toMatchObject({ documents: [{ revision: 1 }] })
   await openRemote(pcPage, "Restart proof", exact)
@@ -192,31 +187,26 @@ test("durable operation survives a lost response, browser close, and Worker rest
   await closeProfile(pc)
 
   phone = await openProfile("restart-phone", true)
-  await signIn(phone, "phone")
+  await signIn(phone, "primary")
   page = phone.pages()[0] ?? await phone.newPage()
   captureMutationOperationIds(page, operationIds)
   await openRemote(page, "Restart proof", exact)
   await expectSynced(page, id)
   const remote = await page.request.get(`${ORIGIN}/api/documents`, {
-    headers: { "X-Loomark-Account": ACCOUNT },
+    headers: { "X-Loomark-Account": account.id },
   })
   expect(await remote.json()).toMatchObject({ documents: [{ revision: 1 }] })
   expect(operationIds).toHaveLength(2)
   expect(operationIds[1]).toBe(operationIds[0])
-  await closeProfile(phone)
 })
 
 test("synchronized deletion survives a lost response and restart", async () => {
   const operationIds: string[] = []
   let context = await openProfile("deletion")
-  await signIn(context, "deletion")
+  const account = await signIn(context, "primary", { reset: true })
   let page = context.pages()[0] ?? await context.newPage()
   const id = await createSynced(page, "# Delete proof\n")
-  page.on("request", request => {
-    if (request.method() !== "DELETE") return
-    const body = JSON.parse(request.postData() ?? "{}") as { operationId?: string }
-    if (body.operationId) operationIds.push(body.operationId)
-  })
+  captureMutationOperationIds(page, operationIds, { method: "DELETE" })
 
   expect((await page.request.post(`${ORIGIN}/__e2e__/lose-next-mutation-response`)).status())
     .toBe(204)
@@ -230,7 +220,7 @@ test("synchronized deletion survives a lost response and restart", async () => {
   await expect(page.getByRole("button", { name: "Delete proof", exact: true })).toHaveCount(0)
   await expect.poll(async () => {
     const response = await page.request.get(`${ORIGIN}/api/documents`, {
-      headers: { "X-Loomark-Account": DELETION_ACCOUNT },
+      headers: { "X-Loomark-Account": account.id },
     })
     return response.json()
   }).toMatchObject({ documents: [{ id, revision: 2, deleted: true }] })
@@ -239,13 +229,9 @@ test("synchronized deletion survives a lost response and restart", async () => {
   await restartWorker()
 
   context = await openProfile("deletion")
-  await signIn(context, "deletion")
+  await signIn(context, "primary")
   page = context.pages()[0] ?? await context.newPage()
-  page.on("request", request => {
-    if (request.method() !== "DELETE") return
-    const body = JSON.parse(request.postData() ?? "{}") as { operationId?: string }
-    if (body.operationId) operationIds.push(body.operationId)
-  })
+  captureMutationOperationIds(page, operationIds, { method: "DELETE" })
   await page.goto("/")
   await openDocuments(page)
   await expect(page.getByRole("button", { name: "Delete proof", exact: true })).toHaveCount(0)
@@ -254,13 +240,12 @@ test("synchronized deletion survives a lost response and restart", async () => {
   await closeProfile(context)
 
   const fresh = await openProfile("deletion-fresh")
-  await signIn(fresh, "deletion")
+  await signIn(fresh, "primary")
   const freshPage = fresh.pages()[0] ?? await fresh.newPage()
   await freshPage.goto("/")
   await openDocuments(freshPage)
   await expect(freshPage.getByRole("button", { name: "Delete proof", exact: true }))
     .toHaveCount(0)
-  await closeProfile(fresh)
 })
 
 test("divergent browser edits preserve the local branch and expose the remote branch", async () => {
@@ -269,8 +254,8 @@ test("divergent browser edits preserve the local branch and expose the remote br
   const pcText = "# PC branch\nサーバー側の編集\n"
   const phone = await openProfile("conflict-phone")
   const pc = await openProfile("conflict-pc")
-  await signIn(phone, "conflict")
-  await signIn(pc, "conflict")
+  const account = await signIn(phone, "primary", { reset: true })
+  await signIn(pc, "primary")
   const phonePage = phone.pages()[0] ?? await phone.newPage()
   const id = await createSynced(phonePage, baseline)
   const pcPage = pc.pages()[0] ?? await pc.newPage()
@@ -300,7 +285,7 @@ test("divergent browser edits preserve the local branch and expose the remote br
   await pcPage.getByRole("textbox", { name: "Text" }).fill(pcText)
   await expect.poll(async () => {
     const response = await pcPage.request.get(`${ORIGIN}/api/documents/${id}`, {
-      headers: { "X-Loomark-Account": CONFLICT_ACCOUNT },
+      headers: { "X-Loomark-Account": account.id },
     })
     return response.json()
   }).toMatchObject({ id, revision: 2, text: pcText })
@@ -331,30 +316,28 @@ test("divergent browser edits preserve the local branch and expose the remote br
   await expect(phoneEditor).toHaveValue(phoneText)
   await phonePage.getByRole("button", { name: "PC branch", exact: true }).click()
   await expect(phoneEditor).toHaveValue(pcText)
-  await closeProfile(phone)
-  await closeProfile(pc)
 })
 
 test("switching accounts hides retained replicas and isolates guessed identities", async () => {
   const context = await openProfile("account-switch")
-  await signIn(context, "accountA")
+  const primary = await signIn(context, "primary", { reset: true })
   const page = context.pages()[0] ?? await context.newPage()
   const firstId = await createSynced(page, "# Private A\n")
   const editor = page.getByRole("textbox", { name: "Text" })
   await openDocuments(page)
 
-  const other = await signIn(context, "other")
-  expect(other.id).toBe(OTHER_ACCOUNT)
+  const secondary = await signIn(context, "secondary", { reset: true })
+  expect(secondary.id).not.toBe(primary.id)
   const pendingA = "# Private A\nPending while account changes\n"
   await editor.fill(pendingA)
   await expect(page.getByRole("button", { name: "Private A", exact: true })).toHaveCount(0)
   const guessed = await page.request.get(`${ORIGIN}/api/documents/${firstId}`, {
-    headers: { "X-Loomark-Account": OTHER_ACCOUNT },
+    headers: { "X-Loomark-Account": secondary.id },
   })
   expect(guessed.status()).toBe(404)
   const guessedMutation = await page.request.delete(`${ORIGIN}/api/documents/${firstId}`, {
     headers: {
-      "X-Loomark-Account": OTHER_ACCOUNT,
+      "X-Loomark-Account": secondary.id,
       "Content-Type": "application/json",
       Origin: ORIGIN,
     },
@@ -375,8 +358,8 @@ test("switching accounts hides retained replicas and isolates guessed identities
   const otherId = (await mutation).url().slice(`${ORIGIN}/api/documents/`.length)
   await expectSynced(page, otherId)
 
-  const original = await signIn(context, "accountA")
-  expect(original.id).toBe(ACCOUNT_A)
+  const resumed = await signIn(context, "primary")
+  expect(resumed.id).toBe(primary.id)
   await page.reload()
   await openDocuments(page)
   const privateA = page.getByRole("button", { name: "Private A", exact: true })
@@ -386,10 +369,9 @@ test("switching accounts hides retained replicas and isolates guessed identities
   await expect(editor).toHaveValue(pendingA)
   await expectSynced(page, firstId)
   const unchanged = await page.request.get(`${ORIGIN}/api/documents/${firstId}`, {
-    headers: { "X-Loomark-Account": ACCOUNT_A },
+    headers: { "X-Loomark-Account": primary.id },
   })
   expect(await unchanged.json()).toMatchObject({ revision: 2, text: pendingA })
-  await closeProfile(context)
 })
 
 registerSyncModelTests()

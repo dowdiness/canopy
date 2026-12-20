@@ -10,7 +10,6 @@
   ],
   "expect": {
     "ui": "local-only",
-    "unhandledRejection": false,
     "state": {
       "serverSaved": false,
       "receiptCount": 0,

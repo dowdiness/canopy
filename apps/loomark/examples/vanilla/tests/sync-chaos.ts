@@ -3,7 +3,6 @@ import { applyFaults, chaos, dataSafety, faults } from "chaosbringer"
 import { scanStoreRecords } from "./document-store"
 import {
   BASE_SAFETY_INVARIANTS,
-  CHAOS_ACCOUNT,
   ORIGIN,
   captureMutationOperationIds,
   createSynced,
@@ -15,13 +14,21 @@ import {
   type SyncHarness,
 } from "./sync-harness"
 
+async function openChaosPage(
+  harness: SyncHarness,
+  profileName: string,
+  options?: { reset?: boolean },
+) {
+  const context = await harness.openProfile(profileName)
+  const account = await harness.signIn(context, "primary", { reset: options?.reset ?? true })
+  const page = context.pages()[0] ?? await context.newPage()
+  const monitor = await watchChaosPage(page)
+  return { context, page, account, monitor }
+}
+
 export function registerSyncChaosTests(harness: SyncHarness): void {
   test("sync retry stays idempotent when response body parsing fails after server commit", async () => {
-    const context = await harness.openProfile("chaos-reject-body")
-    await harness.signIn(context, "chaos", { reset: true })
-    const page = context.pages()[0] ?? await context.newPage()
-    const monitor = await watchChaosPage(page)
-
+    const { page, account, monitor } = await openChaosPage(harness, "chaos-reject-body")
     const faultSession = await applyFaults(page, {
       runtime: [
         faults.rejectBody({
@@ -47,14 +54,14 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
 
       // Server committed revision 2 even though `response.arrayBuffer()` rejected client-side.
       const beforeRetry = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
-        headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+        headers: { "X-Loomark-Account": account.id },
       })
       expect(await beforeRetry.json()).toMatchObject({ id, revision: 2, text: updated })
 
       await retry.click()
       await expectSynced(page, id)
       const afterRetry = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
-        headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+        headers: { "X-Loomark-Account": account.id },
       })
       expect(await afterRetry.json()).toMatchObject({ id, revision: 2, text: updated })
       expect(operationIds.length).toBeGreaterThanOrEqual(2)
@@ -65,16 +72,11 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       await monitor.assertClean()
     } finally {
       await faultSession.dispose()
-      await harness.closeProfile(context)
     }
   })
 
   test("delayed sync response does not clobber newer local edits typed in flight", async () => {
-    const context = await harness.openProfile("chaos-delayed-put")
-    await harness.signIn(context, "chaos", { reset: true })
-    const page = context.pages()[0] ?? await context.newPage()
-    const monitor = await watchChaosPage(page)
-
+    const { page, account, monitor } = await openChaosPage(harness, "chaos-delayed-put")
     const id = await createSynced(page, "# Delay baseline\n")
     const docUrl = new RegExp(`/api/documents/${id}$`)
     const faultSession = await applyFaults(page, {
@@ -104,7 +106,7 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       await expect(editor).toHaveValue(secondEdit)
 
       const remote = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
-        headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+        headers: { "X-Loomark-Account": account.id },
       })
       expect(await remote.json()).toMatchObject({ id, text: secondEdit })
       expect(faultSession.stats()).toEqual([
@@ -113,16 +115,11 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       await monitor.assertClean()
     } finally {
       await faultSession.dispose()
-      await harness.closeProfile(context)
     }
   })
 
   test("corrupted 200 JSON receipt triggers retry and converges without error", async () => {
-    const context = await harness.openProfile("chaos-corrupt-receipt")
-    await harness.signIn(context, "chaos", { reset: true })
-    const page = context.pages()[0] ?? await context.newPage()
-    const monitor = await watchChaosPage(page)
-
+    const { page, account, monitor } = await openChaosPage(harness, "chaos-corrupt-receipt")
     const id = await createSynced(page, "# Corrupt receipt baseline\n")
     const operationIds: string[] = []
     captureMutationOperationIds(page, operationIds)
@@ -151,7 +148,7 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
 
       await expectSynced(page, id)
       const remote = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
-        headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+        headers: { "X-Loomark-Account": account.id },
       })
       expect(await remote.json()).toMatchObject({ id, revision: 2, text: updated })
       expect(operationIds.length).toBeGreaterThanOrEqual(2)
@@ -162,16 +159,11 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       await monitor.assertClean()
     } finally {
       await faultSession.dispose()
-      await harness.closeProfile(context)
     }
   })
 
   test("synchronized deletion retry stays idempotent when response body read fails after commit", async () => {
-    const context = await harness.openProfile("chaos-delete-reject-body")
-    await harness.signIn(context, "chaos", { reset: true })
-    const page = context.pages()[0] ?? await context.newPage()
-    const monitor = await watchChaosPage(page)
-
+    const { page, account, monitor } = await openChaosPage(harness, "chaos-delete-reject-body")
     const faultSession = await applyFaults(page, {
       runtime: [
         faults.rejectBody({
@@ -187,11 +179,7 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
     try {
       const id = await createSynced(page, "# Delete reject-body proof\n")
       const deleteOperationIds: string[] = []
-      page.on("request", request => {
-        if (request.method() !== "DELETE" || !request.url().endsWith(`/api/documents/${id}`)) return
-        const body = JSON.parse(request.postData() ?? "{}") as { operationId?: string }
-        if (body.operationId) deleteOperationIds.push(body.operationId)
-      })
+      captureMutationOperationIds(page, deleteOperationIds, { method: "DELETE", documentId: id })
 
       await openDocuments(page)
       const row = page.getByRole("button", { name: "Delete reject-body proof", exact: true }).locator("..")
@@ -201,7 +189,7 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
 
       await expect.poll(async () => {
         const response = await page.request.get(`${ORIGIN}/api/documents`, {
-          headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+          headers: { "X-Loomark-Account": account.id },
         })
         const catalog = await response.json() as { documents: Array<{ id: string; revision: number; deleted: boolean }> }
         return catalog.documents.find(doc => doc.id === id)
@@ -218,46 +206,47 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       expect(new Set(deleteOperationIds).size).toBe(1)
 
       const afterReload = await page.request.get(`${ORIGIN}/api/documents`, {
-        headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+        headers: { "X-Loomark-Account": account.id },
       })
       const catalog = await afterReload.json() as { documents: Array<{ id: string; revision: number; deleted: boolean }> }
       expect(catalog.documents.find(doc => doc.id === id)).toMatchObject({ id, revision: 2, deleted: true })
       await monitor.assertClean()
     } finally {
       await faultSession.dispose()
-      await harness.closeProfile(context)
     }
   })
 
   test("catalog discovery faults (503, corrupt JSON, timed-out hang) keep local documents usable and recover", async () => {
-    const seedContext = await harness.openProfile("chaos-discovery-seed")
-    await harness.signIn(seedContext, "chaos", { reset: true })
-    const seedPage = seedContext.pages()[0] ?? await seedContext.newPage()
+    const seed = await openChaosPage(harness, "chaos-discovery-seed")
     const remoteText = "# Remote discovery target\nサーバー上の文書\n"
-    await createSynced(seedPage, remoteText)
-    await harness.closeProfile(seedContext)
+    await createSynced(seed.page, remoteText)
+    await harness.closeProfile(seed.context)
 
-    const context = await harness.openProfile("chaos-discovery-client")
-    await harness.signIn(context, "chaos")
-    const page = context.pages()[0] ?? await context.newPage()
-    const monitor = await watchChaosPage(page)
-
+    const { page, monitor } = await openChaosPage(harness, "chaos-discovery-client", { reset: false })
     const catalogUrl = /\/api\/documents(?:\?.*)?$/
-    const fault503 = await applyFaults(page, {
-      network: [
-        faults.status(503, {
-          urlPattern: catalogUrl,
-          methods: ["GET"],
-          schedule: { decisions: ["inject", "pass"] },
-          name: "catalog-503-once",
-        }),
-      ],
-    })
-    let faultCorrupt: Awaited<ReturnType<typeof applyFaults>> | undefined
-    let faultHang: Awaited<ReturnType<typeof applyFaults>> | undefined
+    let activeFault: Awaited<ReturnType<typeof applyFaults>> | undefined
+
+    const swapFault = async (next?: Parameters<typeof applyFaults>[1]) => {
+      if (activeFault) {
+        const prev = activeFault
+        activeFault = undefined
+        await prev.dispose()
+      }
+      if (next) activeFault = await applyFaults(page, next)
+    }
 
     try {
       // 1) Discovery 503 on startup: local editor remains usable and persists to IndexedDB.
+      await swapFault({
+        network: [
+          faults.status(503, {
+            urlPattern: catalogUrl,
+            methods: ["GET"],
+            schedule: { decisions: ["inject", "pass"] },
+            name: "catalog-503-once",
+          }),
+        ],
+      })
       await openWelcome(page)
       const editor = page.getByRole("textbox", { name: "Text" })
       const localNote = "# Local note during discovery outage\n"
@@ -271,13 +260,12 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
         return records.some(record =>
           typeof record.value === "string" && record.value.includes("Local note during discovery outage"))
       }, { timeout: 10_000 }).toBe(true)
-      expect(fault503.stats()).toEqual([
+      expect(activeFault!.stats()).toEqual([
         expect.objectContaining({ rule: "catalog-503-once", injected: 1 }),
       ])
-      await fault503.dispose()
 
       // 2) Reload with corrupted 200 JSON catalog response: local note is preserved.
-      faultCorrupt = await applyFaults(page, {
+      await swapFault({
         network: [
           faults.status(200, {
             urlPattern: catalogUrl,
@@ -291,13 +279,12 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       })
       await page.reload()
       await expect(editor).toHaveValue(localNote)
-      expect(faultCorrupt.stats()).toEqual([
+      expect(activeFault!.stats()).toEqual([
         expect.objectContaining({ rule: "catalog-corrupt-200-once", injected: 1 }),
       ])
-      await faultCorrupt.dispose()
 
       // 3) Reload with hung catalog request that times out after 1.5s: still editable, no crash.
-      faultHang = await applyFaults(page, {
+      await swapFault({
         network: [
           faults.hang({
             urlPattern: catalogUrl,
@@ -310,10 +297,10 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       })
       await page.reload()
       await expect(editor).toHaveValue(localNote)
-      await expect.poll(() => faultHang!.stats()[0]?.injected ?? 0, { timeout: 10_000 }).toBe(1)
-      await faultHang.dispose()
+      await expect.poll(() => activeFault!.stats()[0]?.injected ?? 0, { timeout: 10_000 }).toBe(1)
 
       // 4) Once catalog recovers, remote document is discovered cleanly alongside the local note.
+      await swapFault()
       await page.reload()
       await openDocuments(page)
       const remoteRow = page.getByRole("button", { name: "Remote discovery target", exact: true })
@@ -322,10 +309,7 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       await expect(editor).toHaveValue(remoteText)
       await monitor.assertClean()
     } finally {
-      await fault503.dispose()
-      await faultCorrupt?.dispose()
-      await faultHang?.dispose()
-      await harness.closeProfile(context)
+      await swapFault()
     }
   })
 
@@ -334,20 +318,14 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
     const deviceAText = "# Device A delayed branch\n"
     const deviceBText = "# Device B fast winner\n"
 
-    const deviceA = await harness.openProfile("chaos-conflict-a")
-    const deviceB = await harness.openProfile("chaos-conflict-b")
-    await harness.signIn(deviceA, "chaos", { reset: true })
-    await harness.signIn(deviceB, "chaos")
-    const pageA = deviceA.pages()[0] ?? await deviceA.newPage()
-    const pageB = deviceB.pages()[0] ?? await deviceB.newPage()
-    const monitorA = await watchChaosPage(pageA)
-    const monitorB = await watchChaosPage(pageB)
+    const deviceA = await openChaosPage(harness, "chaos-conflict-a")
+    const deviceB = await openChaosPage(harness, "chaos-conflict-b", { reset: false })
 
-    const id = await createSynced(pageA, baseline)
-    await openRemote(pageB, "Conflict chaos baseline", baseline)
+    const id = await createSynced(deviceA.page, baseline)
+    await openRemote(deviceB.page, "Conflict chaos baseline", baseline)
 
     const docUrl = new RegExp(`/api/documents/${id}$`)
-    const faultA = await applyFaults(pageA, {
+    const faultA = await applyFaults(deviceA.page, {
       network: [
         faults.status(503, {
           urlPattern: docUrl,
@@ -357,7 +335,7 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
         }),
       ],
     })
-    const faultB = await applyFaults(pageB, {
+    const faultB = await applyFaults(deviceB.page, {
       network: [
         faults.delay(600, {
           urlPattern: docUrl,
@@ -369,26 +347,26 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
     })
 
     try {
-      await pageA.getByRole("textbox", { name: "Text" }).fill(deviceAText)
-      const retryA = pageA.locator(".loomark-footer").getByRole("button", { name: "Retry sync" })
+      await deviceA.page.getByRole("textbox", { name: "Text" }).fill(deviceAText)
+      const retryA = deviceA.page.locator(".loomark-footer").getByRole("button", { name: "Retry sync" })
       await expect(retryA).toBeVisible({ timeout: 15_000 })
 
-      await pageB.getByRole("textbox", { name: "Text" }).fill(deviceBText)
-      await expectSynced(pageB, id)
+      await deviceB.page.getByRole("textbox", { name: "Text" }).fill(deviceBText)
+      await expectSynced(deviceB.page, id)
       await expect.poll(async () => {
-        const response = await pageB.request.get(`${ORIGIN}/api/documents/${id}`, {
-          headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+        const response = await deviceB.page.request.get(`${ORIGIN}/api/documents/${id}`, {
+          headers: { "X-Loomark-Account": deviceB.account.id },
         })
         return response.json()
       }).toMatchObject({ id, revision: 2, text: deviceBText })
 
       await retryA.click()
-      await openDocuments(pageA)
-      await expect(pageA.getByRole("button", { name: "Device B fast winner", exact: true }))
+      await openDocuments(deviceA.page)
+      await expect(deviceA.page.getByRole("button", { name: "Device B fast winner", exact: true }))
         .toBeVisible({ timeout: 20_000 })
-      await expect(pageA.getByRole("button", { name: "Device A delayed branch", exact: true }))
+      await expect(deviceA.page.getByRole("button", { name: "Device A delayed branch", exact: true }))
         .toBeVisible()
-      await expect(pageA.getByRole("textbox", { name: "Text" })).toHaveValue(deviceAText)
+      await expect(deviceA.page.getByRole("textbox", { name: "Text" })).toHaveValue(deviceAText)
 
       expect(faultA.stats()).toEqual([
         expect.objectContaining({ rule: "conflict-a-503-once", injected: 1 }),
@@ -396,29 +374,21 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       expect(faultB.stats()).toEqual([
         expect.objectContaining({ rule: "conflict-b-delay-once", injected: 1 }),
       ])
-      await monitorA.assertClean()
-      await monitorB.assertClean()
+      await deviceA.monitor.assertClean()
+      await deviceB.monitor.assertClean()
     } finally {
       await faultA.dispose()
       await faultB.dispose()
-      await harness.closeProfile(deviceA)
-      await harness.closeProfile(deviceB)
     }
   })
 
   test("adversarial remote payloads preserve data safety invariants without XSS or garbage", async () => {
-    const seedContext = await harness.openProfile("chaos-safety-seed")
-    await harness.signIn(seedContext, "chaos", { reset: true })
-    const seedPage = seedContext.pages()[0] ?? await seedContext.newPage()
+    const seed = await openChaosPage(harness, "chaos-safety-seed")
     const hostileMarkdown = '# Hostile payload\n<img src=x onerror="window.__chaosXss=1">\n[trap](javascript:window.__chaosXss=1)\n'
-    await createSynced(seedPage, hostileMarkdown)
-    await harness.closeProfile(seedContext)
+    await createSynced(seed.page, hostileMarkdown)
+    await harness.closeProfile(seed.context)
 
-    const context = await harness.openProfile("chaos-safety-client")
-    await harness.signIn(context, "chaos")
-    const page = context.pages()[0] ?? await context.newPage()
-    const monitor = await watchChaosPage(page)
-
+    const { page, monitor } = await openChaosPage(harness, "chaos-safety-client", { reset: false })
     const catalogUrl = /\/api\/documents(?:\?.*)?$/
     const protoPollutionBody =
       '{"__proto__":{"polluted":"yes"},"documents":[{"id":null,"revision":"NaN","deleted":false,"preview":null}],"next":null}'
@@ -455,54 +425,52 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       expect(xssTriggered).toBe(false)
     } finally {
       await faultSession.dispose()
-      await harness.closeProfile(context)
     }
   })
 
   test("session expiry (401) preserves local edits and 422 rotates operationId", async () => {
-    const context = await harness.openProfile("chaos-auth-401-422")
-    await harness.signIn(context, "chaos", { reset: true })
-    const page = context.pages()[0] ?? await context.newPage()
-    const monitor = await watchChaosPage(page)
-
+    const { context, page, account, monitor } = await openChaosPage(harness, "chaos-auth-401-422")
     const id = await createSynced(page, "# Auth chaos baseline\n")
     const docUrl = new RegExp(`/api/documents/${id}$`)
 
-    const fault401 = await applyFaults(page, {
-      network: [
-        faults.status(401, {
-          urlPattern: docUrl,
-          methods: ["PUT"],
-          body: JSON.stringify({ error: "sign_in_required" }),
-          contentType: "application/json",
-          schedule: { decisions: ["inject", "pass"] },
-          name: "put-401-once",
-        }),
-      ],
-    })
-    let fault422: Awaited<ReturnType<typeof applyFaults>> | undefined
+    let activeFault: Awaited<ReturnType<typeof applyFaults>> | undefined
+    const swapFault = async (next?: Parameters<typeof applyFaults>[1]) => {
+      if (activeFault) {
+        const prev = activeFault
+        activeFault = undefined
+        await prev.dispose()
+      }
+      if (next) activeFault = await applyFaults(page, next)
+    }
 
     try {
+      await swapFault({
+        network: [
+          faults.status(401, {
+            urlPattern: docUrl,
+            methods: ["PUT"],
+            body: JSON.stringify({ error: "sign_in_required" }),
+            contentType: "application/json",
+            schedule: { decisions: ["inject", "pass"] },
+            name: "put-401-once",
+          }),
+        ],
+      })
       const editDuring401 = "# Preserved across 401 session expiry\n"
       await page.getByRole("textbox", { name: "Text" }).fill(editDuring401)
-      await expect.poll(() => fault401.stats()[0]?.injected ?? 0, { timeout: 15_000 }).toBe(1)
+      await expect.poll(() => activeFault!.stats()[0]?.injected ?? 0, { timeout: 15_000 }).toBe(1)
       await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(editDuring401)
-      await fault401.dispose()
+      await swapFault()
 
-      await harness.signIn(context, "chaos")
+      await harness.signIn(context, "primary")
       await page.reload()
       await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(editDuring401)
       await expectSynced(page, id)
 
       // 422 OperationRejected retires the rejected operationId and rotates to a fresh one.
       const opIdsAfter422: string[] = []
-      page.on("request", request => {
-        if (request.method() === "PUT" && request.url().endsWith(`/api/documents/${id}`)) {
-          const body = JSON.parse(request.postData() ?? "{}") as { operationId?: string }
-          if (body.operationId) opIdsAfter422.push(body.operationId)
-        }
-      })
-      fault422 = await applyFaults(page, {
+      captureMutationOperationIds(page, opIdsAfter422, { method: "PUT", documentId: id })
+      await swapFault({
         network: [
           faults.status(422, {
             urlPattern: docUrl,
@@ -516,28 +484,23 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       })
       const editDuring422 = "# Rotated operationId after 422\n"
       await page.getByRole("textbox", { name: "Text" }).fill(editDuring422)
-      await expect.poll(() => fault422!.stats()[0]?.injected ?? 0, { timeout: 15_000 }).toBe(1)
+      await expect.poll(() => activeFault!.stats()[0]?.injected ?? 0, { timeout: 15_000 }).toBe(1)
       await expectSynced(page, id)
       expect(opIdsAfter422.length).toBe(2)
       expect(new Set(opIdsAfter422).size).toBe(2)
 
       const remote = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
-        headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+        headers: { "X-Loomark-Account": account.id },
       })
       expect(await remote.json()).toMatchObject({ id, text: editDuring422 })
       await monitor.assertClean()
     } finally {
-      await fault401.dispose()
-      await fault422?.dispose()
-      await harness.closeProfile(context)
+      await swapFault()
     }
   })
 
   test("browser offline edit persists locally and converges automatically when back online", async () => {
-    const context = await harness.openProfile("chaos-offline-recovery")
-    await harness.signIn(context, "chaos", { reset: true })
-    const page = context.pages()[0] ?? await context.newPage()
-    const monitor = await watchChaosPage(page)
+    const { context, page, account, monitor } = await openChaosPage(harness, "chaos-offline-recovery")
 
     try {
       const id = await createSynced(page, "# Online baseline\n")
@@ -561,74 +524,59 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       await expectSynced(page, id)
 
       const remote = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
-        headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+        headers: { "X-Loomark-Account": account.id },
       })
       expect(await remote.json()).toMatchObject({ id, revision: 2, text: offlineText })
       await monitor.assertClean()
     } finally {
       await context.setOffline(false)
-      await harness.closeProfile(context)
     }
   })
 
   test("server-side D1 failure exercises Worker catch path without leaking internals and recovers", async () => {
-    const context = await harness.openProfile("chaos-server-d1")
-    await harness.signIn(context, "chaos", { reset: true })
-    const page = context.pages()[0] ?? await context.newPage()
-    const monitor = await watchChaosPage(page)
+    const { page, account, monitor } = await openChaosPage(harness, "chaos-server-d1")
+    const id = await createSynced(page, "# Server D1 baseline\n")
+    const operationIds: string[] = []
+    captureMutationOperationIds(page, operationIds)
 
-    try {
-      const id = await createSynced(page, "# Server D1 baseline\n")
-      const operationIds: string[] = []
-      captureMutationOperationIds(page, operationIds)
+    const faultResponse = await page.request.post(`${ORIGIN}/__e2e__/fault-next-d1`)
+    expect(faultResponse.status()).toBe(204)
 
-      const faultResponse = await page.request.post(`${ORIGIN}/__e2e__/fault-next-d1`)
-      expect(faultResponse.status()).toBe(204)
+    const updated = "# Recovered after real Worker D1 exception\n"
+    const failedResponsePromise = page.waitForResponse(response =>
+      response.request().method() === "PUT" &&
+      response.url().endsWith(`/api/documents/${id}`) &&
+      (JSON.parse(response.request().postData() ?? "{}") as { text?: string }).text === updated)
 
-      const wireResponses: Array<{ status: number; body: string; cacheControl: string | null }> = []
-      page.on("response", async response => {
-        if (response.request().method() === "PUT" && response.url().endsWith(`/api/documents/${id}`)) {
-          wireResponses.push({
-            status: response.status(),
-            body: await response.text(),
-            cacheControl: response.headers()["cache-control"] ?? null,
-          })
-        }
-      })
+    await page.getByRole("textbox", { name: "Text" }).fill(updated)
 
-      const updated = "# Recovered after real Worker D1 exception\n"
-      await page.getByRole("textbox", { name: "Text" }).fill(updated)
+    const retry = page.locator(".loomark-footer").getByRole("button", { name: "Retry sync" })
+    await expect(retry).toBeVisible({ timeout: 15_000 })
 
-      const retry = page.locator(".loomark-footer").getByRole("button", { name: "Retry sync" })
-      await expect(retry).toBeVisible({ timeout: 15_000 })
-      await expect.poll(() => wireResponses.length).toBeGreaterThanOrEqual(1)
+    const failedResponse = await failedResponsePromise
+    const failedBody = await failedResponse.text()
+    expect(failedResponse.status()).toBe(503)
+    expect(failedResponse.headers()["cache-control"]).toBe("no-store")
+    expect(JSON.parse(failedBody)).toEqual({ error: "account_unavailable" })
+    expect(failedBody).not.toContain("D1_ERROR")
+    expect(failedBody).not.toContain("SECRET_SQL_TOKEN")
 
-      const failed = wireResponses[0]!
-      expect(failed.status).toBe(503)
-      expect(failed.cacheControl).toBe("no-store")
-      expect(JSON.parse(failed.body)).toEqual({ error: "account_unavailable" })
-      expect(failed.body).not.toContain("D1_ERROR")
-      expect(failed.body).not.toContain("SECRET_SQL_TOKEN")
+    await retry.click()
+    await expectSynced(page, id)
+    expect(operationIds.length).toBeGreaterThanOrEqual(2)
+    expect(new Set(operationIds).size).toBe(1)
 
-      await retry.click()
-      await expectSynced(page, id)
-      expect(operationIds.length).toBeGreaterThanOrEqual(2)
-      expect(new Set(operationIds).size).toBe(1)
-
-      const remote = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
-        headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
-      })
-      expect(await remote.json()).toMatchObject({ id, revision: 2, text: updated })
-      await monitor.assertClean()
-    } finally {
-      await harness.closeProfile(context)
-    }
+    const remote = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
+      headers: { "X-Loomark-Account": account.id },
+    })
+    expect(await remote.json()).toMatchObject({ id, revision: 2, text: updated })
+    await monitor.assertClean()
   })
 
   test("exploratory chaos crawl with storage wipe and API faults preserves data safety", async () => {
     test.setTimeout(90_000)
     const result = await chaos({
-      baseUrl: `${ORIGIN}/__e2e__/enter?account=chaos&reset=1`,
+      baseUrl: `${ORIGIN}/__e2e__/enter?account=primary&reset=1`,
       seed: 42,
       maxPages: 1,
       maxActionsPerPage: 12,
@@ -667,11 +615,7 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
   })
 
   test("clock skew runtime fault (+24h) does not break sync persistence", async () => {
-    const context = await harness.openProfile("chaos-clock-skew")
-    await harness.signIn(context, "chaos", { reset: true })
-    const page = context.pages()[0] ?? await context.newPage()
-    const monitor = await watchChaosPage(page)
-
+    const { page, account, monitor } = await openChaosPage(harness, "chaos-clock-skew")
     const faultSession = await applyFaults(page, {
       runtime: [
         faults.clockSkew(86_400_000, {
@@ -687,7 +631,7 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       await expectSynced(page, id)
 
       const remote = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
-        headers: { "X-Loomark-Account": CHAOS_ACCOUNT },
+        headers: { "X-Loomark-Account": account.id },
       })
       expect(await remote.json()).toMatchObject({ id, revision: 2, text: updated })
       const fired = (await faultSession.runtimeStats())[0]?.fired ?? 0
@@ -695,7 +639,6 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       await monitor.assertClean()
     } finally {
       await faultSession.dispose()
-      await harness.closeProfile(context)
     }
   })
 }

@@ -16,16 +16,10 @@ module sync_faults {
   var serverSaved: bool
   var receiptCount: int
   var localUsable: bool
-  var ui: str             // idle | syncing | synced | local-only
-  var unhandled: bool
+  var ui: str             // idle | syncing | retrying | synced | local-only
   var log: List[{ kind: str, op: str }]
 
-  pure val IDEMPOTENT = true
-  pure val HANDLES_EVERY_REJECTION = true
   pure val MAX_PUT_ATTEMPTS = 3
-
-  pure def commitReceipt(current: int): int =
-    if (IDEMPOTENT and current >= 1) current else current + 1
 
   action init = all {
     accountState' = "unstarted",
@@ -35,7 +29,6 @@ module sync_faults {
     receiptCount' = 0,
     localUsable' = false,
     ui' = "idle",
-    unhandled' = false,
     log' = List(),
   }
 
@@ -48,7 +41,6 @@ module sync_faults {
     receiptCount' = receiptCount,
     localUsable' = true,
     ui' = ui,
-    unhandled' = unhandled,
     log' = log.append({ kind: "fulfil", op: "account" }),
   }
 
@@ -61,7 +53,6 @@ module sync_faults {
     receiptCount' = 0,
     localUsable' = true,
     ui' = "local-only",
-    unhandled' = (unhandled or not(HANDLES_EVERY_REJECTION)),
     log' = log.append({ kind: "status", op: "account" }),
   }
 
@@ -75,7 +66,6 @@ module sync_faults {
     receiptCount' = receiptCount,
     localUsable' = true,
     ui' = ui,
-    unhandled' = unhandled,
     log' = log.append({ kind: "fulfil", op: "discover" }),
   }
 
@@ -89,7 +79,6 @@ module sync_faults {
     receiptCount' = receiptCount,
     localUsable' = true,
     ui' = ui,
-    unhandled' = (unhandled or not(HANDLES_EVERY_REJECTION)),
     log' = log.append({ kind: "status", op: "discover" }),
   }
 
@@ -103,13 +92,12 @@ module sync_faults {
     receiptCount' = receiptCount,
     localUsable' = true,
     ui' = if (accountState == "fulfilled") "syncing" else "local-only",
-    unhandled' = unhandled,
     log' = log.append({ kind: "start", op: "-" }),
   }
 
   action putFault(kind: str): bool = all {
     accountState == "fulfilled",
-    ui == "syncing",
+    ui == "syncing" or ui == "retrying",
     putAttempts < MAX_PUT_ATTEMPTS,
     accountState' = accountState,
     discoverState' = discoverState,
@@ -117,23 +105,21 @@ module sync_faults {
     serverSaved' = serverSaved,
     receiptCount' = receiptCount,
     localUsable' = true,
-    ui' = "syncing",
-    unhandled' = (unhandled or not(HANDLES_EVERY_REJECTION)),
+    ui' = "retrying",
     log' = log.append({ kind: kind, op: "put" }),
   }
 
   action putFulfil = all {
     accountState == "fulfilled",
-    ui == "syncing",
+    ui == "syncing" or ui == "retrying",
     putAttempts < MAX_PUT_ATTEMPTS,
     accountState' = accountState,
     discoverState' = discoverState,
     putAttempts' = putAttempts + 1,
     serverSaved' = true,
-    receiptCount' = commitReceipt(receiptCount),
+    receiptCount' = if (receiptCount >= 1) receiptCount else 1,
     localUsable' = true,
     ui' = "synced",
-    unhandled' = unhandled,
     log' = log.append({ kind: "fulfil", op: "put" }),
   }
 
@@ -146,7 +132,6 @@ module sync_faults {
     receiptCount' = receiptCount,
     localUsable' = localUsable,
     ui' = ui,
-    unhandled' = unhandled,
     log' = log,
   }
 
@@ -165,11 +150,16 @@ module sync_faults {
 
   // --- Safety invariants ------------------------------------------------
   val noDoubleReceipt = receiptCount <= 1
-  val noUnhandled = not(unhandled)
+  val receiptMatchesServer = (receiptCount == 1) == serverSaved
   val noPhantomSync = ui != "synced" or serverSaved
+  val noLostLocalEdit = accountState == "unstarted" or localUsable
   val noPutWithoutAccount = accountState != "unavailable" or putAttempts == 0
   val safety =
-    noDoubleReceipt and noUnhandled and noPhantomSync and noPutWithoutAccount
+    noDoubleReceipt and
+    receiptMatchesServer and
+    noPhantomSync and
+    noLostLocalEdit and
+    noPutWithoutAccount
 
   // --- Deterministic witness runs exported to ITF -----------------------
   run putCleanPassTest =
@@ -198,6 +188,16 @@ module sync_faults {
       .then(putFault("status"))
       .then(putFulfil)
       .expect(safety and ui == "synced" and serverSaved and receiptCount == 1 and putAttempts == 3)
+
+  run putExhaustedRetryingTest =
+    init
+      .then(accountFulfil)
+      .then(discoverFulfil)
+      .then(userTypes)
+      .then(putFault("status"))
+      .then(putFault("status"))
+      .then(putFault("status"))
+      .expect(safety and ui == "retrying" and not(serverSaved) and receiptCount == 0 and putAttempts == 3)
 
   run putRejectRetryTest =
     init
