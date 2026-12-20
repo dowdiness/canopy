@@ -260,7 +260,7 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
         return records.some(record =>
           typeof record.value === "string" && record.value.includes("Local note during discovery outage"))
       }, { timeout: 10_000 }).toBe(true)
-      expect(activeFault!.stats()).toEqual([
+      await expect.poll(() => activeFault!.stats(), { timeout: 10_000 }).toEqual([
         expect.objectContaining({ rule: "catalog-503-once", injected: 1 }),
       ])
 
@@ -277,7 +277,10 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
           }),
         ],
       })
+      const corruptCatalogResponse = page.waitForResponse(response =>
+        response.request().method() === "GET" && catalogUrl.test(response.url()))
       await page.reload()
+      await corruptCatalogResponse
       await expect(editor).toHaveValue(localNote)
       expect(activeFault!.stats()).toEqual([
         expect.objectContaining({ rule: "catalog-corrupt-200-once", injected: 1 }),
