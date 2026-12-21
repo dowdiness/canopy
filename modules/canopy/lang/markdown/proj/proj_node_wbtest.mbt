@@ -1,7 +1,7 @@
 ///| Whitebox tests for Markdown projection.
 
 ///|
-let markdown_projection_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let markdown_projection_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:markdown-projection",
 )
 
@@ -34,6 +34,39 @@ test "projection: heading levels" {
 /// editable and retain their own source range.
 
 ///|
+fn assert_paragraph_text(
+  node : @markdown.Node,
+  expected : String,
+) -> Unit raise {
+  guard node.view() is @markdown.View::Paragraph else {
+    fail("expected Paragraph")
+  }
+  assert_eq(plain_inline_text(node.children()[:]), expected)
+}
+
+///|
+fn assert_heading_text(
+  node : @markdown.Node,
+  expected_depth : Int32,
+  expected_text : String,
+) -> Unit raise {
+  guard node.view() is @markdown.View::Heading(depth~) else {
+    fail("expected Heading")
+  }
+  assert_eq(depth, expected_depth)
+  assert_eq(plain_inline_text(node.children()[:]), expected_text)
+}
+
+///|
+fn assert_quote_text(node : @markdown.Node, expected : String) -> Unit raise {
+  guard node.view() is @markdown.View::BlockQuote else {
+    fail("expected BlockQuote")
+  }
+  assert_eq(node.children().length(), 1)
+  assert_paragraph_text(node.children()[0], expected)
+}
+
+///|
 test "projection: block quote before heading preserves payload alignment" {
   let source = "> quoted\n\n# Heading\n"
   let (proj, errors) = parse_to_proj_node(
@@ -42,17 +75,8 @@ test "projection: block quote before heading preserves payload alignment" {
   inspect(errors.length(), content="0")
   match proj.children {
     [quote, heading] => {
-      match quote.kind {
-        Paragraph([Text(text)]) => inspect(text, content="> quoted")
-        _ => fail("expected flattened block quote paragraph payload")
-      }
-      match heading.kind {
-        Heading(level, [Text(text)]) => {
-          inspect(level, content="1")
-          inspect(text, content="Heading")
-        }
-        _ => fail("expected heading payload")
-      }
+      assert_quote_text(quote.kind, "quoted")
+      assert_heading_text(heading.kind, 1, "Heading")
       inspect(quote.start, content="0")
       inspect(quote.end, content="9")
       inspect(heading.start, content="10")
@@ -70,17 +94,8 @@ test "projection: heading before block quote preserves payload alignment" {
   inspect(errors.length(), content="0")
   match proj.children {
     [heading, quote] => {
-      match heading.kind {
-        Heading(level, [Text(text)]) => {
-          inspect(level, content="1")
-          inspect(text, content="Heading")
-        }
-        _ => fail("expected heading payload")
-      }
-      match quote.kind {
-        Paragraph([Text(text)]) => inspect(text, content="> quoted")
-        _ => fail("expected flattened block quote paragraph payload")
-      }
+      assert_heading_text(heading.kind, 1, "Heading")
+      assert_quote_text(quote.kind, "quoted")
       inspect(heading.start, content="0")
       inspect(heading.end, content="10")
       inspect(quote.start, content="11")
@@ -98,14 +113,8 @@ test "projection: block quote before and after setext heading stays aligned" {
   assert_eq(before_errors.length(), 0)
   match before.children {
     [quote, heading] => {
-      match quote.kind {
-        Paragraph([Text(text)]) => assert_eq(text, "> quoted")
-        _ => fail("expected flattened block quote paragraph payload")
-      }
-      match heading.kind {
-        Heading(2, [Text(text)]) => assert_eq(text, "Title")
-        _ => fail("expected setext heading payload")
-      }
+      assert_quote_text(quote.kind, "quoted")
+      assert_heading_text(heading.kind, 2, "Title")
     }
     _ => fail("expected quote and setext heading children")
   }
@@ -116,14 +125,8 @@ test "projection: block quote before and after setext heading stays aligned" {
   assert_eq(after_errors.length(), 0)
   match after.children {
     [heading, quote] => {
-      match heading.kind {
-        Heading(2, [Text(text)]) => assert_eq(text, "Title")
-        _ => fail("expected setext heading payload")
-      }
-      match quote.kind {
-        Paragraph([Text(text)]) => assert_eq(text, "> quoted")
-        _ => fail("expected flattened block quote paragraph payload")
-      }
+      assert_heading_text(heading.kind, 2, "Title")
+      assert_quote_text(quote.kind, "quoted")
     }
     _ => fail("expected setext heading and quote children")
   }
@@ -138,18 +141,9 @@ test "projection: thematic break keeps neighboring heading alignment" {
   inspect(errors.length(), content="0")
   match proj.children {
     [before, thematic, after] => {
-      match before.kind {
-        Heading(1, [Text(text)]) => inspect(text, content="Before")
-        _ => fail("expected leading heading payload")
-      }
-      match thematic.kind {
-        Paragraph([Text(text)]) => inspect(text, content="---")
-        _ => fail("expected thematic-break paragraph payload")
-      }
-      match after.kind {
-        Heading(2, [Text(text)]) => inspect(text, content="After")
-        _ => fail("expected trailing heading payload")
-      }
+      assert_heading_text(before.kind, 1, "Before")
+      assert_true(thematic.kind.view() is @markdown.View::ThematicBreak)
+      assert_heading_text(after.kind, 2, "After")
       inspect(before.start, content="0")
       inspect(thematic.start, content="10")
       inspect(after.start, content="15")
@@ -174,14 +168,8 @@ test "projection: quote and heading terminators preserve alignment" {
     assert_eq(errors.length(), 0)
     match proj.children {
       [quote, heading] => {
-        match quote.kind {
-          Paragraph([Text(text)]) => assert_eq(text, "> quoted")
-          _ => fail("expected flattened block quote payload")
-        }
-        match heading.kind {
-          Heading(1, [Text(text)]) => assert_eq(text, "Heading")
-          _ => fail("expected heading payload")
-        }
+        assert_quote_text(quote.kind, "quoted")
+        assert_heading_text(heading.kind, 1, "Heading")
         assert_eq(heading.start, case.1)
       }
       _ => fail("expected aligned quote and heading projection children")
@@ -190,7 +178,7 @@ test "projection: quote and heading terminators preserve alignment" {
 }
 
 /// Nested headings under unsupported containers remain intentionally omitted:
-/// the container's flattened semantic payload and its direct CST node are the
+/// the container's semantic payload and its direct CST node are the
 /// only projected value, so no descendant can shift a later direct heading.
 
 ///|
@@ -202,14 +190,9 @@ test "projection: quoted nested heading is omitted without shifting direct headi
   inspect(errors.length(), content="0")
   match proj.children {
     [quote, heading] => {
-      match quote.kind {
-        Paragraph([Text(text)]) => inspect(text, content="> # Nested")
-        _ => fail("expected flattened block quote payload")
-      }
-      match heading.kind {
-        Heading(1, [Text(text)]) => inspect(text, content="Direct")
-        _ => fail("expected direct heading payload")
-      }
+      assert_true(quote.kind.view() is @markdown.View::BlockQuote)
+      assert_heading_text(quote.kind.children()[0], 1, "Nested")
+      assert_heading_text(heading.kind, 1, "Direct")
       inspect(heading.start, content="12")
     }
     _ => fail("expected nested quote heading to stay omitted")
@@ -225,15 +208,11 @@ test "projection: listed nested heading is omitted without shifting direct headi
   inspect(errors.length(), content="0")
   match proj.children {
     [list, heading] => {
-      match list.kind {
-        UnorderedList([UnorderedListItem([Text(text)])]) =>
-          inspect(text, content="item")
-        _ => fail("expected list item payload")
-      }
-      match heading.kind {
-        Heading(1, [Text(text)]) => inspect(text, content="Direct")
-        _ => fail("expected direct heading payload")
-      }
+      assert_true(list.kind.view() is @markdown.View::UnorderedList(..))
+      assert_true(
+        list.kind.children()[0].view() is @markdown.View::ListItem(..),
+      )
+      assert_heading_text(heading.kind, 1, "Direct")
       inspect(heading.start, content="19")
     }
     _ => fail("expected nested list heading to stay omitted")
@@ -249,15 +228,14 @@ test "projection: ordered nested heading is omitted without shifting direct head
   inspect(errors.length(), content="0")
   match proj.children {
     [list, heading] => {
-      match list.kind {
-        OrderedList([OrderedListItem([Text(text)], Some(_))], Some(_)) =>
-          inspect(text, content="item")
-        _ => fail("expected ordered list item payload")
-      }
-      match heading.kind {
-        Heading(1, [Text(text)]) => inspect(text, content="Direct")
-        _ => fail("expected direct heading payload")
-      }
+      assert_true(
+        list.kind.view() is @markdown.View::OrderedList(marker=Some(_), ..),
+      )
+      assert_true(
+        list.kind.children()[0].view()
+        is @markdown.View::OrderedListItem(marker=Some(_), ..),
+      )
+      assert_heading_text(heading.kind, 1, "Direct")
       inspect(heading.start, content="22")
     }
     _ => fail("expected nested ordered heading to stay omitted")
@@ -273,14 +251,9 @@ test "projection: quoted setext heading is omitted without shifting direct headi
   inspect(errors.length(), content="0")
   match proj.children {
     [quote, heading] => {
-      match quote.kind {
-        Paragraph([Text(text)]) => inspect(text, content="> Nested\n> ---")
-        _ => fail("expected flattened block quote payload")
-      }
-      match heading.kind {
-        Heading(1, [Text(text)]) => inspect(text, content="Direct")
-        _ => fail("expected direct heading payload")
-      }
+      assert_true(quote.kind.view() is @markdown.View::BlockQuote)
+      assert_heading_text(quote.kind.children()[0], 2, "Nested")
+      assert_heading_text(heading.kind, 1, "Direct")
       inspect(heading.start, content="16")
     }
     _ => fail("expected nested quote setext heading to stay omitted")
@@ -296,14 +269,11 @@ test "projection: listed setext heading is omitted without shifting direct headi
   inspect(errors.length(), content="0")
   match proj.children {
     [list, heading] => {
-      match list.kind {
-        UnorderedList([UnorderedListItem(_)]) => ()
-        _ => fail("expected list item payload")
-      }
-      match heading.kind {
-        Heading(1, [Text(text)]) => inspect(text, content="Direct")
-        _ => fail("expected direct heading payload")
-      }
+      assert_true(list.kind.view() is @markdown.View::UnorderedList(..))
+      assert_true(
+        list.kind.children()[0].view() is @markdown.View::ListItem(..),
+      )
+      assert_heading_text(heading.kind, 1, "Direct")
       inspect(heading.start, content="23")
     }
     _ => fail("expected nested list setext heading to stay omitted")
@@ -318,11 +288,11 @@ test "source map: ATX heading separates marker and text" {
   )
   inspect(errors.length(), content="0")
   let source_map = @core.SourceMap::from_ast(proj)
-  let (cst, diagnostics) = @markdown.parse_cst(
+  let (cst, diagnostics) = @md_cst.parse(
     markdown_projection_test_source, source,
   )
   inspect(diagnostics.length(), content="0")
-  populate_token_spans(source_map, @seam.SyntaxNode::from_cst(cst), proj)
+  populate_token_spans(source_map, @seam.SyntaxNode(cst), proj)
   let heading = proj.children[0]
   match source_map.get_token_span(heading.id(), "marker") {
     Some(span) => inspect(source[span.start:span.end].to_owned(), content="## ")
@@ -343,11 +313,11 @@ test "source map: top-level list items separate marker and payload" {
   )
   inspect(errors.length(), content="0")
   let source_map = @core.SourceMap::from_ast(proj)
-  let (cst, diagnostics) = @markdown.parse_cst(
+  let (cst, diagnostics) = @md_cst.parse(
     markdown_projection_test_source, source,
   )
   inspect(diagnostics.length(), content="0")
-  populate_token_spans(source_map, @seam.SyntaxNode::from_cst(cst), proj)
+  populate_token_spans(source_map, @seam.SyntaxNode(cst), proj)
   let unordered = proj.children[0].children[0]
   let ordered = proj.children[1].children[0]
   match source_map.get_token_span(unordered.id(), "marker") {
@@ -383,11 +353,11 @@ test "source map: fenced code spans preserve all line terminators" {
     )
     inspect(errors.length(), content="0")
     let source_map = @core.SourceMap::from_ast(proj)
-    let (cst, diagnostics) = @markdown.parse_cst(
+    let (cst, diagnostics) = @md_cst.parse(
       markdown_projection_test_source, source,
     )
     inspect(diagnostics.length(), content="0")
-    populate_token_spans(source_map, @seam.SyntaxNode::from_cst(cst), proj)
+    populate_token_spans(source_map, @seam.SyntaxNode(cst), proj)
     let code = proj.children[0]
     match source_map.get_token_span(code.id(), "code") {
       Some(span) => assert_eq((span.start, span.end), case.1)
@@ -419,11 +389,11 @@ test "source map: empty fenced code spans retain zero-length payloads" {
     )
     inspect(errors.length(), content="0")
     let source_map = @core.SourceMap::from_ast(proj)
-    let (cst, diagnostics) = @markdown.parse_cst(
+    let (cst, diagnostics) = @md_cst.parse(
       markdown_projection_test_source, source,
     )
     inspect(diagnostics.length(), content="0")
-    populate_token_spans(source_map, @seam.SyntaxNode::from_cst(cst), proj)
+    populate_token_spans(source_map, @seam.SyntaxNode(cst), proj)
     let code = proj.children[0]
     match source_map.get_token_span(code.id(), "code") {
       Some(span) => assert_eq((span.start, span.end), case.1)
@@ -448,11 +418,11 @@ test "source map: aligned block quote and heading keep matching ranges" {
   )
   inspect(errors.length(), content="0")
   let source_map = @core.SourceMap::from_ast(proj)
-  let (cst, diagnostics) = @markdown.parse_cst(
+  let (cst, diagnostics) = @md_cst.parse(
     markdown_projection_test_source, source,
   )
   inspect(diagnostics.length(), content="0")
-  populate_token_spans(source_map, @seam.SyntaxNode::from_cst(cst), proj)
+  populate_token_spans(source_map, @seam.SyntaxNode(cst), proj)
   let quote = proj.children[0]
   let heading = proj.children[1]
   match source_map.get(quote.id()) {
@@ -489,11 +459,11 @@ test "source map: thematic break has no editable payload span" {
   )
   inspect(errors.length(), content="0")
   let source_map = @core.SourceMap::from_ast(proj)
-  let (cst, diagnostics) = @markdown.parse_cst(
+  let (cst, diagnostics) = @md_cst.parse(
     markdown_projection_test_source, source,
   )
   inspect(diagnostics.length(), content="0")
-  populate_token_spans(source_map, @seam.SyntaxNode::from_cst(cst), proj)
+  populate_token_spans(source_map, @seam.SyntaxNode(cst), proj)
   let thematic = proj.children[1]
   assert_true(source_map.get_token_span(thematic.id(), "text") is None)
   assert_true(source_map.get_token_span(thematic.id(), "code") is None)
@@ -507,11 +477,11 @@ test "source map: setext heading separates underline and text" {
   )
   inspect(errors.length(), content="0")
   let source_map = @core.SourceMap::from_ast(proj)
-  let (cst, diagnostics) = @markdown.parse_cst(
+  let (cst, diagnostics) = @md_cst.parse(
     markdown_projection_test_source, source,
   )
   inspect(diagnostics.length(), content="0")
-  populate_token_spans(source_map, @seam.SyntaxNode::from_cst(cst), proj)
+  populate_token_spans(source_map, @seam.SyntaxNode(cst), proj)
   let heading = proj.children[0]
   match source_map.get_token_span(heading.id(), "marker") {
     Some(span) => inspect(source[span.start:span.end].to_owned(), content="---")
@@ -532,11 +502,11 @@ test "source map: multiline setext text excludes underline separator" {
   )
   inspect(errors.length(), content="0")
   let source_map = @core.SourceMap::from_ast(proj)
-  let (cst, diagnostics) = @markdown.parse_cst(
+  let (cst, diagnostics) = @md_cst.parse(
     markdown_projection_test_source, source,
   )
   inspect(diagnostics.length(), content="0")
-  populate_token_spans(source_map, @seam.SyntaxNode::from_cst(cst), proj)
+  populate_token_spans(source_map, @seam.SyntaxNode(cst), proj)
   let heading = proj.children[0]
   match source_map.get_token_span(heading.id(), "text") {
     Some(span) =>
@@ -553,11 +523,11 @@ test "source map: indented setext text excludes separator indentation" {
   )
   inspect(errors.length(), content="0")
   let source_map = @core.SourceMap::from_ast(proj)
-  let (cst, diagnostics) = @markdown.parse_cst(
+  let (cst, diagnostics) = @md_cst.parse(
     markdown_projection_test_source, source,
   )
   inspect(diagnostics.length(), content="0")
-  populate_token_spans(source_map, @seam.SyntaxNode::from_cst(cst), proj)
+  populate_token_spans(source_map, @seam.SyntaxNode(cst), proj)
   let heading = proj.children[0]
   match source_map.get_token_span(heading.id(), "text") {
     Some(span) =>
@@ -572,11 +542,19 @@ test "projection: delimiter resolver preserves italic and bold payloads" {
     markdown_projection_test_source, "_em_ and **strong**\n",
   )
   inspect(errors.length(), content="0")
-  match proj.children[0].kind {
-    Paragraph([Italic([Text(em)]), Text(separator), Bold([Text(strong)])]) => {
-      inspect(em, content="em")
-      inspect(separator, content=" and ")
-      inspect(strong, content="strong")
+  guard proj.children[0].kind.view() is @markdown.View::Paragraph else {
+    fail("expected Paragraph")
+  }
+  match proj.children[0].kind.children()[:] {
+    [em_node, sep_node, strong_node] => {
+      assert_true(em_node.view() is @markdown.View::Emphasis)
+      inspect(plain_inline_text(em_node.children()[:]), content="em")
+      match sep_node.view() {
+        @markdown.View::Text(value~) => inspect(value, content=" and ")
+        _ => fail("expected separator text")
+      }
+      assert_true(strong_node.view() is @markdown.View::Strong)
+      inspect(plain_inline_text(strong_node.children()[:]), content="strong")
     }
     _ => fail("expected italic and bold paragraph payloads")
   }
@@ -599,8 +577,9 @@ test "projection: ordered list" {
   )
   inspect(proj.children.length(), content="1")
   let list = proj.children[0]
-  match list.kind {
-    OrderedList(_, Some(marker)) => inspect(marker.text(), content="1.")
+  match list.kind.view() {
+    @markdown.View::OrderedList(marker=Some(marker), ..) =>
+      inspect(marker.text(), content="1.")
     _ => fail("expected ordered-list payload")
   }
   inspect(list.children.length(), content="2")
@@ -611,8 +590,8 @@ test "source map: ordered list item text excludes marker" {
   let source = "1. first\n2. second\n"
   let (proj, _) = parse_to_proj_node(markdown_projection_test_source, source)
   let source_map = @core.SourceMap::from_ast(proj)
-  let (cst, _) = @markdown.parse_cst(markdown_projection_test_source, source)
-  populate_token_spans(source_map, @seam.SyntaxNode::from_cst(cst), proj)
+  let (cst, _) = @md_cst.parse(markdown_projection_test_source, source)
+  populate_token_spans(source_map, @seam.SyntaxNode(cst), proj)
   let item = proj.children[0].children[0]
   match source_map.get_token_span(item.id(), "text") {
     Some(span) =>
@@ -635,8 +614,8 @@ test "source map: outer ordered item marker wins over nested bullet" {
   let source = "1. parent\n   - child\n"
   let (proj, _) = parse_to_proj_node(markdown_projection_test_source, source)
   let source_map = @core.SourceMap::from_ast(proj)
-  let (cst, _) = @markdown.parse_cst(markdown_projection_test_source, source)
-  populate_token_spans(source_map, @seam.SyntaxNode::from_cst(cst), proj)
+  let (cst, _) = @md_cst.parse(markdown_projection_test_source, source)
+  populate_token_spans(source_map, @seam.SyntaxNode(cst), proj)
   let item = proj.children[0].children[0]
   match source_map.get_token_span(item.id(), "text") {
     Some(span) =>
@@ -658,13 +637,14 @@ test "projection: html block" {
   let source = "# Before\n\n<div>\nraw\n</div>\n\nAfter"
   let (proj, _) = parse_to_proj_node(markdown_projection_test_source, source)
   inspect(proj.children.length(), content="3")
-  match proj.children[1].kind {
-    HtmlBlock(value) => inspect(value, content="<div>\nraw\n</div>\n")
+  match proj.children[1].kind.view() {
+    @markdown.View::HtmlBlock(value~) =>
+      inspect(value, content="<div>\nraw\n</div>\n")
     _ => fail("expected html block payload")
   }
   let source_map = @core.SourceMap::from_ast(proj)
-  let (cst, _) = @markdown.parse_cst(markdown_projection_test_source, source)
-  populate_token_spans(source_map, @seam.SyntaxNode::from_cst(cst), proj)
+  let (cst, _) = @md_cst.parse(markdown_projection_test_source, source)
+  populate_token_spans(source_map, @seam.SyntaxNode(cst), proj)
   // Verify the "text" span covers the raw HTML content
   match source_map.get_token_span(proj.children[1].id(), "text") {
     Some(range) =>
@@ -694,7 +674,7 @@ test "projection: IDs are unique" {
     markdown_projection_test_source, "# H1\n\n- a\n- b",
   )
   let ids : Array[Int32] = []
-  fn collect(node : @core.ProjNode[@markdown.Block]) {
+  fn collect(node : @core.ProjNode[@markdown.Node]) {
     ids.push(node.node_id)
     for child in node.children {
       collect(child)
@@ -715,25 +695,40 @@ test "projection: IDs are unique" {
 ///|
 test "projection: incremental reparse preserves IDs" {
   let source = "# Hello\n\nWorld"
-  let parser = @loom.new_imperative_parser(
-    markdown_projection_test_source, source, @markdown.markdown_grammar,
+  let edited_source = "# Hello\n\nWorld!"
+  let parser = @loom.Parser(
+    source,
+    @md_cst.language,
+    source_id=markdown_projection_test_source,
   )
   let counter : Ref[Int32] = Ref(0)
-  // Initial parse
-  let _ = parser.parse()
   // First projection
-  let syntax1 = parser.get_syntax_tree().unwrap()
-  let proj1 = syntax_to_proj_node(syntax1, counter)
+  let snap1 = parser.snapshot()
+  let proj1 = syntax_to_proj_node(
+    markdown_projection_test_source,
+    snap1.syntax,
+    counter,
+    diagnostics=snap1.diagnostics,
+  )
   let heading_id = proj1.children[0].node_id
   let para_id = proj1.children[1].node_id
   // Incremental edit: change "World" to "World!"
-  // Edit::new(start, old_len, new_len) — "World" starts at offset 9, 5 chars → 6 chars
-  let edit = @loomcore.Edit::new(9, 5, 6)
-  let _ = parser.edit(edit, "# Hello\n\nWorld!")
+  let edit = @text_change.ChangeSet::replace(
+    old_length=source.length(),
+    start=9,
+    end=14,
+    text="World!",
+  )
+  let snap2 = parser.apply_changes(edit)
+  assert_eq(snap2.source, edited_source)
   // Second projection with reconciliation
-  let syntax2 = parser.get_syntax_tree().unwrap()
-  let proj2_raw = syntax_to_proj_node(syntax2, counter)
-  let proj2 = @core.reconcile(proj1, proj2_raw, counter)
+  let proj2_raw = syntax_to_proj_node(
+    markdown_projection_test_source,
+    snap2.syntax,
+    counter,
+    diagnostics=snap2.diagnostics,
+  )
+  let proj2 = @core.reconcile(markdown_ops, proj1, proj2_raw, counter)
   // IDs should be preserved for unchanged structure
   inspect(proj2.children[0].node_id == heading_id, content="true")
   // Paragraph content changed, but structure is same — ID preserved
@@ -744,20 +739,36 @@ test "projection: incremental reparse preserves IDs" {
 test "projection: incremental quote edit matches fresh shape ranges and identity" {
   let source = "> quote\n\n# Heading\n"
   let edited_source = "> quoted\n\n# Heading\n"
-  let parser = @loom.new_imperative_parser(
-    markdown_projection_test_source, source, @markdown.markdown_grammar,
+  let parser = @loom.Parser(
+    source,
+    @md_cst.language,
+    source_id=markdown_projection_test_source,
   )
   let counter : Ref[Int32] = Ref(0)
-  let _ = parser.parse()
-  let syntax1 = parser.get_syntax_tree().unwrap()
-  let initial = syntax_to_proj_node(syntax1, counter)
+  let snap1 = parser.snapshot()
+  let initial = syntax_to_proj_node(
+    markdown_projection_test_source,
+    snap1.syntax,
+    counter,
+    diagnostics=snap1.diagnostics,
+  )
   let quote_id = initial.children[0].node_id
   let heading_id = initial.children[1].node_id
-  let edit = @loomcore.Edit::new(2, 5, 6)
-  let _ = parser.edit(edit, edited_source)
-  let syntax2 = parser.get_syntax_tree().unwrap()
-  let raw = syntax_to_proj_node(syntax2, counter)
-  let incremental = @core.reconcile(initial, raw, counter)
+  let edit = @text_change.ChangeSet::replace(
+    old_length=source.length(),
+    start=2,
+    end=7,
+    text="quoted",
+  )
+  let snap2 = parser.apply_changes(edit)
+  assert_eq(snap2.source, edited_source)
+  let raw = syntax_to_proj_node(
+    markdown_projection_test_source,
+    snap2.syntax,
+    counter,
+    diagnostics=snap2.diagnostics,
+  )
+  let incremental = @core.reconcile(markdown_ops, initial, raw, counter)
   let (fresh, _) = parse_to_proj_node(
     markdown_projection_test_source, edited_source,
   )
@@ -767,29 +778,41 @@ test "projection: incremental quote edit matches fresh shape ranges and identity
   assert_eq(incremental_map, fresh_map)
   assert_eq(incremental.children[0].node_id, quote_id)
   assert_eq(incremental.children[1].node_id, heading_id)
-  match incremental.children[1].kind {
-    Heading(1, [Text(text)]) => assert_eq(text, "Heading")
-    _ => fail("expected matching heading payload after incremental edit")
-  }
+  assert_heading_text(incremental.children[1].kind, 1, "Heading")
 }
 
 ///|
 test "projection: incremental quote insertion keeps following heading identity" {
   let source = "# Heading\n"
   let edited_source = "> quote\n\n# Heading\n"
-  let parser = @loom.new_imperative_parser(
-    markdown_projection_test_source, source, @markdown.markdown_grammar,
+  let parser = @loom.Parser(
+    source,
+    @md_cst.language,
+    source_id=markdown_projection_test_source,
   )
   let counter : Ref[Int32] = Ref(0)
-  let _ = parser.parse()
-  let syntax1 = parser.get_syntax_tree().unwrap()
-  let initial = syntax_to_proj_node(syntax1, counter)
+  let snap1 = parser.snapshot()
+  let initial = syntax_to_proj_node(
+    markdown_projection_test_source,
+    snap1.syntax,
+    counter,
+    diagnostics=snap1.diagnostics,
+  )
   let heading_id = initial.children[0].node_id
-  let edit = @loomcore.Edit::new(0, 0, edited_source.length())
-  let _ = parser.edit(edit, edited_source)
-  let syntax2 = parser.get_syntax_tree().unwrap()
-  let raw = syntax_to_proj_node(syntax2, counter)
-  let incremental = @core.reconcile(initial, raw, counter)
+  let edit = @text_change.ChangeSet::insert(
+    old_length=source.length(),
+    at=0,
+    text="> quote\n\n",
+  )
+  let snap2 = parser.apply_changes(edit)
+  assert_eq(snap2.source, edited_source)
+  let raw = syntax_to_proj_node(
+    markdown_projection_test_source,
+    snap2.syntax,
+    counter,
+    diagnostics=snap2.diagnostics,
+  )
+  let incremental = @core.reconcile(markdown_ops, initial, raw, counter)
   let (fresh, _) = parse_to_proj_node(
     markdown_projection_test_source, edited_source,
   )
@@ -805,22 +828,37 @@ test "projection: reference definition insertion preserves following blocks" {
   let prefix = "[ref]: /target\n\n"
   let source = "# Heading\n\nBody [link][ref].\n"
   let edited_source = prefix + source
-  let parser = @loom.new_imperative_parser(
-    markdown_projection_test_source, source, @markdown.markdown_grammar,
+  let parser = @loom.Parser(
+    source,
+    @md_cst.language,
+    source_id=markdown_projection_test_source,
   )
   // Keep one allocator across both projections and reconciliation so IDs stay deterministic.
   let counter : Ref[Int32] = Ref(0)
-  let _ = parser.parse()
-  let initial_syntax = parser.get_syntax_tree().unwrap()
-  let initial = syntax_to_proj_node(initial_syntax, counter)
+  let snap1 = parser.snapshot()
+  let initial = syntax_to_proj_node(
+    markdown_projection_test_source,
+    snap1.syntax,
+    counter,
+    diagnostics=snap1.diagnostics,
+  )
   assert_eq(initial.children.length(), 2)
   let heading_id = initial.children[0].node_id
   let paragraph_id = initial.children[1].node_id
-  let edit = @loomcore.Edit::new(0, 0, prefix.length())
-  let _ = parser.edit(edit, edited_source)
-  let edited_syntax = parser.get_syntax_tree().unwrap()
-  let raw = syntax_to_proj_node(edited_syntax, counter)
-  let incremental = @core.reconcile(initial, raw, counter)
+  let edit = @text_change.ChangeSet::insert(
+    old_length=source.length(),
+    at=0,
+    text=prefix,
+  )
+  let snap2 = parser.apply_changes(edit)
+  assert_eq(snap2.source, edited_source)
+  let raw = syntax_to_proj_node(
+    markdown_projection_test_source,
+    snap2.syntax,
+    counter,
+    diagnostics=snap2.diagnostics,
+  )
+  let incremental = @core.reconcile(markdown_ops, initial, raw, counter)
   let (fresh, errors) = parse_to_proj_node(
     markdown_projection_test_source, edited_source,
   )
@@ -836,15 +874,50 @@ test "projection: reference definition insertion preserves following blocks" {
   assert_eq(incremental.children[1].node_id, paragraph_id)
   match incremental.children {
     [heading, paragraph] => {
-      match heading.kind {
-        Heading(1, [Text(text)]) => assert_eq(text, "Heading")
-        _ => fail("expected aligned heading after reference definition")
-      }
-      match paragraph.kind {
-        Paragraph(_) => ()
-        _ => fail("expected aligned paragraph after reference definition")
-      }
+      assert_heading_text(heading.kind, 1, "Heading")
+      assert_true(paragraph.kind.view() is @markdown.View::Paragraph)
     }
     _ => fail("expected reference definition to stay outside projection")
   }
+}
+
+///|
+test "markdown_ops parity and offset-independent semantic equality" {
+  let source = "# Title\n\n- item\n\n1. first\n2. second\n\n```js\ncode\n```\n"
+  let (proj, errors) = parse_to_proj_node(
+    markdown_projection_test_source, source,
+  )
+  assert_eq(errors.length(), 0)
+  inspect((markdown_ops.kind_tag)(proj.kind), content="Document")
+  inspect((markdown_ops.label)(proj.kind), content="[4 blocks]")
+  inspect((markdown_ops.placeholder)(proj.kind), content="...")
+  inspect((markdown_ops.kind_tag)(proj.children[0].kind), content="H1")
+  inspect((markdown_ops.label)(proj.children[0].kind), content="Title")
+  inspect((markdown_ops.kind_tag)(proj.children[1].kind), content="List")
+  inspect((markdown_ops.label)(proj.children[1].kind), content="[1 items]")
+  inspect(
+    (markdown_ops.kind_tag)(proj.children[1].children[0].kind),
+    content="UnorderedListItem",
+  )
+  inspect(
+    (markdown_ops.label)(proj.children[1].children[0].kind),
+    content="item",
+  )
+  inspect((markdown_ops.kind_tag)(proj.children[2].kind), content="OrderedList")
+  inspect((markdown_ops.kind_tag)(proj.children[3].kind), content="Code(js)")
+  inspect((markdown_ops.unparse)(proj.children[0].kind), content="# Title")
+  // Semantic equality ignores absolute Source Origins across leading shifts.
+  let (shifted, _) = parse_to_proj_node(
+    markdown_projection_test_source,
+    "\n\n" + source,
+  )
+  assert_true(proj.children[0].kind != shifted.children[0].kind)
+  assert_true(node_semantic_eq(proj.children[0].kind, shifted.children[0].kind))
+  // Move payload equality ignores ordered-list item markers across renumbering.
+  let item_a = proj.children[2].children[0].kind
+  let (renumbered, _) = parse_to_proj_node(
+    markdown_projection_test_source, "2. first\n1. second\n",
+  )
+  let item_a_renumbered = renumbered.children[0].children[0].kind
+  assert_true(node_move_payload_eq(item_a, item_a_renumbered))
 }

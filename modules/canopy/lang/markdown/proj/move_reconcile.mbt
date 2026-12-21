@@ -29,16 +29,23 @@ fn build_markdown_hints_map(
 
 ///|
 fn reconcile_markdown_projection_hinted(
-  old : @core.ProjNode[@markdown.Block],
-  new_ : @core.ProjNode[@markdown.Block],
+  old : @core.ProjNode[@markdown.Node],
+  new_ : @core.ProjNode[@markdown.Node],
   counter : Ref[Int32],
   hints : Map[@core.NodeId, @core.IdentityTransform],
   trace_ref~ : Ref[Array[@core.ReconcileTraceEvent]]? = None,
-) -> @core.ProjNode[@markdown.Block] {
+) -> @core.ProjNode[@markdown.Node] {
   if hints.is_empty() || !has_move_hint(hints) {
-    return @core.reconcile_hinted(old, new_, counter, hints, trace_ref~)
+    return @core.reconcile_hinted(
+      markdown_ops,
+      old,
+      new_,
+      counter,
+      hints,
+      trace_ref~,
+    )
   }
-  if @loomcore.TreeNode::same_kind(old.kind, new_.kind) &&
+  if (markdown_ops.same_kind)(old.kind, new_.kind) &&
     is_block_container(new_.kind) {
     return @core.ProjNode(
       new_.kind,
@@ -54,7 +61,7 @@ fn reconcile_markdown_projection_hinted(
       ),
     )
   }
-  @core.reconcile_hinted(old, new_, counter, hints, trace_ref~)
+  @core.reconcile_hinted(markdown_ops, old, new_, counter, hints, trace_ref~)
 }
 
 ///|
@@ -63,20 +70,21 @@ fn has_move_hint(hints : Map[@core.NodeId, @core.IdentityTransform]) -> Bool {
 }
 
 ///|
-fn is_block_container(block : @markdown.Block) -> Bool {
-  block is Document(_) ||
-  block is UnorderedList(_) ||
-  block is OrderedList(_, _)
+fn is_block_container(block : @markdown.Node) -> Bool {
+  block.view()
+  is (@markdown.View::Document
+  | @markdown.View::UnorderedList(..)
+  | @markdown.View::OrderedList(..))
 }
 
 ///|
 fn reconcile_markdown_children_hinted(
-  old_children : Array[@core.ProjNode[@markdown.Block]],
-  new_children : Array[@core.ProjNode[@markdown.Block]],
+  old_children : Array[@core.ProjNode[@markdown.Node]],
+  new_children : Array[@core.ProjNode[@markdown.Node]],
   counter : Ref[Int32],
   hints : Map[@core.NodeId, @core.IdentityTransform],
   trace_ref~ : Ref[Array[@core.ReconcileTraceEvent]]? = None,
-) -> Array[@core.ProjNode[@markdown.Block]] {
+) -> Array[@core.ProjNode[@markdown.Node]] {
   let old_len = old_children.length()
   let new_len = new_children.length()
   let excluded_old = Array::makei(old_len, i => {
@@ -151,13 +159,11 @@ fn reconcile_markdown_children_hinted(
 }
 
 ///|
-fn markdown_child_match(old : @markdown.Block, new_ : @markdown.Block) -> Bool {
-  match (old, new_) {
-    (OrderedListItem(old_inlines, _), OrderedListItem(new_inlines, _)) =>
-      old_inlines == new_inlines
-    _ if is_block_container(old) || is_block_container(new_) =>
-      @loomcore.TreeNode::same_kind(old, new_)
-    _ => old == new_
+fn markdown_child_match(old : @markdown.Node, new_ : @markdown.Node) -> Bool {
+  if is_block_container(old) || is_block_container(new_) {
+    (markdown_ops.same_kind)(old, new_)
+  } else {
+    node_move_payload_eq(old, new_)
   }
 }
 
@@ -171,8 +177,8 @@ fn is_move_source(
 
 ///|
 fn markdown_move_pair_counts(
-  old_children : Array[@core.ProjNode[@markdown.Block]],
-  new_children : Array[@core.ProjNode[@markdown.Block]],
+  old_children : Array[@core.ProjNode[@markdown.Node]],
+  new_children : Array[@core.ProjNode[@markdown.Node]],
   old_matched : Array[Int32],
   new_matched : Array[Int32],
   hints : Map[@core.NodeId, @core.IdentityTransform],
@@ -194,15 +200,15 @@ fn markdown_move_pair_counts(
 
 ///|
 fn markdown_move_pair(
-  new_child : @core.ProjNode[@markdown.Block],
-  old_children : Array[@core.ProjNode[@markdown.Block]],
+  new_child : @core.ProjNode[@markdown.Node],
+  old_children : Array[@core.ProjNode[@markdown.Node]],
   old_matched : Array[Int32],
   old_pair_counts : Map[@core.NodeId, Int32],
   consumed : Map[@core.NodeId, Bool],
   counter : Ref[Int32],
   hints : Map[@core.NodeId, @core.IdentityTransform],
   trace_ref~ : Ref[Array[@core.ReconcileTraceEvent]]? = None,
-) -> @core.ProjNode[@markdown.Block]? {
+) -> @core.ProjNode[@markdown.Node]? {
   let candidates = [
     for idx, old_child in old_children if old_matched[idx] < 0 &&
     consumed.get(old_child.id()) is None &&

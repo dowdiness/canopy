@@ -4,7 +4,7 @@
 pub fn compute_markdown_edit(
   op : MarkdownEditOp,
   source : String,
-  proj : ProjNode[@markdown.Block],
+  proj : ProjNode[@markdown.Node],
   source_map : SourceMap,
 ) -> (Array[SpanEdit], FocusHint)? raise @core.EditError {
   match op {
@@ -177,7 +177,7 @@ fn block_replacement_terminator_preserving_eof(
 /// Change heading level (1-6) or convert paragraph to/from heading.
 fn compute_change_heading_level(
   source : String,
-  proj : ProjNode[@markdown.Block],
+  proj : ProjNode[@markdown.Node],
   source_map : SourceMap,
   node_id : NodeId,
   level : Int32,
@@ -236,13 +236,13 @@ fn compute_change_heading_level(
 
 ///|
 fn ensure_change_heading_target(
-  proj : ProjNode[@markdown.Block],
+  proj : ProjNode[@markdown.Node],
   node_id : NodeId,
 ) -> Unit raise @core.EditError {
   match @core.get_node_in_tree(proj, node_id) {
     Some(node) =>
-      if node.kind is @markdown.Block::Paragraph(_) ||
-        node.kind is @markdown.Block::Heading(_, _) {
+      if node.kind.view()
+        is (@markdown.View::Paragraph | @markdown.View::Heading(..)) {
         ()
       } else {
         raise @core.EditError::UnsupportedOperation(
@@ -261,7 +261,7 @@ fn ensure_change_heading_target(
 /// Toggle paragraph to/from list item.
 fn compute_toggle_list_item(
   source : String,
-  proj : ProjNode[@markdown.Block],
+  proj : ProjNode[@markdown.Node],
   source_map : SourceMap,
   node_id : NodeId,
 ) -> (Array[SpanEdit], FocusHint)? raise @core.EditError {
@@ -309,12 +309,12 @@ fn compute_toggle_list_item(
 
 ///|
 fn ensure_toggle_list_item_target(
-  proj : ProjNode[@markdown.Block],
+  proj : ProjNode[@markdown.Node],
   node_id : NodeId,
 ) -> Unit raise @core.EditError {
   match @core.get_node_in_tree(proj, node_id) {
     Some(node) =>
-      if node.kind is @markdown.Block::Paragraph(_) ||
+      if node.kind.view() is @markdown.View::Paragraph ||
         is_markdown_list_item(node.kind) {
         ()
       } else {
@@ -406,7 +406,7 @@ fn compute_insert_block_after(
 /// before computing the split point.
 fn compute_split_block(
   source : String,
-  proj : ProjNode[@markdown.Block],
+  proj : ProjNode[@markdown.Node],
   source_map : SourceMap,
   node_id : NodeId,
   offset : Int32,
@@ -493,16 +493,15 @@ fn compute_split_block(
 }
 
 ///|
-fn is_markdown_list_item(block : @markdown.Block) -> Bool {
-  block is @markdown.Block::UnorderedListItem(_) ||
-  block is @markdown.Block::OrderedListItem(_, _)
+fn is_markdown_list_item(block : @markdown.Node) -> Bool {
+  block.view()
+  is (@markdown.View::ListItem(..) | @markdown.View::OrderedListItem(..))
 }
 
 ///|
 /// Keep merge lowering limited to block kinds with text-merge semantics.
-fn is_mergeable_text_block(block : @markdown.Block) -> Bool {
-  block is @markdown.Block::Paragraph(_) ||
-  block is @markdown.Block::Heading(_, _) ||
+fn is_mergeable_text_block(block : @markdown.Node) -> Bool {
+  block.view() is (@markdown.View::Paragraph | @markdown.View::Heading(..)) ||
   is_markdown_list_item(block)
 }
 
@@ -559,7 +558,7 @@ fn next_ordered_marker(marker : String) -> String? {
 /// Merge block with previous block.
 fn compute_merge_with_previous(
   source : String,
-  proj : ProjNode[@markdown.Block],
+  proj : ProjNode[@markdown.Node],
   source_map : SourceMap,
   node_id : NodeId,
 ) -> (Array[SpanEdit], FocusHint)? raise @core.EditError {
@@ -655,9 +654,9 @@ fn compute_merge_with_previous(
 /// Searches the tree for the parent containing `target`, handling nested
 /// structures like list items inside UnorderedList.
 fn find_sibling_context(
-  root : ProjNode[@markdown.Block],
+  root : ProjNode[@markdown.Node],
   target : NodeId,
-) -> (Array[ProjNode[@markdown.Block]], Int32) {
+) -> (Array[ProjNode[@markdown.Node]], Int32) {
   for i in 0..<root.children.length() {
     if root.children[i].id() == target {
       return (root.children, i)
@@ -674,9 +673,9 @@ fn find_sibling_context(
 ///|
 /// Find a node's parent, siblings, and index among them.
 fn find_sibling_context_and_parent(
-  root : ProjNode[@markdown.Block],
+  root : ProjNode[@markdown.Node],
   target : NodeId,
-) -> (ProjNode[@markdown.Block]?, Array[ProjNode[@markdown.Block]], Int32) {
+) -> (ProjNode[@markdown.Node]?, Array[ProjNode[@markdown.Node]], Int32) {
   for i in 0..<root.children.length() {
     if root.children[i].id() == target {
       return (Some(root), root.children, i)

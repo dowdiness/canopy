@@ -13,19 +13,19 @@
 ///|
 priv struct MarkdownProtectedCells {
   parser_syntax_tree : @workspace.ProtectedCell[@seam.SyntaxNode]
-  parser_ast : @workspace.ProtectedCell[@md.Block]
+  parser_ast : @workspace.ProtectedCell[@md.Node]
   parser_source : @workspace.ProtectedCell[String]
   parser_diagnostics : @workspace.ProtectedCell[@loom.DiagnosticSet]
-  cached_proj_node : @workspace.ProtectedCell[@core.ProjNode[@md.Block]?]
+  cached_proj_node : @workspace.ProtectedCell[@core.ProjNode[@md.Node]?]
   registry_memo : @workspace.ProtectedCell[
-    Map[@core.NodeId, @core.ProjNode[@md.Block]],
+    Map[@core.NodeId, @core.ProjNode[@md.Node]],
   ]
   source_map_memo : @workspace.ProtectedCell[@core.SourceMap]
 }
 
 ///|
 fn MarkdownProtectedCells::MarkdownProtectedCells(
-  editor : @editor.SyncEditor[@md.Block],
+  editor : @editor.SyncEditor[@md.Node],
 ) -> MarkdownProtectedCells raise Failure {
   {
     parser_syntax_tree: @workspace.ProtectedCell::from_derived(

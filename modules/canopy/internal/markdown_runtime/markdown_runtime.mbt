@@ -71,34 +71,38 @@ pub(all) enum PortableCommitOutcome {
 
 ///|
 let plain_language : @lang_runtime.Language[
-  @markdown.Block,
+  @markdown.Node,
   @md_edits.MarkdownEditOp,
-  @markdown.MarkdownSemanticAttachment?,
+  @markdown.DocumentUpdates?,
 ] = make_language(false)
 
 ///|
 fn make_language(
   with_attachment : Bool,
 ) -> @lang_runtime.Language[
-  @markdown.Block,
+  @markdown.Node,
   @md_edits.MarkdownEditOp,
-  @markdown.MarkdownSemanticAttachment?,
+  @markdown.DocumentUpdates?,
 ] {
   @lang_runtime.Language::Language(
     parse=(source_id, source, runtime) => {
-      @loom.new_parser(source_id, source, @markdown.markdown_grammar, runtime?)
+      let parser = @reactive.ReactiveParser(
+        source,
+        @md_cst.language,
+        source_id~,
+        runtime?,
+      )
+      let ast = @md_proj.derive_markdown_ir(parser)
+      (parser, ast)
     },
-    project=(parser, hints) => {
+    project=(parser, ast, hints) => {
       let memos = @md_proj.build_markdown_projection_memos(
         parser,
+        ast,
         identity_hints=hints,
       )
       let attachment = if with_attachment {
-        Some(
-          @markdown.MarkdownSemanticAttachment::MarkdownSemanticAttachment(
-            parser,
-          ),
-        )
+        Some(@markdown.DocumentUpdates(parser))
       } else {
         None
       }
@@ -122,7 +126,7 @@ fn make_language(
       }
     },
     capabilities=_ => {
-      @editor.LanguageCapabilities(to_view_node=(
+      @editor.LanguageCapabilities(@md_proj.markdown_ops, to_view_node=(
         proj,
         source_map,
         annotations,
@@ -151,7 +155,7 @@ pub fn new_editor(
   agent_id : String,
   capture_timeout_ms~ : Int32 = 500,
   parent_runtime? : @incr.Runtime,
-) -> @editor.SyncEditor[@markdown.Block] raise {
+) -> @editor.SyncEditor[@markdown.Node] raise {
   let (editor, _) = plain_language.build(
     agent_id,
     capture_timeout_ms~,
@@ -166,7 +170,7 @@ pub fn new_editor_with_semantic_attachment(
   agent_id : String,
   capture_timeout_ms~ : Int32 = 500,
   parent_runtime? : @incr.Runtime,
-) -> (@editor.SyncEditor[@markdown.Block], @markdown.MarkdownSemanticAttachment) raise {
+) -> (@editor.SyncEditor[@markdown.Node], @markdown.DocumentUpdates) raise {
   let (editor, attachment) = make_language(true).build(
     agent_id,
     capture_timeout_ms~,
@@ -180,7 +184,7 @@ pub fn new_editor_with_semantic_attachment(
 // Result is ordinary data here; preserve the existing caller contract.
 #warnings("-result_error_return")
 pub fn apply_edit(
-  editor : @editor.SyncEditor[@markdown.Block],
+  editor : @editor.SyncEditor[@markdown.Node],
   op : @md_edits.MarkdownEditOp,
   timestamp_ms : Int32,
 ) -> Result[Array[@core.SpanEdit], @core.EditError] raise Failure {
@@ -192,7 +196,7 @@ pub fn apply_edit(
 /// UTF-16 source evidence and its verified portable transform. Failures after
 /// source mutation are outcomes, not edit rejections.
 pub fn commit_portable_edit(
-  editor : @editor.SyncEditor[@markdown.Block],
+  editor : @editor.SyncEditor[@markdown.Node],
   op : @md_edits.MarkdownEditOp,
   timestamp_ms : Int32,
 ) -> Result[PortableCommitOutcome, PortableCommitError] {
@@ -277,7 +281,7 @@ pub fn commit_portable_edit(
 /// Capture one immutable coordinate map while keeping canonical source and
 /// hidden sentinel ranges inside the Markdown runtime.
 pub fn capture_portable_coordinates(
-  editor : @editor.SyncEditor[@markdown.Block],
+  editor : @editor.SyncEditor[@markdown.Node],
 ) -> Result[PortableCoordinateMap, PortableCommitIssue] {
   let canonical = editor.get_text() catch {
     Failure::Failure(detail) =>
@@ -294,7 +298,7 @@ pub fn capture_portable_coordinates(
     Failure::Failure(detail) =>
       return Err(PortableCommitIssue::RuntimeFailure(detail~))
   }
-  let hidden : Array[@loom.Range] = []
+  let hidden : Array[@core.Range] = []
   collect_hidden_sentinel_ranges(root, source_map, hidden)
   match make_portable_coordinate_map(canonical, hidden) {
     Ok(coordinates) => Ok(coordinates)
@@ -305,7 +309,7 @@ pub fn capture_portable_coordinates(
 ///|
 /// Keep the transaction and benchmark capture seam on the same implementation.
 fn capture_portable_projection_state(
-  editor : @editor.SyncEditor[@markdown.Block],
+  editor : @editor.SyncEditor[@markdown.Node],
 ) -> Result[PortableCoordinateMap, PortableCommitIssue] {
   capture_portable_coordinates(editor)
 }
@@ -330,7 +334,7 @@ fn classify_interrupted_portable_commit(
 /// Return Markdown text with only structural empty-paragraph sentinels
 /// removed. Projection and source-map failures retain the canonical source.
 pub fn export_markdown_text(
-  editor : @editor.SyncEditor[@markdown.Block],
+  editor : @editor.SyncEditor[@markdown.Node],
 ) -> String raise Failure {
   let source = editor.get_text()
   let root = editor.get_proj_node() catch {
@@ -340,7 +344,7 @@ pub fn export_markdown_text(
   let source_map = editor.get_source_map() catch {
     Failure::Failure(_) => return source
   }
-  let ranges : Array[@loom.Range] = []
+  let ranges : Array[@core.Range] = []
   collect_hidden_sentinel_ranges(root, source_map, ranges)
   match project_source(source, ranges) {
     Ok(projected) => projected
@@ -351,9 +355,9 @@ pub fn export_markdown_text(
 ///|
 /// Collect only the token span owned by an exact sentinel paragraph.
 fn collect_hidden_sentinel_ranges(
-  node : @core.ProjNode[@markdown.Block],
+  node : @core.ProjNode[@markdown.Node],
   source_map : @core.SourceMap,
-  out : Array[@loom.Range],
+  out : Array[@core.Range],
 ) -> Unit {
   if is_hidden_sentinel(node.kind) {
     match source_map.get_token_span(node.id(), "text") {
@@ -369,14 +373,18 @@ fn collect_hidden_sentinel_ranges(
 
 ///|
 /// Recognize the private paragraph shape without hiding legitimate content.
-fn is_hidden_sentinel(block : @markdown.Block) -> Bool {
-  match block {
-    Paragraph(inlines) =>
-      inlines.length() == 1 &&
-      (match inlines[0] {
-        Text(text) => @md_sentinel.is_empty_paragraph_text(text)
+fn is_hidden_sentinel(node : @markdown.Node) -> Bool {
+  match node.view() {
+    @markdown.View::Paragraph =>
+      match node.children()[:] {
+        [child] =>
+          match child.view() {
+            @markdown.View::Text(value~) =>
+              @md_sentinel.is_empty_paragraph_text(value)
+            _ => false
+          }
         _ => false
-      })
+      }
     _ => false
   }
 }

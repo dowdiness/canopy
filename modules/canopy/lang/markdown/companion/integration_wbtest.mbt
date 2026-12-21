@@ -9,15 +9,14 @@ test "semantic companion factory follows its editor parser" {
     "semantic-companion",
   )
   editor.set_text("# Before\n")
-  let before = attachment.document()
+  let before = attachment.document_update().document().root()
   editor.set_text("# After\n")
-  let after = attachment.document()
+  let after = attachment.document_update().document().root()
 
-  assert_eq(before.kind_tag(), "Document")
+  assert_true(before.view() is @markdown.View::Document)
   assert_true(before != after)
   assert_true(editor.get_proj_node() is Some(_))
   let _ = editor.get_source_map()
-  attachment.dispose()
 }
 
 ///|

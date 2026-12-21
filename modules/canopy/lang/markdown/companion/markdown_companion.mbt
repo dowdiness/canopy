@@ -2,7 +2,7 @@
 ///   - constructor (`new_markdown_editor`)
 ///   - structural-edit bridge (`apply_markdown_edit`)
 
-///| Construct a SyncEditor[@markdown.Block] using the standard 3-memo pipeline.
+///| Construct a SyncEditor[@markdown.Node] using the standard 3-memo pipeline.
 
 ///|
 /// Raises `TextError::EmptyReplicaId` when `agent_id` is empty.
@@ -10,7 +10,7 @@ pub fn new_markdown_editor(
   agent_id : String,
   capture_timeout_ms~ : Int32 = 500,
   parent_runtime? : @incr.Runtime,
-) -> @editor.SyncEditor[@markdown.Block] raise {
+) -> @editor.SyncEditor[@markdown.Node] raise {
   @markdown_runtime.new_editor(agent_id, capture_timeout_ms~, parent_runtime?)
 }
 
@@ -22,7 +22,7 @@ pub fn new_markdown_editor_with_semantic_attachment(
   agent_id : String,
   capture_timeout_ms~ : Int32 = 500,
   parent_runtime? : @incr.Runtime,
-) -> (@editor.SyncEditor[@markdown.Block], @markdown.MarkdownSemanticAttachment) raise {
+) -> (@editor.SyncEditor[@markdown.Node], @markdown.DocumentUpdates) raise {
   @markdown_runtime.new_editor_with_semantic_attachment(
     agent_id,
     capture_timeout_ms~,
@@ -39,7 +39,7 @@ pub fn new_markdown_editor_with_semantic_attachment(
 /// separator). Leaves ZWSP inside other content (code blocks, paragraphs with
 /// other text) untouched.
 pub fn export_markdown_text(
-  editor : @editor.SyncEditor[@markdown.Block],
+  editor : @editor.SyncEditor[@markdown.Node],
 ) -> String raise Failure {
   @markdown_runtime.export_markdown_text(editor)
 }
@@ -48,7 +48,7 @@ pub fn export_markdown_text(
 /// Bridge a structural MarkdownEditOp into the text CRDT by computing
 /// span-level text edits and applying them via SyncEditor.
 pub fn apply_markdown_edit(
-  editor : @editor.SyncEditor[@markdown.Block],
+  editor : @editor.SyncEditor[@markdown.Node],
   op : @md_edits.MarkdownEditOp,
   timestamp_ms : Int32,
 ) -> Result[Unit, String] raise {

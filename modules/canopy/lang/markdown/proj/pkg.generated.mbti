@@ -6,22 +6,33 @@ import {
   "dowdiness/canopy/protocol",
   "dowdiness/diagnostic",
   "dowdiness/incr/cells",
-  "dowdiness/loom/pipeline",
-  "dowdiness/markdown",
+  "dowdiness/loom",
+  "dowdiness/loom/reactive",
+  "dowdiness/markdown/ir",
   "dowdiness/seam",
   "moonbitlang/core/ref",
 }
 
 // Values
-pub fn build_markdown_projection_memos(@pipeline.Parser[@markdown.Block], identity_hints? : @core.IdentityHintConsumer) -> (@cells.Derived[@core.ProjNode[@markdown.Block]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@markdown.Block]]], @cells.Derived[@core.SourceMap])
+pub fn build_markdown_projection_memos(@reactive.ReactiveParser, @cells.Derived[@ir.Node], identity_hints? : @core.IdentityHintConsumer) -> (@cells.Derived[@core.ProjNode[@ir.Node]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@ir.Node]]], @cells.Derived[@core.SourceMap])
 
-pub fn parse_to_proj_node(@diagnostic.SourceId, String) -> (@core.ProjNode[@markdown.Block], Array[String]) raise
+pub fn derive_markdown_ir(@reactive.ReactiveParser) -> @cells.Derived[@ir.Node]
 
-pub fn populate_token_spans(@core.SourceMap, @seam.SyntaxNode, @core.ProjNode[@markdown.Block]) -> Unit
+pub let markdown_ops : @core.ProjKindOps[@ir.Node]
 
-pub fn proj_to_view_node(@core.ProjNode[@markdown.Block], @core.SourceMap, annotations? : Map[@core.NodeId, Array[@protocol.ViewAnnotation]], source_text? : String?) -> @protocol.ViewNode
+pub fn node_move_payload_eq(@ir.Node, @ir.Node) -> Bool
 
-pub fn syntax_to_proj_node(@seam.SyntaxNode, @ref.Ref[Int32]) -> @core.ProjNode[@markdown.Block]
+pub fn node_semantic_eq(@ir.Node, @ir.Node, ignore_ordered_item_marker? : Bool) -> Bool
+
+pub fn parse_to_proj_node(@diagnostic.SourceId, String) -> (@core.ProjNode[@ir.Node], Array[String])
+
+pub fn plain_inline_text(ArrayView[@ir.Node]) -> String
+
+pub fn populate_token_spans(@core.SourceMap, @seam.SyntaxNode, @core.ProjNode[@ir.Node]) -> Unit
+
+pub fn proj_to_view_node(@core.ProjNode[@ir.Node], @core.SourceMap, annotations? : Map[@core.NodeId, Array[@protocol.ViewAnnotation]], source_text? : String?) -> @protocol.ViewNode
+
+pub fn syntax_to_proj_node(@diagnostic.SourceId, @seam.SyntaxNode, @ref.Ref[Int32], diagnostics? : @loom.DiagnosticSet) -> @core.ProjNode[@ir.Node]
 
 // Errors
 

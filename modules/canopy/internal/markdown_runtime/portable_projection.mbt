@@ -17,7 +17,7 @@ pub enum PortableProjectionError {
 pub struct PortableCoordinateMap {
   priv canonical : String
   priv portable : String
-  priv hidden : Array[@loom.Range]
+  priv hidden : Array[@core.Range]
 }
 
 ///|
@@ -75,7 +75,7 @@ pub fn PortableCoordinateMap::project_edit(
 /// Validate and own one coordinate map without retaining caller-owned arrays.
 fn make_portable_coordinate_map(
   canonical : String,
-  hidden : ArrayView[@loom.Range],
+  hidden : ArrayView[@core.Range],
 ) -> Result[PortableCoordinateMap, PortableProjectionError] {
   let hidden = match normalize_hidden_ranges(canonical, hidden) {
     Ok(ranges) => ranges
@@ -89,7 +89,7 @@ fn make_portable_coordinate_map(
 /// Project canonical source text by removing the supplied private ranges.
 fn project_source(
   source : String,
-  hidden_ranges : ArrayView[@loom.Range],
+  hidden_ranges : ArrayView[@core.Range],
 ) -> Result[String, PortableProjectionError] {
   let ranges = normalize_hidden_ranges(source, hidden_ranges)
   match ranges {
@@ -103,10 +103,10 @@ fn project_source(
 /// source snapshots. The hidden-range arrays are copied and never mutated.
 pub fn project_markdown_edit(
   before : String,
-  before_hidden : ArrayView[@loom.Range],
+  before_hidden : ArrayView[@core.Range],
   edit : @core.SpanEdit,
   after : String,
-  after_hidden : ArrayView[@loom.Range],
+  after_hidden : ArrayView[@core.Range],
 ) -> Result[@core.SpanEdit, PortableProjectionError] {
   let before_ranges = match normalize_hidden_ranges(before, before_hidden) {
     Ok(ranges) => ranges
@@ -157,8 +157,8 @@ pub fn project_markdown_edit(
 /// Validate, copy, and sort ranges without changing the caller's array.
 fn normalize_hidden_ranges(
   source : String,
-  hidden_ranges : ArrayView[@loom.Range],
-) -> Result[Array[@loom.Range], PortableProjectionError] {
+  hidden_ranges : ArrayView[@core.Range],
+) -> Result[Array[@core.Range], PortableProjectionError] {
   let ranges = hidden_ranges.map(range => range)
   ranges.sort_by(fn(a, b) { a.start.compare(b.start) })
   let mut previous_end = -1
@@ -180,7 +180,7 @@ fn normalize_hidden_ranges(
 /// Assemble a projected source from already validated, sorted ranges.
 fn project_normalized_source(
   source : String,
-  ranges : Array[@loom.Range],
+  ranges : Array[@core.Range],
 ) -> String {
   let builder = StringBuilder()
   let mut cursor = 0
@@ -201,7 +201,7 @@ fn project_normalized_source(
 /// to that interval so newly inserted sentinels are not carried into output.
 fn project_normalized_interval(
   source : String,
-  ranges : Array[@loom.Range],
+  ranges : Array[@core.Range],
   start : Int32,
   end : Int32,
 ) -> String {
@@ -227,7 +227,7 @@ fn project_normalized_interval(
 ///|
 /// Count private characters in the half-open interval [start, end].
 fn hidden_width(
-  ranges : Array[@loom.Range],
+  ranges : Array[@core.Range],
   start : Int32,
   end : Int32,
 ) -> Int32 {

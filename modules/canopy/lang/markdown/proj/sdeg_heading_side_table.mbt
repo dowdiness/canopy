@@ -12,9 +12,9 @@ priv struct HeadingObservation {
   id : @core.NodeId
   level : Int32
   text : String
-  range : @loomcore.Range
-  marker : @loomcore.Range?
-  text_span : @loomcore.Range?
+  range : @core.Range
+  marker : @core.Range?
+  text_span : @core.Range?
 }
 
 ///|
@@ -61,7 +61,7 @@ priv enum HeadingEntityEvidence {
   HeadingSameNodeId(@core.NodeId)
   HeadingSameSemanticKey(String)
   HeadingSemanticDrift(String, String)
-  HeadingOverlappingRange(@loomcore.Range, @loomcore.Range)
+  HeadingOverlappingRange(@core.Range, @core.Range)
   HeadingCandidateCount(Int32)
 }
 
@@ -106,7 +106,7 @@ priv struct HeadingSideTable {
 }
 
 ///|
-fn ranges_overlap(a : @loomcore.Range, b : @loomcore.Range) -> Bool {
+fn ranges_overlap(a : @core.Range, b : @core.Range) -> Bool {
   a.start < b.end && b.start < a.end
 }
 
@@ -223,8 +223,8 @@ fn HeadingSideTable::from_observations(
 
 ///|
 fn heading_snapshot_validity(
-  diagnostics : @loomcore.DiagnosticSet,
-  root : @core.ProjNode[@markdown.Block]?,
+  diagnostics : @loom.DiagnosticSet,
+  root : @core.ProjNode[@markdown.Node]?,
 ) -> HeadingSnapshotValidity {
   match root {
     Some(node) if diagnostics.is_empty() && !projection_has_error_block(node) =>
@@ -234,43 +234,18 @@ fn heading_snapshot_validity(
 }
 
 ///|
-fn inline_text_to(
-  inlines : Array[@markdown.Inline],
-  buf : StringBuilder,
-) -> Unit {
-  inlines
-  .iter()
-  .each(inline => {
-    match inline {
-      Text(s) => buf.write_string(s)
-      Bold(children) | Italic(children) => inline_text_to(children, buf)
-      InlineCode(s) => buf.write_string(s)
-      Link(children, _url) => inline_text_to(children, buf)
-      Error(s) => buf.write_string(s)
-    }
-  })
-}
-
-///|
-fn inline_text(inlines : Array[@markdown.Inline]) -> String {
-  let buf = StringBuilder()
-  inline_text_to(inlines, buf)
-  buf.to_string()
-}
-
-///|
 fn heading_observation(
-  node : @core.ProjNode[@markdown.Block],
+  node : @core.ProjNode[@markdown.Node],
   source_map : @core.SourceMap,
 ) -> HeadingObservation? {
-  match node.kind {
-    Heading(level, inlines) =>
+  match node.kind.view() {
+    @markdown.View::Heading(depth~) =>
       match source_map.get(node.id()) {
         Some(range) =>
           Some({
             id: node.id(),
-            level,
-            text: inline_text(inlines),
+            level: depth,
+            text: plain_inline_text(node.kind.children()[:]),
             range,
             marker: source_map.get_token_span(node.id(), "marker"),
             text_span: source_map.get_token_span(node.id(), "text"),
@@ -283,7 +258,7 @@ fn heading_observation(
 
 ///|
 fn collect_heading_observations_into(
-  node : @core.ProjNode[@markdown.Block],
+  node : @core.ProjNode[@markdown.Node],
   source_map : @core.SourceMap,
   out : Array[HeadingObservation],
 ) -> Unit {
@@ -300,7 +275,7 @@ fn collect_heading_observations_into(
 
 ///|
 fn collect_heading_observations(
-  root : @core.ProjNode[@markdown.Block],
+  root : @core.ProjNode[@markdown.Node],
   source_map : @core.SourceMap,
 ) -> Array[HeadingObservation] {
   // Current SDEG phase collects headings with a full projection-tree walk.
@@ -311,39 +286,27 @@ fn collect_heading_observations(
 }
 
 ///|
-fn projection_has_error_block(node : @core.ProjNode[@markdown.Block]) -> Bool {
-  block_has_projection_error(node.kind) ||
+fn projection_has_error_block(node : @core.ProjNode[@markdown.Node]) -> Bool {
+  node_has_projection_error(node.kind) ||
   node.children.iter().any(projection_has_error_block)
 }
 
 ///|
-fn block_has_projection_error(block : @markdown.Block) -> Bool {
-  match block {
-    Document(_) => false
-    Heading(_, inlines) | Paragraph(inlines) =>
-      inlines.iter().any(inline_has_projection_error)
-    UnorderedList(_) | OrderedList(_, _) => false
-    UnorderedListItem(inlines) | OrderedListItem(inlines, _) =>
-      inlines.iter().any(inline_has_projection_error)
-    CodeBlock(_, _) | HtmlBlock(_) => false
-    Error(_) => true
+fn node_has_projection_error(node : @markdown.Node) -> Bool {
+  if !node.diagnostics().is_empty() {
+    return true
   }
-}
-
-///|
-fn inline_has_projection_error(inline : @markdown.Inline) -> Bool {
-  match inline {
-    Bold(children) | Italic(children) =>
-      children.iter().any(inline_has_projection_error)
-    Link(children, _) => children.iter().any(inline_has_projection_error)
-    Error(_) => true
-    Text(_) | InlineCode(_) => false
+  match node.view() {
+    @markdown.View::Recovered(..)
+    | @markdown.View::Unsupported(..)
+    | @markdown.View::Raw(..) => true
+    _ => node.children().iter().any(node_has_projection_error)
   }
 }
 
 ///|
 fn heading_side_table_snapshot_observations(
-  root : @core.ProjNode[@markdown.Block]?,
+  root : @core.ProjNode[@markdown.Node]?,
   source_map : @core.SourceMap,
   validity : HeadingSnapshotValidity,
 ) -> Array[HeadingObservation] {
@@ -356,8 +319,8 @@ fn heading_side_table_snapshot_observations(
 
 ///|
 fn build_markdown_heading_side_table_memo(
-  parser : @loom.Parser[@markdown.Block],
-  proj_memo : @incr.Derived[@core.ProjNode[@markdown.Block]?],
+  parser : @reactive.ReactiveParser,
+  proj_memo : @incr.Derived[@core.ProjNode[@markdown.Node]?],
   source_map_memo : @incr.Derived[@core.SourceMap],
 ) -> @incr.Derived[HeadingSideTable] {
   let previous_table : Ref[HeadingSideTable?] = Ref(None)

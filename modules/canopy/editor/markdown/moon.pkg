@@ -1,4 +1,5 @@
 import {
+  "dowdiness/loom",
   "dowdiness/canopy/internal/markdown_runtime",
   "dowdiness/canopy/lang/markdown/companion" @md_companion,
   "dowdiness/canopy/lang/markdown/edits" @md_edits,
@@ -18,7 +19,6 @@ import {
 import {
   "dowdiness/canopy/internal/markdown_runtime/testing" @markdown_runtime_testing,
   "dowdiness/loom",
-  "dowdiness/loom/core" @loom_core,
   "moonbitlang/core/bench",
   "moonbitlang/core/encoding/utf8",
 } for "wbtest"

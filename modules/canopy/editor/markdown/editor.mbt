@@ -624,7 +624,7 @@ pub fn MarkdownCommitReceipt::transforms(
 ///|
 /// Opaque, headless Markdown editor façade.
 pub struct MarkdownEditor {
-  priv editor : @editor.SyncEditor[@md_markdown.Block]
+  priv editor : @editor.SyncEditor[@md_markdown.Node]
 }
 
 ///|
@@ -679,7 +679,7 @@ pub fn MarkdownEditor::MarkdownEditor(
 pub fn MarkdownEditor::with_semantic_attachment(
   agent_id~ : String,
   source~ : String,
-) -> (MarkdownEditor, @md_markdown.MarkdownSemanticAttachment) raise {
+) -> (MarkdownEditor, @md_markdown.DocumentUpdates) raise {
   let (editor, attachment) = @md_companion.new_markdown_editor_with_semantic_attachment(
     agent_id,
   ) catch {
@@ -717,7 +717,7 @@ pub fn MarkdownEditor::with_semantic_attachment(
 ///|
 /// Seed source and projection identically for every façade construction path.
 fn initialize_markdown_editor(
-  editor : @editor.SyncEditor[@md_markdown.Block],
+  editor : @editor.SyncEditor[@md_markdown.Node],
   source : String,
 ) -> MarkdownEditor raise {
   editor.set_text(source)
@@ -791,7 +791,7 @@ pub fn MarkdownEditor::open_with_semantic_attachment(
   agent_id~ : String,
   history~ : MarkdownDocumentHistory,
   open_limits~ : MarkdownArchiveOpenLimits,
-) -> (MarkdownEditor, @md_markdown.MarkdownSemanticAttachment) raise {
+) -> (MarkdownEditor, @md_markdown.DocumentUpdates) raise {
   let (editor, attachment) = @md_companion.new_markdown_editor_with_semantic_attachment(
     agent_id,
   ) catch {
@@ -831,7 +831,7 @@ pub fn MarkdownEditor::open_with_semantic_attachment(
 /// Admit a complete archive into a freshly constructed editor. Keeping this
 /// boundary shared prevents ordinary and semantic reopen from drifting.
 fn open_markdown_editor(
-  editor : @editor.SyncEditor[@md_markdown.Block],
+  editor : @editor.SyncEditor[@md_markdown.Node],
   history : MarkdownDocumentHistory,
   open_limits : MarkdownArchiveOpenLimits,
 ) -> MarkdownEditor raise {
@@ -1187,10 +1187,9 @@ fn MarkdownEditor::commit_recording_transforms(
         // the CRDT; project that splice rather than diffing portable sources.
         let before_source = before.source()
         let version_before = self.editor.get_version()
-        let applied : Result[
-          (@text_change.TextChange, Bool),
-          MarkdownEditorError,
-        ] = Ok(self.editor.set_text_with_change(source)) catch {
+        let applied : Result[(@text_change.Edit, Bool), MarkdownEditorError] = Ok(
+          self.editor.set_text_with_change(source),
+        ) catch {
           Failure::Failure(detail) =>
             if self.editor.get_version() != version_before {
               Err(
@@ -1610,14 +1609,11 @@ fn portable_not_committed_error(
 }
 
 ///|
-fn span_edit_from_text_change(
-  change : @text_change.TextChange,
-) -> @core.SpanEdit {
-  match change {
-    @text_change.TextChange::ReplaceRange(start~, delete_len~, inserted~) =>
-      { start, delete_len, inserted, }
-    @text_change.TextChange::ReplaceAll(_) =>
-      abort("text diff unexpectedly returned ReplaceAll")
+fn span_edit_from_text_change(change : @text_change.Edit) -> @core.SpanEdit {
+  {
+    start: change.start,
+    delete_len: change.deleted_length(),
+    inserted: change.text,
   }
 }
 
@@ -1729,23 +1725,18 @@ fn reconcile_text_control_edit(
 ) -> String {
   let normalized_canonical = normalize_text_control_line_endings(canonical_text)
   let normalized_control = normalize_text_control_line_endings(control_text)
-  match
-    @text_change.compute_text_change(normalized_canonical, normalized_control) {
-    @text_change.TextChange::ReplaceRange(start~, delete_len~, inserted~) => {
-      let canonical_start = canonical_offset_for_text_control(
-        canonical_text, start,
-      )
-      let canonical_end = canonical_offset_for_text_control(
-        canonical_text,
-        start + delete_len,
-      )
-      canonical_text[:canonical_start].to_owned() +
-      inserted +
-      canonical_text[canonical_end:].to_owned()
-    }
-    @text_change.TextChange::ReplaceAll(_) =>
-      abort("compute_text_change unexpectedly returned ReplaceAll")
-  }
+  let change = @editor.compute_edit(normalized_canonical, normalized_control)
+  let canonical_start = canonical_offset_for_text_control(
+    canonical_text,
+    change.start,
+  )
+  let canonical_end = canonical_offset_for_text_control(
+    canonical_text,
+    change.end,
+  )
+  canonical_text[:canonical_start].to_owned() +
+  change.text +
+  canonical_text[canonical_end:].to_owned()
 }
 
 ///|
@@ -1788,7 +1779,7 @@ fn selection_for_cursor(
 ///|
 /// Copy only stable node identities into the façade snapshot.
 fn projection_snapshot(
-  editor : @editor.SyncEditor[@md_markdown.Block],
+  editor : @editor.SyncEditor[@md_markdown.Node],
 ) -> MarkdownProjectionSnapshot raise Failure {
   match editor.get_proj_node() {
     None => { root_id: None, node_ids: @vector.empty(), }
@@ -1808,7 +1799,7 @@ fn projection_snapshot(
 /// and SourceMap. Unsupported containers remain mapped but are omitted from
 /// the editable block view, preserving the #1045 alignment policy.
 fn document_snapshot(
-  editor : @editor.SyncEditor[@md_markdown.Block],
+  editor : @editor.SyncEditor[@md_markdown.Node],
 ) -> MarkdownDocumentSnapshot raise Failure {
   document_snapshot_with_coordinates(editor).snapshot
 }
@@ -1816,7 +1807,7 @@ fn document_snapshot(
 ///|
 /// Build the detached snapshot and cursor map from the same parser epoch.
 fn document_snapshot_with_coordinates(
-  editor : @editor.SyncEditor[@md_markdown.Block],
+  editor : @editor.SyncEditor[@md_markdown.Node],
 ) -> PortableDocumentSnapshot raise Failure {
   let coordinates = capture_portable_coordinates(editor)
   document_snapshot_from_coordinates(editor, coordinates)
@@ -1824,7 +1815,7 @@ fn document_snapshot_with_coordinates(
 
 ///|
 fn document_snapshot_from_coordinates(
-  editor : @editor.SyncEditor[@md_markdown.Block],
+  editor : @editor.SyncEditor[@md_markdown.Node],
   coordinates : @markdown_runtime.PortableCoordinateMap,
 ) -> PortableDocumentSnapshot raise Failure {
   let canonical = editor.get_text()
@@ -1840,7 +1831,7 @@ fn document_snapshot_from_coordinates(
 // Result is ordinary data here; preserve the existing caller contract.
 #warnings("-result_error_return")
 fn committed_document_snapshot(
-  editor : @editor.SyncEditor[@md_markdown.Block],
+  editor : @editor.SyncEditor[@md_markdown.Node],
   before : String,
   after : String,
 ) -> Result[PortableDocumentSnapshot, MarkdownEditorError] {
@@ -1860,7 +1851,7 @@ fn committed_document_snapshot(
 // Result is ordinary data here; preserve the existing caller contract.
 #warnings("-result_error_return")
 fn committed_document_snapshot_from_coordinates(
-  editor : @editor.SyncEditor[@md_markdown.Block],
+  editor : @editor.SyncEditor[@md_markdown.Node],
   before : String,
   coordinates : @markdown_runtime.PortableCoordinateMap,
 ) -> Result[PortableDocumentSnapshot, MarkdownEditorError] {
@@ -1879,7 +1870,7 @@ fn committed_document_snapshot_from_coordinates(
 
 ///|
 fn capture_portable_coordinates(
-  editor : @editor.SyncEditor[@md_markdown.Block],
+  editor : @editor.SyncEditor[@md_markdown.Node],
 ) -> @markdown_runtime.PortableCoordinateMap raise Failure {
   match @markdown_runtime.capture_portable_coordinates(editor) {
     Ok(coordinates) => coordinates
@@ -1892,7 +1883,7 @@ fn capture_portable_coordinates(
 // Result is ordinary data here; preserve the existing caller contract.
 #warnings("-result_error_return")
 fn capture_committed_portable_coordinates(
-  editor : @editor.SyncEditor[@md_markdown.Block],
+  editor : @editor.SyncEditor[@md_markdown.Node],
   before : String,
 ) -> Result[@markdown_runtime.PortableCoordinateMap, MarkdownEditorError] {
   match @markdown_runtime.capture_portable_coordinates(editor) {
@@ -1906,7 +1897,7 @@ fn capture_committed_portable_coordinates(
 
 ///|
 fn editable_block_snapshots(
-  editor : @editor.SyncEditor[@md_markdown.Block],
+  editor : @editor.SyncEditor[@md_markdown.Node],
   source : String,
   coordinates : @markdown_runtime.PortableCoordinateMap,
 ) -> @vector.Vector[MarkdownBlockSnapshot] raise Failure {
@@ -1916,12 +1907,13 @@ fn editable_block_snapshots(
       let source_map = editor.get_source_map()
       let blocks : Array[MarkdownBlockSnapshot] = []
       for node in root.children {
-        match node.kind {
-          @md_markdown.UnorderedList(_) | @md_markdown.OrderedList(_, _) =>
+        match node.kind.view() {
+          @md_markdown.View::UnorderedList(..)
+          | @md_markdown.View::OrderedList(..) =>
             if tight_top_level_list(source, node, source_map) {
               for item in node.children {
-                match item.kind {
-                  @md_markdown.UnorderedListItem(_) =>
+                match item.kind.view() {
+                  @md_markdown.View::ListItem(..) =>
                     append_editable_block_snapshot(
                       blocks,
                       item,
@@ -1930,12 +1922,8 @@ fn editable_block_snapshots(
                       source_map,
                       coordinates,
                     )
-                  @md_markdown.OrderedListItem(_, marker) => {
-                    guard marker is Some(_) else { continue }
-                    let marker = match marker {
-                      Some(marker) => marker
-                      None => continue
-                    }
+                  @md_markdown.View::OrderedListItem(marker~, ..) => {
+                    guard marker is Some(marker) else { continue }
                     append_editable_block_snapshot(
                       blocks,
                       item,
@@ -1952,7 +1940,7 @@ fn editable_block_snapshots(
                 }
               }
             }
-          @md_markdown.Paragraph(_) =>
+          @md_markdown.View::Paragraph =>
             append_editable_block_snapshot(
               blocks,
               node,
@@ -1961,16 +1949,16 @@ fn editable_block_snapshots(
               source_map,
               coordinates,
             )
-          @md_markdown.Heading(level, _) =>
+          @md_markdown.View::Heading(depth~) =>
             append_editable_block_snapshot(
               blocks,
               node,
-              MarkdownBlockKind::Heading(level~),
+              MarkdownBlockKind::Heading(level=depth),
               source,
               source_map,
               coordinates,
             )
-          @md_markdown.CodeBlock(info, _) =>
+          @md_markdown.View::CodeBlock(info~, ..) =>
             append_editable_block_snapshot(
               blocks,
               node,
@@ -1991,7 +1979,7 @@ fn editable_block_snapshots(
 /// Append one block whose SourceMap roles satisfy the typed façade contract.
 fn append_editable_block_snapshot(
   blocks : Array[MarkdownBlockSnapshot],
-  node : @core.ProjNode[@md_markdown.Block],
+  node : @core.ProjNode[@md_markdown.Node],
   kind : MarkdownBlockKind,
   source : String,
   source_map : @core.SourceMap,
@@ -2088,12 +2076,13 @@ fn project_optional_snapshot_range(
 /// A list is editable only when every direct item is a simple, tight item.
 fn tight_top_level_list(
   source : String,
-  list : @core.ProjNode[@md_markdown.Block],
+  list : @core.ProjNode[@md_markdown.Node],
   source_map : @core.SourceMap,
 ) -> Bool {
   for item in list.children {
-    if !(item.kind is @md_markdown.Block::UnorderedListItem(_) ||
-      item.kind is @md_markdown.Block::OrderedListItem(_, _)) {
+    if !(item.kind.view()
+      is (@md_markdown.View::ListItem(..)
+      | @md_markdown.View::OrderedListItem(..))) {
       return false
     }
     if item.children.length() != 0 ||
@@ -2134,8 +2123,5 @@ fn tight_top_level_list(
 
 ///|
 fn ordered_marker_delimiter(marker : @md_markdown.OrderedListMarker) -> String {
-  match marker.delimiter() {
-    @md_markdown.Period => "."
-    @md_markdown.Paren => ")"
-  }
+  marker.delimiter().text()
 }

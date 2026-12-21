@@ -1,38 +1,59 @@
 ///|
 /// Build a Markdown editor whose initial empty projection is valid, then fail
-/// its first incremental parser publication after the text engine accepts it.
-/// Production Markdown construction never imports this test-support package.
+/// its first incremental parser publication with a real `@loom.SourceMismatch`
+/// after the text engine accepts it. Production Markdown construction never
+/// imports this test-support package.
 pub fn new_parser_failure_editor(
   agent_id : String,
-) -> @editor.SyncEditor[@markdown.Block] raise {
-  let full_parse = fn(
-    _source_id : @loom_core.SourceId,
-    _source : String,
-  ) raise Failure {
-    let cst = @seam.CstNode::new_unclassified(
-      @seam.ToRawKind::to_raw(@markdown.SyntaxKind::DocumentNode),
-      [],
-    )
-    (@seam.SyntaxNode::from_cst(cst), @loom_core.DiagnosticSet::empty(), 0)
-  }
-  let language = @loom_incremental.ImperativeLanguage::new(
-    full_parse~,
-    incremental_parse=fn(_source_id, _source, _old, _edit) raise Failure {
-      fail("injected parser publication failure")
-    },
-    to_ast=_syntax => @markdown.Block::Document([]),
-  )
+) -> @editor.SyncEditor[@markdown.Node] raise {
   let (editor, _) = @editor.SyncEditor::new_with_builder(
     agent_id,
     (source_id, source, runtime) => {
-      @loom_pipeline.Parser::new(source_id, source, language, runtime?)
+      let parser = @reactive.ReactiveParser(
+        source,
+        @md_cst.language,
+        source_id~,
+        runtime?,
+      )
+      let ast = @md_proj.derive_markdown_ir(parser)
+      (parser, ast)
     },
-    (parser, identity_hints) => {
+    (parser, ast, identity_hints) => {
       let memos = @md_proj.build_markdown_projection_memos(
         parser,
+        ast,
         identity_hints~,
       )
-      (memos.0, memos.1, memos.2, @editor.LanguageCapabilities(), ())
+      (
+        memos.0,
+        memos.1,
+        memos.2,
+        @editor.LanguageCapabilities(@md_proj.markdown_ops, to_view_node=(
+          proj,
+          source_map,
+          annotations,
+          source_text,
+        ) => {
+          @md_proj.proj_to_view_node(
+            proj,
+            source_map,
+            annotations~,
+            source_text~,
+          )
+        }),
+        (),
+      )
+    },
+    publish_changes=(parser, _changes) => {
+      let mismatch = @text_change.ChangeSet::replace(
+        old_length=999999,
+        start=0,
+        end=1,
+        text="x",
+      ) catch {
+        _ => abort("unreachable")
+      }
+      parser.apply_changes(mismatch)
     },
   )
   editor
