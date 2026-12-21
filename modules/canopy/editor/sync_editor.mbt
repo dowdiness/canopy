@@ -97,19 +97,10 @@ priv struct ProjectionState[T] {
   cached_proj_node : @incr.Derived[@core.ProjNode[T]?]
   registry_memo : @incr.Derived[Map[@core.NodeId, @core.ProjNode[T]]]
   source_map_memo : @incr.Derived[@core.SourceMap]
-  // These private roots give the projection graph the same page/process
-  // lifetime as its owning editor. A shared-runtime attachment may run
-  // runtime-wide collection without sweeping editor-owned memos.
-  projection_anchor : @incr.Watch[@core.ProjNode[T]?]
-  registry_anchor : @incr.Watch[Map[@core.NodeId, @core.ProjNode[T]]]
-  source_map_anchor : @incr.Watch[@core.SourceMap]
-  // The parser views this editor hands out are rooted the same way, so a
-  // shared-runtime collection cannot dispose a cell a caller still reads.
-  ast_anchor : @incr.Watch[T]
-  snapshot_anchor : @incr.Watch[@loom.ParseSnapshot]
-  source_anchor : @incr.Watch[String]
-  syntax_anchor : @incr.Watch[@seam.SyntaxNode]
-  diagnostics_anchor : @incr.Watch[@loom.DiagnosticSet]
+  // Roots every reactive view this editor hands out (projection memos and
+  // parser views) for the editor's lifetime, so a runtime-wide collection on
+  // a shared runtime cannot dispose a cell a caller still reads.
+  lifetime : @incr.Scope
   capabilities : LanguageCapabilities[T]
   mut projection_dirty : Bool
   // A failed parser or unavailable authority projection makes this mirror
@@ -270,6 +261,15 @@ pub fn[T, E] SyncEditor::new_with_builder(
   let (cached_proj_node, registry_memo, source_map_memo, capabilities, extras) = build_parts(
     parser, ast, identity_hint_consumer,
   )
+  let lifetime = @incr.Scope::new(parser.runtime())
+  ignore(lifetime.watch(cached_proj_node))
+  ignore(lifetime.watch(registry_memo))
+  ignore(lifetime.watch(source_map_memo))
+  ignore(lifetime.watch(ast))
+  ignore(lifetime.watch(parser.snapshot()))
+  ignore(lifetime.watch(parser.source()))
+  ignore(lifetime.watch(parser.syntax_tree()))
+  ignore(lifetime.watch(parser.diagnostics()))
   let projection : ProjectionState[T] = {
     parser,
     ast,
@@ -277,14 +277,7 @@ pub fn[T, E] SyncEditor::new_with_builder(
     cached_proj_node,
     registry_memo,
     source_map_memo,
-    projection_anchor: cached_proj_node.watch(),
-    registry_anchor: registry_memo.watch(),
-    source_map_anchor: source_map_memo.watch(),
-    ast_anchor: ast.watch(),
-    snapshot_anchor: parser.snapshot().watch(),
-    source_anchor: parser.source().watch(),
-    syntax_anchor: parser.syntax_tree().watch(),
-    diagnostics_anchor: parser.diagnostics().watch(),
+    lifetime,
     capabilities,
     projection_dirty: false,
     parser_failure: None,
