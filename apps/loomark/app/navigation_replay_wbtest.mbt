@@ -303,13 +303,13 @@ fn replay_navigation(
       }
       Delete => {
         guard model.page is Editing(editing) else { fail("mounted doc") }
-        let mounted = editing.activation.id
+        let mounted = editing.id()
         send(IndexDeleteRequested(mounted))
         send(DeleteConfirmed(mounted))
         send(Sync(@sync_store.Msg::from_response(DocDeleted(1, mounted, true))))
         assert_true(
           model.page is Editing(page) &&
-          page.activation.id != mounted &&
+          page.id() != mounted &&
           model.workspace.find(mounted) is None,
         )
       }
@@ -371,7 +371,7 @@ fn replay_navigation(
       }
       Editor => {
         assert_true(model.screen == Writing(AtDocument(key)))
-        assert_true(model.page is Editing(page) && page.activation.id == key)
+        assert_true(model.page is Editing(page) && page.id() == key)
       }
     }
     event

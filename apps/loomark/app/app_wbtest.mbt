@@ -169,8 +169,32 @@ test "creating new document discards untouched ephemeral doc and switches" {
   assert_eq(model.workspace.find(test_id(1)), None)
   assert_eq(model.workspace.find(test_id(2)), None)
   guard model.page is Editing(editing) else { abort("expected Editing") }
-  assert_eq(editing.activation.id, test_id(2))
-  assert_true(editing.is_draft)
+  assert_true(editing.target == Draft(test_id(2)))
+  assert_eq(model.active_doc(), None)
+}
+
+///|
+test "first edit promotes Draft target to Saved while preserving activation" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty()
+  guard model.page is Editing(before) else { abort("expected Editing") }
+  assert_true(before.target == Draft(test_id(1)))
+  let before_activation = before.activation()
+  let (model, _) = update(
+    model,
+    TextChanged(
+      before.generation,
+      @text_change.TextChange::ReplaceAll("hello"),
+      test_time(2000.0),
+    ),
+    emit,
+    editor,
+  )
+  guard model.page is Editing(after) else { abort("expected Editing") }
+  assert_true(after.target == Saved(test_id(1)))
+  assert_true(after.activation() == before_activation)
+  assert_eq(model.active_text(), "hello")
 }
 
 ///|
@@ -190,7 +214,7 @@ test "deleting last document reconciles to a fresh empty document" {
     now=() => test_time(3000.0),
   )
   guard model.page is Editing(after) else { abort("expected Editing") }
-  assert_eq(after.activation.id, test_id(2))
+  assert_true(after.target == Draft(test_id(2)))
   assert_eq(model.active_text(), "")
 }
 
@@ -288,7 +312,7 @@ test "account resolution, discovery, and opening a remote-only document" {
   )
   assert_true(model.workspace.remote_open() is Idle)
   guard model.page is Editing(editing) else { abort("expected Editing") }
-  assert_eq(editing.activation.id, remote_id)
+  assert_eq(editing.id(), remote_id)
   assert_eq(model.active_text(), "# Remote Doc\nFull body")
   assert_true(model.screen == Writing(AtDocument(remote_id)))
 }
@@ -686,7 +710,7 @@ test "allocation failure enters OpeningNew on final deletion and RetryOpeningNew
     now=() => test_time(3000.0),
   )
   assert_true(
-    model.page is Editing({ activation: { id, .. }, .. }) && id == test_id(2),
+    model.page is Editing({ target: Draft(id), .. }) && id == test_id(2),
   )
 }
 
@@ -761,7 +785,7 @@ test "LogoutCompleted keeps active replica mounted" {
     editor,
   )
   guard model.page is Editing(editing) else { abort("expected Editing") }
-  assert_eq(editing.activation.id, replica_id)
+  assert_eq(editing.id(), replica_id)
 }
 
 ///|
@@ -777,13 +801,8 @@ test "sidebar item for active doc stays Editing while browsing and selecting it 
   assert_true(rows.length() == 1)
   let (_, seed) = rows[0]
   assert_true(seed.selection() is Editing)
-  let href = document_href(model.workspace, editing.activation.id)
-  let (model, cmd) = update(
-    model,
-    DocumentSelected(editing.activation.id),
-    emit,
-    editor,
-  )
+  let href = document_href(model.workspace, editing.id())
+  let (model, cmd) = update(model, DocumentSelected(editing.id()), emit, editor)
   assert_true(
     @debug.to_string(cmd).contains(
       @debug.to_string(@browser.push_document(href)),
@@ -795,7 +814,7 @@ test "sidebar item for active doc stays Editing while browsing and selecting it 
     emit,
     editor,
   )
-  assert_true(model.screen == Writing(AtDocument(editing.activation.id)))
+  assert_true(model.screen == Writing(AtDocument(editing.id())))
 }
 
 ///|
@@ -807,7 +826,7 @@ test "selecting local doc from Browsing enters Writing synchronously before UrlC
     first_document=Example("# Synced"),
   )
   guard model.page is Editing(editing) else { abort("expected Editing") }
-  let id = editing.activation.id
+  let id = editing.id()
   let href = document_href(model.workspace, id)
   let (model, cmd) = update(model, DocumentSelected(id), emit, editor)
   // Screen must become Writing immediately (removing #loomark-editor inert) before UrlChanged arrives.

@@ -134,8 +134,11 @@ fn EditorMode::engaged(self : Self, pane : ScrollPane) -> EditorMode {
 ///|
 fn Model::active_doc(self : Self) -> Doc? {
   match self.page {
-    Editing(editing) => self.workspace.find(editing.activation.id)
-    Loading(_, _) | OpeningNew(_, _) | Recovery(_) => None
+    Editing({ target: Saved(id), .. }) => self.workspace.find(id)
+    Editing({ target: Draft(_), .. })
+    | Loading(_, _)
+    | OpeningNew(_, _)
+    | Recovery(_) => None
   }
 }
 
@@ -153,11 +156,25 @@ priv struct Activation {
 
 ///|
 #derive(Eq)
+priv enum EditingTarget {
+  /// An untouched blank document not yet registered in `Workspace`.
+  Draft(DocumentId)
+  /// A document registered in `Workspace`.
+  Saved(DocumentId)
+}
+
+///|
+fn EditingTarget::id(self : Self) -> DocumentId {
+  match self {
+    Draft(id) | Saved(id) => id
+  }
+}
+
+///|
+#derive(Eq)
 priv struct EditingDocument {
-  activation : Activation
-  /// True while the active editor holds an untouched blank document not yet
-  /// registered in `Workspace`.
-  is_draft : Bool
+  target : EditingTarget
+  generation : Int32
   delete_target : DocumentId?
   composing : Bool
   mode : EditorMode
@@ -166,6 +183,16 @@ priv struct EditingDocument {
   /// The reading position held in the pane being read since the latest
   /// Editor-mode change, until the user engages a pane or the text changes.
   reading_anchor : @viewport.ReadingAnchor?
+}
+
+///|
+fn EditingDocument::id(self : Self) -> DocumentId {
+  self.target.id()
+}
+
+///|
+fn EditingDocument::activation(self : Self) -> Activation {
+  { id: self.target.id(), generation: self.generation, }
 }
 
 ///|

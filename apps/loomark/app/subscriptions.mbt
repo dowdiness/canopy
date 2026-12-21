@@ -125,7 +125,7 @@ fn subscriptions(
     match model.page {
       Editing(editing) if editing.mode != Preview =>
         writing_focus_subscription(
-          editing.activation.generation,
+          editing.generation,
           model.focus_mode,
           editing.preview,
         )
@@ -140,7 +140,7 @@ fn subscriptions(
         text_placement_subscription(
           editing.text_placement(),
           emit(PaneEngaged(TextPane)),
-          editing.activation.generation,
+          editing.generation,
           model.compact,
         )
       _ => @sub.none
@@ -162,7 +162,7 @@ fn subscriptions(
         preview_anchor_subscription(
           anchor,
           emit(PaneEngaged(PreviewPane)),
-          editing.activation.generation,
+          editing.generation,
           model.compact,
         )
       _ => @sub.none
@@ -171,7 +171,7 @@ fn subscriptions(
       Editing({ mode: Split(reading~), .. } as editing) =>
         split_follow_subscription(
           reading,
-          editing.activation.generation,
+          editing.generation,
           model.compact,
           editing.preview,
         )
