@@ -4,6 +4,7 @@
 fn Workspace::maybe_deliver(
   self : Self,
   doc : Doc,
+  ids~ : IdGen,
 ) -> (Workspace, Array[Effect]) {
   guard doc.replica is Some(rep) && self.current_account() == Some(rep.account) else {
     return (self, [])
@@ -34,13 +35,14 @@ fn Workspace::maybe_deliver(
     return (self, [])
   }
   let reset = { ..doc, replica: Some({ ..rep, phase: Ready, }), }
-  self.with_doc(reset).persist_doc(reset)
+  self.with_doc(reset).persist_doc(reset, ids~)
 }
 
 ///|
 pub fn Workspace::link_to_account(
   self : Self,
   id : DocumentId,
+  ids~ : IdGen,
 ) -> (Workspace, Array[Effect]) {
   guard self.current_account() is Some(acc) &&
     self.docs.get(id) is Some(doc) &&
@@ -53,7 +55,7 @@ pub fn Workspace::link_to_account(
     lifecycle: Live,
     replica: Some({ account: acc, baseline: Missing, phase: Ready, }),
   }
-  self.persist_doc(linked)
+  self.persist_doc(linked, ids~)
 }
 
 ///|
@@ -90,6 +92,7 @@ pub fn Workspace::recheck_account(self : Self) -> (Workspace, Array[Effect]) {
 pub fn Workspace::account_resolved(
   self : Self,
   result : AccountResult,
+  ids~ : IdGen,
 ) -> (Workspace, Array[Effect]) {
   match result {
     SignedOut =>
@@ -134,7 +137,7 @@ pub fn Workspace::account_resolved(
       let effects : Array[Effect] = [Discover(acc)]
       for _, doc in state.docs {
         if doc.account() == Some(acc) {
-          let (next, eff) = state.maybe_deliver(doc)
+          let (next, eff) = state.maybe_deliver(doc, ids~)
           state = next
           effects.append(eff)
         }
@@ -229,6 +232,7 @@ pub fn Workspace::delivery_completed(
   id : DocumentId,
   op_id : OperationId,
   result : DeliveryResult,
+  ids~ : IdGen,
 ) -> (Workspace, Array[Effect]) {
   guard self.docs.get(id) is Some(doc) &&
     doc.replica is Some(rep) &&
@@ -255,7 +259,7 @@ pub fn Workspace::delivery_completed(
             phase: Ready,
           }
           let next_doc = { ..doc, replica: Some(next_rep), }
-          self.persist_doc(next_doc)
+          self.persist_doc(next_doc, ids~)
         }
       }
     RevisionConflict => {
@@ -278,7 +282,7 @@ pub fn Workspace::delivery_completed(
     }
     OperationRejected => {
       let reset_doc = { ..doc, replica: Some({ ..rep, phase: Ready, }), }
-      self.with_doc(reset_doc).persist_doc(reset_doc)
+      self.with_doc(reset_doc).persist_doc(reset_doc, ids~)
     }
     DocumentTooLarge => {
       let next_doc = {
@@ -340,10 +344,11 @@ pub fn Workspace::accept_remote(
 pub fn Workspace::retry_sync(
   self : Self,
   id : DocumentId,
+  ids~ : IdGen,
 ) -> (Workspace, Array[Effect]) {
   guard self.docs.get(id) is Some(doc) &&
     doc.replica is Some({ phase: RetryWait(_), .. }) else {
     return (self, [])
   }
-  self.maybe_deliver(doc)
+  self.maybe_deliver(doc, ids~)
 }

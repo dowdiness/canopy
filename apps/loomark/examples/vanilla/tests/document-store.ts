@@ -3,9 +3,9 @@ import type { Page } from "@playwright/test"
 // Loomark's IndexedDB document store, as tests seed and read it.
 
 export const DOCUMENT_DATABASE_NAME = "loomark"
-export const DOCUMENT_DATABASE_VERSION = 2
+export const DOCUMENT_DATABASE_VERSION = 3
 export const DOCUMENT_STORE_NAME = "documents"
-export const SOURCE_KEY_PREFIX = "source/v1/"
+export const SOURCE_KEY_PREFIX = "doc/"
 
 export type StoredDocument = {
   document_id: string
@@ -108,9 +108,46 @@ export async function replaceStoreRecords(page: Page, records: StoreRecord[]): P
 }
 
 /**
- * A stored Source document. Fixtures are changed at the epoch unless given a
+ * A stored local document. Fixtures are changed at the epoch unless given a
  * Change time, so by default they list in Document ID order.
  */
 export function encodeStoredDocument(document: StoredDocument, changedAt = 0): string {
-  return JSON.stringify({ ...document, changed_at: changedAt })
+  return JSON.stringify(["Local", { id: document.document_id, text: document.text, changed_at: changedAt }])
+}
+
+export type LocalDocumentRecord = {
+  id: string
+  text: string
+  changed_at: number
+}
+
+/**
+ * Decodes a local document record produced by MoonBit `#derive(ToJson, FromJson)`:
+ * `["Local", { id, text, changed_at }]`.
+ */
+export function decodeLocalDocumentRecord(value: unknown): LocalDocumentRecord | null {
+  if (typeof value !== "string") return null
+  try {
+    const parsed: unknown = JSON.parse(value)
+    if (!Array.isArray(parsed) || parsed.length !== 2 || parsed[0] !== "Local") return null
+    const body: unknown = parsed[1]
+    if (body === null || typeof body !== "object" || Array.isArray(body)) return null
+    if (JSON.stringify(Object.keys(body).sort()) !== JSON.stringify(["changed_at", "id", "text"])) {
+      return null
+    }
+    const record = body as Record<string, unknown>
+    if (
+      typeof record.id !== "string"
+      || typeof record.text !== "string"
+      || typeof record.changed_at !== "number"
+      || !Number.isSafeInteger(record.changed_at)
+    ) return null
+    return { id: record.id, text: record.text, changed_at: record.changed_at }
+  } catch {
+    return null
+  }
+}
+
+export function decodeLocalDocumentText(value: unknown): string | null {
+  return decodeLocalDocumentRecord(value)?.text ?? null
 }

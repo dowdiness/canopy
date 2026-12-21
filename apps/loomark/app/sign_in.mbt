@@ -72,7 +72,11 @@ fn update_sign_in(model : Model, msg : Msg, emit : Emit[Msg]) -> (Model, Cmd) {
   for effect in transition.effects {
     match effect {
       @sign_in.SaveChanges => {
-        let (saved, ws_cmd) = apply_ws(model, model.workspace.flush_all(), emit)
+        let (saved, ws_cmd) = apply_ws(
+          model,
+          model.workspace.flush_all(ids=@workspace.browser_ids()),
+          emit,
+        )
         commands.push(ws_cmd)
         let (advanced, next) = update_sign_in(
           saved,

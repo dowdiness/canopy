@@ -31,6 +31,7 @@ pub fn Workspace::empty() -> Workspace {
 pub fn Workspace::load_storage(
   self : Self,
   stored : StoredWorkspace,
+  ids~ : IdGen,
 ) -> (Workspace, Array[Effect]) {
   let docs = self.docs.copy()
   for doc in stored.docs {
@@ -41,7 +42,7 @@ pub fn Workspace::load_storage(
   if state.current_account() is Some(acc) {
     for doc in stored.docs {
       if doc.replica is Some(rep) && rep.account == acc {
-        let (next, eff) = state.maybe_deliver(doc)
+        let (next, eff) = state.maybe_deliver(doc, ids~)
         state = next
         effects.append(eff)
         if doc.lifecycle is Live &&

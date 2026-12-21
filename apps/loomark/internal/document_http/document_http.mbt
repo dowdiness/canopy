@@ -1,7 +1,6 @@
 ///|
 using @workspace {
   type AccountId,
-  type ChangeTime,
   type DeliveryResult,
   type DiscoveryResult,
   type DocumentId,
@@ -48,35 +47,12 @@ extenum @cmd.Extension += {
 
 ///|
 fn operation_json(op : PendingOp) -> String {
-  let payload : Json = match op.content {
-    PendingContent::Save(text, changed_at) =>
-      {
-        "operationId": Json(op.id.value()),
-        "baseRevision": Json(op.base_revision),
-        "text": Json(text),
-        "changedAt": Json(changed_at.value()),
-      }
-    Delete =>
-      {
-        "operationId": Json(op.id.value()),
-        "baseRevision": Json(op.base_revision),
-      }
-  }
-  payload.stringify()
+  @protocol.encode_mutation(op).stringify()
 }
 
 ///|
 fn error_code(body : String) -> String? {
-  try {
-    guard @json.parse(body) is Object(f) &&
-      f.length() == 1 &&
-      f is { "error": String(code), .. } else {
-      return None
-    }
-    Some(code)
-  } catch {
-    _ => None
-  }
+  @protocol.decode_error_code(body)
 }
 
 ///|
@@ -91,125 +67,17 @@ fn receipt(
   doc_id : DocumentId,
   pending : PendingOp,
 ) -> SavedRevision? {
-  try {
-    guard @json.parse(body) is Object(f) &&
-      f.length() == 3 &&
-      f
-      is {
-        "id": String(id),
-        "operationId": String(op),
-        "revision": Number(rev, ..),
-        ..
-      } &&
-      id == doc_id.value() &&
-      op == pending.id.value() else {
-      return None
-    }
-    let revision = SavedRevision::parse(rev)
-    if revision.value() == pending.base_revision + 1.0 {
-      Some(revision)
-    } else {
-      None
-    }
-  } catch {
-    _ => None
-  }
+  @protocol.decode_receipt(body, doc_id, pending)
 }
 
 ///|
 fn remote_document(body : String, doc_id : DocumentId) -> RemoteDocument? {
-  try {
-    guard @json.parse(body) is Object(f) else { return None }
-    match f {
-      {
-        "id": String(id),
-        "revision": Number(rev, ..),
-        "deleted": False,
-        "text": String(text),
-        "changedAt": Number(t, ..),
-        ..
-      } if f.length() == 5 && id == doc_id.value() =>
-        Some(Present(SavedRevision::parse(rev), text, ChangeTime::parse(t)))
-      {
-        "id": String(id),
-        "revision": Number(rev, ..),
-        "deleted": True,
-        "text": Null,
-        ..
-      } if f.length() == 4 && id == doc_id.value() =>
-        Some(Deleted(SavedRevision::parse(rev)))
-      _ => None
-    }
-  } catch {
-    _ => None
-  }
+  @protocol.decode_remote_document(body, doc_id)
 }
 
 ///|
-priv struct DiscoveryPage {
-  documents : Array[RemoteEntry]
-  next : String?
-}
-
-///|
-fn discovery_page(body : String, after : String?) -> DiscoveryPage? {
-  try {
-    guard @json.parse(body) is Object(f) &&
-      f.length() == 2 &&
-      f is { "documents": Array(docs), "next": next_json, .. } else {
-      return None
-    }
-    let parsed : Array[RemoteEntry] = []
-    let mut prev = after
-    for v in docs {
-      guard v is Object(e) else { return None }
-      let (raw_id, entry) = match e {
-        {
-          "id": String(raw_id),
-          "revision": Number(raw_rev, ..),
-          "deleted": False,
-          "preview": String(preview),
-          "changedAt": Number(t, ..),
-          ..
-        } if e.length() == 5 &&
-          preview.char_length() <= 80 &&
-          prev.map(p => p < raw_id).unwrap_or(true) =>
-          (
-            raw_id,
-            RemoteEntry::Present(
-              DocumentId::parse(raw_id),
-              SavedRevision::parse(raw_rev),
-              preview,
-              ChangeTime::parse(t),
-            ),
-          )
-        {
-          "id": String(raw_id),
-          "revision": Number(raw_rev, ..),
-          "deleted": True,
-          ..
-        } if e.length() == 3 && prev.map(p => p < raw_id).unwrap_or(true) =>
-          (
-            raw_id,
-            RemoteEntry::Deleted(
-              DocumentId::parse(raw_id),
-              SavedRevision::parse(raw_rev),
-            ),
-          )
-        _ => return None
-      }
-      parsed.push(entry)
-      prev = Some(raw_id)
-    }
-    match next_json {
-      Null => Some({ documents: parsed, next: None, })
-      String(next) if !docs.is_empty() && prev == Some(next) =>
-        Some({ documents: parsed, next: Some(next), })
-      _ => None
-    }
-  } catch {
-    _ => None
-  }
+fn discovery_page(body : String, after : String?) -> @protocol.DiscoveryPage? {
+  @protocol.decode_discovery_page(body, after)
 }
 
 ///|

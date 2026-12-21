@@ -4,6 +4,8 @@ import {
   DOCUMENT_DATABASE_VERSION,
   DOCUMENT_STORE_NAME,
   SOURCE_KEY_PREFIX,
+  decodeLocalDocumentRecord,
+  decodeLocalDocumentText,
   encodeStoredDocument,
   readStoredDocumentRaw,
   replaceStoreRecords,
@@ -840,34 +842,22 @@ function fixtureDocumentId(value: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
-/** A Source record: identity, text, and the Change time of that text. */
-function isSourceSchema(record: object): boolean {
-  return JSON.stringify(Object.keys(record).sort())
-      === JSON.stringify(["changed_at", "document_id", "text"])
-    && "changed_at" in record
-    && Number.isSafeInteger(record.changed_at)
+/** A local doc record derived by MoonBit `#derive(ToJson, FromJson)`: `["Local", { id, text, changed_at }]`. */
+function isSourceSchema(record: unknown): boolean {
+  if (!Array.isArray(record) || record.length !== 2 || record[0] !== "Local") return false
+  const body: unknown = record[1]
+  if (body === null || typeof body !== "object" || Array.isArray(body)) return false
+  return JSON.stringify(Object.keys(body).sort())
+      === JSON.stringify(["changed_at", "id", "text"])
+    && "changed_at" in body
+    && Number.isSafeInteger(body.changed_at)
 }
 
 function decodeStoredDocument(key: IDBValidKey, value: unknown): StoredDocument | null {
-  if (typeof key !== "string" || !key.startsWith(SOURCE_KEY_PREFIX) || typeof value !== "string") {
-    return null
-  }
-  try {
-    const parsed: unknown = JSON.parse(value)
-    if (
-      parsed === null
-      || typeof parsed !== "object"
-      || !isSourceSchema(parsed)
-      || !("document_id" in parsed)
-      || typeof parsed.document_id !== "string"
-      || parsed.document_id !== key.slice(SOURCE_KEY_PREFIX.length)
-      || !("text" in parsed)
-      || typeof parsed.text !== "string"
-    ) return null
-    return { document_id: parsed.document_id, text: parsed.text }
-  } catch (_) {
-    return null
-  }
+  if (typeof key !== "string" || !key.startsWith(SOURCE_KEY_PREFIX)) return null
+  const record = decodeLocalDocumentRecord(value)
+  if (!record || record.id !== key.slice(SOURCE_KEY_PREFIX.length)) return null
+  return { document_id: record.id, text: record.text }
 }
 
 async function readStoredDocuments(page: Page): Promise<StoredDocument[]> {
@@ -924,48 +914,40 @@ function encodeReadyReplica(
   accountId: string,
   document: StoredDocument,
 ): string {
-  const header = JSON.stringify({
-    account_id: accountId,
-    document_id: document.document_id,
-    generation: 0,
-    state: {
-      kind: "live",
-      current: 0,
+  return JSON.stringify([
+    "Synced",
+    {
+      id: document.document_id,
+      text: document.text,
       changed_at: 0,
-      baseline: { kind: "missing" },
-      phase: { kind: "ready" },
+      deleting: false,
+      replica: {
+        account: accountId,
+        baseline: "Missing",
+      },
     },
-    recovery_document_id: null,
-    text_lengths: [document.text.length],
-  })
-  return `loomark-replica\n${header.length}\n${header}${document.text}`
+  ])
 }
 
 function replicaCurrentText(value: unknown): string | null {
-  if (typeof value !== "string" || !value.startsWith("loomark-replica\n")) return null
-  const lengthStart = "loomark-replica\n".length
-  const lengthEnd = value.indexOf("\n", lengthStart)
-  if (lengthEnd < 0) return null
-  const headerLength = Number(value.slice(lengthStart, lengthEnd))
-  if (!Number.isSafeInteger(headerLength) || headerLength < 0) return null
-  const headerStart = lengthEnd + 1
+  if (typeof value !== "string") return null
   try {
-    const header = JSON.parse(value.slice(headerStart, headerStart + headerLength)) as {
-      state?: { kind?: unknown; current?: unknown }
-      text_lengths?: unknown
+    const parsed: unknown = JSON.parse(value)
+    if (!Array.isArray(parsed) || parsed.length !== 2 || parsed[0] !== "Synced") return null
+    const body = parsed[1] as {
+      text?: unknown
+      deleting?: unknown
+      replica?: unknown
     }
     if (
-      header.state?.kind !== "live"
-      || !Number.isSafeInteger(header.state.current)
-      || !Array.isArray(header.text_lengths)
-      || !header.text_lengths.every(length => Number.isSafeInteger(length) && length >= 0)
+      body === null
+      || typeof body !== "object"
+      || body.deleting !== false
+      || typeof body.text !== "string"
+      || body.replica === null
+      || typeof body.replica !== "object"
     ) return null
-    const current = header.state.current as number
-    if (current < 0 || current >= header.text_lengths.length) return null
-    const lengths = header.text_lengths as number[]
-    const start = headerStart + headerLength
-      + lengths.slice(0, current).reduce((sum, length) => sum + length, 0)
-    return value.slice(start, start + lengths[current])
+    return body.text
   } catch (_) {
     return null
   }
@@ -992,16 +974,19 @@ async function expectStoredDocument(
   await expect.poll(async () => {
     const raw = await readStoredDocumentRaw(page, sourceKey(document.document_id))
     if (typeof raw !== "string") return null
-    const parsed = JSON.parse(raw) as Record<string, unknown>
-    return parsed.document_id === document.document_id && parsed.text === document.text
+    const parsed: unknown = JSON.parse(raw)
+    if (!isSourceSchema(parsed) || !Array.isArray(parsed)) return null
+    const body = parsed[1] as Record<string, unknown>
+    return body.id === document.document_id && body.text === document.text
       ? parsed
       : null
   }).not.toBeNull()
   const raw = await readStoredDocumentRaw(page, sourceKey(document.document_id))
   if (typeof raw !== "string") throw new Error("stored Source missing")
-  const parsed = JSON.parse(raw) as Record<string, unknown>
+  const parsed: unknown = JSON.parse(raw)
   expect(isSourceSchema(parsed)).toBe(true)
-  expect({ document_id: parsed.document_id, text: parsed.text }).toEqual(document)
+  const body = (parsed as [string, Record<string, unknown>])[1]
+  expect({ document_id: body.id, text: body.text }).toEqual(document)
 }
 
 declare global {
@@ -2304,11 +2289,14 @@ test("opening and saving persist only authoritative Source records", async ({ pa
   await page.reload()
   await expect(text).toHaveValue("# Source only\n")
   const savedRaw = await readStoredDocumentRaw(page, sourceKey(baseline.document_id))
-  expect(JSON.parse(savedRaw as string)).toEqual({
-    document_id: baseline.document_id,
-    text: "# Source only\n",
-    changed_at: expect.any(Number),
-  })
+  expect(JSON.parse(savedRaw as string)).toEqual([
+    "Local",
+    {
+      id: baseline.document_id,
+      text: "# Source only\n",
+      changed_at: expect.any(Number),
+    },
+  ])
 })
 
 test("Sync transfers the current document while preserving native selection and Undo", async ({ page }) => {
@@ -3687,7 +3675,7 @@ test("Delete icon is disabled while deletion is pending", async ({ page }) => {
     const originalDelete = prototype.delete
     prototype.delete = function(this: IDBObjectStore, key: IDBValidKey) {
       const request = originalDelete.call(this, key)
-      if (typeof key === "string" && key.startsWith("source/v1/")) {
+      if (typeof key === "string" && key.startsWith("doc/")) {
         const store = this
         let released = false
         ;(window as any).releasePendingDelete = () => { released = true }
@@ -4046,56 +4034,33 @@ test("old three-field Source records remain preserved and unreadable", async ({ 
   expect(await readStoredDocumentRaw(page, legacyKey)).toBe(legacy)
 })
 
-test("a version 1 database is upgraded once and keeps every document", async ({ page }) => {
+test("a legacy database is recreated cleanly at version 3", async ({ page }) => {
   // A static file shares the origin, so the old database exists before Loomark opens it.
   await page.goto("/favicon.svg")
-  const source = { document_id: fixtureDocumentId("version-1-source"), text: "# Old source\n" }
-  const replica = { document_id: fixtureDocumentId("version-1-replica"), text: "Old replica" }
-  const header = JSON.stringify({
-    account_id: "account-a",
-    document_id: replica.document_id,
-    generation: 0,
-    state: { kind: "live", current: 0, baseline: { kind: "missing" }, phase: { kind: "ready" } },
-    recovery_document_id: null,
-    text_lengths: [replica.text.length],
-  })
-  const records = [
-    { key: sourceKey(source.document_id), value: JSON.stringify(source) },
-    {
-      key: replicaKey("account-a", replica.document_id),
-      value: `loomark-replica\n${header.length}\n${header}${replica.text}`,
-    },
-  ]
-  await page.evaluate(records => new Promise<void>((resolve, reject) => {
-    const open = indexedDB.open("loomark", 1)
+  const legacySource = { document_id: fixtureDocumentId("legacy-source"), text: "# Old source\n" }
+  await page.evaluate(record => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open("loomark", 2)
     open.onupgradeneeded = () => {
       const store = open.result.createObjectStore("documents")
-      for (const { key, value } of records) store.put(value, key)
+      store.put(record.value, record.key)
     }
     open.onsuccess = () => {
       open.result.close()
       resolve()
     }
     open.onerror = () => reject(open.error)
-  }), records)
+  }), { key: `source/v1/${legacySource.document_id}`, value: JSON.stringify(legacySource) })
 
   await openApp(page)
-  await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(source.text)
-  await openDocuments(page)
-  await expect(page.getByRole("complementary", { name: "Documents" })
-    .getByRole("button", { name: "Old source", exact: true })).toBeVisible()
-  await expectStoredDocument(page, source)
-  expect(JSON.parse(await readStoredDocumentRaw(page, records[0].key) as string).changed_at).toBe(0)
-  const upgradedReplica = await readStoredDocumentRaw(page, records[1].key) as string
-  expect(replicaCurrentText(upgradedReplica)).toBe(replica.text)
-  expect(upgradedReplica).toContain('"changed_at":0')
+  await waitForWelcome(page)
+  expect(await readStoredDocumentRaw(page, `source/v1/${legacySource.document_id}`)).toBeUndefined()
   expect(await page.evaluate(() => new Promise<number>(resolve => {
     const open = indexedDB.open("loomark")
     open.onsuccess = () => {
       resolve(open.result.version)
       open.result.close()
     }
-  }))).toBe(2)
+  }))).toBe(3)
 })
 
 test("unknown metadata is preserved and cannot override a Source", async ({ page }) => {
@@ -5165,7 +5130,7 @@ test("large input during an active save coalesces to the latest text", async ({ 
     }
   })
   expect(overlap.inputs).toBe(1)
-  expect(overlap.puts.map(put => (JSON.parse(put.value) as StoredDocument).text))
+  expect(overlap.puts.map(put => decodeLocalDocumentText(put.value)))
     .toEqual([`${largeText}a`, finalText])
 })
 
@@ -5265,7 +5230,7 @@ test("rapid Text input writes only the latest text", async ({ page }) => {
   const writtenTexts = await page.evaluate(() => (
     (globalThis as typeof globalThis & { __loomarkStoredValues?: string[] })
       .__loomarkStoredValues ?? []
-  )).then(values => values.map(value => (JSON.parse(value) as StoredDocument).text))
+  )).then(values => values.map(value => decodeLocalDocumentText(value)))
   expect(writtenTexts).toEqual(["A"])
 })
 
@@ -5506,10 +5471,10 @@ test("saving one Source preserves unrelated Sources and unknown metadata", async
   expect(await readStoredDocumentRaw(page, "metadata/v2/future")).toBe(futureMetadata)
   expect((await scanStoreRecords(page)).map(record => record.key)).toEqual([
     CATALOG_KEY,
-    "metadata/v2/future",
     sourceKey(documentA.document_id),
     sourceKey(documentB.document_id),
-  ])
+    "metadata/v2/future",
+  ].sort())
 })
 
 test("valid and corrupt Source records coexist without overwriting corruption", async ({ page }) => {

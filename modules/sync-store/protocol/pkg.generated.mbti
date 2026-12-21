@@ -1,0 +1,146 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/sync_store/protocol"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const MAX_PREVIEW_CHARS : Int32 = 80
+
+pub const MAX_REQUEST_BYTES : Int32 = 6292480
+
+pub const MAX_TEXT_BYTES : Int32 = 1048576
+
+pub fn decode_discovery_page(String, String?) -> DiscoveryPage?
+
+pub fn decode_error_code(String) -> String?
+
+pub fn decode_mutation(@json.Json, deleting~ : Bool) -> PendingOp?
+
+pub fn decode_receipt(String, DocumentId, PendingOp) -> SavedRevision?
+
+pub fn decode_remote_document(String, DocumentId) -> RemoteDocument?
+
+pub fn encode_discovery_page(DiscoveryPage) -> @json.Json
+
+pub fn encode_error_code(String) -> @json.Json
+
+pub fn encode_mutation(PendingOp) -> @json.Json
+
+pub fn encode_receipt(Receipt) -> @json.Json
+
+pub fn encode_remote_document(DocumentId, RemoteDocument) -> @json.Json?
+
+pub fn encode_remote_entry(RemoteEntry) -> @json.Json
+
+// Errors
+pub(all) suberror InvalidValue {
+  InvalidDocumentId
+  InvalidAccountId
+  InvalidOperationId
+  InvalidRevision
+  InvalidChangeTime
+}
+
+// Types and methods
+#derive(Eq, Hash, @debug.Debug)
+pub struct AccountId(String)
+pub fn AccountId::parse(String) -> Self raise InvalidValue
+pub fn AccountId::value(Self) -> String
+pub impl Compare for AccountId
+pub impl @json.FromJson for AccountId
+pub impl @json.ToJson for AccountId
+
+#derive(Compare, Eq, @debug.Debug)
+pub struct BaseRevision(Double)
+pub fn BaseRevision::from_saved(SavedRevision) -> Self?
+pub fn BaseRevision::parse(Double) -> Self raise InvalidValue
+pub fn BaseRevision::value(Self) -> Double
+pub fn BaseRevision::zero() -> Self
+pub impl @json.FromJson for BaseRevision
+pub impl @json.ToJson for BaseRevision
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum Baseline {
+  Missing
+  Present(SavedRevision, String, ChangeTime)
+}
+pub fn Baseline::revision(Self) -> SavedRevision?
+pub fn Baseline::text(Self) -> String?
+
+#derive(Compare, Eq, @debug.Debug)
+pub struct ChangeTime(Double)
+pub fn ChangeTime::parse(Double) -> Self raise InvalidValue
+pub fn ChangeTime::value(Self) -> Double
+pub impl @json.FromJson for ChangeTime
+pub impl @json.ToJson for ChangeTime
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DiscoveryPage {
+  documents : Array[RemoteEntry]
+  next : String?
+}
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct DocumentId(String)
+pub fn DocumentId::parse(String) -> Self raise InvalidValue
+pub fn DocumentId::value(Self) -> String
+pub impl Compare for DocumentId
+pub impl Show for DocumentId
+pub impl @json.FromJson for DocumentId
+pub impl @json.ToJson for DocumentId
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct OperationId(String)
+pub fn OperationId::parse(String) -> Self raise InvalidValue
+pub fn OperationId::value(Self) -> String
+pub impl @json.FromJson for OperationId
+pub impl @json.ToJson for OperationId
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum PendingContent {
+  Save(String, ChangeTime)
+  Delete
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct PendingOp {
+  id : OperationId
+  base_revision : BaseRevision
+  content : PendingContent
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Receipt {
+  id : DocumentId
+  operation_id : OperationId
+  revision : SavedRevision
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum RemoteDocument {
+  Missing
+  Present(SavedRevision, String, ChangeTime)
+  Deleted(SavedRevision)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RemoteEntry {
+  Present(DocumentId, SavedRevision, String, ChangeTime)
+  Deleted(DocumentId, SavedRevision)
+}
+pub fn RemoteEntry::document_id(Self) -> DocumentId
+pub fn RemoteEntry::revision(Self) -> SavedRevision
+
+#derive(Compare, Eq, @debug.Debug)
+pub struct SavedRevision(Double)
+pub fn SavedRevision::parse(Double) -> Self raise InvalidValue
+pub fn SavedRevision::value(Self) -> Double
+pub impl @json.FromJson for SavedRevision
+pub impl @json.ToJson for SavedRevision
+
+// Type aliases
+
+// Traits

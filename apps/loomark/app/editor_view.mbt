@@ -201,7 +201,13 @@ fn text_area_view(
         editor.input_view(
           "Text",
           input => {
-            emit(InputChanged(activation.generation, input, ChangeTime::now()))
+            emit(
+              InputChanged(
+                activation.generation,
+                input,
+                @workspace.now_change_time(),
+              ),
+            )
           },
           composing => {
             emit(

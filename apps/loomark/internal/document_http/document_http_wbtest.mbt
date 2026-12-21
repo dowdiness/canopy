@@ -23,7 +23,7 @@ fn second_operation_id() -> @workspace.OperationId {
 fn pending_save() -> PendingOp {
   {
     id: operation_id(),
-    base_revision: 0.0,
+    base_revision: @protocol.BaseRevision::zero(),
     content: PendingContent::Save("exact text", test_change_time(0.0)),
   }
 }
@@ -79,7 +79,7 @@ test "mutation JSON is derived from a typed pending operation" {
   )
   let deletion : PendingOp = {
     id: second_operation_id(),
-    base_revision: 1.0,
+    base_revision: @protocol.BaseRevision::parse(1.0),
     content: PendingContent::Delete,
   }
   assert_eq(
@@ -204,8 +204,8 @@ test "error parser rejects ambiguous response shapes" {
 }
 
 ///|
-fn test_change_time(value : Double) -> ChangeTime {
-  ChangeTime::parse(value) catch {
+fn test_change_time(value : Double) -> @workspace.ChangeTime {
+  @workspace.ChangeTime::parse(value) catch {
     _ => abort("change time")
   }
 }

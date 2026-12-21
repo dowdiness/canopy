@@ -35,6 +35,7 @@ pub fn Workspace::remote_fetched(
   account : AccountId,
   id : DocumentId,
   result : RemoteResult,
+  ids~ : IdGen,
 ) -> (Workspace, Array[Effect]) {
   guard self.current_account() == Some(account) else { return (self, []) }
   match result {
@@ -97,7 +98,7 @@ pub fn Workspace::remote_fetched(
                   replica: Some({ ..rep, phase: UpdateAvailable(remote), }),
                 })
               } else {
-                let recovery_id = DocumentId::generate()
+                let recovery_id = (ids.document_id)()
                 let recovery_doc : Doc = {
                   id: recovery_id,
                   text: doc.text,
@@ -142,10 +143,13 @@ pub fn Workspace::remote_fetched(
                 })
               }
             Missing =>
-              state.persist_doc({
-                ..doc,
-                replica: Some({ ..rep, baseline: Missing, phase: Ready, }),
-              })
+              state.persist_doc(
+                {
+                  ..doc,
+                  replica: Some({ ..rep, baseline: Missing, phase: Ready, }),
+                },
+                ids~,
+              )
           }
         }
       }

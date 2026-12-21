@@ -1,0 +1,272 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/sync_store/core"
+
+import {
+  "dowdiness/sync_store/protocol",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn decode_storage_entry(String, String) -> Doc?
+
+pub fn doc_storage_key(Doc) -> String
+
+pub fn encode_doc(Doc) -> String
+
+pub fn local_storage_key(@protocol.DocumentId) -> String
+
+pub fn replica_storage_key(@protocol.AccountId, @protocol.DocumentId) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum AccountResult {
+  SignedOut
+  Resolved(@protocol.AccountId, String)
+  AccountUnavailable
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CatalogStatus {
+  Idle
+  Loading
+  Ready
+  Unavailable
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DeliveryResult {
+  Acknowledged(@protocol.SavedRevision)
+  RevisionConflict
+  AccountChanged
+  DocumentTooLarge
+  OperationRejected
+  Unavailable
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DiscoveryResult {
+  Discovered(Array[@protocol.RemoteEntry])
+  AccountChanged
+  Unavailable
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Doc {
+  id : @protocol.DocumentId
+  text : String
+  saved_text : String?
+  changed_at : @protocol.ChangeTime
+  replica : Replica?
+  save : SaveState
+  lifecycle : DocLifecycle
+  edit_seq : Int32
+}
+pub fn Doc::account(Self) -> @protocol.AccountId?
+pub fn Doc::baseline(Self) -> @protocol.Baseline
+pub fn Doc::is_deleting(Self) -> Bool
+pub fn Doc::is_draft(Self) -> Bool
+pub fn Doc::is_tombstone(Self) -> Bool
+pub fn Doc::stored_local(@protocol.DocumentId, String, @protocol.ChangeTime) -> Self
+pub fn Doc::stored_replica(@protocol.DocumentId, @protocol.AccountId, String, @protocol.ChangeTime, baseline? : @protocol.Baseline, phase? : SyncPhase) -> Self
+pub fn Doc::sync_phase(Self) -> SyncPhase?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DocLifecycle {
+  Draft
+  Live
+  DeletingLocal
+  Tombstone
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Effect {
+  SaveDoc(Int32, Doc)
+  DeleteDoc(Int32, @protocol.DocumentId)
+  SaveEditingHint(@protocol.DocumentId)
+  ResolveAccount
+  SignOut
+  Discover(@protocol.AccountId)
+  FetchRemote(@protocol.AccountId, @protocol.DocumentId)
+  Deliver(@protocol.AccountId, @protocol.DocumentId, @protocol.PendingOp)
+  ScheduleAutosave(@protocol.DocumentId)
+  Forked(@protocol.DocumentId, @protocol.DocumentId)
+  RemoteOpened(@protocol.DocumentId)
+  DeleteSaveFailed(@protocol.DocumentId)
+}
+
+pub(all) struct IdGen {
+  document_id : () -> @protocol.DocumentId
+  operation_id : () -> @protocol.OperationId
+}
+
+#derive(Eq, @debug.Debug)
+pub struct IndexKey(@protocol.ChangeTime, @protocol.DocumentId)
+pub impl Compare for IndexKey
+
+#derive(Eq, @debug.Debug)
+pub struct ListedDoc {
+  id : @protocol.DocumentId
+  text : String
+  changed_at : @protocol.ChangeTime
+  remote_only : Bool
+  deleting : Bool
+  save_failed : Bool
+  sync_failed : Bool
+  update_available : Bool
+  diverged : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LocalDurability {
+  Durable
+  Saving
+  Failed
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum OpenFailure {
+  StorageUnavailable
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RemoteOpen {
+  Idle
+  Fetching(@protocol.DocumentId)
+  Committing(@protocol.DocumentId, Int32)
+  Failed(@protocol.DocumentId)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RemoteResult {
+  Found(@protocol.RemoteDocument)
+  AccountChanged
+  Unavailable
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Replica {
+  account : @protocol.AccountId
+  baseline : @protocol.Baseline
+  phase : SyncPhase
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SaveState {
+  Saved
+  Dirty
+  Saving(Int32)
+  SaveFailed
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Session {
+  Checking
+  SignedOut
+  SignedIn(@protocol.AccountId, String)
+  SigningOut(@protocol.AccountId, String)
+  SignOutFailed(@protocol.AccountId, String)
+  SessionUnavailable
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StoredWorkspace {
+  docs : Array[Doc]
+  editing_hint : @protocol.DocumentId?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SyncPhase {
+  Ready
+  Staging(@protocol.PendingOp)
+  Sending(@protocol.PendingOp)
+  RetryWait(@protocol.PendingOp?)
+  PausedTooLarge
+  UpdateAvailable(@protocol.RemoteDocument)
+  Diverged(@protocol.RemoteDocument)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Workspace {
+  session : Session
+  rechecking : Bool
+  docs : Map[@protocol.DocumentId, Doc]
+  remote_catalog : Map[@protocol.DocumentId, @protocol.RemoteEntry]
+  catalog_status : CatalogStatus
+  remote_open : RemoteOpen
+  editing_hint : @protocol.DocumentId?
+  // private fields
+}
+pub fn Workspace::accept_remote(Self, @protocol.DocumentId) -> (Self, Array[Effect])
+pub fn Workspace::account_resolved(Self, AccountResult, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::autosave_elapsed(Self, @protocol.DocumentId, seq? : Int32, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::begin_logout(Self) -> (Self, Array[Effect])
+pub fn Workspace::cancel_open(Self) -> Self
+pub fn Workspace::committing_open(Self) -> (@protocol.DocumentId, Int32)?
+pub fn Workspace::create(Self, @protocol.DocumentId, @protocol.ChangeTime) -> Self
+pub fn Workspace::current_account(Self) -> @protocol.AccountId?
+pub fn Workspace::delete(Self, @protocol.DocumentId, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::delete_completed(Self, Int32, @protocol.DocumentId, Bool) -> Self
+pub fn Workspace::delivery_completed(Self, @protocol.AccountId, @protocol.DocumentId, @protocol.OperationId, DeliveryResult, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::discard_ephemeral(Self, @protocol.DocumentId) -> Self
+pub fn Workspace::discovery_completed(Self, @protocol.AccountId, DiscoveryResult) -> (Self, Array[Effect])
+pub fn Workspace::edit(Self, @protocol.DocumentId, String, @protocol.ChangeTime) -> (Self, Array[Effect])
+pub fn Workspace::empty() -> Self
+pub fn Workspace::failed_open_id(Self) -> @protocol.DocumentId?
+pub fn Workspace::find(Self, @protocol.DocumentId) -> Doc?
+pub fn Workspace::flush_all(Self, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::has_any_docs(Self) -> Bool
+pub fn Workspace::import_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::initial_doc(Self) -> @protocol.DocumentId?
+pub fn Workspace::is_committing(Self, @protocol.DocumentId) -> Bool
+pub fn Workspace::is_listed(Self, @protocol.DocumentId) -> Bool
+pub fn Workspace::is_opening(Self, @protocol.DocumentId) -> Bool
+pub fn Workspace::is_remote_only(Self, @protocol.DocumentId) -> Bool
+pub fn Workspace::is_visible(Self, Doc) -> Bool
+pub fn Workspace::link_to_account(Self, @protocol.DocumentId, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::load_storage(Self, StoredWorkspace, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::local_durability(Self) -> LocalDurability
+pub fn Workspace::logout_completed(Self, Bool) -> Self
+pub fn Workspace::next_local_doc(Self, @protocol.DocumentId?) -> @protocol.DocumentId?
+pub fn Workspace::open_generation(Self) -> Int32
+pub fn Workspace::open_remote(Self, @protocol.DocumentId) -> (Self, Array[Effect])
+pub fn Workspace::opening_id(Self) -> @protocol.DocumentId?
+pub fn Workspace::recheck_account(Self) -> (Self, Array[Effect])
+pub fn Workspace::remote_fetched(Self, @protocol.AccountId, @protocol.DocumentId, RemoteResult, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::retry_account(Self) -> (Self, Array[Effect])
+pub fn Workspace::retry_save(Self, @protocol.DocumentId, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::retry_sync(Self, @protocol.DocumentId, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::save_completed(Self, Int32, @protocol.DocumentId, Bool, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::visible_docs(Self) -> Array[ListedDoc]
+
+// Type aliases
+pub using @protocol {type AccountId}
+
+pub using @protocol {type BaseRevision}
+
+pub using @protocol {type Baseline}
+
+pub using @protocol {type ChangeTime}
+
+pub using @protocol {type DiscoveryPage}
+
+pub using @protocol {type DocumentId}
+
+pub using @protocol {type InvalidValue}
+
+pub using @protocol {type OperationId}
+
+pub using @protocol {type PendingContent}
+
+pub using @protocol {type PendingOp}
+
+pub using @protocol {type Receipt}
+
+pub using @protocol {type RemoteDocument}
+
+pub using @protocol {type RemoteEntry}
+
+pub using @protocol {type SavedRevision}
+
+// Traits

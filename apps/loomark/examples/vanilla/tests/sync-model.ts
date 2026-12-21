@@ -13,7 +13,6 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { scanStoreRecords } from "./document-store"
 import {
-  REPLICA_FRAME_PREFIX,
   REPLICA_KEY_PREFIX,
   projectSyncState,
   type ObservedPut,
@@ -60,7 +59,7 @@ interface PersistFaultStatus {
  */
 async function installAckPersistSchedule(page: Page, faults: readonly PersistFault[]): Promise<void> {
   await page.evaluate(
-    ({ scheduledFaults, keyPrefix, framePrefix }) => {
+    ({ scheduledFaults, keyPrefix }) => {
       const state = globalThis as typeof globalThis & {
         __loomarkPersistFault?: {
           scheduled: number
@@ -87,22 +86,19 @@ async function installAckPersistSchedule(page: Page, faults: readonly PersistFau
 
       const isAckReplicaWrite = (recordKey: IDBValidKey | undefined, value: unknown): boolean => {
         if (typeof recordKey !== "string" || !recordKey.startsWith(keyPrefix)) return false
-        if (typeof value !== "string" || !value.startsWith(framePrefix)) return false
-        const lengthStart = framePrefix.length
-        const lengthEnd = value.indexOf("\n", lengthStart)
-        if (lengthEnd < 0) return false
-        const headerLength = Number(value.slice(lengthStart, lengthEnd))
-        if (!Number.isSafeInteger(headerLength) || headerLength < 0) return false
-        const headerStart = lengthEnd + 1
-        if (headerStart + headerLength > value.length) return false
+        if (typeof value !== "string") return false
         try {
-          const header = JSON.parse(value.slice(headerStart, headerStart + headerLength)) as {
-            state?: { kind?: string; phase?: { kind?: string }; baseline?: { kind?: string } }
+          const envelope: unknown = JSON.parse(value)
+          if (!Array.isArray(envelope) || envelope.length !== 2 || envelope[0] !== "Synced") return false
+          const body = envelope[1] as {
+            deleting?: unknown
+            replica?: { baseline?: unknown; pending?: unknown }
           }
           return (
-            header?.state?.kind === "live"
-            && header?.state?.phase?.kind === "ready"
-            && header?.state?.baseline?.kind === "present"
+            body?.deleting === false
+            && body?.replica?.pending === undefined
+            && Array.isArray(body?.replica?.baseline)
+            && body.replica.baseline[0] === "Present"
           )
         } catch {
           return false
@@ -126,7 +122,6 @@ async function installAckPersistSchedule(page: Page, faults: readonly PersistFau
     {
       scheduledFaults: faults,
       keyPrefix: REPLICA_KEY_PREFIX,
-      framePrefix: REPLICA_FRAME_PREFIX,
     },
   )
 }

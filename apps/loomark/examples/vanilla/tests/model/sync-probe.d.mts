@@ -1,5 +1,4 @@
 export const REPLICA_KEY_PREFIX: string
-export const REPLICA_FRAME_PREFIX: string
 export const SOURCE_KEY_PREFIX: string
 
 export interface StoredReplica {

@@ -6,7 +6,7 @@ import {
   watchUnhandledRejections,
   type Invariant,
 } from "chaosbringer"
-import { SOURCE_KEY_PREFIX, scanStoreRecords } from "./document-store"
+import { SOURCE_KEY_PREFIX, decodeLocalDocumentText, scanStoreRecords } from "./document-store"
 import {
   REPLICA_KEY_PREFIX,
   decodeStoredReplica,
@@ -95,8 +95,8 @@ export async function readStoredDocumentTexts(page: Page): Promise<string[]> {
   for (const record of records) {
     if (typeof record.key !== "string" || typeof record.value !== "string") continue
     if (record.key.startsWith(SOURCE_KEY_PREFIX)) {
-      const parsed = JSON.parse(record.value) as { text?: unknown }
-      if (typeof parsed.text === "string") texts.push(parsed.text)
+      const text = decodeLocalDocumentText(record.value)
+      if (text !== null) texts.push(text)
     } else if (record.key.startsWith(REPLICA_KEY_PREFIX)) {
       const replica = decodeStoredReplica(record.key, record.value)
       if (replica?.currentText !== null && replica?.currentText !== undefined) {
