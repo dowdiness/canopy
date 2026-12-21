@@ -399,7 +399,7 @@ jobs:
             path: deps/event-graph-walker
             mode: ci-lenient
           - name: loom
-            path: deps/loom/loom
+            path: deps/loom/core/loom
             mode: ci-lenient
           - name: svg-dsl
             path: deps/svg-dsl

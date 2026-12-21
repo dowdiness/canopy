@@ -41,7 +41,7 @@ Total tests: 1, passed: 0, failed: 1. [wasm]
 Total tests: 1, passed: 0, failed: 1. [js]'
 
 expect_status "vendored path failure remains within the baseline" 0 1 1 \
-  '[dowdiness/markdown] test /checkout/deps/loom/examples/markdown/example_test.mbt:5 (#0) failed: assertion failed
+  '[dowdiness/markdown] test /checkout/deps/loom/grammars/markdown/example_test.mbt:5 (#0) failed: assertion failed
 Total tests: 1, passed: 0, failed: 1.'
 
 expect_status "owned failure without an index is not hidden by vendored failures" 1 7 1 \
