@@ -85,9 +85,10 @@ The Loomark codebase is structured into three distinct layers:
 
 ### Package ownership
 
-- `internal/workspace/` owns persisted workspace records, document lifecycle
-  transitions, and browser persistence effects; `internal/sign_in/` and
-  `internal/document_http/` own account and remote document integration.
+- `modules/sync-store/` (`core`, `browser`) and `modules/rabbita-sync-store/`
+  own persisted workspace records, document lifecycle transitions, and browser
+  persistence/sync drivers; `internal/sign_in/` and `internal/account_http/`
+  own account sign-in UI and HTTP integration.
 - `internal/writing_focus/` owns pure writing-focus calculations;
   `internal/writing_focus/browser/` owns presentation measurements, animation
   policy, and listener lifetimes. Its frame measurement reads selection once
@@ -153,7 +154,7 @@ Loomark exposes a single entry point defined in `apps/loomark/app`:
 pub fn app() -> @rabbita.Val[@rabbita.Html]
 ```
 
-1. **Startup (`app/app.mbt`):** Initializes stable browser handles and kicks off the initial reconciliation of stored documents against IndexedDB via `internal/workspace`.
+1. **Startup (`app/app.mbt`):** Initializes stable browser handles and kicks off the initial reconciliation of stored documents against IndexedDB via `modules/rabbita-sync-store` (`Store::open`).
 2. **Post-Render Wire-up (`app/subscriptions.mbt`):** Resolves visible editor elements (the active `<textarea>`, scroll containers, and split dividers) and attaches typed event observers.
 
 ---
@@ -211,8 +212,9 @@ Loomark uses Rabbita's typed `@dom.VisualViewport` for native viewport access an
 
 ### 4.6 Document Lifecycle
 
-`app/model.mbt` and `app/update.mbt` own editor activation, input, autosave
-timing, deletion confirmation, and navigation. `internal/workspace/` holds the
-deterministic document lifecycle state (`Workspace` and `Doc`) and emits
-`Effect` values that the app hands to its browser shell. Storage and network
-failures become retryable state rather than escaping the update loop.
+`app/model.mbt` and `app/update.mbt` own editor activation, input, unsaved
+draft state, deletion confirmation, and navigation. `modules/sync-store/core/`
+holds the deterministic document lifecycle state (`Workspace` and `Doc`) and
+emits `IoEffect` / `Event` values that `modules/rabbita-sync-store/` executes
+against `modules/sync-store/browser/` drivers. Storage and network failures
+become retryable state rather than escaping the update loop.

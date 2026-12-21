@@ -8,8 +8,8 @@
 //
 // Scope: 1 account, 1 document, 1 logical save operation, bounded retries.
 // Sum types (`ClientState`, `InFlight`) make invalid state combinations
-// unrepresentable by construction, matching `internal/workspace/sync.mbt`,
-// `internal/workspace/local.mbt`, and `server/internal/document_store/store.mbt`.
+// unrepresentable by construction, matching `modules/sync-store/core/sync.mbt`,
+// `modules/sync-store/core/local.mbt`, and `server/internal/document_store/store.mbt`.
 module sync_faults {
   type Account = AccUnstarted | AccFulfilled | AccUnavailable
   type Discover = DiscUnstarted | DiscFulfilled | DiscUnavailable
@@ -311,8 +311,8 @@ module sync_faults {
     log' = log,
   }
 
-  // Client validates operationId and expected next revision (`internal/workspace/sync.mbt:delivery_completed`)
-  // and submits the receipt write to IndexedDB (`internal/workspace/local.mbt:persist_doc`).
+  // Client validates operationId and expected next revision (`modules/sync-store/core/sync.mbt:delivery_completed`)
+  // and submits the receipt write to IndexedDB (`modules/sync-store/core/local.mbt:persist_doc`).
   // Durable baseline and UI are not yet converged until persistence completes.
   action acceptReceipt = all {
     isSending(client),
@@ -332,7 +332,7 @@ module sync_faults {
     log' = log.append({ kind: "fulfil", op: "put" }),
   }
 
-  // IndexedDB receipt write fails (`internal/workspace/local.mbt:save_completed` with Err):
+  // IndexedDB receipt write fails (`modules/sync-store/core/local.mbt:save_completed` with Err):
   // baseline does not advance, client does not claim `synced`, and save remains retryable.
   action persistFails = all {
     isAwaitingPersist(client),
@@ -350,7 +350,7 @@ module sync_faults {
     log' = log.append({ kind: "persistFail", op: "persist" }),
   }
 
-  // Client retries the failed IndexedDB receipt write (`RetrySave(id)` -> `internal/workspace/local.mbt:retry_save`)
+  // Client retries the failed IndexedDB receipt write (`RetrySave(id)` -> `modules/sync-store/core/local.mbt:retry_save`)
   // without issuing another network PUT.
   action retryPersist = all {
     isPersistFailed(client),
@@ -368,7 +368,7 @@ module sync_faults {
     log' = log,
   }
 
-  // IndexedDB persistence completes (`internal/workspace/local.mbt:save_completed` with Ok), advancing durable
+  // IndexedDB persistence completes (`modules/sync-store/core/local.mbt:save_completed` with Ok), advancing durable
   // baseline revision, clearing PendingOperation (`LivePhase::Ready`), and settling UI.
   action persistAcknowledgement = all {
     isAwaitingPersist(client),

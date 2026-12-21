@@ -1364,3 +1364,96 @@ test "failed CommitFork preserves atomicity across flush_all, retry_save, autosa
   let { io: post_io, .. } = ws_post.autosave_elapsed(id, ids~)
   assert_true(post_io is [SaveDoc(_, _)])
 }
+
+///|
+test "create_doc and import_doc ignore duplicate IDs across local, staging, tombstone, and remote-only states" {
+  let ids = test_ids()
+  let acc = test_account("acct-1")
+  let id_local = test_id("1")
+  let id_staging = test_id("2")
+  let id_tombstone = test_id("3")
+  let id_remote = test_id("4")
+  let t1 = test_time(1000.0)
+  let t2 = test_time(2000.0)
+  let rev1 = test_rev(1.0)
+
+  let { workspace: ws, .. } = Workspace::empty().account_resolved(
+    Resolved(acc, "Alice"),
+    ids~,
+  )
+
+  // 1. Saved local doc cannot be overwritten by create_doc or import_doc
+  let { workspace: ws, io: eff, .. } = ws.import_doc(
+    id_local,
+    "saved text",
+    t1,
+    ids~,
+  )
+  guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
+  let { workspace: ws, .. } = ws.save_completed(r1, id_local, true, ids~)
+  let tr_dup_create = ws.create_doc(id_local, "clobbered", t2)
+  assert_eq(tr_dup_create, Transition::pure(ws))
+  let tr_dup_import = ws.import_doc(id_local, "clobbered", t2, ids~)
+  assert_eq(tr_dup_import, Transition::pure(ws))
+  assert_eq(ws.find(id_local).map(d => d.text), Some("saved text"))
+
+  // 2. Replica in WAL Staging cannot have its replica metadata clobbered
+  let { workspace: ws, .. } = ws.load_storage(
+    [
+      Doc::stored_replica(
+        id_staging,
+        acc,
+        "staging text",
+        t1,
+        baseline=Present(rev1, "staging text", t1),
+      ),
+    ],
+    ids~,
+  )
+  let { workspace: ws, .. } = ws.edit(id_staging, "staging edited", t2)
+  let { workspace: ws, .. } = ws.autosave_elapsed(id_staging, ids~)
+  assert_true(ws.find(id_staging).bind(d => d.sync_phase()) is Some(Staging(_)))
+  assert_eq(ws.create_doc(id_staging, "clobbered", t2), Transition::pure(ws))
+  assert_eq(
+    ws.import_doc(id_staging, "clobbered", t2, ids~),
+    Transition::pure(ws),
+  )
+  assert_true(ws.find(id_staging).bind(d => d.sync_phase()) is Some(Staging(_)))
+
+  // 3. Tombstone cannot be resurrected by create_doc or import_doc
+  let { workspace: ws, .. } = ws.load_storage(
+    [
+      Doc::stored_replica(
+        id_tombstone,
+        acc,
+        "to delete",
+        t1,
+        baseline=Present(rev1, "to delete", t1),
+      ),
+    ],
+    ids~,
+  )
+  let { workspace: ws, io: del_io, .. } = ws.delete(id_tombstone, ids~)
+  guard del_io is [SaveDoc(r_del, _)] else {
+    fail("expected tombstone SaveDoc")
+  }
+  let { workspace: ws, .. } = ws.save_completed(r_del, id_tombstone, true, ids~)
+  assert_true(ws.find(id_tombstone).map_or(false, d => d.is_tombstone()))
+  assert_eq(
+    ws.create_doc(id_tombstone, "resurrected", t2),
+    Transition::pure(ws),
+  )
+  assert_eq(
+    ws.import_doc(id_tombstone, "resurrected", t2, ids~),
+    Transition::pure(ws),
+  )
+  assert_true(ws.find(id_tombstone).map_or(false, d => d.is_tombstone()))
+
+  // 4. Remote-only doc in catalog cannot be shadowed by create_doc or import_doc
+  let entry = RemoteEntry::Present(id_remote, rev1, "Remote", t1)
+  let { workspace: ws, .. } = ws.discovery_completed(acc, Discovered([entry]))
+  assert_true(ws.is_remote_only(id_remote))
+  assert_eq(ws.create_doc(id_remote, "shadow", t2), Transition::pure(ws))
+  assert_eq(ws.import_doc(id_remote, "shadow", t2, ids~), Transition::pure(ws))
+  assert_true(ws.is_remote_only(id_remote))
+}

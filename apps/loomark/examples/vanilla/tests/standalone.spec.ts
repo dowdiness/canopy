@@ -3428,6 +3428,25 @@ test("startup is read-only and restores an accepted Editing Document", async ({ 
   await writeEditingHint(page, documentB.document_id)
 
   await page.addInitScript(installStoreMutationLog)
+  await page.addInitScript(() => {
+    const writes: string[] = []
+    ;(globalThis as typeof globalThis & { __loomarkLocalStorageWrites?: string[] }).__loomarkLocalStorageWrites = writes
+    const origSet = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (this === globalThis.localStorage) writes.push(`set:${key}`)
+      return origSet.call(this, key, value)
+    }
+    const origRemove = Storage.prototype.removeItem
+    Storage.prototype.removeItem = function (key: string) {
+      if (this === globalThis.localStorage) writes.push(`remove:${key}`)
+      return origRemove.call(this, key)
+    }
+    const origClear = Storage.prototype.clear
+    Storage.prototype.clear = function () {
+      if (this === globalThis.localStorage) writes.push("clear")
+      return origClear.call(this)
+    }
+  })
   await page.reload()
   await openDocuments(page)
   const documents = page.getByRole("complementary", { name: "Documents" })
@@ -3435,6 +3454,9 @@ test("startup is read-only and restores an accepted Editing Document", async ({ 
   await expect(documents.getByRole("button", { name: "B", exact: true }))
     .toHaveAttribute("data-state", "active")
   expect(await readStoreMutationLog(page)).toEqual([])
+  expect(await page.evaluate(() => (
+    (globalThis as typeof globalThis & { __loomarkLocalStorageWrites?: string[] }).__loomarkLocalStorageWrites ?? []
+  ))).toEqual([])
 })
 
 test("an invalid Editing Document hint is equivalent to no Editing Document", async ({ page }) => {

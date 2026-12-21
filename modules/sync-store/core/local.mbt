@@ -126,12 +126,17 @@ fn Workspace::persist_raw(self : Self, doc : Doc) -> Transition {
 
 ///|
 /// Create a new live local document with initial text and schedule an autosave.
+/// Returns a pure no-op transition if `id` is already present in local docs or
+/// the remote catalog.
 pub fn Workspace::create_doc(
   self : Self,
   id : DocumentId,
   text : String,
   now : ChangeTime,
 ) -> Transition {
+  if self.docs.contains(id) || self.remote_catalog.contains(id) {
+    return Transition::pure(self)
+  }
   let doc : Doc = {
     id,
     text,
@@ -147,6 +152,8 @@ pub fn Workspace::create_doc(
 
 ///|
 /// Create a new live local document and persist it to local storage immediately.
+/// Returns a pure no-op transition if `id` is already present in local docs or
+/// the remote catalog.
 pub fn Workspace::import_doc(
   self : Self,
   id : DocumentId,
@@ -154,6 +161,9 @@ pub fn Workspace::import_doc(
   now : ChangeTime,
   ids~ : IdGen,
 ) -> Transition {
+  if self.docs.contains(id) || self.remote_catalog.contains(id) {
+    return Transition::pure(self)
+  }
   let doc : Doc = {
     id,
     text,
