@@ -5,7 +5,7 @@ pub struct FetchTransport {
 }
 
 ///|
-pub fn FetchTransport::new(
+pub fn FetchTransport::FetchTransport(
   origin~ : String,
   account_header~ : String,
 ) -> FetchTransport {

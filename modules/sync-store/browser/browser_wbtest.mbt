@@ -81,7 +81,7 @@ async test "FetchTransport completes pagination and rejects interrupted bodies" 
       },
     ),
   }
-  let discovery_transport = FetchTransport::new(
+  let discovery_transport = FetchTransport(
     origin="https://discovery.test",
     account_header="X-Test-Account",
   )
@@ -93,7 +93,7 @@ async test "FetchTransport completes pagination and rejects interrupted bodies" 
   assert_eq(entries[0].document_id().value(), first_id)
   assert_eq(entries[1].document_id().value(), second_id)
 
-  let delivery_transport = FetchTransport::new(
+  let delivery_transport = FetchTransport(
     origin="https://delivery.test",
     account_header="X-Test-Account",
   )
@@ -102,7 +102,7 @@ async test "FetchTransport completes pagination and rejects interrupted bodies" 
     @core.DeliveryResult::Unavailable,
   )
 
-  let interrupted_transport = FetchTransport::new(
+  let interrupted_transport = FetchTransport(
     origin="https://interrupted.test",
     account_header="X-Test-Account",
   )
@@ -219,12 +219,12 @@ async test "IndexedDbStorage mutates atomically, rolls back failed commit_fork, 
   // Fail writes to recovery key to verify commit_fork rolls back adopted write too
   install_test_idb(@core.doc_storage_key(recovery))
   defer restore_idb()
-  let storage_v1 = IndexedDbStorage::new(db_name="test-db")
+  let storage_v1 = IndexedDbStorage(db_name="test-db")
   assert_true(@core.StorageDriver::save_doc(storage_v1, orig_local))
   assert_false(@core.StorageDriver::commit_fork(storage_v1, recovery, adopted))
 
   // Upgrading from v1 -> v2 with default reset_before_version=0 preserves orig_local intact
-  let storage_v2 = IndexedDbStorage::new(db_name="test-db", db_version=2)
+  let storage_v2 = IndexedDbStorage(db_name="test-db", db_version=2)
   guard @core.StorageDriver::open(storage_v2) is Ok(ws) else {
     fail("expected open ok")
   }

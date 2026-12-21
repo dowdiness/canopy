@@ -15,13 +15,13 @@ pub fn app() -> Val[Html] {
   let font_faces = @browser.document_font_faces(@dom.document())
   let fonts = @browser.document_fonts(@dom.document())
   let origin = @base_uri.origin_of_base_uri(window.current_url())
-  let store = @sync_store.Store::new(
-    storage=@sync_browser.IndexedDbStorage::new(
+  let store = @sync_store.Store(
+    storage=@sync_browser.IndexedDbStorage(
       db_name="loomark",
       db_version=3,
       reset_before_version=3,
     ),
-    transport=@sync_browser.FetchTransport::new(
+    transport=@sync_browser.FetchTransport(
       origin~,
       account_header="X-Loomark-Account",
     ),

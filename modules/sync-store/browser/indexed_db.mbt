@@ -12,7 +12,7 @@ pub struct IndexedDbStorage {
 /// By default (`reset_before_version = 0`), schema upgrades preserve all
 /// existing object stores and records. Callers that intentionally want a
 /// clean-break wipe of older schema versions can opt in explicitly.
-pub fn IndexedDbStorage::new(
+pub fn IndexedDbStorage::IndexedDbStorage(
   db_name~ : String,
   db_version~ : Int32 = 1,
   reset_before_version~ : Int32 = 0,

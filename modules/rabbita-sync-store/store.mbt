@@ -24,7 +24,7 @@ pub struct Store[S, T] {
 }
 
 ///|
-pub fn[S, T] Store::new(
+pub fn[S, T] Store::Store(
   storage~ : S,
   transport~ : T,
   ids~ : @core.IdGen,
