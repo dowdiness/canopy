@@ -1306,6 +1306,8 @@ fn set_source_graph_source_checked(
         Some("source graph handle not found"),
       )
   }
+  // A stopped parser refuses before canonical source changes.
+  graph.raise_if_stopped()
   graph.source = source
   graph.attachment_reset(source)
   match source_graph_current_doc(graph) {

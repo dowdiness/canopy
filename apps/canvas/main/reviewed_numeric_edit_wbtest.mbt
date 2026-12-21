@@ -796,6 +796,16 @@ test "reviewed edit: a stopped parser refuses graph operations before any write"
   inspect(refused, content="true")
   @debug.assert_eq(graph.source, REVIEW_SOURCE)
   @debug.assert_eq(graph.journal.revision, revision)
+  // The whole-source reset entry point refuses before writing too.
+  let reset_refused = try {
+    ignore(set_source_graph_source_checked(handle, "other = sine()"))
+    false
+  } catch {
+    Failure(_) => true
+  }
+  inspect(reset_refused, content="true")
+  @debug.assert_eq(graph.source, REVIEW_SOURCE)
+  @debug.assert_eq(graph.journal.revision, revision)
   destroy_source_graph(handle)
 }
 
