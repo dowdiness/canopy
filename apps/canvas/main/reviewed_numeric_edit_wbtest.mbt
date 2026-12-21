@@ -760,3 +760,20 @@ test "reviewed edit: isolated candidate agrees with a fresh live attachment" {
   )
   destroy_source_graph(handle)
 }
+
+///|
+test "reviewed edit: a stopped parser refuses graph operations before any write" {
+  let (handle, graph) = review_fixture(REVIEW_SOURCE)
+  let revision = graph.journal.revision
+  graph.parser_failure = Some(Failure("test parser failure"))
+  let refused = try {
+    ignore(graph.insert_unique_result("reverb", "plate"))
+    false
+  } catch {
+    Failure(_) => true
+  }
+  inspect(refused, content="true")
+  @debug.assert_eq(graph.source, REVIEW_SOURCE)
+  @debug.assert_eq(graph.journal.revision, revision)
+  destroy_source_graph(handle)
+}

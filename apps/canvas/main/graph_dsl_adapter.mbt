@@ -598,6 +598,8 @@ fn SourceBackedGraph::apply_source_edit(
   self : SourceBackedGraph,
   edit : SourceOperationEdit,
 ) -> Result[@graph_dsl.GraphDoc, String] raise Failure {
+  // A stopped parser refuses before canonical source changes.
+  self.raise_if_stopped()
   let old_source = self.source
   let new_source = match edit {
     ExactLoweredEdit(edit) => edit.new_source()
