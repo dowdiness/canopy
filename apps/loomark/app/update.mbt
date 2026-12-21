@@ -211,7 +211,7 @@ fn create_document(
     OpeningNew(mode, gen) => (mode, gen, false)
     _ => return (model, none)
   }
-  guard fresh_id() is Some(id) else {
+  guard fresh_id() is Some(id) && !model.workspace.contains_id(id) else {
     return match model.page {
       Editing(_) =>
         (model, emit(Notify("A new document could not be created.")))
@@ -278,7 +278,7 @@ fn Model::reconcile_active(
       activate_doc(model, editing, next_id, emit, editor, remember_hint)
     None =>
       match fresh_id() {
-        Some(id) =>
+        Some(id) if !model.workspace.contains_id(id) =>
           mount_doc(
             model,
             Draft(id),
@@ -288,7 +288,7 @@ fn Model::reconcile_active(
             emit,
             editor,
           )
-        None =>
+        _ =>
           (
             { ..model, page: OpeningNew(editing.mode, editing.generation + 1), },
             none,

@@ -197,14 +197,14 @@ test "first edit promotes Draft target to Registered while preserving generation
 }
 
 ///|
-test "Draft edit with duplicate local or remote ID does not promote to Registered" {
+test "duplicate ID is rejected at Draft creation and on DiscoveryCompleted race" {
   let editor = test_editor()
   let emit = test_emit()
   let existing_id = test_id(1)
-  let remote_id = test_id(2)
+  let race_id = test_id(2)
   let acct = test_account(1)
   let model = boot_empty(first_document=Example("Existing body"))
-  // 1. Duplicate local ID
+  // 1. Duplicate local ID is rejected before mounting a Draft
   let (dup_local, _) = update(
     model,
     CreateRequested,
@@ -213,27 +213,11 @@ test "Draft edit with duplicate local or remote ID does not promote to Registere
     fresh_id=() => Some(existing_id),
     now=() => test_time(2000.0),
   )
-  guard dup_local.page is Editing(before_local) else {
-    abort("expected Editing")
-  }
-  assert_true(before_local.target == Draft(existing_id))
-  let (after_local, _) = update(
-    dup_local,
-    TextChanged(
-      before_local.generation,
-      @text_change.TextChange::ReplaceAll("Clobber"),
-      test_time(2500.0),
-    ),
-    emit,
-    editor,
-  )
-  guard after_local.page is Editing(ed_local) else { abort("expected Editing") }
-  assert_true(ed_local.target == Draft(existing_id))
-  assert_eq(
-    after_local.workspace.find(existing_id).map(d => d.text),
-    Some("Existing body"),
-  )
-  // 2. Duplicate remote-only ID
+  guard dup_local.page is Editing(ed_local) else { abort("expected Editing") }
+  assert_true(ed_local.target == Registered(existing_id))
+  assert_eq(dup_local.active_text(), "Existing body")
+  // 2. Runtime race: Draft(race_id) mounts while unused, then DiscoveryCompleted
+  // introduces a remote-only doc with race_id before first edit
   let (signed_in, _) = update(
     model,
     Sync(
@@ -242,14 +226,22 @@ test "Draft edit with duplicate local or remote ID does not promote to Registere
     emit,
     editor,
   )
-  let (discovered, _) = update(
+  let (drafted, _) = update(
     signed_in,
+    CreateRequested,
+    emit,
+    editor,
+    fresh_id=() => Some(race_id),
+    now=() => test_time(2000.0),
+  )
+  let (raced, _) = update(
+    drafted,
     Sync(
       @sync_store.Msg::from_response(
         DiscoveryCompleted(
           acct,
           Discovered([
-            Present(remote_id, test_rev(1.0), "Remote body", test_time(1500.0)),
+            Present(race_id, test_rev(1.0), "Remote body", test_time(1500.0)),
           ]),
         ),
       ),
@@ -257,34 +249,22 @@ test "Draft edit with duplicate local or remote ID does not promote to Registere
     emit,
     editor,
   )
-  let (dup_remote, _) = update(
-    discovered,
-    CreateRequested,
-    emit,
-    editor,
-    fresh_id=() => Some(remote_id),
-    now=() => test_time(2000.0),
-  )
-  guard dup_remote.page is Editing(before_remote) else {
-    abort("expected Editing")
-  }
-  assert_true(before_remote.target == Draft(remote_id))
-  let (after_remote, _) = update(
-    dup_remote,
+  guard raced.page is Editing(before_race) else { abort("expected Editing") }
+  assert_true(before_race.target == Draft(race_id))
+  let (after_race, _) = update(
+    raced,
     TextChanged(
-      before_remote.generation,
+      before_race.generation,
       @text_change.TextChange::ReplaceAll("Shadow"),
       test_time(2500.0),
     ),
     emit,
     editor,
   )
-  guard after_remote.page is Editing(ed_remote) else {
-    abort("expected Editing")
-  }
-  assert_true(ed_remote.target == Draft(remote_id))
-  assert_eq(after_remote.active_doc(), None)
-  assert_true(after_remote.workspace.is_remote_only(remote_id))
+  guard after_race.page is Editing(ed_race) else { abort("expected Editing") }
+  assert_true(ed_race.target == Draft(race_id))
+  assert_eq(after_race.active_doc(), None)
+  assert_true(after_race.workspace.is_remote_only(race_id))
 }
 
 ///|

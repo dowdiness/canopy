@@ -226,6 +226,7 @@ pub fn Workspace::apply_response(Self, Response, ids~ : IdGen) -> Transition
 pub fn Workspace::begin_logout(Self) -> Transition
 pub fn Workspace::cancel_open(Self) -> Self
 pub fn Workspace::catalog_status(Self) -> CatalogStatus
+pub fn Workspace::contains_id(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::create_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime) -> Transition?
 pub fn Workspace::current_account(Self) -> @protocol.AccountId?
 pub fn Workspace::delete(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
