@@ -117,6 +117,53 @@ test "PreviewEngine transports its lazy keys across previous-block matches" {
 }
 
 ///|
+test "PreviewEngine keeps lazy keys across several edits between renders" {
+  let source = "Alpha.\n\nBeta.\n\nGamma.\n"
+  let engine = PreviewEngine::PreviewEngine()
+  guard engine.prepare(source) is Ok(initial_output) else {
+    abort("initial preparation failed")
+  }
+  assert_true(engine.accept(initial_output))
+  guard engine.accepted_render is Some(initial) else {
+    abort("initial renderer state missing")
+  }
+  let initial_keys = initial.lazy_keys.copy()
+
+  // Two keystrokes land inside Beta before the next render.
+  let position = source.find("Beta").unwrap()
+  let first = source[:position].to_owned() +
+    "Z" +
+    source[position + 1:].to_owned()
+  let first_change = replace_edit(
+    source,
+    start=position,
+    delete_len=1,
+    inserted="Z",
+  )
+  assert_eq(engine.apply(first_change, first), Ok(()))
+  let second = first[:position + 1].to_owned() +
+    "Y" +
+    first[position + 2:].to_owned()
+  let second_change = replace_edit(
+    first,
+    start=position + 1,
+    delete_len=1,
+    inserted="Y",
+  )
+  assert_eq(engine.apply(second_change, second), Ok(()))
+  guard engine.refresh(second) is Ok(current_output) else {
+    abort("refresh after two edits failed")
+  }
+  assert_true(engine.accept(current_output))
+  guard engine.accepted_render is Some(current) else {
+    abort("updated renderer state missing")
+  }
+  assert_eq(current.lazy_keys[0], initial_keys[0])
+  assert_true(current.lazy_keys[1] != initial_keys[1])
+  assert_eq(current.lazy_keys[2], initial_keys[2])
+}
+
+///|
 test "PreviewEngine rejects a stale rendered candidate before acceptance" {
   let source = "Alpha.\n\nBeta.\n\nGamma.\n"
   let engine = PreviewEngine::PreviewEngine()

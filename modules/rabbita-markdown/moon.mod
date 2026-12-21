@@ -6,6 +6,7 @@ import {
   "moonbit-community/rabbita@0.17.2",
   "moonbitlang/async@0.22.1",
   "dowdiness/diagnostic@0.1.0",
+  "dowdiness/loom@0.1.0",
   "dowdiness/markdown@0.1.0",
   "dowdiness/text_change@0.2.0",
 }

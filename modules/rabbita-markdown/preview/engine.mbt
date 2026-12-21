@@ -44,7 +44,11 @@ priv struct PreviewOutput {
 ///|
 priv enum EngineState {
   NoPair
-  Healthy(parser~ : @markdown.IncrementalParser, source~ : String)
+  Healthy(
+    parser~ : @reactive.ReactiveParser,
+    updates~ : @markdown.DocumentUpdates,
+    source~ : String,
+  )
   Broken
 }
 
@@ -97,12 +101,16 @@ fn PreviewEngine::owns(self : PreviewEngine, generation : Int32) -> Bool {
 
 ///|
 fn create_parser_state(source : String) -> Result[EngineState, PreviewFailure] {
-  let parser = @markdown.IncrementalParser(
+  let parser = @reactive.ReactiveParser(
     source,
+    @cst.language,
     source_id=@diagnostic.SourceId("loomark-preview"),
+  )
+  let updates = @markdown.DocumentUpdates(
+    parser,
     extensions=@markdown.Extensions::task_list(),
   )
-  Ok(Healthy(parser~, source~))
+  Ok(Healthy(parser~, updates~, source~))
 }
 
 ///|
@@ -141,9 +149,12 @@ fn markdown_matches_are_valid(
 ///|
 fn PreviewEngine::output(
   self : PreviewEngine,
-  parser : @markdown.IncrementalParser,
+  updates : @markdown.DocumentUpdates,
 ) -> PreviewOutput {
-  let update = parser.latest_update()
+  // Build the semantic update only when rendering: `top_level_blocks` matches
+  // against the direct previous update alone, so an update per applied edit
+  // would leave the accepted render's update behind and drop its lazy keys.
+  let update = updates.document_update()
   let previous = self.accepted_render.map(state => state.previous)
   let previous_keys = self.accepted_render.map_or([], state => state.lazy_keys)
   let blocks = update.top_level_blocks(previous?)
@@ -219,9 +230,9 @@ fn PreviewEngine::prepare(
           Err(failure)
         }
       }
-    Healthy(source=known_source, parser~) =>
+    Healthy(source=known_source, updates~, ..) =>
       if known_source == source {
-        Ok(self.output(parser))
+        Ok(self.output(updates))
       } else {
         self.break_parser()
         Err(OutOfSync)
@@ -239,7 +250,7 @@ fn PreviewEngine::apply(
   match self.state {
     NoPair => Ok(())
     Broken => Err(Unusable)
-    Healthy(parser~, source=old_source) => {
+    Healthy(parser~, updates~, source=old_source) => {
       guard change.apply(old_source) == Ok(new_source) else {
         self.break_parser()
         return Err(OutOfSync)
@@ -258,7 +269,7 @@ fn PreviewEngine::apply(
       }
       match result {
         Ok(_) => {
-          self.state = Healthy(parser~, source=new_source)
+          self.state = Healthy(parser~, updates~, source=new_source)
           self.pending_render = None
           Ok(())
         }
@@ -281,9 +292,9 @@ fn PreviewEngine::refresh(
 ) -> Result[PreviewOutput, PreviewFailure] {
   match self.state {
     NoPair | Broken => self.prepare(source)
-    Healthy(source=known_source, parser~) =>
+    Healthy(source=known_source, updates~, ..) =>
       if known_source == source {
-        Ok(self.output(parser))
+        Ok(self.output(updates))
       } else {
         self.break_parser()
         Err(OutOfSync)
