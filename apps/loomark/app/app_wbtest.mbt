@@ -184,7 +184,7 @@ test "first edit promotes Draft target to Registered while preserving generation
     model,
     TextChanged(
       before.generation,
-      @text_change.TextChange::ReplaceAll("hello"),
+      @editor.TextEdit::ReplaceAll("hello"),
       test_time(2000.0),
     ),
     emit,
