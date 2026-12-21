@@ -1,25 +1,30 @@
 ///|
-pub(all) enum StoredDocKey {
-  LocalKey(DocumentId)
-  SyncedKey(AccountId, DocumentId)
+const LOCAL_KEY_PREFIX : String = "doc/"
+
+///|
+const REPLICA_KEY_PREFIX : String = "replica/"
+
+///|
+pub fn local_storage_key(id : DocumentId) -> String {
+  LOCAL_KEY_PREFIX + id.value()
+}
+
+///|
+pub fn replica_storage_key(account : AccountId, id : DocumentId) -> String {
+  REPLICA_KEY_PREFIX +
+  account.value().length().to_string() +
+  "/" +
+  account.value() +
+  "/" +
+  id.value()
 }
 
 ///|
 pub fn doc_storage_key(doc : Doc) -> String {
   match doc.replica {
-    None => "doc/" + doc.id.value()
-    Some(rep) => "replica/" + rep.account.value() + "/" + doc.id.value()
+    None => local_storage_key(doc.id)
+    Some(rep) => replica_storage_key(rep.account, doc.id)
   }
-}
-
-///|
-pub fn local_storage_key(id : DocumentId) -> String {
-  "doc/" + id.value()
-}
-
-///|
-pub fn replica_storage_key(account : AccountId, id : DocumentId) -> String {
-  "replica/" + account.value() + "/" + id.value()
 }
 
 ///|

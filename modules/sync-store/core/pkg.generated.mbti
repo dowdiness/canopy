@@ -196,11 +196,6 @@ pub(all) enum Session {
   SessionUnavailable
 }
 
-pub(all) enum StoredDocKey {
-  LocalKey(@protocol.DocumentId)
-  SyncedKey(@protocol.AccountId, @protocol.DocumentId)
-}
-
 #derive(Eq, @debug.Debug)
 pub(all) struct StoredWorkspace {
   docs : Array[Doc]
