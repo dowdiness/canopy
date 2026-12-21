@@ -1207,3 +1207,26 @@ test('cancelled Inspector follows later canonical Source edits and can edit agai
   await expectSource(page, 'osc = sine(freq: 660Hz)\nmeter = scope()');
   await expect.poll(() => loggedActions(page)).toBe(beforeActions + 1);
 });
+
+test('source editor Undo reverts a canvas graph operation as one step without touching earlier typing', async ({
+  page,
+}) => {
+  const runtimeErrors = collectRuntimeErrors(page);
+  await page.goto('/?source=1');
+  await expectSource(page, SAMPLE_SOURCE);
+  await page.locator('#source-editor-cm .cm-content').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.insertText('\nlfo = sine(freq: 2Hz)');
+  const typed = `${SAMPLE_SOURCE}\nlfo = sine(freq: 2Hz)`;
+  await expectSource(page, typed);
+
+  await page.locator('#source-insert').click();
+  await expectSource(page, `${typed}\nreverb = plate()`);
+  await expect(page.locator('.canvas-node')).toHaveCount(4);
+
+  await page.locator('#source-editor-cm .cm-content').click();
+  await page.keyboard.press('ControlOrMeta+Z');
+  await expectSource(page, typed);
+  await expect(page.locator('.canvas-node')).toHaveCount(3);
+  expect(runtimeErrors).toEqual([]);
+});

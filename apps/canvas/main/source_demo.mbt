@@ -53,6 +53,27 @@ fn defer_sync(run : () -> Unit) -> Unit {
 }
 
 ///|
+/// CodeMirror's own history is the source editor's only Undo stack. A
+/// replacement without a user event (graph operations, accepted reviews)
+/// becomes its own Undo step instead of merging with adjacent typing.
+#cfg(target="js")
+extern "js" fn source_editor_history_raw(cm : @js.Value) -> @js.Value =
+  #| (cm) => [
+  #|   cm.history(),
+  #|   cm.keymap.of(cm.historyKeymap),
+  #|   cm.EditorState.transactionExtender.of((tr) =>
+  #|     tr.docChanged && tr.annotation(cm.Transaction.userEvent) === undefined
+  #|       ? { annotations: cm.isolateHistory.of("full") }
+  #|       : null),
+  #| ]
+
+///|
+#cfg(target="js")
+fn source_editor_extension(cm : @js.Value) -> @cm_js.Extension {
+  @cm_js.raw_extension(source_editor_history_raw(cm))
+}
+
+///|
 struct SourceDemoModel {
   handle : Int32
   editor : String
@@ -154,6 +175,7 @@ fn mount_source_cm_cmd(
     SOURCE_CM_EDITOR_ID,
     init_doc=model.editor,
     source="global:__canopy_codemirror",
+    initial_extension=Some(cm => source_editor_extension(cm)),
     on_mounted=emit(Mounted),
     failed=emit.map(message => MountFailed(message)),
   )
