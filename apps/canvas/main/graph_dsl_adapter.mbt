@@ -66,16 +66,24 @@ fn SourceBackedGraph::dispose(self : SourceBackedGraph) -> Unit {
 }
 
 ///|
+/// Re-raise the original Loom Failure once the parser has stopped.
+fn SourceBackedGraph::raise_if_stopped(
+  self : SourceBackedGraph,
+) -> Unit raise Failure {
+  match self.parser_failure {
+    Some(failure) => raise failure
+    None => ()
+  }
+}
+
+///|
 /// Enforce terminal parser health at the adapter boundary and preserve the
 /// original Loom Failure for every later attachment mutation.
 fn SourceBackedGraph::apply_attachment_mutation(
   self : SourceBackedGraph,
   mutation : () -> Unit raise Failure,
 ) -> Unit raise Failure {
-  match self.parser_failure {
-    Some(failure) => raise failure
-    None => ()
-  }
+  self.raise_if_stopped()
   mutation() catch {
     Failure::Failure(_) as failure => {
       self.parser_failure = Some(failure)
@@ -86,31 +94,45 @@ fn SourceBackedGraph::apply_attachment_mutation(
 
 ///|
 /// Apply one positional editor or lowered edit to the attachment and record it
-/// in the session journal. The journal entry is recorded before publication:
-/// the source text is canonical even if parser publication later fails.
+/// in the session journal. A stopped parser refuses before anything is
+/// recorded; otherwise the entry is recorded before publication, because the
+/// source text is canonical even if parser publication fails.
 fn SourceBackedGraph::attachment_apply_edit(
   self : SourceBackedGraph,
   edit : @core.Edit,
   new_source : String,
 ) -> Unit raise Failure {
+  self.raise_if_stopped()
   self.journal.record(Edited(edit))
   self.apply_attachment_mutation(() => {
     self.attachment.apply_edit(edit, new_source)
   })
-  self.observe_settled_identity()
+  self.observe_settled_identity(new_source)
 }
 
 ///|
-/// Record which bindings own which binding spans after a graph-valid settle.
+/// Record which bindings own which binding spans when `source` is
+/// graph-valid. The live attachment can report stale diagnostics for valid
+/// text after incremental edits, so an invalid live result is checked against
+/// an isolated fresh projection before concluding the text binds nothing.
 fn SourceBackedGraph::observe_settled_identity(
   self : SourceBackedGraph,
+  source : String,
 ) -> Unit {
-  match self.attachment.current_result() {
-    Ok(doc) =>
+  let doc = match self.attachment.current_result() {
+    Ok(doc) => Some(doc)
+    Err(_) =>
+      match isolated_projection(self.source_id, source) {
+        Ok(doc) => Some(doc)
+        Err(_) => None
+      }
+  }
+  match doc {
+    Some(doc) =>
       self.journal.observe_settled(
         doc.nodes().map(node => (node.binding(), binding_span_of(node))),
       )
-    Err(_) => ()
+    None => ()
   }
 }
 
@@ -121,9 +143,10 @@ fn SourceBackedGraph::attachment_reset(
   self : SourceBackedGraph,
   new_source : String,
 ) -> Unit raise Failure {
+  self.raise_if_stopped()
   self.journal.record(Reset)
   self.apply_attachment_mutation(() => self.attachment.set_source(new_source))
-  self.observe_settled_identity()
+  self.observe_settled_identity(new_source)
 }
 
 ///|

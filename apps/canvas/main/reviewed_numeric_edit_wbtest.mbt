@@ -276,13 +276,19 @@ test "reviewed edit: changed expected value or unit blocks" {
 
 ///|
 test "reviewed edit: deletion, and deletion followed by identical recreation, invalidate" {
-  let (handle, graph) = review_fixture(REVIEW_SOURCE)
+  // bus reads sub, so the graph stays valid while osc is gone.
+  let source = "osc = sine(freq: 440Hz)\nsub = sine(freq: 440Hz)\nbus = lowpass(input: sub, cutoff: 1800Hz) -> audio"
+  let (handle, graph) = review_fixture(source)
   let proposal = osc_proposal(graph, FieldOnly)
   editor_edit(graph, [change(0, OSC_LINE.length(), "")])
-  // bus.input still names osc, so the graph is not valid without it.
-  ignore(blocked(graph.evaluate_proposal(proposal)))
+  inspect(graph.attachment.current_result() is Ok(_), content="true")
+  @debug.assert_eq(
+    blocked(graph.evaluate_proposal(proposal)),
+    TargetContinuity(RangeEdited),
+  )
   editor_edit(graph, [change(0, 0, OSC_LINE)])
-  inspect(graph.source, content=REVIEW_SOURCE)
+  inspect(graph.source, content=source)
+  inspect(graph.attachment.current_result() is Ok(_), content="true")
   @debug.assert_eq(
     blocked(graph.evaluate_proposal(proposal)),
     TargetContinuity(RangeEdited),
@@ -292,20 +298,53 @@ test "reviewed edit: deletion, and deletion followed by identical recreation, in
 
 ///|
 test "reviewed edit: a binding that left the graph cannot resurrect without touching its span" {
+  let prefix = "sub = sine(freq: 440Hz)\nbus = lowpass(input: sub, cutoff: 1800Hz) -> audio\n"
+  let source = prefix + "osc = sine(freq: 440Hz)"
+  let at = prefix.length()
+  let (handle, graph) = review_fixture(source)
+  let proposal = osc_proposal(graph, FieldOnly)
+  // `alias = osc(freq: 440Hz)` is graph-valid and has no osc binding, yet no
+  // edit touches the original `osc` characters.
+  editor_edit(graph, [change(at, at, "alias = "), change(at + 3, at + 10, "")])
+  @debug.assert_eq(graph.source, prefix + "alias = osc(freq: 440Hz)")
+  inspect(graph.attachment.current_result() is Ok(_), content="true")
+  // Reversing both edits restores the exact source and a valid graph.
+  editor_edit(graph, [
+    change(at, at + 8, ""),
+    change(at + 11, at + 11, " = sine"),
+  ])
+  @debug.assert_eq(graph.source, source)
+  inspect(graph.attachment.current_result() is Ok(_), content="true")
+  @debug.assert_eq(
+    blocked(graph.evaluate_proposal(proposal)),
+    TargetContinuity(TargetAbsent),
+  )
+  destroy_source_graph(handle)
+}
+
+///|
+test "reviewed edit: resurrection is caught even while the live parser keeps stale diagnostics" {
   let source = "osc = sine(freq: 440Hz)\nsub = sine(freq: 440Hz)\nbus = lowpass(input: sub, cutoff: 1800Hz) -> audio"
   let (handle, graph) = review_fixture(source)
   let proposal = osc_proposal(graph, FieldOnly)
-  // `alias = osc(freq: 440Hz)` has no osc binding, yet no edit touches the
-  // original `osc` characters. Reversing it restores the exact source.
   editor_edit(graph, [change(0, 0, "alias = "), change(3, 10, "")])
   inspect(graph.source.has_prefix("alias = osc(freq: 440Hz)\n"), content="true")
+  // The pinned Loom reports stale diagnostics for this valid text; the
+  // isolated reference projects it, so the missing osc binding is observed.
+  inspect(graph.attachment.current_result() is Ok(_), content="false")
+  inspect(
+    isolated_projection(graph.source_id, graph.source) is Ok(_),
+    content="true",
+  )
   editor_edit(graph, [change(0, 8, ""), change(11, 11, " = sine")])
-  inspect(graph.source, content=source)
-  // The journal-level witness is pinned in source_transition_journal_wbtest.
-  // Here the pinned Loom's incremental parser additionally keeps stale
-  // diagnostics for the restored text, so the live graph stays invalid; either
-  // way the old proposal must not authorize a write.
-  ignore(blocked(graph.evaluate_proposal(proposal)))
+  @debug.assert_eq(graph.source, source)
+  // Rewriting the sub line lets the live attachment recover.
+  editor_edit(graph, [change(24, 47, "sub = sine(freq: 441Hz)")])
+  inspect(graph.attachment.current_result() is Ok(_), content="true")
+  @debug.assert_eq(
+    blocked(graph.evaluate_proposal(proposal)),
+    TargetContinuity(TargetAbsent),
+  )
   destroy_source_graph(handle)
 }
 
