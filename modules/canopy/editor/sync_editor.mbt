@@ -227,7 +227,7 @@ pub fn[T, E] SyncEditor::new_with_builder(
   make_parser : (@diagnostic.SourceId, String, @incr.Runtime?) -> (
     @reactive.ReactiveParser,
     @incr.Derived[T],
-  ) raise Failure,
+  ),
   build_parts : (
     @reactive.ReactiveParser,
     @incr.Derived[T],

@@ -78,7 +78,7 @@ pub struct Language[T, Op, E] {
   priv parse : (@diagnostic.SourceId, String, @incr.Runtime?) -> (
     @reactive.ReactiveParser,
     @incr.Derived[T],
-  ) raise Failure
+  )
   priv project : (
     @reactive.ReactiveParser,
     @incr.Derived[T],
@@ -98,7 +98,7 @@ pub fn[T, Op, E] Language::Language(
   parse~ : (@diagnostic.SourceId, String, @incr.Runtime?) -> (
     @reactive.ReactiveParser,
     @incr.Derived[T],
-  ) raise Failure,
+  ),
   project~ : (
     @reactive.ReactiveParser,
     @incr.Derived[T],
