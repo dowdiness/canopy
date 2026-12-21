@@ -762,6 +762,27 @@ test "reviewed edit: isolated candidate agrees with a fresh live attachment" {
 }
 
 ///|
+test "reviewed edit: proposing the current value is refused, so accept adds no empty Undo step" {
+  let (handle, graph) = review_fixture(REVIEW_SOURCE)
+  @debug.assert_eq(
+    graph.propose_numeric_edit("osc", "freq", "440", FieldOnly),
+    Err(NoChange),
+  )
+  let proposal = osc_proposal(graph, FieldOnly)
+  let (review_id, _) = open_review(graph, proposal)
+  inspect(
+    accept_through_editor(graph, review_id) is Accepted(_),
+    content="true",
+  )
+  // The same field, re-proposed against the accepted value, is a no-op.
+  @debug.assert_eq(
+    blocked(graph.evaluate_proposal({ ..proposal, expected_number: "880", })),
+    NoChange,
+  )
+  destroy_source_graph(handle)
+}
+
+///|
 test "reviewed edit: a stopped parser refuses graph operations before any write" {
   let (handle, graph) = review_fixture(REVIEW_SOURCE)
   let revision = graph.journal.revision
@@ -775,5 +796,21 @@ test "reviewed edit: a stopped parser refuses graph operations before any write"
   inspect(refused, content="true")
   @debug.assert_eq(graph.source, REVIEW_SOURCE)
   @debug.assert_eq(graph.journal.revision, revision)
+  destroy_source_graph(handle)
+}
+
+///|
+test "review panel: an outcome or discard for an older review leaves the shown review open" {
+  let shown = {
+    ..ReviewPanel::empty(),
+    review_id: Some(2),
+    diff: "@@ [39, 42) @@\n-440\n+880",
+  }
+  let after = source_review_after_accept(shown, 1, NeedsReview(ReviewClosed))
+  @debug.assert_eq(after.review_id, Some(2))
+  @debug.assert_eq(after.diff, shown.diff)
+  let (handle, _) = review_fixture(REVIEW_SOURCE)
+  @debug.assert_eq(source_review_discard(handle, shown, 1).review_id, Some(2))
+  @debug.assert_eq(source_review_discard(handle, shown, 2).review_id, None)
   destroy_source_graph(handle)
 }

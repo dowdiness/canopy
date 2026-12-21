@@ -145,9 +145,11 @@ enum SourceDemoMsg {
   ToggleReview
   PrepareReview(ProposalPurpose)
   RefreshReview
-  AcceptReview
-  DiscardReview
-  ReviewAcceptFinished(AcceptOutcome)
+  // Review ids come from the rendered button, so a click always names the
+  // review the human actually saw, even before the next repaint.
+  AcceptReview(Int32)
+  DiscardReview(Int32)
+  ReviewAcceptFinished(Int32, AcceptOutcome)
 }
 
 ///|
@@ -426,26 +428,28 @@ fn source_demo_update_healthy(
         @rabbita.none,
         { ..model, review: source_review_refresh(model.handle, model.review), },
       )
-    DiscardReview =>
+    DiscardReview(review_id) =>
       (
         @rabbita.none,
-        { ..model, review: source_review_discard(model.handle, model.review), },
+        {
+          ..model,
+          review: source_review_discard(model.handle, model.review, review_id),
+        },
       )
-    AcceptReview =>
-      match model.review.review_id {
-        Some(review_id) =>
-          (
-            source_review_accept_cmd(model.handle, review_id, outcome => {
-              emit(ReviewAcceptFinished(outcome))
-            }),
-            model,
-          )
-        None => (@rabbita.none, model)
-      }
-    ReviewAcceptFinished(outcome) =>
+    AcceptReview(review_id) =>
+      (
+        source_review_accept_cmd(model.handle, review_id, outcome => {
+          emit(ReviewAcceptFinished(review_id, outcome))
+        }),
+        model,
+      )
+    ReviewAcceptFinished(review_id, outcome) =>
       (
         source_demo_notify(model),
-        { ..model, review: source_review_after_accept(model.review, outcome), },
+        {
+          ..model,
+          review: source_review_after_accept(model.review, review_id, outcome),
+        },
       )
     Mounted => (@rabbita.none, { ..model, mounted: true, })
     MountFailed(message) =>

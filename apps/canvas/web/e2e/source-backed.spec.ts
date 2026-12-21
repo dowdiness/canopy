@@ -1270,9 +1270,17 @@ test('reviewed osc.freq proposal refuses stale approval, accepts a fresh review 
   // A fresh preview targets the same osc at its new offset.
   await page.locator('#review-refresh').click();
   const numberStart = HUMAN_LINE.length + 'osc = sine(freq: '.length;
-  await expect(page.locator('#review-diff')).toHaveText(
-    `@@ [${numberStart}, ${numberStart + 3}) @@\n-440\n+880`,
-  );
+  const freshDiff = `@@ [${numberStart}, ${numberStart + 3}) @@\n-440\n+880`;
+  await expect(page.locator('#review-diff')).toHaveText(freshDiff);
+
+  // Discarding a preview writes nothing (and so adds no Undo step).
+  await page.locator('#review-discard').click();
+  await expect(page.locator('#review-status')).toHaveText('Review discarded; nothing changed.');
+  await expect(page.locator('#review-accept')).toBeDisabled();
+  await expectSource(page, humanSource);
+
+  await page.locator('#review-refresh').click();
+  await expect(page.locator('#review-diff')).toHaveText(freshDiff);
   await page.locator('#review-accept').click();
   await expect(page.locator('#review-status')).toHaveText(
     'Accepted the reviewed change through graph-dsl source.',

@@ -73,6 +73,9 @@ priv enum BlockReason {
   ParameterCount(Int32)
   ParameterNotNumeric
   ValueChanged(expected~ : String, actual~ : String)
+  /// The proposed value equals the current one; accepting would change no
+  /// text but still add an Undo step.
+  NoChange
   UnitChanged(expected~ : String?, actual~ : Array[String])
   DependencyBroken(consumer~ : String, port~ : String, actual~ : Array[String])
   LoweringFailed
@@ -96,6 +99,7 @@ fn BlockReason::describe(self : BlockReason) -> String {
     ParameterNotNumeric => "the parameter is no longer numeric"
     ValueChanged(expected~, actual~) =>
       "the value changed from " + expected + " to " + actual
+    NoChange => "the parameter already has the proposed value"
     UnitChanged(expected~, actual~) =>
       "the unit changed from " +
       expected.unwrap_or("(none)") +
@@ -355,6 +359,9 @@ fn SourceBackedGraph::propose_numeric_edit(
   let number = match param_numeric_token(param) {
     Some(token) => token.text()
     None => return Err(ParameterNotNumeric)
+  }
+  if number == proposed_number {
+    return Err(NoChange)
   }
   let expected_unit = match param_token_texts(param, @graph_dsl.Unit) {
     [] => None
@@ -639,6 +646,9 @@ fn SourceBackedGraph::evaluate_proposal(
         actual=number_token.text(),
       ),
     )
+  }
+  if number_token.text() == proposal.proposed_number {
+    return Blocked(NoChange)
   }
   let units = param_token_texts(param, @graph_dsl.Unit)
   let unit_matches = match proposal.expected_unit {

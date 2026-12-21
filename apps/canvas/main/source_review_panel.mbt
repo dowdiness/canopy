@@ -112,19 +112,33 @@ fn source_review_refresh(handle : Int32, panel : ReviewPanel) -> ReviewPanel {
 }
 
 ///|
-fn source_review_discard(handle : Int32, panel : ReviewPanel) -> ReviewPanel {
-  match (source_graph_by_handle(handle), panel.review_id) {
-    (Some(graph), Some(id)) => graph.discard_review(id)
-    _ => ()
+fn source_review_discard(
+  handle : Int32,
+  panel : ReviewPanel,
+  review_id : Int32,
+) -> ReviewPanel {
+  match source_graph_by_handle(handle) {
+    Some(graph) => graph.discard_review(review_id)
+    None => ()
   }
-  { ..ReviewPanel::empty(), message: "Review discarded; nothing changed.", }
+  if panel.review_id == Some(review_id) {
+    { ..ReviewPanel::empty(), message: "Review discarded; nothing changed.", }
+  } else {
+    panel
+  }
 }
 
 ///|
+/// An outcome for a review other than the one on screen only reports its
+/// message; the newer review stays open.
 fn source_review_after_accept(
   panel : ReviewPanel,
+  review_id : Int32,
   outcome : AcceptOutcome,
 ) -> ReviewPanel {
+  if panel.review_id is Some(shown) && shown != review_id {
+    return { ..panel, message: outcome.describe(), }
+  }
   match outcome {
     Accepted(_) => { ..ReviewPanel::empty(), message: outcome.describe(), }
     _ => { ..panel, review_id: None, message: outcome.describe(), }
@@ -283,14 +297,14 @@ fn source_review_view(
         id="review-accept",
         type_="button",
         disabled=panel.review_id is None,
-        on_click=emit(AcceptReview),
+        on_click?=panel.review_id.map(id => emit(AcceptReview(id))),
         "Accept reviewed change",
       ),
       @html.button(
         id="review-discard",
         type_="button",
         disabled=panel.review_id is None,
-        on_click=emit(DiscardReview),
+        on_click?=panel.review_id.map(id => emit(DiscardReview(id))),
         "Discard",
       ),
     ]),
