@@ -105,7 +105,8 @@ Before patching around a design problem locally, check
 
 GitHub Issues is the canonical active backlog:
 
-- follow [Task Tracking](task-tracking.md) for issue and plan ownership,
+- follow the [task tracking policy](https://github.com/dowdiness/canopy/issues/1537)
+  for issue and plan ownership,
 - search [open and closed issues](https://github.com/dowdiness/canopy/issues)
   before claiming work,
 - create a plan in [`docs/plans/`](../plans/) from

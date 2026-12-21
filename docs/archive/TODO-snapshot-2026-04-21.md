@@ -20,7 +20,7 @@ For coding-agent-friendly execution:
 - define an observable exit condition,
 - move completed or superseded execution detail to `docs/archive/`.
 
-Tracking guide: [Task Tracking](development/task-tracking.md)
+Tracking guide: [Task tracking policy](https://github.com/dowdiness/canopy/issues/1537)
 Plan template: [Plan Template](plans/TEMPLATE.md)
 
 ## Priority Legend

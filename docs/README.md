@@ -37,7 +37,7 @@ validation for the task:
 | UI or performance | [UI workflow](development/workflow.md#ui-work) or [performance workflow](development/workflow.md#performance-work) |
 | A new language | [Adding a language](development/ADDING_A_LANGUAGE.md), using Markdown as the reference |
 | Submodule or Rabbita changes | [Submodule workflow](development/monorepo.md#editing-a-submodule); [Rabbita guidance](development/rabbita-fork.md#development-guidance) when applicable |
-| Documentation or task planning | [Documentation Doctrine](development/documentation-doctrine.md); [Task Tracking](development/task-tracking.md) for issues and plans |
+| Documentation or task planning | [Documentation Doctrine](development/documentation-doctrine.md); [Task tracking policy](https://github.com/dowdiness/canopy/issues/1537) for issues and plans |
 | Commit, push, review, or PR | [Development Workflow](development/workflow.md#git-commit-process), including its review scope, implementation PR order, and merge gate |
 | Pi or the provisioned Cursor Cloud VM | [Agent Environments](development/agent-environments.md), only for that host |
 
