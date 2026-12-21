@@ -252,9 +252,12 @@ test "multi-span authority batch replays once and matches fresh parse" {
 
 ///|
 test "multi-span parser failure preserves accepted final causal version" {
-  let editor = try! @probe.new_parser_failure_test_editor("multi-span-failure")
+  let editor = @probe.new_test_editor("multi-span-failure")
   try! editor.authority.doc.insert(@text.Pos::at(0), "ab")
   editor.sync_parser_from_supplied_seed("ab")
+  // Diverge the parser mirror from the authority text so the batch's
+  // committed change set cannot apply to it.
+  editor.projection.parser.replace_source("abc")
   let before_version = editor.get_version()
   let result : Result[Unit, Error] = Ok(
     editor.apply_span_edits(

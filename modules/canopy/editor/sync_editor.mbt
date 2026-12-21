@@ -111,7 +111,6 @@ priv struct ProjectionState[T] {
   syntax_anchor : @incr.Watch[@seam.SyntaxNode]
   diagnostics_anchor : @incr.Watch[@loom.DiagnosticSet]
   capabilities : LanguageCapabilities[T]
-  publish_changes : ((@reactive.ReactiveParser, @text_change.ChangeSet) -> Unit raise @loom.SourceMismatch)?
   mut projection_dirty : Bool
   // A failed parser or unavailable authority projection makes this mirror
   // unsafe. Preserve the failure and reject later parser/projection work
@@ -251,7 +250,6 @@ pub fn[T, E] SyncEditor::new_with_builder(
   ),
   capture_timeout_ms~ : Int32 = 500,
   parent_runtime? : @incr.Runtime,
-  publish_changes? : (@reactive.ReactiveParser, @text_change.ChangeSet) -> Unit raise @loom.SourceMismatch,
 ) -> (SyncEditor[T], E) raise {
   let free = new_projection_free_editor(agent_id, capture_timeout_ms)
   let pending_transforms : Ref[Array[@core.IdentityTransform]] = Ref([])
@@ -288,7 +286,6 @@ pub fn[T, E] SyncEditor::new_with_builder(
     syntax_anchor: parser.syntax_tree().watch(),
     diagnostics_anchor: parser.diagnostics().watch(),
     capabilities,
-    publish_changes,
     projection_dirty: false,
     parser_failure: None,
     pending_transforms,

@@ -399,26 +399,22 @@ pub fn new_empty_diagnostic_test_editor(
 }
 
 ///|
-/// Construct an editor whose initial parse and `replace_source` seeds are
-/// valid, while incremental publication passes a wrong-length `ChangeSet` to
-/// `parser.apply_changes` to exercise Loom's real `@loom.SourceMismatch`
-/// rollback path. This is test infrastructure for Canopy's terminal-parser
-/// contract; production construction never diverges.
+/// Construct an editor whose parser mirror starts out of step with the text
+/// authority: the parser holds one blank while the document is empty. Both
+/// project to the empty document, so construction succeeds, and the first
+/// committed change cannot apply to the parser source, which is how a
+/// diverged mirror fails. A reseed from authority text heals the divergence.
+/// This is test infrastructure for Canopy's terminal-parser contract;
+/// production construction never diverges.
 pub fn new_parser_failure_test_editor(
   agent_id : String,
 ) -> @editor.SyncEditor[TestExpr] raise {
   let (editor, _) = @editor.SyncEditor::new_with_builder(
     agent_id,
-    (source_id, source, runtime) => {
-      test_parser(source_id, source, runtime, test_language)
+    (source_id, _source, runtime) => {
+      test_parser(source_id, " ", runtime, test_language)
     },
     build_test_editor_parts,
-    publish_changes=(parser, _changes) => {
-      let wrong = try! @text_change.ChangeSet::empty(
-        parser.current_snapshot().source.length() + 1,
-      )
-      parser.apply_changes(wrong)
-    },
   )
   editor
 }

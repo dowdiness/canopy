@@ -4,5 +4,4 @@ import {
   "dowdiness/loom/reactive",
   "dowdiness/markdown",
   "dowdiness/markdown/cst" @md_cst,
-  "dowdiness/text_change",
 }

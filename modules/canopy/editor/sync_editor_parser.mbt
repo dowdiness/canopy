@@ -60,32 +60,25 @@ fn[T] ProjectionState::record_parser_failure(
 }
 
 ///|
-/// Parse one committed transition. `changes` must rebuild `new_source` from
-/// the parser-held source; a change set that does not is a mirror divergence
-/// and quarantines the projection instead of parsing a different text.
+/// Parse one committed transition. `changes` must turn the parser-held source
+/// into `new_source`; a change set that does not means the parser mirror has
+/// diverged from the text authority, which quarantines the projection rather
+/// than parsing a different text.
 fn[T] ProjectionState::apply_parser_changes(
   self : ProjectionState[T],
   changes : @text_change.ChangeSet,
   new_source : String,
 ) -> Unit raise Failure {
-  let parser_source = self.parser.current_snapshot().source
-  match (Some(changes.apply(parser_source)) catch { _ => None }) {
-    Some(rebuilt) if rebuilt != new_source =>
-      raise self.record_parser_failure(
-        Failure("parser change set does not rebuild the committed source"),
-      )
-    _ => ()
+  let diverged = () => {
+    self.record_parser_failure(
+      Failure("parser source diverged from the committed source"),
+    )
   }
-  try {
-    match self.publish_changes {
-      Some(publish) => publish(self.parser, changes)
-      None => self.parser.apply_changes(changes)
-    }
-  } catch {
-    @loom.SourceMismatch =>
-      raise self.record_parser_failure(
-        Failure("parser source diverged from the committed source"),
-      )
+  let parser_source = self.parser.current_snapshot().source
+  let rebuilt = changes.apply(parser_source) catch { _ => raise diverged() }
+  guard rebuilt == new_source else { raise diverged() }
+  self.parser.apply_changes(changes) catch {
+    @loom.SourceMismatch => raise diverged()
   }
 }
 

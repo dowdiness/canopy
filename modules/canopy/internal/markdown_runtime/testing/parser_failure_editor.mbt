@@ -1,16 +1,18 @@
 ///|
-/// Build a Markdown editor whose initial empty projection is valid, then fail
-/// its first incremental parser publication with a real `@loom.SourceMismatch`
-/// after the text engine accepts it. Production Markdown construction never
-/// imports this test-support package.
+/// Build a Markdown editor whose parser mirror starts out of step with the
+/// text authority: the parser holds one blank while the document is empty.
+/// Both project to the empty document, so construction succeeds, and the
+/// first committed change cannot apply to the parser source, so the parser
+/// fails after the text engine accepts it. Production Markdown construction
+/// never imports this test-support package.
 pub fn new_parser_failure_editor(
   agent_id : String,
 ) -> @editor.SyncEditor[@markdown.Node] raise {
   let (editor, _) = @editor.SyncEditor::new_with_builder(
     agent_id,
-    (source_id, source, runtime) => {
+    (source_id, _source, runtime) => {
       let parser = @reactive.ReactiveParser(
-        source,
+        " ",
         @md_cst.language,
         source_id~,
         runtime?,
@@ -43,17 +45,6 @@ pub fn new_parser_failure_editor(
         }),
         (),
       )
-    },
-    publish_changes=(parser, _changes) => {
-      let mismatch = @text_change.ChangeSet::replace(
-        old_length=999999,
-        start=0,
-        end=1,
-        text="x",
-      ) catch {
-        _ => abort("unreachable")
-      }
-      parser.apply_changes(mismatch)
     },
   )
   editor
