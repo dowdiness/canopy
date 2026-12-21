@@ -53,6 +53,30 @@ fn defer_sync(run : () -> Unit) -> Unit {
 }
 
 ///|
+/// CodeMirror's own history is the source editor's only Undo stack. A
+/// replacement without a user event (graph operations, accepted reviews)
+/// becomes its own Undo step instead of merging with adjacent typing.
+#cfg(target="js")
+extern "js" fn source_editor_history_raw(cm : @js.Value) -> @js.Value =
+  #| (cm) => [
+  #|   cm.history(),
+  #|   cm.keymap.of(cm.historyKeymap),
+  #|   cm.EditorState.transactionExtender.of((tr) =>
+  #|     tr.docChanged && tr.annotation(cm.Transaction.userEvent) === undefined
+  #|       ? { annotations: cm.isolateHistory.of("full") }
+  #|       : null),
+  #| ]
+
+///|
+#cfg(target="js")
+fn source_editor_extension(cm : @js.Value) -> @cm_js.Extension {
+  @cm_js.js_extension_combine([
+    @cm_js.raw_extension(source_editor_history_raw(cm)),
+    review_editor_capture(cm),
+  ])
+}
+
+///|
 struct SourceDemoModel {
   handle : Int32
   editor : String
@@ -65,6 +89,8 @@ struct SourceDemoModel {
   mounted : Bool
   status : String
   status_tone : @status.Tone
+  review_open : Bool
+  review : ReviewPanel
   on_change : () -> Unit
   on_terminal : () -> Unit
 }
@@ -80,7 +106,9 @@ impl Eq for SourceDemoModel with fn equal(self, other) {
   self.parser_failed == other.parser_failed &&
   self.mounted == other.mounted &&
   self.status == other.status &&
-  self.status_tone == other.status_tone
+  self.status_tone == other.status_tone &&
+  self.review_open == other.review_open &&
+  self.review == other.review
 }
 
 ///|
@@ -114,6 +142,14 @@ enum SourceDemoMsg {
   Mounted
   MountFailed(String)
   CanvasOperation(CanvasSourceMessage)
+  ToggleReview
+  PrepareReview(ProposalPurpose)
+  RefreshReview
+  // Review ids come from the rendered button, so a click always names the
+  // review the human actually saw, even before the next repaint.
+  AcceptReview(Int32)
+  DiscardReview(Int32)
+  ReviewAcceptFinished(Int32, AcceptOutcome)
 }
 
 ///|
@@ -154,6 +190,7 @@ fn mount_source_cm_cmd(
     SOURCE_CM_EDITOR_ID,
     init_doc=model.editor,
     source="global:__canopy_codemirror",
+    initial_extension=Some(cm => source_editor_extension(cm)),
     on_mounted=emit(Mounted),
     failed=emit.map(message => MountFailed(message)),
   )
@@ -252,7 +289,7 @@ fn source_demo_result_step(
 
 ///|
 fn source_demo_update_healthy(
-  _emit : Emit[SourceDemoMsg],
+  emit : Emit[SourceDemoMsg],
   msg : SourceDemoMsg,
   model : SourceDemoModel,
 ) -> (Cmd, SourceDemoModel) raise Failure {
@@ -379,6 +416,41 @@ fn source_demo_update_healthy(
         )
       }
     }
+    ToggleReview =>
+      (@rabbita.none, { ..model, review_open: !model.review_open, })
+    PrepareReview(purpose) =>
+      (
+        @rabbita.none,
+        { ..model, review: source_review_prepare(model.handle, purpose), },
+      )
+    RefreshReview =>
+      (
+        @rabbita.none,
+        { ..model, review: source_review_refresh(model.handle, model.review), },
+      )
+    DiscardReview(review_id) =>
+      (
+        @rabbita.none,
+        {
+          ..model,
+          review: source_review_discard(model.handle, model.review, review_id),
+        },
+      )
+    AcceptReview(review_id) =>
+      (
+        source_review_accept_cmd(model.handle, review_id, outcome => {
+          emit(ReviewAcceptFinished(review_id, outcome))
+        }),
+        model,
+      )
+    ReviewAcceptFinished(review_id, outcome) =>
+      (
+        source_demo_notify(model),
+        {
+          ..model,
+          review: source_review_after_accept(model.review, review_id, outcome),
+        },
+      )
     Mounted => (@rabbita.none, { ..model, mounted: true, })
     MountFailed(message) =>
       // `mounted` stays at its prior value (false): mount fires once via
@@ -656,6 +728,7 @@ fn source_demo_view(
           on_click=emit(InsertReverb),
           "Insert reverb",
         ),
+        source_review_toggle(emit, model.review_open),
       ]),
       p(
         id="source-status",
@@ -664,6 +737,7 @@ fn source_demo_view(
         style=["margin-top: 12px"],
         [text(model.status)],
       ),
+      source_review_view(emit, model.review_open, model.review),
     ],
   )
 }
@@ -692,6 +766,8 @@ fn mount_source_demo(
       mounted: false,
       status: "Source mode active: operations lower into graph-dsl text.",
       status_tone: @status.Info,
+      review_open: false,
+      review: ReviewPanel::empty(),
       on_change,
       on_terminal,
     }

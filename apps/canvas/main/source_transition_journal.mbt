@@ -1,0 +1,166 @@
+///|
+/// A UTF-16 source range tracked by the session across accepted source
+/// transitions. Spans are half-open `[start, end)` and never empty.
+#derive(Eq, Debug)
+priv struct TrackedSpan {
+  start : Int32
+  end : Int32
+}
+
+///|
+/// Whether `edit` modifies the characters of `span`.
+///
+/// A replacement or deletion modifies the span when its deleted range
+/// intersects it. A pure insertion modifies it only when it lands strictly
+/// inside; an insertion exactly at `start` or `end` adds characters next to the
+/// span without changing any protected character.
+fn edit_touches_span(edit : @core.Edit, span : TrackedSpan) -> Bool {
+  edit.overlaps_range(span.start, span.end)
+}
+
+///|
+/// Project `span` through one ordered edit. `None` means the edit modified the
+/// span's characters, so the span has no successor.
+///
+/// Boundary bias: an insertion at `start` lands before the span (the span
+/// shifts right); an insertion at `end` lands after it (the span is unchanged).
+fn TrackedSpan::through(self : TrackedSpan, edit : @core.Edit) -> TrackedSpan? {
+  if edit_touches_span(edit, self) {
+    return None
+  }
+  if edit.old_end() <= self.start {
+    let delta = edit.delta()
+    Some({ start: self.start + delta, end: self.end + delta, })
+  } else {
+    Some(self)
+  }
+}
+
+///|
+/// One accepted transition of the session's live source.
+///
+/// `Edited` is an ordinary positional edit whose coordinates are known, so
+/// ranges can be projected through it. `Reset` replaces the whole source
+/// without positional lineage (initial load, Apply, stale-editor reparse,
+/// rollback); nothing tracked before a reset survives it, even when the new
+/// text is identical.
+priv enum SourceTransition {
+  Edited(@core.Edit)
+  Reset
+}
+
+///|
+#derive(Eq, Debug)
+priv enum ContinuityLoss {
+  /// The basis revision is newer than the session or older than the retained
+  /// journal, so the path from it to the live source cannot be replayed.
+  UnknownBasis
+  /// A whole-source reset happened after the basis.
+  SourceReset
+  /// An edit modified the tracked characters after the basis.
+  RangeEdited
+  /// A graph-valid state after the basis no longer had the target node at its
+  /// tracked span, so a later node with the same id is not the same node.
+  TargetAbsent
+}
+
+///|
+fn ContinuityLoss::describe(self : ContinuityLoss) -> String {
+  match self {
+    UnknownBasis => "the change history since the proposal is unavailable"
+    SourceReset => "the source was replaced as a whole since the proposal"
+    RangeEdited => "the tracked source range was edited since the proposal"
+    TargetAbsent => "the target left the graph since the proposal"
+  }
+}
+
+///|
+/// Retained transitions. A basis older than this window cannot be replayed and
+/// fails closed.
+const SOURCE_JOURNAL_CAPACITY : Int32 = 256
+
+///|
+/// One journal entry: the transition and, once it settled graph-valid, the
+/// `(binding, binding span)` pairs of the resulting graph.
+priv struct JournalEntry {
+  transition : SourceTransition
+  mut settled_nodes : Array[(String, TrackedSpan)]?
+}
+
+///|
+/// Session-owned ordered history of source transitions. `revision` counts every
+/// accepted transition, whether or not the resulting source is graph-valid, so
+/// intermediate positions across invalid states stay replayable.
+priv struct SourceJournal {
+  mut revision : Int32
+  /// Revision preceding `entries[0]`.
+  mut first_retained : Int32
+  entries : Array[JournalEntry]
+}
+
+///|
+fn SourceJournal::new() -> SourceJournal {
+  { revision: 0, first_retained: 0, entries: [], }
+}
+
+///|
+fn SourceJournal::record(
+  self : SourceJournal,
+  transition : SourceTransition,
+) -> Unit {
+  self.entries.push({ transition, settled_nodes: None, })
+  self.revision += 1
+  if self.entries.length() > SOURCE_JOURNAL_CAPACITY {
+    ignore(self.entries.remove(0))
+    self.first_retained += 1
+  }
+}
+
+///|
+/// Record the graph-valid bindings the latest transition settled to.
+fn SourceJournal::observe_settled(
+  self : SourceJournal,
+  nodes : Array[(String, TrackedSpan)],
+) -> Unit {
+  match self.entries.last() {
+    Some(entry) => entry.settled_nodes = Some(nodes)
+    None => ()
+  }
+}
+
+///|
+/// Project `span`, captured at `basis`, to the live revision.
+///
+/// With `owner`, the span is the binding token of binding `owner`, which must
+/// still bind exactly that span in every graph-valid state since the basis.
+/// Invalid intermediate states carry no evidence either way.
+fn SourceJournal::project(
+  self : SourceJournal,
+  span : TrackedSpan,
+  basis : Int32,
+  owner? : String,
+) -> Result[TrackedSpan, ContinuityLoss] {
+  guard basis >= self.first_retained && basis <= self.revision else {
+    return Err(UnknownBasis)
+  }
+  let mut current = span
+  for index in (basis - self.first_retained)..<self.entries.length() {
+    let entry = self.entries[index]
+    match entry.transition {
+      Reset => return Err(SourceReset)
+      Edited(edit) =>
+        match current.through(edit) {
+          Some(next) => current = next
+          None => return Err(RangeEdited)
+        }
+    }
+    match (owner, entry.settled_nodes) {
+      (Some(binding), Some(nodes)) =>
+        if !nodes.contains((binding, current)) {
+          return Err(TargetAbsent)
+        }
+      _ => ()
+    }
+  }
+  Ok(current)
+}

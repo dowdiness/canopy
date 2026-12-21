@@ -18,7 +18,12 @@ struct SourceNodePosition {
 
 ///|
 struct SourceBackedGraph {
+  source_id : @core.SourceId
   attachment : @graph_dsl.GraphAttachment
+  /// Ordered source transitions; the continuity witness for reviewed edits.
+  journal : SourceJournal
+  /// Session-owned review state for reviewed numeric edits.
+  review : ReviewSession
   mut parser_failure : Failure?
   mut source : String
   mut viewport : Viewport
@@ -40,7 +45,10 @@ fn SourceBackedGraph::SourceBackedGraph(
   source : String,
 ) -> SourceBackedGraph raise Failure {
   {
+    source_id,
     attachment: @graph_dsl.GraphAttachment::GraphAttachment(source_id, source),
+    journal: SourceJournal::new(),
+    review: ReviewSession::new(),
     parser_failure: None,
     source,
     viewport: default_source_graph_viewport(),
@@ -58,22 +66,92 @@ fn SourceBackedGraph::dispose(self : SourceBackedGraph) -> Unit {
 }
 
 ///|
+/// Re-raise the original Loom Failure once the parser has stopped.
+fn SourceBackedGraph::raise_if_stopped(
+  self : SourceBackedGraph,
+) -> Unit raise Failure {
+  match self.parser_failure {
+    Some(failure) => raise failure
+    None => ()
+  }
+}
+
+///|
 /// Enforce terminal parser health at the adapter boundary and preserve the
 /// original Loom Failure for every later attachment mutation.
 fn SourceBackedGraph::apply_attachment_mutation(
   self : SourceBackedGraph,
   mutation : () -> Unit raise Failure,
 ) -> Unit raise Failure {
-  match self.parser_failure {
-    Some(failure) => raise failure
-    None => ()
-  }
+  self.raise_if_stopped()
   mutation() catch {
     Failure::Failure(_) as failure => {
       self.parser_failure = Some(failure)
       raise failure
     }
   }
+}
+
+///|
+/// Apply one positional editor or lowered edit to the attachment and record it
+/// in the session journal. A stopped parser refuses before anything is
+/// recorded; otherwise the entry is recorded before publication, because the
+/// source text is canonical even if parser publication fails.
+fn SourceBackedGraph::attachment_apply_edit(
+  self : SourceBackedGraph,
+  edit : @core.Edit,
+  new_source : String,
+) -> Unit raise Failure {
+  self.raise_if_stopped()
+  self.journal.record(Edited(edit))
+  self.apply_attachment_mutation(() => {
+    self.attachment.apply_edit(edit, new_source)
+  })
+  self.observe_settled_identity(new_source)
+}
+
+///|
+/// Record which bindings own which binding spans when `source` is
+/// graph-valid. The live attachment can report stale diagnostics for valid
+/// text after incremental edits, so an invalid live result is checked against
+/// an isolated fresh projection before concluding the text binds nothing.
+///
+/// Only sessions that have captured a binding witness pay for this: every
+/// witness is captured after tracking starts, so no witness can need evidence
+/// from an unobserved state.
+fn SourceBackedGraph::observe_settled_identity(
+  self : SourceBackedGraph,
+  source : String,
+) -> Unit {
+  guard self.review.tracking_bindings else { return }
+  let doc = match self.attachment.current_result() {
+    Ok(doc) => Some(doc)
+    Err(_) =>
+      match isolated_projection(self.source_id, source) {
+        Ok(doc) => Some(doc)
+        Err(_) => None
+      }
+  }
+  match doc {
+    Some(doc) =>
+      self.journal.observe_settled(
+        doc.nodes().map(node => (node.binding(), binding_span_of(node))),
+      )
+    None => ()
+  }
+}
+
+///|
+/// Replace the attachment source as a whole. No positional lineage survives a
+/// reset, even when the text is unchanged.
+fn SourceBackedGraph::attachment_reset(
+  self : SourceBackedGraph,
+  new_source : String,
+) -> Unit raise Failure {
+  self.raise_if_stopped()
+  self.journal.record(Reset)
+  self.apply_attachment_mutation(() => self.attachment.set_source(new_source))
+  self.observe_settled_identity(new_source)
 }
 
 ///|
@@ -525,6 +603,8 @@ fn SourceBackedGraph::apply_source_edit(
   self : SourceBackedGraph,
   edit : SourceOperationEdit,
 ) -> Result[@graph_dsl.GraphDoc, String] raise Failure {
+  // A stopped parser refuses before canonical source changes.
+  self.raise_if_stopped()
   let old_source = self.source
   let new_source = match edit {
     ExactLoweredEdit(edit) => edit.new_source()
@@ -536,26 +616,16 @@ fn SourceBackedGraph::apply_source_edit(
     ExactLoweredEdit(edit) =>
       match edit.incremental_edit() {
         Some(incremental_edit) =>
-          self.apply_attachment_mutation(() => {
-            self.attachment.apply_edit(incremental_edit, new_source)
-          })
-        None =>
-          self.apply_attachment_mutation(() => {
-            self.attachment.set_source(new_source)
-          })
+          self.attachment_apply_edit(incremental_edit, new_source)
+        None => self.attachment_reset(new_source)
       }
-    WholeSourceReplacement(_) =>
-      self.apply_attachment_mutation(() => {
-        self.attachment.set_source(new_source)
-      })
+    WholeSourceReplacement(_) => self.attachment_reset(new_source)
   }
   match self.attachment.current_result() {
     Ok(doc) => Ok(doc)
     Err(message) => {
       self.source = old_source
-      self.apply_attachment_mutation(() => {
-        self.attachment.set_source(old_source)
-      })
+      self.attachment_reset(old_source)
       Err(message)
     }
   }
@@ -584,15 +654,14 @@ fn SourceBackedGraph::apply_codemirror_changes(
   changes : Array[@codemirror.ChangeDelta],
   expected_doc : String,
 ) -> SourceGraphOperationResultJson raise Failure {
+  self.raise_if_stopped()
   let edits = changes_to_edits(self.source, changes)
   let mut attachment_source = self.source
   // The editor is canonical. Save its authoritative text before a fallible
   // parser publication so a terminal Failure cannot leave stale/partial text.
   self.source = expected_doc
   for edit, new_source in Iter2(edits.iter()) {
-    self.apply_attachment_mutation(() => {
-      self.attachment.apply_edit(edit, new_source)
-    })
+    self.attachment_apply_edit(edit, new_source)
     attachment_source = new_source
   }
   // Stale-editor guard: the deltas are expressed against the editor's
@@ -600,9 +669,7 @@ fn SourceBackedGraph::apply_codemirror_changes(
   // editor's authoritative post-transaction text, the adapter had diverged
   // from the editor. Reparse the editor's text so the keystroke wins.
   if attachment_source != expected_doc {
-    self.apply_attachment_mutation(() => {
-      self.attachment.set_source(expected_doc)
-    })
+    self.attachment_reset(expected_doc)
   }
   match source_graph_current_doc(self) {
     Ok(doc) => {
@@ -1245,8 +1312,10 @@ fn set_source_graph_source_checked(
         Some("source graph handle not found"),
       )
   }
+  // A stopped parser refuses before canonical source changes.
+  graph.raise_if_stopped()
   graph.source = source
-  graph.apply_attachment_mutation(() => graph.attachment.set_source(source))
+  graph.attachment_reset(source)
   match source_graph_current_doc(graph) {
     Ok(doc) => {
       // Reset/init path: tokens survive content-preserving edits but a reorder

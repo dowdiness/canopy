@@ -8,6 +8,8 @@ fn source_demo_test_model(handle : Int32) -> SourceDemoModel {
     mounted: true,
     status: "previous status",
     status_tone: @status.Info,
+    review_open: false,
+    review: ReviewPanel::empty(),
     on_change: fn() { () },
     on_terminal: fn() { () },
   }

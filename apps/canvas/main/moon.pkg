@@ -9,6 +9,7 @@ import {
   "dowdiness/graph-dsl" @graph_dsl,
   "dowdiness/loom/core",
   "dowdiness/rabbita_codemirror" @codemirror,
+  "dowdiness/rabbita_codemirror/js" @cm_js,
   "dowdiness/rabbita-context-menu/context_menu",
   "dowdiness/rabbita-status/status",
   "moonbit-community/rabbita",
