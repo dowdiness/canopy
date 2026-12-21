@@ -42,8 +42,10 @@ fn Workspace::maybe_deliver(
               base_revision: rev.value(),
               content: Delete,
             }
+            let req_id = self.next_req_id
             let next = { ..doc, sync: Pending(Some(rev), None, op), }
-            return (self.with_doc(next), [Deliver(acc, doc.id, op)])
+            let ws = { ..self.with_doc(next), next_req_id: req_id + 1, }
+            return (ws, [SaveDoc(req_id, next), Deliver(acc, doc.id, op)])
           }
         }
     }
@@ -65,8 +67,10 @@ fn Workspace::maybe_deliver(
     base_revision: base_rev.map_or(0.0, r => r.value()),
     content: Save(doc.text, doc.changed_at),
   }
+  let req_id = self.next_req_id
   let next = { ..doc, sync: Pending(base_rev, synced_text_of(doc.sync), op), }
-  (self.with_doc(next), [Deliver(acc, doc.id, op)])
+  let ws = { ..self.with_doc(next), next_req_id: req_id + 1, }
+  (ws, [SaveDoc(req_id, next), Deliver(acc, doc.id, op)])
 }
 
 ///|
@@ -160,9 +164,13 @@ pub fn Workspace::account_resolved(
         },
       }
       let effects : Array[Effect] = [Discover(acc)]
-      for _, doc in state.docs {
+      for id, doc in state.docs {
         if doc.account == Some(acc) {
-          let (next, eff) = state.maybe_deliver(doc)
+          let (next, eff) = if doc.sync is Failed(_, _, true, _) {
+            state.retry_sync(id)
+          } else {
+            state.maybe_deliver(doc)
+          }
           state = next
           effects.append(eff)
         }
@@ -283,23 +291,39 @@ pub fn Workspace::delivery_completed(
       (self.with_doc(next_doc), [FetchRemote(account, id)])
     }
     AccountChanged => {
+      let req_id = self.next_req_id
       let next_doc = { ..doc, sync: Failed(base_rev, prev_text, true, None), }
-      ({ ..self.with_doc(next_doc), session: Checking, }, [ResolveAccount])
+      (
+        {
+          ..self.with_doc(next_doc),
+          session: Checking,
+          next_req_id: req_id + 1,
+        },
+        [SaveDoc(req_id, next_doc), ResolveAccount],
+      )
     }
     OperationRejected => {
-      let next_doc = { ..doc, sync: Failed(base_rev, prev_text, true, None), }
-      (self.with_doc(next_doc), [])
+      let reset_sync : SyncState = match (base_rev, prev_text) {
+        (Some(rev), Some(t)) => Synced(rev, t)
+        _ => Local
+      }
+      let reset_doc = { ..doc, sync: reset_sync, }
+      self.with_doc(reset_doc).maybe_deliver(reset_doc)
     }
     DocumentTooLarge => {
       let next_doc = { ..doc, sync: Failed(base_rev, prev_text, false, None), }
       self.persist_doc(next_doc)
     }
     Unavailable => {
+      let req_id = self.next_req_id
       let next_doc = {
         ..doc,
         sync: Failed(base_rev, prev_text, true, Some(op)),
       }
-      (self.with_doc(next_doc), [])
+      (
+        { ..self.with_doc(next_doc), next_req_id: req_id + 1, },
+        [SaveDoc(req_id, next_doc)],
+      )
     }
   }
 }

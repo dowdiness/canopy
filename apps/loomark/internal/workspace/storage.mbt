@@ -24,6 +24,7 @@ const EDITING_HINT_KEY : String = "editing-document"
 priv enum StoredSync {
   SLocal
   SSynced(SavedRevision, String)
+  SPending(SavedRevision?, String?, PendingOp)
   SUpdateAvailable(SavedRevision?, RemoteDocument)
   SDiverged(SavedRevision?, RemoteDocument)
 }
@@ -33,9 +34,10 @@ fn StoredSync::from_sync(sync : SyncState) -> StoredSync {
   match sync {
     Local => SLocal
     Synced(rev, text) => SSynced(rev, text)
-    Pending(Some(r), Some(t), _) | Failed(Some(r), Some(t), _, _) =>
-      SSynced(r, t)
-    Pending(_, _, _) | Failed(_, _, _, _) => SLocal
+    Pending(rev, text, op) | Failed(rev, text, true, Some(op)) =>
+      SPending(rev, text, op)
+    Failed(Some(r), Some(t), _, _) => SSynced(r, t)
+    Failed(_, _, _, _) => SLocal
     UpdateAvailable(rev, remote) => SUpdateAvailable(rev, remote)
     Diverged(rev, remote) => SDiverged(rev, remote)
   }
@@ -46,6 +48,7 @@ fn StoredSync::to_sync(self : StoredSync) -> SyncState {
   match self {
     SLocal => Local
     SSynced(rev, text) => Synced(rev, text)
+    SPending(rev, text, op) => Failed(rev, text, true, Some(op))
     SUpdateAvailable(rev, remote) => UpdateAvailable(rev, remote)
     SDiverged(rev, remote) => Diverged(rev, remote)
   }
@@ -84,13 +87,69 @@ fn encode_source(doc : Doc) -> String {
 }
 
 ///|
+fn intern_text(texts : Array[String], text : String) -> Int32 {
+  for i, existing in texts {
+    if existing == text {
+      return i
+    }
+  }
+  texts.push(text)
+  texts.length() - 1
+}
+
+///|
 fn encode_replica(account : AccountId, doc : Doc) -> String {
+  let texts : Array[String] = [doc.text]
+  let baseline = match
+    (sync_base_revision(doc.sync), synced_text_of(doc.sync)) {
+    (Some(rev), Some(base_text)) => {
+      let idx = intern_text(texts, base_text)
+      Json::object({
+        "kind": Json::string("present"),
+        "revision": Json::number(rev.value()),
+        "text": Json::number(idx.to_double()),
+        "changed_at": Json::number(doc.changed_at.value()),
+      })
+    }
+    _ => Json::object({ "kind": Json::string("missing") })
+  }
+  let pending_op : PendingOp? = match doc.sync {
+    Pending(_, _, op) | Failed(_, _, true, Some(op)) => Some(op)
+    _ => None
+  }
+  let phase = match pending_op {
+    Some(op) => {
+      let op_json = match op.content {
+        Save(op_text, op_changed_at) => {
+          let idx = intern_text(texts, op_text)
+          Json::object({
+            "kind": Json::string("save"),
+            "operation_id": Json::string(op.id.value()),
+            "base_revision": Json::number(op.base_revision),
+            "text": Json::number(idx.to_double()),
+            "changed_at": Json::number(op_changed_at.value()),
+          })
+        }
+        Delete =>
+          Json::object({
+            "kind": Json::string("delete"),
+            "operation_id": Json::string(op.id.value()),
+            "base_revision": Json::number(op.base_revision),
+          })
+      }
+      Json::object({ "kind": Json::string("sending"), "operation": op_json })
+    }
+    None => Json::object({ "kind": Json::string("ready") })
+  }
   let state = Json::object({
     "kind": Json::string(if doc.deleting { "deleting" } else { "live" }),
     "current": Json::number(0.0),
     "changed_at": Json::number(doc.changed_at.value()),
-    "baseline": Json::object({ "kind": Json::string("missing") }),
-    "phase": Json::object({ "kind": Json::string("ready") }),
+    "baseline": baseline,
+    "phase": phase,
+  })
+  let lengths : Array[Json] = texts.map(t => {
+    Json::number(t.length().to_double())
   })
   let header = Json::object({
     "account_id": Json::string(account.value()),
@@ -99,9 +158,17 @@ fn encode_replica(account : AccountId, doc : Doc) -> String {
     "state": state,
     "workspace_sync": ToJson::to_json(StoredSync::from_sync(doc.sync)),
     "recovery_document_id": Json::null(),
-    "text_lengths": Json::array([Json::number(doc.text.length().to_double())]),
+    "text_lengths": Json::array(lengths),
   }).stringify()
-  REPLICA_FRAME_PREFIX + header.length().to_string() + "\n" + header + doc.text
+  let payload = StringBuilder()
+  for t in texts {
+    payload.write_string(t)
+  }
+  REPLICA_FRAME_PREFIX +
+  header.length().to_string() +
+  "\n" +
+  header +
+  payload.to_string()
 }
 
 ///|

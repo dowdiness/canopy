@@ -83,15 +83,57 @@ pub fn Workspace::remote_fetched(
           let base_rev = sync_base_revision(doc.sync)
           let synced_text = synced_text_of(doc.sync)
           let local_clean = synced_text.map_or(false, t => t == doc.text)
-          let next_sync : SyncState = match remote {
-            Present(rev, rtext, _) if rtext == doc.text => Synced(rev, rtext)
-            Present(_, _, _) | Deleted(_) if local_clean =>
-              UpdateAvailable(base_rev, remote)
-            Present(_, _, _) | Deleted(_) => Diverged(base_rev, remote)
-            Missing => Local
+          match remote {
+            Present(rev, rtext, rtime) =>
+              if rtext == doc.text {
+                state.persist_doc({ ..doc, sync: Synced(rev, rtext), })
+              } else if local_clean {
+                state.persist_doc({
+                  ..doc,
+                  sync: UpdateAvailable(base_rev, remote),
+                })
+              } else {
+                let recovery_id = DocumentId::generate()
+                let recovery_doc : Doc = {
+                  id: recovery_id,
+                  text: doc.text,
+                  saved_text: None,
+                  changed_at: doc.changed_at,
+                  account: None,
+                  sync: Local,
+                  save: Dirty,
+                  deleting: false,
+                  ephemeral: false,
+                  edit_seq: 0,
+                }
+                let remote_doc : Doc = {
+                  ..doc,
+                  text: rtext,
+                  saved_text: None,
+                  changed_at: rtime,
+                  sync: Synced(rev, rtext),
+                  save: Dirty,
+                  deleting: false,
+                }
+                let (s1, eff1) = state.persist_doc(recovery_doc)
+                let (s2, eff2) = s1.persist_doc(remote_doc)
+                let effs : Array[Effect] = []
+                effs.append(eff1)
+                effs.append(eff2)
+                effs.push(Forked(id, recovery_id))
+                (s2, effs)
+              }
+            Deleted(_) =>
+              if local_clean {
+                state.persist_doc({
+                  ..doc,
+                  sync: UpdateAvailable(base_rev, remote),
+                })
+              } else {
+                state.persist_doc({ ..doc, sync: Diverged(base_rev, remote), })
+              }
+            Missing => state.persist_doc({ ..doc, sync: Local, })
           }
-          let next_doc = { ..doc, sync: next_sync, }
-          state.persist_doc(next_doc)
         }
       }
     }

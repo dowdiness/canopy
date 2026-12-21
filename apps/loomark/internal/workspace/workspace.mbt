@@ -121,9 +121,20 @@ pub fn Workspace::is_visible(self : Self, doc : Doc) -> Bool {
 }
 
 ///|
+fn Doc::is_deleted_locally(self : Self) -> Bool {
+  self.deleting &&
+  (
+    self.save is Saved ||
+    self.sync is Pending(_, _, _) ||
+    self.sync is Failed(_, _, _, _)
+  )
+}
+
+///|
 pub fn Workspace::is_listed(self : Self, id : DocumentId) -> Bool {
   match self.docs.get(id) {
-    Some(doc) => self.is_visible(doc) && !doc.ephemeral
+    Some(doc) =>
+      self.is_visible(doc) && !doc.ephemeral && !doc.is_deleted_locally()
     None =>
       match self.remote_catalog.get(id) {
         Some(Present(_, _, _, _)) => self.current_account() is Some(_)
@@ -173,6 +184,9 @@ pub fn Workspace::visible_docs(self : Self) -> Array[ListedDoc] {
       continue
     }
     seen[id] = true
+    if doc.is_deleted_locally() {
+      continue
+    }
     rows.push(
       (
         IndexKey(doc.changed_at, id),

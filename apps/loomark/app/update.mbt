@@ -59,6 +59,7 @@ fn run_workspace_effect(
       let seq = workspace.find(id).map_or(0, doc => doc.edit_seq)
       @cmd.delay(emit(AutosaveElapsed(id, seq)), AUTOSAVE_IDLE_MS)
     }
+    Forked(_, _) => none
   }
 }
 
@@ -82,7 +83,37 @@ fn apply_ws(
   emit : Emit[Msg],
 ) -> (Model, Cmd) {
   let (workspace, effects) = transition
-  ({ ..model, workspace, }, run_workspace_effects(effects, workspace, emit))
+  let mut next = { ..model, workspace, }
+  let extra_cmds : Array[Cmd] = []
+  for eff in effects {
+    if eff is Forked(original_id, recovery_id) &&
+      next.page is Editing(editing) &&
+      editing.activation.id == original_id {
+      let repointed = {
+        ..editing,
+        activation: { ..editing.activation, id: recovery_id, },
+      }
+      let next_screen = match next.screen {
+        Writing(AtDocument(wid)) if wid == original_id => {
+          extra_cmds.push(
+            @browser.replace_document(document_href(workspace, recovery_id)),
+          )
+          Screen::Writing(AtDocument(recovery_id))
+        }
+        other => other
+      }
+      extra_cmds.push(@workspace.save_editing_hint(recovery_id))
+      next = { ..next, page: Editing(repointed), screen: next_screen, }
+    }
+  }
+  let ws_cmd = run_workspace_effects(effects, workspace, emit)
+  let cmd = if extra_cmds.is_empty() {
+    ws_cmd
+  } else {
+    extra_cmds.push(ws_cmd)
+    batch(extra_cmds)
+  }
+  (next, cmd)
 }
 
 ///|
@@ -759,7 +790,20 @@ fn reduce(
         model.workspace.delivery_completed(account, id, op_id, result),
         emit,
       )
-    StartSync(id) => apply_ws(model, model.workspace.link_to_account(id), emit)
+    StartSync(id) => {
+      let (model, cmd) = apply_ws(
+        model,
+        model.workspace.link_to_account(id),
+        emit,
+      )
+      let url_cmd = if model.screen is Writing(AtDocument(active)) &&
+        active == id {
+        @browser.replace_document(document_href(model.workspace, id))
+      } else {
+        none
+      }
+      (model, batch([cmd, url_cmd]))
+    }
     AcceptRemote(id) => {
       let (model, ws_cmd) = apply_ws(
         model,

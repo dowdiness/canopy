@@ -121,6 +121,7 @@ pub(all) enum Effect {
   FetchRemote(AccountId, DocumentId)
   Deliver(AccountId, DocumentId, PendingOp)
   ScheduleAutosave(DocumentId)
+  Forked(DocumentId, DocumentId)
 }
 
 #derive(Eq, @debug.Debug)
@@ -157,14 +158,16 @@ pub struct OperationId(String)
 pub fn OperationId::generate() -> Self
 pub fn OperationId::parse(String) -> Self raise InvalidValue
 pub fn OperationId::value(Self) -> String
+pub impl @json.FromJson for OperationId
+pub impl @json.ToJson for OperationId
 
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum PendingContent {
   Save(String, ChangeTime)
   Delete
 }
 
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct PendingOp {
   id : OperationId
   base_revision : Double

@@ -157,6 +157,19 @@ pub fn OperationId::value(self : Self) -> String {
 }
 
 ///|
+pub impl ToJson for OperationId with fn to_json(self) {
+  ToJson::to_json(self.0)
+}
+
+///|
+pub impl @json.FromJson for OperationId with fn from_json(json, path) {
+  let raw : String = @json.from_json(json, path~)
+  OperationId::parse(raw) catch {
+    _ => raise @json.JsonDecodeError((path, "invalid OperationId"))
+  }
+}
+
+///|
 #derive(Eq, Compare, Debug)
 pub struct ChangeTime(Double)
 
@@ -270,14 +283,14 @@ pub fn RemoteEntry::revision(self : Self) -> SavedRevision {
 }
 
 ///|
-#derive(Eq, Debug)
+#derive(Eq, Debug, ToJson, @json.FromJson)
 pub(all) enum PendingContent {
   Save(String, ChangeTime)
   Delete
 }
 
 ///|
-#derive(Eq, Debug)
+#derive(Eq, Debug, ToJson, @json.FromJson)
 pub(all) struct PendingOp {
   id : OperationId
   base_revision : Double
@@ -419,6 +432,7 @@ pub(all) enum Effect {
   FetchRemote(AccountId, DocumentId)
   Deliver(AccountId, DocumentId, PendingOp)
   ScheduleAutosave(DocumentId)
+  Forked(DocumentId, DocumentId)
 }
 
 ///|
