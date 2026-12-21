@@ -135,6 +135,17 @@ NEW_MOON_MOD=0 ./scripts/test-loomark-sync-e2e.sh
 
 Require independent API and CRDT/parser review, generated-interface inspection, the normal push gates and exact-commit CI. Search active SyncEditor production paths for old helpers, item positions, scalar length bounds and parser replacement outside explicit seeding. Confirm the version guard, package suites, functional browser tests and perf assertions pass. Loomark sync is included because the Markdown receipt and history paths are affected.
 
+## Plan review amendments (GPT-6.2-sol, 2026-12-22)
+
+Independent review verdict: ready with changes. These amend the steps above.
+
+1. **Interrupted admission must not read a snapshot.** `TextState::len()` currently doubles as an O(1) health probe in the interrupted-mutation `errdefer` (`sync_editor.mbt:964`). `Editor` has no such probe and `snapshot()` materializes text. Settle each known remote outcome explicitly instead of probing; test zero snapshot reads when an Exact publication settles and the admission report then raises. Add a private settlement seam in Canopy that can force `SnapshotRequired` and `Unavailable`, covering report precedence and status clearing.
+2. **Verify the trace the caller receives.** `Language::apply_edit` (`lang/runtime/language.mbt:194`) and `move_node` (`sync_editor_tree_edit.mbt:230`) return the planner's original edits. Compare EGW's applied hunks against that returned trace, or return the verified resolved spans in trace order. Test a grapheme snap (insertion at 1 in `a\u0301b` snaps to 0) beside the repeated-character case.
+3. **Step 4 changes valid batches too.** The current writer snaps each hunk against the text left by the previous one: from `ab`, inserting U+0301 at 1 and replacing `[0,1)` with `x` gives `xb`; planning both against `ab` gives `x\u0301b`. Pin that case and the order of a replacement and an insertion at the same offset (the legacy sort compares starts only; `ChangeSet` orders by start then end) as Step 4 acceptance tests, called out as a behavior change.
+4. **Shrink Step 5.** Extract the shared Undo/Redo shell and export handling in Step 3 while the legacy manager still backs them, and move fixtures to facade methods early where the test's purpose survives. Step 5 keeps only the authority swap, applied settlement and their dependent tests. Step 2 removes public `compute_edit`: state the break in that commit and regenerate its interface there.
+5. **Perf positive control per transaction.** The multi-range perf test pools spans from two queued transactions and checks only `setTextFullDiff`; check `setTextFullDiff` and `setTextApply` for the first transaction while keeping the queued-transaction correctness assertion (`editor-response.perf.spec.ts:456`).
+6. **Lambda FFI undo gate on JS.** Add `NEW_MOON_MOD=0 moon test ffi/lambda --target js --release` (from `modules/canopy`) covering a caller-supplied timeout, tracking and clear, `""` for empty or all-stale history, and Undo/Redo JSON for a source-equal causal advance replayed on a peer.
+
 ## User decisions (2026-12-22)
 
 1. **Undo boundaries: adopt Editor's command granularity and barriers.** Timed typing keeps the 500 ms window; each command is one indivisible group, and capture closes across visible remote and unrecorded writes. Tests that pinned the old per-item split or cross-write joining change to the new expectation.
