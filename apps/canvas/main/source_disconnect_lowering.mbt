@@ -18,10 +18,10 @@ fn lower_disconnect_ports(
     None => return Err("cannot lower DisconnectPorts: missing target node")
   }
   match
-    doc.lower_remove_connection(
-      target_node.binding(),
-      target_port,
-      source_node.binding(),
+    doc.remove_connection(
+      target=target_node.binding(),
+      param=target_port,
+      source=source_node.binding(),
     ) {
     Some(edit) => Ok(ExactLoweredEdit(edit))
     None => Err("cannot lower DisconnectPorts: missing edge")

@@ -14,8 +14,8 @@ priv struct TrackedSpan {
 /// intersects it. A pure insertion modifies it only when it lands strictly
 /// inside; an insertion exactly at `start` or `end` adds characters next to the
 /// span without changing any protected character.
-fn edit_touches_span(edit : @core.Edit, span : TrackedSpan) -> Bool {
-  edit.overlaps_range(span.start, span.end)
+fn edit_touches_span(edit : @text_change.Edit, span : TrackedSpan) -> Bool {
+  edit.start < span.end && span.start < edit.end
 }
 
 ///|
@@ -24,12 +24,15 @@ fn edit_touches_span(edit : @core.Edit, span : TrackedSpan) -> Bool {
 ///
 /// Boundary bias: an insertion at `start` lands before the span (the span
 /// shifts right); an insertion at `end` lands after it (the span is unchanged).
-fn TrackedSpan::through(self : TrackedSpan, edit : @core.Edit) -> TrackedSpan? {
+fn TrackedSpan::through(
+  self : TrackedSpan,
+  edit : @text_change.Edit,
+) -> TrackedSpan? {
   if edit_touches_span(edit, self) {
     return None
   }
-  if edit.old_end() <= self.start {
-    let delta = edit.delta()
+  if edit.end <= self.start {
+    let delta = edit.text.length() - edit.deleted_length()
     Some({ start: self.start + delta, end: self.end + delta, })
   } else {
     Some(self)
@@ -45,7 +48,7 @@ fn TrackedSpan::through(self : TrackedSpan, edit : @core.Edit) -> TrackedSpan? {
 /// rollback); nothing tracked before a reset survives it, even when the new
 /// text is identical.
 priv enum SourceTransition {
-  Edited(@core.Edit)
+  Edited(@text_change.Edit)
   Reset
 }
 

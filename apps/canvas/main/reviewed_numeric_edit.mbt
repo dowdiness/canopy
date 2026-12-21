@@ -41,7 +41,7 @@ priv struct ProposalTarget {
 ///|
 #derive(Eq, Debug)
 priv struct NumericEditProposal {
-  source_id : @core.SourceId
+  source_id : @diagnostic.SourceId
   target : ProposalTarget
   parameter : String
   expected_number : String
@@ -267,7 +267,7 @@ fn SourceBackedGraph::pin_field(
   binding : String,
   parameter : String,
 ) -> Result[Unit, BlockReason] {
-  let doc = match self.attachment.current_result() {
+  let doc = match self.current_result() {
     Ok(doc) => doc
     Err(message) => return Err(GraphInvalid(message))
   }
@@ -296,7 +296,7 @@ fn params_named(
   node : @graph_dsl.GraphNode,
   name : String,
 ) -> Array[@graph_dsl.GraphParam] {
-  node.params().filter(param => param.name() == name)
+  node.params().iter().filter(param => param.name() == name).collect()
 }
 
 ///|
@@ -306,8 +306,10 @@ fn param_token_texts(
 ) -> Array[String] {
   param
   .value_tokens()
+  .iter()
   .filter(token => token.role() == role)
   .map(token => token.text())
+  .collect()
 }
 
 ///|
@@ -353,7 +355,7 @@ fn SourceBackedGraph::propose_numeric_edit(
   proposed_number : String,
   purpose : ProposalPurpose,
 ) -> Result[NumericEditProposal, BlockReason] {
-  let doc = match self.attachment.current_result() {
+  let doc = match self.current_result() {
     Ok(doc) => doc
     Err(message) => return Err(GraphInvalid(message))
   }
@@ -454,7 +456,7 @@ fn check_pins(
         match journal.project(span, basis) {
           Err(loss) => return Some(PinLost(index, loss))
           Ok(current) =>
-            if edit_touches_span(replacement.edit(), current) {
+            if edit_touches_span(replacement.to_edit(), current) {
               return Some(RangePinned(index))
             }
         }
@@ -491,21 +493,27 @@ priv struct NodeShape {
 fn graph_shape(doc : @graph_dsl.GraphDoc) -> Array[NodeShape] {
   doc
   .nodes()
+  .iter()
   .map(node => {
     binding: node.binding(),
     constructor_name: node.constructor_name(),
     params: node
     .params()
+    .iter()
     .map(param => {
       (
         param.name(),
         param
         .value_tokens()
-        .map(token => (token.role().to_string(), token.text())),
+        .iter()
+        .map(token => ("\{token.role()}", token.text()))
+        .collect(),
       )
-    }),
-    outputs: node.output_tokens().map(token => token.text()),
+    })
+    .collect(),
+    outputs: node.output_tokens().iter().map(token => token.text()).collect(),
   })
+  .collect()
 }
 
 ///|
@@ -532,7 +540,7 @@ fn expected_candidate_shape(
           name,
           tokens.map(token => {
             let (role, text) = token
-            if role == @graph_dsl.NumericParameter.to_string() {
+            if role == "\{@graph_dsl.NumericParameter}" {
               (role, proposed_number)
             } else {
               (role, text)
@@ -548,13 +556,10 @@ fn expected_candidate_shape(
 /// Project `source` with a fresh parser that shares no state with the live
 /// attachment.
 fn isolated_projection(
-  source_id : @core.SourceId,
+  source_id : @diagnostic.SourceId,
   source : String,
 ) -> Result[@graph_dsl.GraphDoc, String] {
-  let projected = @graph_dsl.project_graph_source(source_id, source) catch {
-    error => return Err(error.to_string())
-  }
-  match projected {
+  match @graph_dsl.project_graph_source(source_id, source) {
     Ok(doc) => Ok(doc)
     Err(messages) => Err(messages.join("; "))
   }
@@ -567,7 +572,7 @@ fn isolated_projection(
 /// differ from the current graph only in the target numeric token, and the
 /// source diff must be exactly that token's replacement.
 fn evaluate_candidate(
-  source_id : @core.SourceId,
+  source_id : @diagnostic.SourceId,
   live_doc : @graph_dsl.GraphDoc,
   proposal : NumericEditProposal,
   number_token : @graph_dsl.GraphToken,
@@ -632,7 +637,7 @@ fn SourceBackedGraph::evaluate_proposal(
     return Blocked(GraphInvalid("the graph parser stopped"))
   }
   // Last-good data may render, but only the current valid graph authorizes.
-  let doc = match self.attachment.current_result() {
+  let doc = match self.current_result() {
     Ok(doc) => doc
     Err(message) => return Blocked(GraphInvalid(message))
   }
@@ -675,10 +680,10 @@ fn SourceBackedGraph::evaluate_proposal(
   // Always lower from the current GraphDoc; a stale lowered edit is never
   // execution authority.
   let lowered = match
-    doc.lower_set_numeric(
-      proposal.target.binding,
-      proposal.parameter,
-      proposal.proposed_number,
+    doc.set_number(
+      node=proposal.target.binding,
+      param=proposal.parameter,
+      value=proposal.proposed_number,
     ) {
     Some(lowered) => lowered
     None => return Blocked(LoweringFailed)

@@ -18,13 +18,13 @@ test "multi-change transaction lowers to ordered, rebased edits" {
   inspect(result.length(), content="2")
   let (edit0, source0) = result[0]
   inspect(edit0.start, content="1")
-  inspect(edit0.old_len, content="1")
-  inspect(edit0.new_len, content="2")
+  inspect(edit0.deleted_length(), content="1")
+  inspect(edit0.text.length(), content="2")
   inspect(source0, content="aXYcdef")
   let (edit1, source1) = result[1]
   inspect(edit1.start, content="5")
-  inspect(edit1.old_len, content="1")
-  inspect(edit1.new_len, content="0")
+  inspect(edit1.deleted_length(), content="1")
+  inspect(edit1.text.length(), content="0")
   inspect(source1, content="aXYcdf")
 }
 
@@ -40,7 +40,7 @@ test "code-unit coordinates survive a non-BMP change" {
   inspect(result.length(), content="1")
   let (edit, source) = result[0]
   inspect(edit.start, content="1")
-  inspect(edit.old_len, content="2")
-  inspect(edit.new_len, content="1")
+  inspect(edit.deleted_length(), content="2")
+  inspect(edit.text.length(), content="1")
   inspect(source, content="azb")
 }

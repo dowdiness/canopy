@@ -3,20 +3,20 @@
 ///
 /// CodeMirror delivers every replaced range of a single transaction in the
 /// coordinates of the document *before* that transaction. Loom's
-/// `GraphAttachment::apply_edit` instead expects a sequence of edits, each
-/// expressed against the document as it stands immediately before that one
-/// edit, paired with the full source text the edit produces. This module
+/// live graph instead takes a sequence of edits, each expressed against the
+/// document as it stands immediately before that one edit, paired with the
+/// full source text the edit produces. This module
 /// performs that translation so a multi-change transaction reaches the source
-/// store as ordered, individually-applicable `@core.Edit`s.
+/// store as ordered, individually-applicable `@text_change.Edit`s.
 
 ///|
 /// Translate an ordered batch of CodeMirror changes into the sequence of
-/// `(@core.Edit, new_source)` pairs that reproduce the same final document
+/// `(@text_change.Edit, new_source)` pairs that reproduce the same final document
 /// when applied left to right.
 fn changes_to_edits(
   base_doc : String,
   changes : Array[@codemirror.ChangeDelta],
-) -> Array[(@core.Edit, String)] {
+) -> Array[(@text_change.Edit, String)] {
   let edits = []
   let mut source = base_doc
   // Running shift between pre-transaction coordinates (what CodeMirror reports)
@@ -29,7 +29,12 @@ fn changes_to_edits(
     let old_len = change.to - change.from
     let new_len = change.insert.length()
     source = splice_code_units(source, start, old_len, change.insert)
-    edits.push((@core.Edit::new(start, old_len, new_len), source))
+    let edit : @text_change.Edit = {
+      start,
+      end: start + old_len,
+      text: change.insert,
+    }
+    edits.push((edit, source))
     shift += new_len - old_len
   }
   edits
