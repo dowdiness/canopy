@@ -1,7 +1,7 @@
 /**
  * Browser-free end-to-end probe + oracle mutation tests.
  *
- * Feeds real `sync_codec.mbt`-encoded IndexedDB replica payloads, D1 snapshots,
+ * Feeds real `internal/workspace/storage.mbt`-encoded IndexedDB replica payloads, D1 snapshots,
  * and full wire PUT requests (`ObservedPut[]`) through the exact shared
  * `decodeStoredReplica` -> `projectSyncState` -> `evaluatePlanOracle` pipeline
  * used by Playwright.
@@ -38,7 +38,7 @@ function makePut(overrides = {}) {
   }
 }
 
-/** Encodes a replica record in the exact `sync_codec.mbt` wire format. */
+/** Encodes a replica record in the exact `internal/workspace/storage.mbt` wire format. */
 function encodeReplicaRecord({
   storageKey,
   accountId = ACCOUNT_ID,

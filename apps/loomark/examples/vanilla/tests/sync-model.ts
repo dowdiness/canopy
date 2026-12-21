@@ -251,7 +251,7 @@ export function registerSyncModelTests(): void {
               { timeout: 5_000 },
             ).toBeGreaterThanOrEqual(attempt + 1)
             await expect(page.locator(".loomark-footer")).toHaveAttribute("data-attention", "true", { timeout: 5_000 })
-            // Trigger Loomark's visibility-return recovery (`VisibilityChanged(false)` -> `settle_account(..., retry_failed=true)`),
+            // Trigger Loomark's visibility-return recovery (`VisibilityChanged(false)` -> `Workspace::recheck_account` -> `Workspace::account_resolved`),
             // which retries the failed IndexedDB receipt write without issuing another network PUT.
             await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
             await expect.poll(

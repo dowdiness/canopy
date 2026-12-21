@@ -8,8 +8,8 @@
 //
 // Scope: 1 account, 1 document, 1 logical save operation, bounded retries.
 // Sum types (`ClientState`, `InFlight`) make invalid state combinations
-// unrepresentable by construction, matching `sync_transition.mbt`,
-// `replication.mbt`, and `server/internal/document_store/store.mbt`.
+// unrepresentable by construction, matching `internal/workspace/sync.mbt`,
+// `internal/workspace/local.mbt`, and `server/internal/document_store/store.mbt`.
 module sync_faults {
   type Account = AccUnstarted | AccFulfilled | AccUnavailable
   type Discover = DiscUnstarted | DiscFulfilled | DiscUnavailable
@@ -311,8 +311,8 @@ module sync_faults {
     log' = log,
   }
 
-  // Client validates operationId and expected next revision (`sync_transition.mbt:acknowledge`)
-  // and submits the receipt write to IndexedDB (`replication.mbt:finish_delivery`).
+  // Client validates operationId and expected next revision (`internal/workspace/sync.mbt:delivery_completed`)
+  // and submits the receipt write to IndexedDB (`internal/workspace/local.mbt:persist_doc`).
   // Durable baseline and UI are not yet converged until persistence completes.
   action acceptReceipt = all {
     isSending(client),
@@ -332,7 +332,7 @@ module sync_faults {
     log' = log.append({ kind: "fulfil", op: "put" }),
   }
 
-  // IndexedDB receipt write fails (`replication.mbt:complete` with Err):
+  // IndexedDB receipt write fails (`internal/workspace/local.mbt:save_completed` with Err):
   // baseline does not advance, client does not claim `synced`, and save remains retryable.
   action persistFails = all {
     isAwaitingPersist(client),
@@ -350,7 +350,7 @@ module sync_faults {
     log' = log.append({ kind: "persistFail", op: "persist" }),
   }
 
-  // Client retries the failed IndexedDB receipt write (`VisibilityChanged(false)` -> `settle_account(..., retry_failed=true)`)
+  // Client retries the failed IndexedDB receipt write (`VisibilityChanged(false)` -> `Workspace::recheck_account` -> `Workspace::account_resolved`)
   // without issuing another network PUT.
   action retryPersist = all {
     isPersistFailed(client),
@@ -368,7 +368,7 @@ module sync_faults {
     log' = log,
   }
 
-  // IndexedDB persistence completes (`replication.mbt:complete` with Ok), advancing durable
+  // IndexedDB persistence completes (`internal/workspace/local.mbt:save_completed` with Ok), advancing durable
   // baseline revision, clearing PendingOperation (`LivePhase::Ready`), and settling UI.
   action persistAcknowledgement = all {
     isAwaitingPersist(client),
