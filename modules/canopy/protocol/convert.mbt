@@ -1,18 +1,19 @@
 // proj_to_view_node: Converts ProjNode[T] + SourceMap into ViewNode.
-// Requires T : Renderable to extract kind_tag, label, and other display info.
+// The language's `ProjKindOps` supplies kind_tag, label, and other display info.
 
 ///|
 /// Convert a ProjNode tree and its SourceMap into a ViewNode tree.
-/// Uses the Renderable trait to extract display information from each AST node.
-pub fn[T : @loomcore.Renderable] proj_to_view_node(
+/// `ops` supplies display information for each AST node.
+pub fn[T] proj_to_view_node(
+  ops : @core.ProjKindOps[T],
   node : @core.ProjNode[T],
   source_map : @core.SourceMap,
   annotations~ : Map[@core.NodeId, Array[ViewAnnotation]] = Map([]),
   source_text~ : String? = None,
 ) -> ViewNode {
   let node_id = node.id()
-  let kind_tag = @loomcore.Renderable::kind_tag(node.kind)
-  let label = @loomcore.Renderable::label(node.kind)
+  let kind_tag = (ops.kind_tag)(node.kind)
+  let label = (ops.label)(node.kind)
   let text_range = match source_map.get(node_id) {
     Some(r) => (r.start, r.end)
     None => (node.start, node.end)
@@ -38,7 +39,7 @@ pub fn[T : @loomcore.Renderable] proj_to_view_node(
   let children : Array[ViewNode] = []
   for child in node.children {
     children.push(
-      proj_to_view_node(child, source_map, annotations~, source_text~),
+      proj_to_view_node(ops, child, source_map, annotations~, source_text~),
     )
   }
   let node_annotations = match annotations.get(node_id) {

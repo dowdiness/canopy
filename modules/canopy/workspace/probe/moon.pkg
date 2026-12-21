@@ -2,11 +2,11 @@ import {
   "dowdiness/canopy/editor",
   "dowdiness/canopy/core",
   "dowdiness/incr",
+  "dowdiness/diagnostic",
   "dowdiness/loom",
-  "dowdiness/loom/core" @loomcore,
-  "dowdiness/loom/incremental" @loom_incremental,
-  "dowdiness/loom/pipeline" @loom_pipeline,
+  "dowdiness/loom/reactive",
   "dowdiness/seam",
+  "dowdiness/text_change",
   "moonbitlang/core/debug",
 }
 

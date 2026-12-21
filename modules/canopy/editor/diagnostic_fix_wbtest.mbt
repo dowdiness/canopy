@@ -1,40 +1,42 @@
 ///|
 fn test_diagnostic_fix(
-  source_id : @loom_core.SourceId,
+  source_id : @diagnostic.SourceId,
   title : String,
   start : Int32,
   end : Int32,
   replacement : String,
-) -> @loom_core.DiagnosticFix {
-  try! @loom_core.DiagnosticFix(title, @loom_core.FixApplicability::Always, [
-    @loom_core.TextReplacement(
-      @loom_core.SourceSpan(
-        source_id,
-        try! @loom_core.TextRange::from_offsets(start, end),
+) -> @diagnostic.DiagnosticFix {
+  try! @diagnostic.DiagnosticFix(
+    source_id,
+    title~,
+    applicability=@diagnostic.FixApplicability::Always,
+    edits=[
+      @diagnostic.TextReplacement(
+        try! @diagnostic.TextRange::from_offsets(start, end),
+        replacement,
       ),
-      replacement,
-    ),
-  ])
+    ],
+  )
 }
 
 ///|
 fn test_diagnostic(
-  source_id : @loom_core.SourceId,
-  fixes : Array[@loom_core.DiagnosticFix],
-) -> @loom_core.Diagnostic {
-  @loom_core.Diagnostic(
+  source_id : @diagnostic.SourceId,
+  fixes : Array[@diagnostic.DiagnosticFix],
+) -> @diagnostic.Diagnostic {
+  @diagnostic.Diagnostic(
     origin=@diagnostic.DiagnosticOrigin("parser"),
     severity=@diagnostic.DiagnosticSeverity::Error,
-    code=Some(@loom_core.DiagnosticCode("test.fix")),
+    code=@diagnostic.DiagnosticCode("test.fix"),
     message="replace source",
     labels=[
-      @loom_core.DiagnosticLabel(
-        @loom_core.LabelStyle::Primary,
-        @loom_core.SourceSpan(
+      @diagnostic.DiagnosticLabel(
+        @diagnostic.LabelStyle::Primary,
+        @diagnostic.SourceSpan(
           source_id,
-          try! @loom_core.TextRange::from_offsets(1, 2),
+          try! @diagnostic.TextRange::from_offsets(1, 2),
         ),
-        Some("replace this range"),
+        message="replace this range",
       ),
     ],
     notes=["apply the suggested edit"],
@@ -50,11 +52,11 @@ test "diagnostic fix publication renders source and applies exactly once" {
   let state = ViewUpdateState::ViewUpdateState()
   let rows = state.publish_diagnostics(
     editor,
-    @loom_core.DiagnosticSet::single(
+    @loom.DiagnosticSet([
       test_diagnostic(source_id, [
         test_diagnostic_fix(source_id, "replace bc", 1, 3, "X"),
       ]),
-    ),
+    ]),
   )
   guard rows is [row] else { fail("expected one diagnostic row") }
   inspect(row.message.contains("<input>"), content="true")
@@ -107,11 +109,11 @@ test "diagnostic fix registry rejects stale version and unknown opaque ids" {
   let state = ViewUpdateState::ViewUpdateState()
   let rows = state.publish_diagnostics(
     editor,
-    @loom_core.DiagnosticSet::single(
+    @loom.DiagnosticSet([
       test_diagnostic(source_id, [
         test_diagnostic_fix(source_id, "replace b", 1, 2, "X"),
       ]),
-    ),
+    ]),
   )
   guard rows is [row] else { fail("expected one diagnostic row") }
   let snapshot_id = row.snapshot_id.unwrap()
@@ -168,12 +170,12 @@ test "diagnostic fix selection preserves candidate order" {
   let state = ViewUpdateState::ViewUpdateState()
   let rows = state.publish_diagnostics(
     editor,
-    @loom_core.DiagnosticSet::single(
+    @loom.DiagnosticSet([
       test_diagnostic(source_id, [
         test_diagnostic_fix(source_id, "choose X", 1, 2, "X"),
         test_diagnostic_fix(source_id, "choose Y", 1, 2, "Y"),
       ]),
-    ),
+    ]),
   )
   guard rows is [row] else { fail("expected one diagnostic row") }
   guard row.fixes is [first, second] else { fail("expected two fixes") }
@@ -202,22 +204,17 @@ test "multi-edit diagnostic fix is one isolated undo group" {
   )
   editor.set_text_and_record("abcd", 100)
   let source_id = editor.parser_source_id()
-  let fix = try! @loom_core.DiagnosticFix(
-    "replace endpoints",
-    @loom_core.FixApplicability::Always,
-    [
-      @loom_core.TextReplacement(
-        @loom_core.SourceSpan(
-          source_id,
-          try! @loom_core.TextRange::from_offsets(0, 1),
-        ),
+  let fix = try! @diagnostic.DiagnosticFix(
+    source_id,
+    title="replace endpoints",
+    applicability=@diagnostic.FixApplicability::Always,
+    edits=[
+      @diagnostic.TextReplacement(
+        try! @diagnostic.TextRange::from_offsets(0, 1),
         "X",
       ),
-      @loom_core.TextReplacement(
-        @loom_core.SourceSpan(
-          source_id,
-          try! @loom_core.TextRange::from_offsets(3, 4),
-        ),
+      @diagnostic.TextReplacement(
+        try! @diagnostic.TextRange::from_offsets(3, 4),
         "Z",
       ),
     ],
@@ -225,9 +222,10 @@ test "multi-edit diagnostic fix is one isolated undo group" {
   let state = ViewUpdateState::ViewUpdateState()
   let rows = state.publish_diagnostics(
     editor,
-    @loom_core.DiagnosticSet::single(test_diagnostic(source_id, [fix])),
+    @loom.DiagnosticSet([test_diagnostic(source_id, [fix])]),
   )
   guard rows is [row] else { fail("expected one diagnostic row") }
+  let before_revision = (try! editor.parser_snapshot()).read_or_abort().revision
   inspect(
     state.apply_diagnostic_fix(
       editor,
@@ -237,6 +235,10 @@ test "multi-edit diagnostic fix is one isolated undo group" {
       timestamp_ms=101,
     ),
     content="true",
+  )
+  assert_eq(
+    (try! editor.parser_snapshot()).read_or_abort().revision,
+    before_revision + 1,
   )
   inspect(editor.get_text(), content="XbcZ")
   editor.insert_at(4, "!", 102)
@@ -254,15 +256,15 @@ test "foreign-source fixes are not registered as current-source actions" {
   let editor = try! @probe.new_test_editor("diagnostic-fix-foreign")
   editor.set_text("abcd")
   let source_id = editor.parser_source_id()
-  let other_source = @loom_core.SourceId("other-source")
+  let other_source = @diagnostic.SourceId("other-source")
   let state = ViewUpdateState::ViewUpdateState()
   let rows = state.publish_diagnostics(
     editor,
-    @loom_core.DiagnosticSet::single(
+    @loom.DiagnosticSet([
       test_diagnostic(source_id, [
         test_diagnostic_fix(other_source, "foreign", 1, 2, "X"),
       ]),
-    ),
+    ]),
   )
   guard rows is [row] else { fail("expected one diagnostic row") }
   @debug.assert_eq(row.snapshot_id, None)

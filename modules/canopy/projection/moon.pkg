@@ -1,6 +1,5 @@
 import {
   "dowdiness/canopy/core",
-  "dowdiness/loom/core" @loomcore,
   "moonbitlang/core/bench",
   "moonbitlang/core/cmp",
   "moonbitlang/core/debug",
@@ -8,6 +7,7 @@ import {
 }
 
 import {
+  "dowdiness/diagnostic",
   "dowdiness/canopy/lang/lambda/proj" @lambda_proj,
   "dowdiness/lambda" @parser,
   "dowdiness/lambda/ast",
@@ -15,6 +15,7 @@ import {
 } for "test"
 
 import {
+  "dowdiness/diagnostic",
   "dowdiness/canopy/lang/lambda/proj" @lambda_proj,
   "dowdiness/lambda" @parser,
   "dowdiness/lambda/ast",

@@ -2,23 +2,15 @@
 
 ///|
 fn assert_range_change(
-  change : @text_change.TextChange,
+  change : @text_change.Edit,
   start : Int32,
   delete_len : Int32,
   inserted : String,
 ) -> Unit {
-  match change {
-    @text_change.TextChange::ReplaceRange(
-      start=actual_start,
-      delete_len=actual_delete_len,
-      inserted=actual_inserted,
-    ) =>
-      if actual_start != start ||
-        actual_delete_len != delete_len ||
-        actual_inserted != inserted {
-        abort("ReplaceRange fields differ from expected values")
-      }
-    @text_change.TextChange::ReplaceAll(_) => abort("expected ReplaceRange")
+  if change.start != start ||
+    change.deleted_length() != delete_len ||
+    change.text != inserted {
+    abort("edit fields differ from expected values")
   }
 }
 
@@ -471,25 +463,18 @@ test "remote admission settles one transition before parser synchronization" {
 }
 
 ///|
-test "remote admission preparation converts sequential scalar effects to UTF-16 edits" {
-  let effects : Array[@text.TextEffect] = [
-    @text.TextEffect::Insert(@text.Pos::at(2), "x"),
-    @text.TextEffect::Delete(try! @text.Range::from_ints(1, 2)),
-  ]
-  let prepared = try! prepare_text_admission("A😀B\r\n", effects[:])
-  assert_eq(prepared.source, "AxB\r\n")
-  assert_eq(prepared.replay_spans, [
-    {
-      edit: @loom_core.Edit::insert(3, 1),
-      inserted: "x",
-      source_after: Some("A😀xB\r\n"),
-    },
-    {
-      edit: @loom_core.Edit::delete(1, 3),
-      inserted: "",
-      source_after: Some("AxB\r\n"),
-    },
-  ])
+test "remote exact admission maps scalar effects around astral text to UTF-16" {
+  let source = try! @probe.new_test_editor("remote-utf16-effects-source")
+  let target = try! @probe.new_test_editor("remote-utf16-effects-target")
+  source.set_text("A😀B\r\n")
+  ignore(try! target.admit(try! source.export_all()))
+  let target_version = target.get_version()
+  source.insert_at(3, "x", 1)
+  source.apply_text_edit(1, 2, "", 2)
+  assert_eq(source.get_text(), "AxB\r\n")
+  ignore(try! target.admit(try! source.export_since(target_version)))
+  assert_eq(target.get_text(), "AxB\r\n")
+  assert_eq((try! target.parser_source()).read_or_abort(), "AxB\r\n")
 }
 
 ///|
@@ -583,14 +568,14 @@ test "exact multi-op admission adjusts peer cursors after an astral prefix" {
 
 ///|
 test "projection continuation classification preserves replay barriers" {
-  let edit = @loom_core.Edit::insert(0, 1)
+  let edit : @text_change.Edit = { start: 0, end: 0, text: "x", }
   assert_eq(
     classify_projection_continuation("", "", Some(edit)),
     ProjectionContinuation::SourceUnchanged,
   )
   assert_eq(
     classify_projection_continuation("", "x", Some(edit)),
-    ProjectionContinuation::Replay(ProjectionReplay::Single(edit)),
+    ProjectionContinuation::ReplayEdit(edit),
   )
   assert_eq(
     classify_projection_continuation("", "x", None),

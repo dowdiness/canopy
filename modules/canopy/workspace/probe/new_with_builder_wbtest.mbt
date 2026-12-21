@@ -8,11 +8,17 @@ test "new_with_builder returns the language-owned extras E" {
   let (editor, extras) = @editor.SyncEditor::new_with_builder(
     "test",
     (source_id, source, runtime) => {
-      @loom.new_parser(source_id, source, test_grammar, runtime?)
+      test_parser(source_id, source, runtime, test_language)
     },
-    fn(parser, _channel) {
+    fn(parser, _ast, _channel) {
       let memos = build_test_projection_memos(parser)
-      (memos.0, memos.1, memos.2, @editor.LanguageCapabilities(), "extras-42")
+      (
+        memos.0,
+        memos.1,
+        memos.2,
+        @editor.LanguageCapabilities(test_expr_ops),
+        "extras-42",
+      )
     },
   )
   inspect(extras, content="extras-42")
@@ -35,7 +41,7 @@ test "new_with_builder preserves parser construction Failure" {
         (_source_id, _source, _runtime) => {
           fail("injected parser construction failure")
         },
-        fn(_parser, _channel) { abort("projection builder must not run") },
+        fn(_parser, _ast, _channel) { abort("projection builder must not run") },
       )
       ()
     },

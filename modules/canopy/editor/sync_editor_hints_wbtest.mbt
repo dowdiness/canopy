@@ -211,6 +211,7 @@ test "move_node taints only on resolved ids (Finding 3: Move is not identity-pre
 test "multi-span authority batch replays once and matches fresh parse" {
   let editor = try! @probe.new_test_editor("multi-span-target")
   editor.set_text("ab")
+  let before_revision = (try! editor.parser_snapshot()).read_or_abort().revision
   let phases : Array[ProjectionObservationPhase] = []
   let (_, accepted) = editor.observe_projection_during(
     phase => phases.push(phase),
@@ -227,9 +228,21 @@ test "multi-span authority batch replays once and matches fresh parse" {
   )
   assert_true(accepted)
   assert_eq(editor.get_text(), "xaby")
+  assert_eq(
+    (try! editor.parser_snapshot()).read_or_abort().revision,
+    before_revision + 1,
+  )
   let fresh = try! @probe.new_test_editor("multi-span-fresh")
   fresh.set_text("xaby")
   assert_eq(try! @probe.get_test_ast(editor), try! @probe.get_test_ast(fresh))
+  assert_eq(
+    (try! editor.parser_syntax_tree()).read_or_abort(),
+    (try! fresh.parser_syntax_tree()).read_or_abort(),
+  )
+  assert_eq(
+    (try! editor.parser_diagnostics()).read_or_abort(),
+    (try! fresh.parser_diagnostics()).read_or_abort(),
+  )
   assert_eq(phases, [
     ProjectionObservationPhase::AuthorityAccepted,
     ProjectionObservationPhase::CommittedTransitionSettled,

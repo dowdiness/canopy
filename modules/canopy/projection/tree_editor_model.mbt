@@ -30,26 +30,24 @@ pub struct InteractiveTreeNode[T] {
 
 ///|
 /// Short structural label for inspector + debug traces. Format matches
-/// `Show for @core.ProjNode`: `"#<id> <kind_tag> [<range>]"`. Depth-1
+/// `@core.ProjNode::summary`: `"#<id> <kind_tag> [<range>]"`. Depth-1
 /// only — children, editing-state flags, and `text_range` field internals
 /// are not recursed. NodeId is destructured directly (not `id.to_string()`)
 /// because `Show for NodeId` still emits `"NodeId(N)"`.
 /// See docs/plans/2026-05-16-show-unification.md.
-pub impl[T : Renderable] Show for InteractiveTreeNode[T] with fn output(
-  self,
-  logger,
-) {
+pub fn[T] InteractiveTreeNode::summary(
+  self : InteractiveTreeNode[T],
+  ops : ProjKindOps[T],
+) -> String {
   let NodeId(n) = self.id
-  let tag = Renderable::kind_tag(self.kind)
-  logger.write_string(
-    "#\{n} \{tag} [\{self.text_range.start}..\{self.text_range.end}]",
-  )
+  "#\{n} \{(ops.kind_tag)(self.kind)} [\{self.text_range.start}..\{self.text_range.end}]"
 }
 
 ///|
 /// Create an interactive tree node from a ProjNode with default (unselected,
 /// uncollapsed) UI state.
-pub fn[T : Renderable] InteractiveTreeNode::from_term_node(
+pub fn[T] InteractiveTreeNode::from_term_node(
+  ops : ProjKindOps[T],
   node : ProjNode[T],
   source_map : SourceMap,
 ) -> InteractiveTreeNode[T] {
@@ -59,12 +57,12 @@ pub fn[T : Renderable] InteractiveTreeNode::from_term_node(
     None => Range::new(node.start, node.end)
   }
   let children = node.children.map(child => {
-    InteractiveTreeNode::from_term_node(child, source_map)
+    InteractiveTreeNode::from_term_node(ops, child, source_map)
   })
   {
     id: node_id,
     kind: node.kind,
-    label: Renderable::label(node.kind),
+    label: (ops.label)(node.kind),
     children: Loaded(children),
     selected: false,
     editing: false,
@@ -166,7 +164,8 @@ pub fn[T] TreeEditorState::new() -> TreeEditorState[T] {
 
 ///|
 /// Create tree editor state from a projection snapshot.
-pub fn[T : TreeNode + Renderable] TreeEditorState::from_projection(
+pub fn[T] TreeEditorState::from_projection(
+  ops : ProjKindOps[T],
   proj : ProjNode[T]?,
   source_map : SourceMap,
 ) -> TreeEditorState[T] {
@@ -180,7 +179,9 @@ pub fn[T : TreeNode + Renderable] TreeEditorState::from_projection(
   let loaded_nodes : Map[NodeId, InteractiveTreeNode[T]] = Map([])
   let tree = match proj {
     Some(ast) =>
-      Some(refresh_node(ast, source_map, ui_state, Map([]), loaded_nodes).node)
+      Some(
+        refresh_node(ops, ast, source_map, ui_state, Map([]), loaded_nodes).node,
+      )
     None => None
   }
   {

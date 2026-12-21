@@ -129,16 +129,16 @@ test "TestExpr reports exactly one structural diagnostic kind (unclosed '(')" {
 // "TestExpr fixture surface is frozen (drift guard vs workspace/probe)").
 test "TestExpr fixture surface is frozen (drift guard vs core)" {
   let sample : TestExpr = Branch("f", [Leaf("x"), Leaf("y")])
-  inspect(@loomcore.Renderable::kind_tag(sample), content="Branch")
-  inspect(@loomcore.Renderable::label(sample), content="f")
-  inspect(@loomcore.Renderable::placeholder(sample), content="?")
-  inspect(@loomcore.Renderable::unparse(sample), content="f(x y)")
-  inspect(@loomcore.TreeNode::children(sample).length(), content="2")
+  inspect((test_expr_ops.kind_tag)(sample), content="Branch")
+  inspect((test_expr_ops.label)(sample), content="f")
+  inspect((test_expr_ops.placeholder)(sample), content="?")
+  inspect((test_expr_ops.unparse)(sample), content="f(x y)")
+  inspect(sample.children().length(), content="2")
   let leaf : TestExpr = Leaf("x")
-  inspect(@loomcore.Renderable::kind_tag(leaf), content="Leaf")
-  inspect(@loomcore.Renderable::label(leaf), content="x")
-  inspect(@loomcore.Renderable::unparse(leaf), content="x")
-  inspect(@loomcore.TreeNode::children(leaf).length(), content="0")
+  inspect((test_expr_ops.kind_tag)(leaf), content="Leaf")
+  inspect((test_expr_ops.label)(leaf), content="x")
+  inspect((test_expr_ops.unparse)(leaf), content="x")
+  inspect(leaf.children().length(), content="0")
 }
 
 ///|

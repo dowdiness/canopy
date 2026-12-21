@@ -1,5 +1,5 @@
 ///|
-let projection_json_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let projection_json_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:projection-json",
 )
 
@@ -24,7 +24,7 @@ test "ProjNode JSON export for lambda" {
   inspect(
     Json(proj).stringify(),
     content=(
-      #|{"node_id":1,"kind":["Lam","x",["Var","x"]],"children":[{"node_id":0,"kind":["Var","x"],"children":[],"start":6,"end":8}],"start":0,"end":8}
+      #|{"node_id":1,"kind":["Lam","x",["Var","x"]],"children":[{"node_id":0,"kind":["Var","x"],"children":[],"start":7,"end":8}],"start":0,"end":8}
     ),
   )
 }
@@ -37,7 +37,7 @@ test "ProjNode JSON export for application" {
   inspect(
     Json(proj).stringify(),
     content=(
-      #|{"node_id":2,"kind":["App",["Var","f"],["Var","x"]],"children":[{"node_id":0,"kind":["Var","f"],"children":[],"start":0,"end":1},{"node_id":1,"kind":["Var","x"],"children":[],"start":1,"end":3}],"start":0,"end":3}
+      #|{"node_id":2,"kind":["App",["Var","f"],["Var","x"]],"children":[{"node_id":0,"kind":["Var","f"],"children":[],"start":0,"end":1},{"node_id":1,"kind":["Var","x"],"children":[],"start":2,"end":3}],"start":0,"end":3}
     ),
   )
 }
@@ -50,7 +50,7 @@ test "ProjNode JSON export for binary op" {
   inspect(
     Json(proj).stringify(),
     content=(
-      #|{"node_id":2,"kind":["Bop","Plus",["Int",1],["Int",2]],"children":[{"node_id":0,"kind":["Int",1],"children":[],"start":0,"end":1},{"node_id":1,"kind":["Int",2],"children":[],"start":3,"end":5}],"start":0,"end":5}
+      #|{"node_id":2,"kind":["Bop","Plus",["Int",1],["Int",2]],"children":[{"node_id":0,"kind":["Int",1],"children":[],"start":0,"end":1},{"node_id":1,"kind":["Int",2],"children":[],"start":4,"end":5}],"start":0,"end":5}
     ),
   )
 }
@@ -63,7 +63,7 @@ test "ProjNode JSON export for module" {
   inspect(
     Json(proj).stringify(),
     content=(
-      #|{"node_id":3,"kind":["Module",[["x",["Int",1]]],["Var","x"]],"children":[{"node_id":1,"kind":["LetDef","x",["Int",1]],"children":[{"node_id":0,"kind":["Int",1],"children":[],"start":7,"end":9}],"start":0,"end":9},{"node_id":2,"kind":["Var","x"],"children":[],"start":10,"end":11}],"start":0,"end":11}
+      #|{"node_id":3,"kind":["Module",[["x",["Int",1]]],["Var","x"]],"children":[{"node_id":1,"kind":["LetDef","x",["Int",1]],"children":[{"node_id":0,"kind":["Int",1],"children":[],"start":8,"end":9}],"start":0,"end":9},{"node_id":2,"kind":["Var","x"],"children":[],"start":10,"end":11}],"start":0,"end":11}
     ),
   )
 }
@@ -77,7 +77,7 @@ test "SourceMap JSON export" {
   inspect(
     Json(sm).stringify(),
     content=(
-      #|[{"node_id":2,"start":0,"end":5},{"node_id":0,"start":0,"end":1},{"node_id":1,"start":3,"end":5}]
+      #|[{"node_id":2,"start":0,"end":5},{"node_id":0,"start":0,"end":1},{"node_id":1,"start":4,"end":5}]
     ),
   )
 }

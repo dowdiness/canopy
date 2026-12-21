@@ -2,11 +2,8 @@
 // Built as a snapshot per projection pass for projectional editing.
 
 ///|
-using @loomcore {type Range}
-
-///|
 /// Maps between AST node IDs and half-open UTF-16 code-unit source ranges.
-/// Ranges here are `@loomcore.Range`; do not pass eg-walker item-space ranges
+/// Ranges here are `Range`; do not pass eg-walker item-space ranges
 /// or ProseMirror tree positions to SourceMap APIs.
 #derive(Debug, Eq)
 struct SourceMap {
@@ -133,13 +130,9 @@ pub fn SourceMap::set_span_from_token(
   syntax_node : @seam.SyntaxNode,
   token_kind : @seam.RawKind,
 ) -> Unit {
-  match syntax_node.find_token(token_kind) {
+  match syntax_node.token(token_kind) {
     Some(tok) =>
-      self.set_token_span(
-        node_id,
-        role,
-        @loomcore.Range::new(tok.start(), tok.end()),
-      )
+      self.set_token_span(node_id, role, Range::new(tok.start(), tok.end()))
     None => ()
   }
 }

@@ -154,7 +154,7 @@ priv struct DiagnosticPublicationState {
   active : Map[DiagnosticPublicationChannel, DiagnosticPublicationTicket]
   requests : Map[DiagnosticPublicationTicket, DiagnosticPublicationRequest]
   consumed : Set[DiagnosticPublicationTicket]
-  publications : Map[DiagnosticPublicationChannel, @loom_core.DiagnosticSet]
+  publications : Map[DiagnosticPublicationChannel, @loom.DiagnosticSet]
 }
 
 ///|
@@ -186,7 +186,7 @@ fn DiagnosticPublicationState::replace(
   active~ : Map[DiagnosticPublicationChannel, DiagnosticPublicationTicket] = self.active,
   requests~ : Map[DiagnosticPublicationTicket, DiagnosticPublicationRequest] = self.requests,
   consumed~ : Set[DiagnosticPublicationTicket] = self.consumed,
-  publications~ : Map[DiagnosticPublicationChannel, @loom_core.DiagnosticSet] = self.publications,
+  publications~ : Map[DiagnosticPublicationChannel, @loom.DiagnosticSet] = self.publications,
 ) -> DiagnosticPublicationState {
   {
     next_ticket,
@@ -328,12 +328,13 @@ fn DiagnosticPublicationState::request_is_current(
 
 ///|
 /// Single deterministic completion decision. Rejection has no published-state
-/// effect; acceptance copies and atomically replaces exactly one channel.
+/// effect; acceptance atomically replaces exactly one channel. A
+/// `DiagnosticSet` is immutable, so the accepted set is stored as given.
 #warnings("-unused_value")
 fn DiagnosticPublicationState::complete(
   self : DiagnosticPublicationState,
   ticket : DiagnosticPublicationTicket,
-  diagnostics : @loom_core.DiagnosticSet,
+  diagnostics : @loom.DiagnosticSet,
 ) -> (DiagnosticPublicationState, DiagnosticPublicationDecision) {
   match self.requests.get(ticket) {
     Some(request) if self.request_is_current(ticket, request) => {
@@ -342,7 +343,7 @@ fn DiagnosticPublicationState::complete(
       let consumed = self.consumed.copy()
       consumed.insert(ticket)
       let publications = self.publications.copy()
-      publications.set(request.channel, diagnostics.copy())
+      publications.set(request.channel, diagnostics)
       (
         self.replace(active~, consumed~, publications~),
         DiagnosticPublicationDecision::Accepted,
@@ -354,20 +355,21 @@ fn DiagnosticPublicationState::complete(
 
 ///|
 /// Assemble a fresh diagnostic set: parser first, then stable producer/channel
-/// order. Local sorting mutates only a newly returned array.
+/// order. Local sorting mutates only a local array.
 #warnings("-unused_value")
 fn DiagnosticPublicationState::display(
   self : DiagnosticPublicationState,
   parser_channel : DiagnosticPublicationChannel,
-) -> @loom_core.DiagnosticSet {
-  let merged = match self.publications.get(parser_channel) {
-    Some(parser) => parser.copy()
-    None => @loom_core.DiagnosticSet::empty()
+) -> @loom.DiagnosticSet {
+  let merged : Array[@diagnostic.Diagnostic] = match
+    self.publications.get(parser_channel) {
+    Some(parser) => parser.iter().collect()
+    None => []
   }
   let others = self.publications
     .to_array()
     .filter(entry => entry.0 != parser_channel)
   others.sort_by((left, right) => left.0.compare(right.0))
-  others.each(entry => merged.add_all(entry.1))
-  merged
+  others.each(entry => merged.append(entry.1.iter().collect()))
+  @loom.DiagnosticSet(merged)
 }

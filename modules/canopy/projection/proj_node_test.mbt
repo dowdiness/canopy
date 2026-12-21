@@ -1,14 +1,12 @@
 ///|
-let projection_proj_node_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let projection_proj_node_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:projection-proj-node",
 )
 
 ///|
-fn parse_syntax(text : String) -> @seam.SyntaxNode raise {
-  let (cst, _) = @parser.parse_cst(projection_proj_node_test_source, text) catch {
-    _ => fail("parse failed")
-  }
-  @seam.SyntaxNode::from_cst(cst)
+fn parse_syntax(text : String) -> @seam.SyntaxNode {
+  let (cst, _) = @parser.parse_cst(projection_proj_node_test_source, text)
+  @seam.SyntaxNode(cst)
 }
 
 ///|
@@ -25,7 +23,7 @@ test "to_proj_node: single let def + expression" {
   inspect(
     proj.kind,
     content=(
-      #|Module([("x", Int(1))], Var("x"))
+      #|Module(<ReadOnlyArray: [("x", Int(1))]>, Var("x"))
     ),
   )
   inspect(proj.children.length(), content="2")
@@ -38,7 +36,10 @@ test "to_proj_node: multiple let defs" {
   inspect(
     proj.kind,
     content=(
-      #|Module([("x", Int(1)), ("y", Int(2))], Bop(Plus, Var("x"), Var("y")))
+      #|Module(
+      #|  <ReadOnlyArray: [("x", Int(1)), ("y", Int(2))]>,
+      #|  Bop(Plus, Var("x"), Var("y")),
+      #|)
     ),
   )
   // Module has 3 children: 2 init ProjNodes + 1 body ProjNode
@@ -52,7 +53,7 @@ test "to_proj_node: no final expression defaults to Unit" {
   inspect(
     proj.kind,
     content=(
-      #|Module([("x", Int(1))], Unit)
+      #|Module(<ReadOnlyArray: [("x", Int(1))]>, Unit)
     ),
   )
 }

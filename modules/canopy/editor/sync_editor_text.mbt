@@ -78,10 +78,7 @@ fn AuthorityCore::stop_capturing(self : AuthorityCore) -> Unit {
 }
 
 ///|
-pub fn[T : Eq] SyncEditor::insert(
-  self : SyncEditor[T],
-  text : String,
-) -> Unit raise {
+pub fn[T] SyncEditor::insert(self : SyncEditor[T], text : String) -> Unit raise {
   self.ensure_parser_healthy()
   self.reject_projection_observer_reentry()
   errdefer self.settle_interrupted_mutation()
@@ -105,13 +102,13 @@ pub fn[T : Eq] SyncEditor::insert(
   self.apply_local_text_change(
     old_source,
     self.authority.get_text(),
-    Some(@loom_core.Edit::insert(insert_start, text.length())),
+    Some(@text_change.Edit::{ start: insert_start, end: insert_start, text, }),
     before_version~,
   )
 }
 
 ///|
-pub fn[T : Eq] SyncEditor::delete(self : SyncEditor[T]) -> Bool raise Failure {
+pub fn[T] SyncEditor::delete(self : SyncEditor[T]) -> Bool raise Failure {
   self.ensure_parser_healthy()
   self.reject_projection_observer_reentry()
   errdefer self.settle_interrupted_mutation()
@@ -154,7 +151,7 @@ pub fn[T : Eq] SyncEditor::delete(self : SyncEditor[T]) -> Bool raise Failure {
       self.apply_local_text_change(
         old_source,
         new_text,
-        Some(@loom_core.Edit::delete(delete_start, right)),
+        Some(@text_change.Edit::{ start: delete_start, end: right, text: "", }),
         before_version~,
       )
       true
@@ -163,9 +160,7 @@ pub fn[T : Eq] SyncEditor::delete(self : SyncEditor[T]) -> Bool raise Failure {
 }
 
 ///|
-pub fn[T : Eq] SyncEditor::backspace(
-  self : SyncEditor[T],
-) -> Bool raise Failure {
+pub fn[T] SyncEditor::backspace(self : SyncEditor[T]) -> Bool raise Failure {
   self.ensure_parser_healthy()
   self.reject_projection_observer_reentry()
   errdefer self.settle_interrupted_mutation()
@@ -199,7 +194,7 @@ pub fn[T : Eq] SyncEditor::backspace(
         self.apply_local_text_change(
           old_source,
           self.authority.get_text(),
-          Some(@loom_core.Edit::delete(left, delete_end)),
+          Some(@text_change.Edit::{ start: left, end: delete_end, text: "", }),
           before_version~,
         )
         true
@@ -322,10 +317,10 @@ fn[T] SyncEditor::apply_replace_span(
 /// Commit one prevalidated Loom fix as a single externally observable source
 /// transition. The fix owns source/range validation; this shell records its
 /// replacements end-to-start, then reconciles cursors and the parser once.
-fn[T : Eq] SyncEditor::apply_diagnostic_fix_candidate(
+fn[T] SyncEditor::apply_diagnostic_fix_candidate(
   self : SyncEditor[T],
-  source_id : @loom_core.SourceId,
-  fix : @loom_core.DiagnosticFix,
+  source_id : @diagnostic.SourceId,
+  fix : @diagnostic.DiagnosticFix,
   timestamp_ms : Int32,
 ) -> Bool raise Failure {
   self.ensure_parser_healthy()
@@ -333,26 +328,29 @@ fn[T : Eq] SyncEditor::apply_diagnostic_fix_candidate(
   errdefer self.settle_interrupted_mutation()
   let before_version = self.authority.doc.version()
   let old_source = self.authority.get_text()
-  let expected_source = fix.apply(source_id, old_source) catch {
+  let changes = @diagnostic_text_change.to_change_set(
+    fix,
+    source_id~,
+    source=old_source[:],
+  ) catch {
     _ => return false
   }
-  let edits = fix.edits()
+  let expected_source = changes.apply(old_source[:]) catch { _ => return false }
   self.taint_pending_transforms()
   self.authority.stop_capturing()
   let mut applied = true
-  edits.rev_each(edit => {
+  for edit in fix.edits.iter().collect().rev() {
     if applied {
-      let range = edit.span().range()
       applied = self.apply_replace_span(
         self.authority.get_text(),
-        range.start().value(),
-        range.length(),
-        edit.replacement(),
+        edit.range.start.value,
+        edit.range.length(),
+        edit.replacement,
         timestamp_ms,
         true,
       )
     }
-  })
+  }
   self.authority.stop_capturing()
   let after_version = self.authority.doc.version()
   if after_version != before_version {
@@ -367,11 +365,18 @@ fn[T : Eq] SyncEditor::apply_diagnostic_fix_candidate(
     self.adjust_peer_cursors_after_text_change(old_source, new_source, None)
     self.sync_parser_after_text_change(old_source, new_source, None)
   } else {
+    let continuation = if old_source == new_source {
+      ProjectionContinuation::SourceUnchanged
+    } else if applied && new_source == expected_source {
+      ProjectionContinuation::ReplayChanges(changes)
+    } else {
+      ProjectionContinuation::NeedsSeed
+    }
     self.settle_committed_text_change(
       old_source,
       new_source,
       before_version,
-      classify_projection_continuation(old_source, new_source, None),
+      continuation,
       None,
     )
   }
@@ -388,7 +393,7 @@ fn[T] SyncEditor::apply_text_edit_mutation_only(
   timestamp_ms : Int32,
   record_undo : Bool,
   policy : SplicePolicy,
-) -> @loom_core.Edit? raise Failure {
+) -> @text_change.Edit? raise Failure {
   let text_len = old_source.length()
   editor_perf_begin("applyEditPolicy")
   let resolved : (Int32, Int32)? = match policy {
@@ -438,11 +443,11 @@ fn[T] SyncEditor::apply_text_edit_mutation_only(
   }) else {
     return None
   }
-  Some(@loom_core.Edit::new(safe_start, safe_delete_len, inserted.length()))
+  Some({ start: safe_start, end: safe_start + safe_delete_len, text: inserted, })
 }
 
 ///|
-fn[T : Eq] SyncEditor::apply_text_edit_with_policy(
+fn[T] SyncEditor::apply_text_edit_with_policy(
   self : SyncEditor[T],
   start : Int32,
   deleted_len : Int32,
@@ -474,7 +479,7 @@ fn[T : Eq] SyncEditor::apply_text_edit_with_policy(
   if move_cursor_to_edit_end {
     self.interaction.set_cursor_next_grapheme_boundary(
       new_text,
-      applied_edit.start() + applied_edit.new_len(),
+      applied_edit.start + applied_edit.text.length(),
     )
   } else {
     self.interaction.set_cursor_next_grapheme_boundary(
@@ -500,7 +505,7 @@ fn[T : Eq] SyncEditor::apply_text_edit_with_policy(
 /// (`docs/decisions/2026-06-11-library-api-boundary.md`). External library
 /// consumers should call the higher-level `apply_text_edit_*` / `insert` /
 /// `delete` methods instead.
-fn[T : Eq] SyncEditor::apply_text_edit_internal(
+fn[T] SyncEditor::apply_text_edit_internal(
   self : SyncEditor[T],
   start : Int32,
   deleted_len : Int32,
@@ -521,7 +526,7 @@ fn[T : Eq] SyncEditor::apply_text_edit_internal(
 }
 
 ///|
-pub fn[T : Eq] SyncEditor::apply_text_edit(
+pub fn[T] SyncEditor::apply_text_edit(
   self : SyncEditor[T],
   start : Int32,
   deleted_len : Int32,
@@ -538,7 +543,7 @@ pub fn[T : Eq] SyncEditor::apply_text_edit(
 }
 
 ///|
-pub fn[T : Eq] SyncEditor::apply_text_edit_exact(
+pub fn[T] SyncEditor::apply_text_edit_exact(
   self : SyncEditor[T],
   start : Int32,
   deleted_len : Int32,
@@ -561,45 +566,6 @@ pub fn[T : Eq] SyncEditor::apply_text_edit_exact(
 }
 
 ///|
-/// Fast path for the common Raw-input shape: an ASCII suffix appended at the
-/// current end of the source. ASCII cannot join the preceding grapheme except
-/// for CRLF, which is deliberately left to the shared Unicode-aware diff.
-fn fast_append_text_change(
-  old_text : String,
-  new_text : String,
-) -> @text_change.TextChange? {
-  if old_text == new_text {
-    return Some(
-      @text_change.TextChange::ReplaceRange(
-        start=old_text.length(),
-        delete_len=0,
-        inserted="",
-      ),
-    )
-  }
-  guard new_text.has_prefix(old_text) else { return None }
-  let suffix = new_text[old_text.length():]
-  let mut ascii = true
-  for ch in suffix {
-    if !ch.is_ascii() {
-      ascii = false
-      break
-    }
-  }
-  guard ascii else { return None }
-  guard !(old_text.has_suffix("\r") && suffix.has_prefix("\n")) else {
-    return None
-  }
-  Some(
-    @text_change.TextChange::ReplaceRange(
-      start=old_text.length(),
-      delete_len=0,
-      inserted=suffix.to_owned(),
-    ),
-  )
-}
-
-///|
 /// Replace the document text with `new_text` and return the exact splice used
 /// together with whether the edit was accepted.
 ///
@@ -607,28 +573,27 @@ fn fast_append_text_change(
 /// record undo history and moves the cursor to the end of the replacement.
 /// Returning the splice lets façade callers reuse the text-diff result when
 /// they need to publish a transform alongside the edit.
-pub fn[T : Eq] SyncEditor::set_text_with_change(
+pub fn[T] SyncEditor::set_text_with_change(
   self : SyncEditor[T],
   new_text : String,
-) -> (@text_change.TextChange, Bool) raise Failure {
+) -> (@text_change.Edit, Bool) raise Failure {
   self.ensure_parser_healthy()
   self.reject_projection_observer_reentry()
   errdefer self.settle_interrupted_mutation()
   let old_text = self.authority.get_text()
-  let splice = match fast_append_text_change(old_text, new_text) {
-    Some(splice) => splice
-    None => @text_change.compute_text_change(old_text, new_text)
-  }
+  let splice = compute_edit(old_text, new_text)
   if splice.is_noop() {
     return (splice, true)
   }
   self.taint_pending_transforms()
-  let accepted = match splice {
-    @text_change.TextChange::ReplaceRange(start~, delete_len~, inserted~) =>
-      self.apply_text_edit_internal(start, delete_len, inserted, 0, false, true)
-    @text_change.TextChange::ReplaceAll(_) =>
-      abort("text diff unexpectedly returned ReplaceAll")
-  }
+  let accepted = self.apply_text_edit_internal(
+    splice.start,
+    splice.deleted_length(),
+    splice.text,
+    0,
+    false,
+    true,
+  )
   (splice, accepted)
 }
 
@@ -645,7 +610,7 @@ pub fn[T : Eq] SyncEditor::set_text_with_change(
 /// `insert` / `insert_and_record` methods which create proper interleaving
 /// points. See `resolve_applied_edit` in `sync_editor_parser.mbt` for how
 /// the cursor adjustment layer compensates for this divergence.
-pub fn[T : Eq] SyncEditor::set_text(
+pub fn[T] SyncEditor::set_text(
   self : SyncEditor[T],
   new_text : String,
 ) -> Unit raise Failure {
@@ -655,7 +620,7 @@ pub fn[T : Eq] SyncEditor::set_text(
 ///|
 /// Insert text at a specific position without moving the cursor.
 /// Records the operation for undo. Used by ProseMirror bridge.
-pub fn[T : Eq] SyncEditor::insert_at(
+pub fn[T] SyncEditor::insert_at(
   self : SyncEditor[T],
   position : Int32,
   text : String,
@@ -676,7 +641,7 @@ pub fn[T : Eq] SyncEditor::insert_at(
 /// Delete the character at a specific position without moving the cursor.
 /// Records the operation for undo. Returns false if position is out of bounds.
 /// Used by ProseMirror bridge.
-pub fn[T : Eq] SyncEditor::delete_at(
+pub fn[T] SyncEditor::delete_at(
   self : SyncEditor[T],
   position : Int32,
   timestamp_ms : Int32,
@@ -694,7 +659,7 @@ pub fn[T : Eq] SyncEditor::delete_at(
 }
 
 ///|
-pub fn[T : Eq] SyncEditor::set_text_and_record(
+pub fn[T] SyncEditor::set_text_and_record(
   self : SyncEditor[T],
   new_text : String,
   timestamp_ms : Int32,
@@ -703,7 +668,7 @@ pub fn[T : Eq] SyncEditor::set_text_and_record(
 }
 
 ///|
-fn[T : Eq] SyncEditor::set_text_and_record_impl(
+fn[T] SyncEditor::set_text_and_record_impl(
   self : SyncEditor[T],
   new_text : String,
   timestamp_ms : Int32,
@@ -717,18 +682,18 @@ fn[T : Eq] SyncEditor::set_text_and_record_impl(
   }
   self.taint_pending_transforms()
   let splice = editor_perf_measure("setTextFullDiff", () => {
-    @text_change.compute_text_change(old_text, new_text)
+    compute_edit(old_text, new_text)
   })
   ignore(
     editor_perf_measure("setTextApply", () => {
-      match splice {
-        @text_change.TextChange::ReplaceRange(start~, delete_len~, inserted~) =>
-          self.apply_text_edit_internal(
-            start, delete_len, inserted, timestamp_ms, true, false,
-          )
-        @text_change.TextChange::ReplaceAll(_) =>
-          abort("compute_text_change unexpectedly returned ReplaceAll")
-      }
+      self.apply_text_edit_internal(
+        splice.start,
+        splice.deleted_length(),
+        splice.text,
+        timestamp_ms,
+        true,
+        false,
+      )
     }),
   )
 }

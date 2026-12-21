@@ -11,7 +11,7 @@
 test "no events when trace_ref is None" {
   let old = ProjNode(Leaf("x"), 0, 1, 0, [])
   let new_ = ProjNode(Leaf("y"), 0, 1, 1, [])
-  let result = reconcile(old, new_, Ref(100))
+  let result = reconcile(test_expr_ops, old, new_, Ref(100))
   inspect(result.node_id, content="0")
 }
 
@@ -22,7 +22,13 @@ test "identical trees produce only Matched events" {
   let new_child = ProjNode(Leaf("a"), 0, 1, 10, [])
   let new_ = ProjNode(Branch("r", [Leaf("a")]), 0, 5, 11, [new_child])
   let trace = Ref([])
-  let _result = reconcile(old, new_, Ref(100), trace_ref=Some(trace))
+  let _result = reconcile(
+    test_expr_ops,
+    old,
+    new_,
+    Ref(100),
+    trace_ref=Some(trace),
+  )
   inspect(trace.val.length(), content="1")
   guard trace.val[0] is Matched(_, _, _, _, _) else { fail("expected Matched") }
 }
@@ -51,7 +57,13 @@ test "positional fast path preserves nested IDs and trace order" {
   )
   let trace = Ref([])
   let counter = Ref(100)
-  let result = reconcile(old, new_, counter, trace_ref=Some(trace))
+  let result = reconcile(
+    test_expr_ops,
+    old,
+    new_,
+    counter,
+    trace_ref=Some(trace),
+  )
   inspect(result.children[0].id() == old_branch.id(), content="true")
   inspect(result.children[0].children[0].id() == old_leaf.id(), content="true")
   inspect(result.children[1].id() == old_tail.id(), content="true")
@@ -79,7 +91,13 @@ test "inserted child produces Inserted event" {
     nc1, nc2,
   ])
   let trace = Ref([])
-  let _result = reconcile(old, new_, Ref(100), trace_ref=Some(trace))
+  let _result = reconcile(
+    test_expr_ops,
+    old,
+    new_,
+    Ref(100),
+    trace_ref=Some(trace),
+  )
   inspect(trace.val.length(), content="2")
   guard trace.val[0] is Matched(_, _, _, _, _) else {
     fail("first should be Matched")
@@ -101,7 +119,13 @@ test "deleted child produces Deleted event" {
   let nc1 = ProjNode(Leaf("a"), 0, 1, 10, [])
   let new_ = ProjNode(Branch("r", [Leaf("a")]), 0, 5, 11, [nc1])
   let trace = Ref([])
-  let _result = reconcile(old, new_, Ref(100), trace_ref=Some(trace))
+  let _result = reconcile(
+    test_expr_ops,
+    old,
+    new_,
+    Ref(100),
+    trace_ref=Some(trace),
+  )
   inspect(trace.val.length(), content="2")
   guard trace.val[0] is Matched(_, _, _, _, _) else {
     fail("first should be Matched")
@@ -126,7 +150,13 @@ test "bulk insert: N children produce N Inserted events" {
   }
   let new_ = ProjNode(Branch("r", []), 0, n + 1, 50, new_children)
   let trace = Ref([])
-  let _result = reconcile(old, new_, Ref(100), trace_ref=Some(trace))
+  let _result = reconcile(
+    test_expr_ops,
+    old,
+    new_,
+    Ref(100),
+    trace_ref=Some(trace),
+  )
   // 1 Matched + 20 Inserted = 21 events
   inspect(trace.val.length(), content="21")
   let inserted_count = [
@@ -150,7 +180,13 @@ test "all children matched with aligned constructors" {
     nc1, nc2,
   ])
   let trace = Ref([])
-  let _result = reconcile(old, new_, Ref(100), trace_ref=Some(trace))
+  let _result = reconcile(
+    test_expr_ops,
+    old,
+    new_,
+    Ref(100),
+    trace_ref=Some(trace),
+  )
   inspect(trace.val.length(), content="2")
   guard trace.val[0] is Matched(_, _, _, _, _) else {
     fail("first should be Matched")
@@ -175,7 +211,13 @@ test "one insert and one delete when LCS leaves unmatched children" {
   let nc2 = ProjNode(Leaf("c"), 1, 2, 11, [])
   let new_ = ProjNode(Branch("r", [Leaf("b"), Leaf("c")]), 0, 5, 12, [nc1, nc2])
   let trace = Ref([])
-  let _result = reconcile(old, new_, Ref(100), trace_ref=Some(trace))
+  let _result = reconcile(
+    test_expr_ops,
+    old,
+    new_,
+    Ref(100),
+    trace_ref=Some(trace),
+  )
   // 3 events: Inserted(Leaf at new 0), Matched(Leaf at new 1), Deleted(Branch at old 1)
   inspect(trace.val.length(), content="3")
   guard trace.val[0] is Inserted(_parent, idx, _node, kind) else {
@@ -203,6 +245,7 @@ test "Wrap via hint produces Wrapped event" {
   let hints = mk_hints([(1, Wrap(inner=NodeId::from_int(1)))])
   let trace = Ref([])
   let _result = reconcile_hinted(
+    test_expr_ops,
     old,
     new_,
     Ref(1000),
@@ -230,6 +273,7 @@ test "Unwrap via hint produces Unwrapped event" {
   ])
   let trace = Ref([])
   let _result = reconcile_hinted(
+    test_expr_ops,
     old,
     new_,
     Ref(1000),
@@ -281,7 +325,13 @@ test "nested hierarchy produces Matched per child level" {
     [n_branch],
   )
   let trace = Ref([])
-  let _result = reconcile(old, new_, Ref(100), trace_ref=Some(trace))
+  let _result = reconcile(
+    test_expr_ops,
+    old,
+    new_,
+    Ref(100),
+    trace_ref=Some(trace),
+  )
   inspect(trace.val.length(), content="2")
   guard trace.val[0] is Matched(parent0, _, _, _, _) else {
     fail("first should be Matched")
@@ -319,7 +369,13 @@ fn prop_identical_trees_all_matched(expr : TestExpr) -> Bool {
   let counter_new = Ref(500)
   let new_node = to_proj_node(expr, counter_new)
   let trace = Ref([])
-  let _result = reconcile(old_node, new_node, Ref(1000), trace_ref=Some(trace))
+  let _result = reconcile(
+    test_expr_ops,
+    old_node,
+    new_node,
+    Ref(1000),
+    trace_ref=Some(trace),
+  )
   let total_nodes = count_test_expr_nodes(expr)
   let matched_count = count_matched(trace.val)
   if matched_count != total_nodes - 1 {
@@ -366,7 +422,13 @@ test "LCS fallback emits inner Matched before outer Matched" {
     ],
   )
   let trace = Ref([])
-  let _result = reconcile(old, new_, Ref(1000), trace_ref=Some(trace))
+  let _result = reconcile(
+    test_expr_ops,
+    old,
+    new_,
+    Ref(1000),
+    trace_ref=Some(trace),
+  )
   // [Inserted(new Leaf a), Matched(inner Leaf, parent=1), Matched(inner Branch, parent=0)]
   inspect(trace.val.length(), content="3")
   guard trace.val[0] is Inserted(_, _, _, _) else {
@@ -396,7 +458,13 @@ test "LCS fallback crossing tie emits one Inserted and one Deleted, Deleted last
     ProjNode(Leaf("x"), 1, 2, 21, []),
   ])
   let trace = Ref([])
-  let _result = reconcile(old, new_, Ref(1000), trace_ref=Some(trace))
+  let _result = reconcile(
+    test_expr_ops,
+    old,
+    new_,
+    Ref(1000),
+    trace_ref=Some(trace),
+  )
   inspect(trace.val.length(), content="3")
   let inserted = [
     for ev in trace.val if ev is Inserted(_, _, _, _) => ev
@@ -440,6 +508,7 @@ test "exact-key emits the same realization order as plain on the crossing tie" {
   let trace = Ref([])
   let counter = Ref(1000)
   let _result = reconcile_with_exact_key(
+    test_expr_ops,
     old,
     new_,
     counter,
@@ -479,6 +548,7 @@ test "hinted pair emits Matched(old_index=-1) then Deleted for the consumed old 
   let trace = Ref([])
   let counter = Ref(1000)
   let result = reconcile_hinted(
+    test_expr_ops,
     old,
     new_,
     counter,

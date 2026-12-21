@@ -1,5 +1,5 @@
 ///|
-using @loomcore {type Range, trait TreeNode, trait Renderable}
+using @core {type Range, type ProjKindOps}
 
 ///|
 using @core {

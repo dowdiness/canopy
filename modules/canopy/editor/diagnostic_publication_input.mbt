@@ -4,13 +4,13 @@
 #derive(Eq, @debug.Debug)
 #valtype
 pub struct DiagnosticPublicationSourceRevision {
-  source : @loom_core.SourceId
+  source : @diagnostic.SourceId
   version : @text.Version
 }
 
 ///|
 pub fn DiagnosticPublicationSourceRevision::DiagnosticPublicationSourceRevision(
-  source : @loom_core.SourceId,
+  source : @diagnostic.SourceId,
   version : @text.Version,
 ) -> DiagnosticPublicationSourceRevision {
   { source, version, }
@@ -20,7 +20,7 @@ pub fn DiagnosticPublicationSourceRevision::DiagnosticPublicationSourceRevision(
 #derive(Eq, @debug.Debug)
 pub(all) suberror DiagnosticPublicationInputError {
   NoCoveredSources
-  DuplicateSource(@loom_core.SourceId)
+  DuplicateSource(@diagnostic.SourceId)
   DuplicateDependency(DiagnosticDependencyId)
 }
 
@@ -51,14 +51,14 @@ pub fn DiagnosticPublicationInputSnapshot::DiagnosticPublicationInputSnapshot(
 ) -> DiagnosticPublicationInputSnapshot raise DiagnosticPublicationInputError {
   guard !sources.is_empty() else { raise NoCoveredSources }
   let normalized_sources = sources.to_owned()
-  let source_ids : Set[@loom_core.SourceId] = Set([])
+  let source_ids : Set[@diagnostic.SourceId] = Set([])
   for source_revision in normalized_sources {
     guard source_ids.insert_and_check(source_revision.source) else {
       raise DuplicateSource(source_revision.source)
     }
   }
   normalized_sources.sort_by((left, right) => {
-    left.source.value().compare(right.source.value())
+    left.source.0.compare(right.source.0)
   })
   let normalized_dependencies = dependencies.to_owned()
   let dependency_ids : Set[DiagnosticDependencyId] = Set([])

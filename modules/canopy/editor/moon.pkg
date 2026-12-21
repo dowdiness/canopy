@@ -1,6 +1,7 @@
 import {
   "dowdiness/canopy/protocol/wire",
   "dowdiness/diagnostic",
+  "dowdiness/diagnostic_text_change",
   "dowdiness/canopy/transport_ws",
   "dowdiness/canopy/sync_session",
   "dowdiness/text_change",
@@ -11,9 +12,9 @@ import {
   "dowdiness/event-graph-walker/history",
   "dowdiness/incr",
   "dowdiness/loom",
+  "dowdiness/loom/reactive",
   "dowdiness/canopy/core",
   "dowdiness/canopy/ephemeral",
-  "dowdiness/loom/core" @loom_core,
   "dowdiness/seam",
   "dowdiness/pretty",
   "dowdiness/canopy/protocol",

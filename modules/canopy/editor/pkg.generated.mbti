@@ -2,6 +2,7 @@
 package "dowdiness/canopy/editor"
 
 import {
+  "dowdiness/canopy/core",
   "dowdiness/canopy/ephemeral",
   "dowdiness/canopy/protocol",
   "dowdiness/canopy/protocol/wire",
@@ -12,8 +13,8 @@ import {
   "dowdiness/event-graph-walker/sync",
   "dowdiness/event-graph-walker/text",
   "dowdiness/incr/cells",
-  "dowdiness/loom/incremental",
-  "dowdiness/loom/pipeline",
+  "dowdiness/loom",
+  "dowdiness/loom/reactive",
   "dowdiness/pretty",
   "dowdiness/seam",
   "dowdiness/text_change",
@@ -23,9 +24,9 @@ import {
 // Values
 pub fn adjust_position(Int32, Int32, Int32, Int32) -> Int32
 
-pub fn compute_edit(String, String) -> @dowdiness/loom/core.Edit
+pub fn compute_edit(String, String) -> @text_change.Edit
 
-pub fn project_diagnostics_for_source(@diagnostic.SourceId, @dowdiness/loom/core.DiagnosticSet) -> Array[@protocol.Diagnostic]
+pub fn project_diagnostics_for_source(@diagnostic.SourceId, @loom.DiagnosticSet) -> Array[@protocol.Diagnostic]
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -45,8 +46,8 @@ pub(all) suberror TreeEditError {
   UnknownOpType(op_type~ : String)
   ProjectionUnavailable
   UnhandledOperation(detail~ : String)
-  NodeNotInSourceMap(action~ : String, node_id~ : @dowdiness/canopy/core.NodeId)
-  NodeNotInRegistry(action~ : String, node_id~ : @dowdiness/canopy/core.NodeId)
+  NodeNotInSourceMap(action~ : String, node_id~ : @core.NodeId)
+  NodeNotInRegistry(action~ : String, node_id~ : @core.NodeId)
   TextTransformFailed(detail~ : String)
   ProjectionEdit(detail~ : String)
 }
@@ -109,8 +110,7 @@ pub fn Editor::insert_at(Self, Int32, String) -> Unit raise
 pub fn Editor::move_cursor(Self, Int32) -> Unit raise @text.TextError
 
 type LanguageCapabilities[T]
-pub fn[T] LanguageCapabilities::LanguageCapabilities(get_annotations? : () -> Map[@dowdiness/canopy/core.NodeId, Array[@protocol.ViewAnnotation]], get_decorations? : () -> Array[@protocol.Decoration], get_diagnostics? : () -> (String, @dowdiness/loom/core.DiagnosticSet)?, to_view_node? : (@dowdiness/canopy/core.ProjNode[T], @dowdiness/canopy/core.SourceMap, Map[@dowdiness/canopy/core.NodeId, Array[@protocol.ViewAnnotation]], String?) -> @protocol.ViewNode, pretty_post_process? : (@pretty.Layout[@pretty.SyntaxCategory]) -> @pretty.Layout[@pretty.SyntaxCategory]) -> Self[T]
-pub impl[T] Default for LanguageCapabilities[T]
+pub fn[T] LanguageCapabilities::LanguageCapabilities(@core.ProjKindOps[T], get_annotations? : () -> Map[@core.NodeId, Array[@protocol.ViewAnnotation]], get_decorations? : () -> Array[@protocol.Decoration], get_diagnostics? : () -> (String, @loom.DiagnosticSet)?, to_view_node? : (@core.ProjNode[T], @core.SourceMap, Map[@core.NodeId, Array[@protocol.ViewAnnotation]], String?) -> @protocol.ViewNode, pretty_post_process? : (@pretty.Layout[@pretty.SyntaxCategory]) -> @pretty.Layout[@pretty.SyntaxCategory]) -> Self[T]
 
 #derive(Eq, @debug.Debug)
 pub enum ProjectionObservationPhase {
@@ -120,27 +120,27 @@ pub enum ProjectionObservationPhase {
 }
 
 type SyncEditor[T]
-pub fn[T : Eq] SyncEditor::admit(Self[T], @text.SyncMessage) -> @text.SyncReport raise
-pub fn[T : Eq] SyncEditor::admit_with_limits(Self[T], @text.SyncMessage, @sync.Limits) -> @text.SyncReport raise
+pub fn[T] SyncEditor::admit(Self[T], @text.SyncMessage) -> @text.SyncReport raise
+pub fn[T] SyncEditor::admit_with_limits(Self[T], @text.SyncMessage, @sync.Limits) -> @text.SyncReport raise
 pub fn[T] SyncEditor::apply_ephemeral(Self[T], Bytes) -> Unit
-pub fn[T : Eq] SyncEditor::apply_span_edits(Self[T], Array[@dowdiness/canopy/core.SpanEdit], @dowdiness/canopy/core.FocusHint, Int32, hint? : @dowdiness/canopy/core.IdentityTransform) -> Unit raise Failure
-pub fn[T : Eq] SyncEditor::apply_sync(Self[T], @text.SyncMessage) -> Unit raise
-pub fn[T : Eq] SyncEditor::apply_text_edit(Self[T], Int32, Int32, String, Int32) -> Unit raise Failure
-pub fn[T : Eq] SyncEditor::apply_text_edit_exact(Self[T], Int32, Int32, String, Int32) -> Bool raise Failure
-pub fn[T : Eq] SyncEditor::apply_text_transform(Self[T], @dowdiness/canopy/core.NodeId, (String, Int32, Int32) -> Result[String, String], Int32) -> Result[Unit, TreeEditError] raise
-pub fn[T : Eq] SyncEditor::backspace(Self[T]) -> Bool raise Failure
-pub fn[T : Eq] SyncEditor::backspace_and_record(Self[T], Int32) -> Bool raise Failure
-pub fn[T] SyncEditor::cached_proj_node(Self[T]) -> @cells.Derived[@dowdiness/canopy/core.ProjNode[T]?] raise Failure
+pub fn[T] SyncEditor::apply_span_edits(Self[T], Array[@core.SpanEdit], @core.FocusHint, Int32, hint? : @core.IdentityTransform) -> Unit raise Failure
+pub fn[T] SyncEditor::apply_sync(Self[T], @text.SyncMessage) -> Unit raise
+pub fn[T] SyncEditor::apply_text_edit(Self[T], Int32, Int32, String, Int32) -> Unit raise Failure
+pub fn[T] SyncEditor::apply_text_edit_exact(Self[T], Int32, Int32, String, Int32) -> Bool raise Failure
+pub fn[T] SyncEditor::apply_text_transform(Self[T], @core.NodeId, (String, Int32, Int32) -> Result[String, String], Int32) -> Result[Unit, TreeEditError] raise
+pub fn[T] SyncEditor::backspace(Self[T]) -> Bool raise Failure
+pub fn[T] SyncEditor::backspace_and_record(Self[T], Int32) -> Bool raise Failure
+pub fn[T] SyncEditor::cached_proj_node(Self[T]) -> @cells.Derived[@core.ProjNode[T]?] raise Failure
 pub fn[T] SyncEditor::can_redo(Self[T]) -> Bool
 pub fn[T] SyncEditor::can_undo(Self[T]) -> Bool
 pub fn[T] SyncEditor::causal_view(Self[T]) -> @history.CausalView
 pub fn[T] SyncEditor::clear_undo(Self[T]) -> Unit raise Failure
-pub fn[T : Eq] SyncEditor::commit_edit(Self[T], @dowdiness/canopy/core.NodeId, String, Int32) -> Result[Unit, TreeEditError] raise
-pub fn[T : Eq] SyncEditor::delete(Self[T]) -> Bool raise Failure
-pub fn[T : Eq] SyncEditor::delete_and_record(Self[T], Int32) -> Bool raise Failure
-pub fn[T : Eq] SyncEditor::delete_at(Self[T], Int32, Int32) -> Bool raise Failure
+pub fn[T] SyncEditor::commit_edit(Self[T], @core.NodeId, String, Int32) -> Result[Unit, TreeEditError] raise
+pub fn[T] SyncEditor::delete(Self[T]) -> Bool raise Failure
+pub fn[T] SyncEditor::delete_and_record(Self[T], Int32) -> Bool raise Failure
+pub fn[T] SyncEditor::delete_at(Self[T], Int32, Int32) -> Bool raise Failure
 pub fn[T] SyncEditor::delete_local_presence(Self[T]) -> Unit
-pub fn[T : Eq + @dowdiness/loom/core.Renderable] SyncEditor::delete_node(Self[T], @dowdiness/canopy/core.NodeId, Int32) -> Result[Unit, TreeEditError] raise
+pub fn[T] SyncEditor::delete_node(Self[T], @core.NodeId, Int32) -> Result[Unit, TreeEditError] raise
 pub fn[T] SyncEditor::diagnostic_publication_source_revision(Self[T]) -> @cells.Derived[DiagnosticPublicationSourceRevision] raise Failure
 pub fn[T] SyncEditor::encode_ephemeral_all(Self[T]) -> Bytes
 pub fn[T] SyncEditor::export_all(Self[T]) -> @text.SyncMessage raise
@@ -148,76 +148,76 @@ pub fn[T] SyncEditor::export_since(Self[T], @text.Version) -> @text.SyncMessage 
 pub fn[T] SyncEditor::get_cursor(Self[T]) -> Int32
 pub fn[T] SyncEditor::get_errors(Self[T]) -> Array[String] raise Failure
 pub fn[T] SyncEditor::get_hub(Self[T]) -> @ephemeral.EphemeralHub
-pub fn[T] SyncEditor::get_node(Self[T], @dowdiness/canopy/core.NodeId) -> @dowdiness/canopy/core.ProjNode[T]? raise Failure
-pub fn[T] SyncEditor::get_node_range(Self[T], @dowdiness/canopy/core.NodeId) -> @dowdiness/loom/core.Range? raise Failure
+pub fn[T] SyncEditor::get_node(Self[T], @core.NodeId) -> @core.ProjNode[T]? raise Failure
+pub fn[T] SyncEditor::get_node_range(Self[T], @core.NodeId) -> @core.Range? raise Failure
 pub fn[T] SyncEditor::get_peer_cursors(Self[T]) -> Map[String, @ephemeral.PeerCursor]
 pub fn[T] SyncEditor::get_peer_id(Self[T]) -> String
 pub fn[T : @pretty.Pretty] SyncEditor::get_pretty_view(Self[T]) -> @protocol.ViewNode raise Failure
-pub fn[T] SyncEditor::get_proj_node(Self[T]) -> @dowdiness/canopy/core.ProjNode[T]? raise Failure
-pub fn[T] SyncEditor::get_registry(Self[T]) -> Map[@dowdiness/canopy/core.NodeId, @dowdiness/canopy/core.ProjNode[T]] raise Failure
-pub fn[T] SyncEditor::get_source_map(Self[T]) -> @dowdiness/canopy/core.SourceMap raise Failure
+pub fn[T] SyncEditor::get_proj_node(Self[T]) -> @core.ProjNode[T]? raise Failure
+pub fn[T] SyncEditor::get_registry(Self[T]) -> Map[@core.NodeId, @core.ProjNode[T]] raise Failure
+pub fn[T] SyncEditor::get_source_map(Self[T]) -> @core.SourceMap raise Failure
 pub fn[T] SyncEditor::get_sync_status(Self[T]) -> @sync_session.SyncStatus
 pub fn[T] SyncEditor::get_text(Self[T]) -> String raise Failure
 pub fn[T] SyncEditor::get_tree(Self[T]) -> T? raise Failure
 pub fn[T] SyncEditor::get_version(Self[T]) -> @text.Version
-pub fn[T : @dowdiness/loom/core.Renderable] SyncEditor::get_view_tree(Self[T]) -> @protocol.ViewNode? raise Failure
+pub fn[T] SyncEditor::get_view_tree(Self[T]) -> @protocol.ViewNode? raise Failure
 pub fn[T] SyncEditor::identity(Self[T]) -> Int32
-pub fn[T : Eq] SyncEditor::insert(Self[T], String) -> Unit raise
-pub fn[T : Eq] SyncEditor::insert_and_record(Self[T], String, Int32) -> Unit raise
-pub fn[T : Eq] SyncEditor::insert_at(Self[T], Int32, String, Int32) -> Unit raise Failure
+pub fn[T] SyncEditor::insert(Self[T], String) -> Unit raise
+pub fn[T] SyncEditor::insert_and_record(Self[T], String, Int32) -> Unit raise
+pub fn[T] SyncEditor::insert_at(Self[T], Int32, String, Int32) -> Unit raise Failure
 pub fn[T] SyncEditor::invalidate_pending_identity_hints(Self[T]) -> Unit raise Failure
 pub fn[T] SyncEditor::is_dirty(Self[T]) -> Bool
 pub fn[T] SyncEditor::is_parse_valid(Self[T]) -> Bool raise Failure
 pub fn[T] SyncEditor::is_parser_healthy(Self[T]) -> Bool
-pub fn[T : Eq] SyncEditor::mark_dirty(Self[T]) -> Unit raise Failure
+pub fn[T] SyncEditor::mark_dirty(Self[T]) -> Unit raise Failure
 pub fn[T] SyncEditor::move_cursor(Self[T], Int32) -> Unit raise Failure
 pub fn[T] SyncEditor::move_cursor_left_grapheme(Self[T]) -> Unit raise Failure
 pub fn[T] SyncEditor::move_cursor_left_word(Self[T]) -> Unit raise Failure
 pub fn[T] SyncEditor::move_cursor_right_grapheme(Self[T]) -> Unit raise Failure
 pub fn[T] SyncEditor::move_cursor_right_word(Self[T]) -> Unit raise Failure
-pub fn[T : Eq + @dowdiness/loom/core.Renderable] SyncEditor::move_node(Self[T], @dowdiness/canopy/core.NodeId, @dowdiness/canopy/core.NodeId, @dowdiness/canopy/core.DropPosition, Int32) -> Result[Array[@dowdiness/canopy/core.SpanEdit], TreeEditError] raise
-pub fn[T, E] SyncEditor::new_with_builder(String, (@diagnostic.SourceId, String, @cells.Runtime?) -> @pipeline.Parser[T] raise Failure, (@pipeline.Parser[T], @dowdiness/canopy/core.IdentityHintConsumer) -> (@cells.Derived[@dowdiness/canopy/core.ProjNode[T]?], @cells.Derived[Map[@dowdiness/canopy/core.NodeId, @dowdiness/canopy/core.ProjNode[T]]], @cells.Derived[@dowdiness/canopy/core.SourceMap], LanguageCapabilities[T], E), capture_timeout_ms? : Int32, parent_runtime? : @cells.Runtime) -> (Self[T], E) raise
-pub fn[T] SyncEditor::node_at_position(Self[T], Int32) -> @dowdiness/canopy/core.NodeId? raise Failure
+pub fn[T] SyncEditor::move_node(Self[T], @core.NodeId, @core.NodeId, @core.DropPosition, Int32) -> Result[Array[@core.SpanEdit], TreeEditError] raise
+pub fn[T, E] SyncEditor::new_with_builder(String, (@diagnostic.SourceId, String, @cells.Runtime?) -> (@reactive.ReactiveParser, @cells.Derived[T]) raise Failure, (@reactive.ReactiveParser, @cells.Derived[T], @core.IdentityHintConsumer) -> (@cells.Derived[@core.ProjNode[T]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[T]]], @cells.Derived[@core.SourceMap], LanguageCapabilities[T], E), capture_timeout_ms? : Int32, parent_runtime? : @cells.Runtime, publish_changes? : (@reactive.ReactiveParser, @text_change.ChangeSet) -> Unit raise @loom.SourceMismatch) -> (Self[T], E) raise
+pub fn[T] SyncEditor::node_at_position(Self[T], Int32) -> @core.NodeId? raise Failure
 pub fn[T, R] SyncEditor::observe_projection_during(Self[T], (ProjectionObservationPhase) -> Unit, () -> R raise) -> (R, Bool) raise
 pub fn[T] SyncEditor::on_watchdog_fire(Self[T], Int32) -> Unit
 pub fn[T] SyncEditor::parser_ast(Self[T]) -> @cells.Derived[T] raise Failure
-pub fn[T] SyncEditor::parser_diagnostics(Self[T]) -> @cells.Derived[@dowdiness/loom/core.DiagnosticSet] raise Failure
+pub fn[T] SyncEditor::parser_diagnostics(Self[T]) -> @cells.Derived[@loom.DiagnosticSet] raise Failure
 pub fn[T] SyncEditor::parser_runtime(Self[T]) -> @cells.Runtime raise Failure
-pub fn[T] SyncEditor::parser_snapshot(Self[T]) -> @cells.Derived[@incremental.ParseSnapshot[T]] raise Failure
+pub fn[T] SyncEditor::parser_snapshot(Self[T]) -> @cells.Derived[@loom.ParseSnapshot] raise Failure
 pub fn[T] SyncEditor::parser_source(Self[T]) -> @cells.Derived[String] raise Failure
 pub fn[T] SyncEditor::parser_source_id(Self[T]) -> @diagnostic.SourceId
 pub fn[T] SyncEditor::parser_syntax_tree(Self[T]) -> @cells.Derived[@seam.SyntaxNode] raise Failure
-pub fn[T : Eq] SyncEditor::redo(Self[T]) -> Bool raise Failure
-pub fn[T : Eq] SyncEditor::redo_and_export(Self[T]) -> @text.SyncMessage? raise Failure
+pub fn[T] SyncEditor::redo(Self[T]) -> Bool raise Failure
+pub fn[T] SyncEditor::redo_and_export(Self[T]) -> @text.SyncMessage? raise Failure
 pub fn[T] SyncEditor::refresh(Self[T]) -> Unit raise Failure
-pub fn[T] SyncEditor::registry_memo(Self[T]) -> @cells.Derived[Map[@dowdiness/canopy/core.NodeId, @dowdiness/canopy/core.ProjNode[T]]] raise Failure
+pub fn[T] SyncEditor::registry_memo(Self[T]) -> @cells.Derived[Map[@core.NodeId, @core.ProjNode[T]]] raise Failure
 pub fn[T] SyncEditor::remove_ephemeral_outdated(Self[T]) -> Unit
 pub fn[T] SyncEditor::set_local_presence(Self[T], String, String, selection? : (Int32, Int32)?) -> Unit
 pub fn[T] SyncEditor::set_on_status_change(Self[T], ((@sync_session.SyncStatus) -> Unit)?) -> Unit
-pub fn[T : Eq] SyncEditor::set_text(Self[T], String) -> Unit raise Failure
-pub fn[T : Eq] SyncEditor::set_text_and_record(Self[T], String, Int32) -> Unit raise Failure
-pub fn[T : Eq] SyncEditor::set_text_with_change(Self[T], String) -> (@text_change.TextChange, Bool) raise Failure
+pub fn[T] SyncEditor::set_text(Self[T], String) -> Unit raise Failure
+pub fn[T] SyncEditor::set_text_and_record(Self[T], String, Int32) -> Unit raise Failure
+pub fn[T] SyncEditor::set_text_with_change(Self[T], String) -> (@text_change.Edit, Bool) raise Failure
 pub fn[T] SyncEditor::set_tracking(Self[T], Bool) -> Unit raise Failure
 pub fn[T] SyncEditor::set_watchdog_scheduler(Self[T], ((Int32, Int32) -> Unit)?) -> Unit
 pub fn[T] SyncEditor::set_watchdog_timeout(Self[T], Int32) -> Unit
-pub fn[T] SyncEditor::source_map_memo(Self[T]) -> @cells.Derived[@dowdiness/canopy/core.SourceMap] raise Failure
+pub fn[T] SyncEditor::source_map_memo(Self[T]) -> @cells.Derived[@core.SourceMap] raise Failure
 pub fn[T] SyncEditor::subscribe_ephemeral_local(Self[T], (Bytes) -> Bool) -> @ephemeral.EphemeralSubscription
-pub fn[T : Eq] SyncEditor::undo(Self[T]) -> Bool raise Failure
-pub fn[T : Eq] SyncEditor::undo_and_export(Self[T]) -> @text.SyncMessage? raise Failure
+pub fn[T] SyncEditor::undo(Self[T]) -> Bool raise Failure
+pub fn[T] SyncEditor::undo_and_export(Self[T]) -> @text.SyncMessage? raise Failure
 pub fn[T] SyncEditor::ws_broadcast_cursor(Self[T]) -> Unit
 pub fn[T] SyncEditor::ws_broadcast_edit(Self[T]) -> Unit
 pub fn[T] SyncEditor::ws_on_close(Self[T]) -> Unit
-pub fn[T : Eq] SyncEditor::ws_on_message(Self[T], Bytes) -> Unit
+pub fn[T] SyncEditor::ws_on_message(Self[T], Bytes) -> Unit
 pub fn[T] SyncEditor::ws_on_open(Self[T], @transport_ws.JsWebSocket) -> Unit
 pub fn[T] SyncEditor::ws_send(Self[T], Bytes) -> Unit
 
 #derive(@debug.Debug)
 type ViewUpdateState
 pub fn ViewUpdateState::ViewUpdateState() -> Self
-pub fn[T : Eq] ViewUpdateState::apply_diagnostic_fix(Self, SyncEditor[T], snapshot_id~ : Int32, diagnostic_id~ : Int32, fix_id~ : Int32, timestamp_ms~ : Int32) -> Bool raise Failure
+pub fn[T] ViewUpdateState::apply_diagnostic_fix(Self, SyncEditor[T], snapshot_id~ : Int32, diagnostic_id~ : Int32, fix_id~ : Int32, timestamp_ms~ : Int32) -> Bool raise Failure
 pub fn ViewUpdateState::compute_patches(Self, @protocol.ViewNode?, decorations? : Array[@protocol.Decoration], diagnostics? : Array[@protocol.Diagnostic]) -> Array[@protocol.ViewPatch]
 pub fn[T : @pretty.Pretty] ViewUpdateState::compute_pretty_patches(Self, SyncEditor[T]) -> Array[@protocol.ViewPatch] raise Failure
-pub fn[T : @dowdiness/loom/core.Renderable] ViewUpdateState::compute_view_patches(Self, SyncEditor[T]) -> Array[@protocol.ViewPatch] raise Failure
+pub fn[T] ViewUpdateState::compute_view_patches(Self, SyncEditor[T]) -> Array[@protocol.ViewPatch] raise Failure
 pub impl Default for ViewUpdateState
 
 // Type aliases

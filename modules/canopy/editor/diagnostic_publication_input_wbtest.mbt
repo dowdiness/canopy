@@ -3,7 +3,7 @@ test "diagnostic publication input rejects duplicate declared identities" {
   let producer = DiagnosticProducerId("producer")
   let generation = DiagnosticProducerGeneration(0)
   let configuration = DiagnosticConfigurationId("configuration")
-  let source = @loom_core.SourceId("source")
+  let source = @diagnostic.SourceId("source")
   let source_revision = DiagnosticPublicationSourceRevision(
     source,
     @text.Version::empty(),
@@ -47,11 +47,11 @@ test "diagnostic publication input rejects duplicate declared identities" {
 ///|
 test "diagnostic publication input normalizes order and owns its arrays" {
   let source_z = DiagnosticPublicationSourceRevision(
-    @loom_core.SourceId("z-source"),
+    @diagnostic.SourceId("z-source"),
     @text.Version::empty(),
   )
   let source_a = DiagnosticPublicationSourceRevision(
-    @loom_core.SourceId("a-source"),
+    @diagnostic.SourceId("a-source"),
     @text.Version::empty(),
   )
   let dependency_z = DiagnosticDependencyRevision(
@@ -71,7 +71,7 @@ test "diagnostic publication input normalizes order and owns its arrays" {
     constructor_dependencies,
     DiagnosticConfigurationId("configuration"),
   )
-  assert_eq(snapshot.sources()[0].source.value(), "a-source")
+  assert_eq(snapshot.sources()[0].source.0, "a-source")
   assert_eq(snapshot.dependencies()[0].dependency.to_string(), "a-dependency")
   constructor_sources.clear()
   constructor_dependencies.clear()

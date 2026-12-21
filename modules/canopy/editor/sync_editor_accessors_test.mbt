@@ -19,7 +19,7 @@ test "SyncEditor keeps its projection graph rooted across runtime collection" {
 test "SyncEditor source identity is construction-scoped and stable across edits" {
   let first = try! @probe.new_test_editor("shared-agent")
   let second = try! @probe.new_test_editor("shared-agent")
-  let initial : @loom_core.SourceId = first.parser_source_id()
+  let initial : @diagnostic.SourceId = first.parser_source_id()
 
   inspect(initial == second.parser_source_id(), content="false")
   first.set_text("x")

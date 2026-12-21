@@ -171,41 +171,39 @@ test "structural edit produces ReplaceNode" {
 
 ///|
 test "diagnostic projection emits only current-source primary labels in order" {
-  let current_source = @loom_core.SourceId("current")
-  let other_source = @loom_core.SourceId("other")
+  let current_source = @diagnostic.SourceId("current")
+  let other_source = @diagnostic.SourceId("other")
   let severity = @diagnostic.DiagnosticSeverity::Error
   let current_primary = (start, end) => {
-    @loom_core.DiagnosticLabel(
-      @loom_core.LabelStyle::Primary,
-      @loom_core.SourceSpan(
+    @diagnostic.DiagnosticLabel(
+      @diagnostic.LabelStyle::Primary,
+      @diagnostic.SourceSpan(
         current_source,
-        try! @loom_core.TextRange::from_offsets(start, end),
+        try! @diagnostic.TextRange::from_offsets(start, end),
       ),
-      None,
     )
   }
-  let diagnostic = @loom_core.Diagnostic(
+  let diagnostic = @diagnostic.Diagnostic(
     origin=@diagnostic.DiagnosticOrigin("parser"),
     severity~,
-    code=Some(@loom_core.DiagnosticCode("test.mixed-sources")),
+    code=@diagnostic.DiagnosticCode("test.mixed-sources"),
     message="mixed source labels",
     labels=[
       current_primary(1, 2),
-      @loom_core.DiagnosticLabel(
-        @loom_core.LabelStyle::Primary,
-        @loom_core.SourceSpan(
+      @diagnostic.DiagnosticLabel(
+        @diagnostic.LabelStyle::Primary,
+        @diagnostic.SourceSpan(
           other_source,
-          try! @loom_core.TextRange::from_offsets(3, 4),
+          try! @diagnostic.TextRange::from_offsets(3, 4),
         ),
-        None,
       ),
-      @loom_core.DiagnosticLabel(
-        @loom_core.LabelStyle::Secondary,
-        @loom_core.SourceSpan(
+      @diagnostic.DiagnosticLabel(
+        @diagnostic.LabelStyle::Secondary,
+        @diagnostic.SourceSpan(
           current_source,
-          try! @loom_core.TextRange::from_offsets(5, 6),
+          try! @diagnostic.TextRange::from_offsets(5, 6),
         ),
-        Some("related"),
+        message="related",
       ),
       current_primary(7, 9),
     ],
@@ -213,7 +211,7 @@ test "diagnostic projection emits only current-source primary labels in order" {
 
   let projected = @editor.project_diagnostics_for_source(
     current_source,
-    @loom_core.DiagnosticSet::single(diagnostic),
+    @loom.DiagnosticSet([diagnostic]),
   )
 
   guard projected is [first, second] else {
@@ -230,17 +228,17 @@ test "diagnostic projection emits only current-source primary labels in order" {
 
 ///|
 test "diagnostic projection keeps locationless compatibility at zero width" {
-  let source_id = @loom_core.SourceId("current")
+  let source_id = @diagnostic.SourceId("current")
   let projected = @editor.project_diagnostics_for_source(
     source_id,
-    @loom_core.DiagnosticSet::single(
+    @loom.DiagnosticSet([
       @diagnostic.Diagnostic(
         origin=@diagnostic.DiagnosticOrigin("lexer"),
         severity=@diagnostic.DiagnosticSeverity::Error,
-        code=Some(@diagnostic.DiagnosticCode("lex-error")),
+        code=@diagnostic.DiagnosticCode("lex-error"),
         message="locationless",
       ),
-    ),
+    ]),
   )
 
   guard projected is [diagnostic] else {
@@ -255,27 +253,26 @@ test "diagnostic projection keeps locationless compatibility at zero width" {
 
 ///|
 test "diagnostic projection omits foreign-only labeled diagnostics" {
-  let current_source = @loom_core.SourceId("current")
-  let other_source = @loom_core.SourceId("other")
-  let diagnostic = @loom_core.Diagnostic(
+  let current_source = @diagnostic.SourceId("current")
+  let other_source = @diagnostic.SourceId("other")
+  let diagnostic = @diagnostic.Diagnostic(
     origin=@diagnostic.DiagnosticOrigin("parser"),
     severity=@diagnostic.DiagnosticSeverity::Error,
     message="foreign location",
     labels=[
-      @loom_core.DiagnosticLabel(
-        @loom_core.LabelStyle::Primary,
-        @loom_core.SourceSpan(
+      @diagnostic.DiagnosticLabel(
+        @diagnostic.LabelStyle::Primary,
+        @diagnostic.SourceSpan(
           other_source,
-          try! @loom_core.TextRange::from_offsets(3, 4),
+          try! @diagnostic.TextRange::from_offsets(3, 4),
         ),
-        None,
       ),
     ],
   )
 
   let projected = @editor.project_diagnostics_for_source(
     current_source,
-    @loom_core.DiagnosticSet::single(diagnostic),
+    @loom.DiagnosticSet([diagnostic]),
   )
 
   guard projected is [] else {
@@ -407,7 +404,9 @@ test "proj_to_view_node converts a simple ProjNode tree" {
   editor.set_text("f(x)")
   let proj_node = editor.get_proj_node().unwrap()
   let source_map = editor.get_source_map()
-  let view_node = @protocol.proj_to_view_node(proj_node, source_map)
+  let view_node = @protocol.proj_to_view_node(
+    @probe.test_expr_ops, proj_node, source_map,
+  )
   // Root should be Branch
   inspect(view_node.kind_tag, content="Branch")
   // Should have a child
@@ -427,7 +426,9 @@ test "proj_to_view_node node_count for 10 branches" {
   editor.set_text(segments.join(" "))
   let proj_node = editor.get_proj_node().unwrap()
   let source_map = editor.get_source_map()
-  let view_node = @protocol.proj_to_view_node(proj_node, source_map)
+  let view_node = @protocol.proj_to_view_node(
+    @probe.test_expr_ops, proj_node, source_map,
+  )
   let count = view_node.node_count()
   // Reasonable node count for 10 branches each with one leaf child.
   assert_true(count >= 10)

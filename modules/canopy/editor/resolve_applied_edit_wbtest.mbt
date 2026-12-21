@@ -1,25 +1,34 @@
 ///|
 /// Compare a resolved edit with the canonical diff for a single matrix row.
+/// The hint's inserted text is the matching slice of `new_source` when that
+/// slice exists, so only its coordinates vary across the matrix.
 fn assert_resolved_edit_matches(
   old_source : String,
   new_source : String,
-  expected : @loom_core.Edit,
+  expected : @text_change.Edit,
   known_start : Int32,
   known_old_len : Int32,
   known_new_len : Int32,
 ) -> Unit raise Failure {
+  let known_text = if known_start + known_new_len <= new_source.length() {
+    new_source[known_start:known_start + known_new_len].to_owned()
+  } else {
+    "?".repeat(known_new_len)
+  }
   let resolved = try! resolve_applied_edit(
     old_source,
     new_source,
-    Some(@loom_core.Edit::new(known_start, known_old_len, known_new_len)),
+    Some({
+      start: known_start,
+      end: known_start + known_old_len,
+      text: known_text,
+    }),
   )
   match resolved {
     Some(edit) =>
-      if edit.start() != expected.start() ||
-        edit.old_len() != expected.old_len() ||
-        edit.new_len() != expected.new_len() {
+      if edit != expected {
         fail(
-          "resolved edit differs: \{old_source} -> \{new_source}, known=\{known_start}/\{known_old_len}/\{known_new_len}, actual=\{edit.start()}/\{edit.old_len()}/\{edit.new_len()}, expected=\{expected.start()}/\{expected.old_len()}/\{expected.new_len()}",
+          "resolved edit differs: \{old_source} -> \{new_source}, known=\{known_start}/\{known_old_len}/\{known_new_len}, actual=\{edit.start}/\{edit.end}/\{edit.text}, expected=\{expected.start}/\{expected.end}/\{expected.text}",
         )
       }
     None => fail("known edit unexpectedly resolved to None")

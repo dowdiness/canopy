@@ -12,25 +12,25 @@ import {
 // Values
 pub fn[T] assign_fresh_ids(ProjNode[T], @ref.Ref[Int32]) -> ProjNode[T]
 
-pub fn[T : @dowdiness/loom/core.TreeNode + @dowdiness/loom/core.Renderable + Eq] build_projection_memo(@cells.Runtime, @cells.Derived[@seam.SyntaxNode], (@seam.SyntaxNode, @ref.Ref[Int32]) -> ProjNode[T], reconcile_node? : (ProjNode[T], ProjNode[T], @ref.Ref[Int32], @ref.Ref[Array[ReconcileTraceEvent]]?) -> ProjNode[T], trace_ref? : @ref.Ref[Array[ReconcileTraceEvent]]?, label? : String) -> @cells.Derived[ProjNode[T]?]
+pub fn[T : Eq] build_projection_memo(@cells.Runtime, @cells.Derived[@seam.SyntaxNode], (@seam.SyntaxNode, @ref.Ref[Int32]) -> ProjNode[T], reconcile_node~ : (ProjNode[T], ProjNode[T], @ref.Ref[Int32], @ref.Ref[Array[ReconcileTraceEvent]]?) -> ProjNode[T], trace_ref? : @ref.Ref[Array[ReconcileTraceEvent]]?, label? : String) -> @cells.Derived[ProjNode[T]?]
 
-pub fn[T : @dowdiness/loom/core.TreeNode + @dowdiness/loom/core.Renderable + Eq] build_projection_memos(@cells.Runtime, @cells.Derived[@seam.SyntaxNode], (@seam.SyntaxNode, @ref.Ref[Int32]) -> ProjNode[T], (SourceMap, @seam.SyntaxNode, ProjNode[T]) -> Unit, reconcile_node? : (ProjNode[T], ProjNode[T], @ref.Ref[Int32], @ref.Ref[Array[ReconcileTraceEvent]]?) -> ProjNode[T], trace_ref? : @ref.Ref[Array[ReconcileTraceEvent]]?, label? : String) -> (@cells.Derived[ProjNode[T]?], @cells.Derived[Map[NodeId, ProjNode[T]]], @cells.Derived[SourceMap])
+pub fn[T : Eq] build_projection_memos(@cells.Runtime, @cells.Derived[@seam.SyntaxNode], (@seam.SyntaxNode, @ref.Ref[Int32]) -> ProjNode[T], (SourceMap, @seam.SyntaxNode, ProjNode[T]) -> Unit, reconcile_node~ : (ProjNode[T], ProjNode[T], @ref.Ref[Int32], @ref.Ref[Array[ReconcileTraceEvent]]?) -> ProjNode[T], trace_ref? : @ref.Ref[Array[ReconcileTraceEvent]]?, label? : String) -> (@cells.Derived[ProjNode[T]?], @cells.Derived[Map[NodeId, ProjNode[T]]], @cells.Derived[SourceMap])
 
-pub fn[T : @dowdiness/loom/core.TreeNode + @dowdiness/loom/core.Renderable + Eq] build_projection_memos_with_identity_hints(@cells.Runtime, @cells.Derived[@seam.SyntaxNode], (@seam.SyntaxNode, @ref.Ref[Int32]) -> ProjNode[T], (SourceMap, @seam.SyntaxNode, ProjNode[T]) -> Unit, (ProjNode[T], ProjNode[T], @ref.Ref[Int32], Array[IdentityTransform], @ref.Ref[Array[ReconcileTraceEvent]]?) -> ProjNode[T], identity_hints? : IdentityHintConsumer, trace_ref? : @ref.Ref[Array[ReconcileTraceEvent]]?, label? : String) -> (@cells.Derived[ProjNode[T]?], @cells.Derived[Map[NodeId, ProjNode[T]]], @cells.Derived[SourceMap])
+pub fn[T : Eq] build_projection_memos_with_identity_hints(@cells.Runtime, @cells.Derived[@seam.SyntaxNode], (@seam.SyntaxNode, @ref.Ref[Int32]) -> ProjNode[T], (SourceMap, @seam.SyntaxNode, ProjNode[T]) -> Unit, (ProjNode[T], ProjNode[T], @ref.Ref[Int32], Array[IdentityTransform], @ref.Ref[Array[ReconcileTraceEvent]]?) -> ProjNode[T], identity_hints? : IdentityHintConsumer, trace_ref? : @ref.Ref[Array[ReconcileTraceEvent]]?, label? : String) -> (@cells.Derived[ProjNode[T]?], @cells.Derived[Map[NodeId, ProjNode[T]]], @cells.Derived[SourceMap])
 
 pub fn[T] collect_registry(ProjNode[T], Map[NodeId, ProjNode[T]]) -> Unit
 
-pub fn compute_move(String, NodeId, @dowdiness/loom/core.Range, NodeId, @dowdiness/loom/core.Range, DropPosition, String, String) -> (Array[SpanEdit], FocusHint) raise EditError
+pub fn compute_move(String, NodeId, Range, NodeId, Range, DropPosition, String, String) -> (Array[SpanEdit], FocusHint) raise EditError
 
 pub fn[T] get_node_in_tree(ProjNode[T], NodeId) -> ProjNode[T]?
 
 pub fn next_proj_node_id(@ref.Ref[Int32]) -> Int32
 
-pub fn[T : @dowdiness/loom/core.TreeNode + @dowdiness/loom/core.Renderable] reconcile(ProjNode[T], ProjNode[T], @ref.Ref[Int32], trace_ref? : @ref.Ref[Array[ReconcileTraceEvent]]?) -> ProjNode[T]
+pub fn[T] reconcile(ProjKindOps[T], ProjNode[T], ProjNode[T], @ref.Ref[Int32], trace_ref? : @ref.Ref[Array[ReconcileTraceEvent]]?) -> ProjNode[T]
 
-pub fn[T : @dowdiness/loom/core.TreeNode + @dowdiness/loom/core.Renderable] reconcile_hinted(ProjNode[T], ProjNode[T], @ref.Ref[Int32], Map[NodeId, IdentityTransform], trace_ref? : @ref.Ref[Array[ReconcileTraceEvent]]?) -> ProjNode[T]
+pub fn[T] reconcile_hinted(ProjKindOps[T], ProjNode[T], ProjNode[T], @ref.Ref[Int32], Map[NodeId, IdentityTransform], trace_ref? : @ref.Ref[Array[ReconcileTraceEvent]]?) -> ProjNode[T]
 
-pub fn[T : @dowdiness/loom/core.TreeNode + @dowdiness/loom/core.Renderable] reconcile_with_exact_key(ProjNode[T], ProjNode[T], @ref.Ref[Int32], (T) -> String, trace_ref? : @ref.Ref[Array[ReconcileTraceEvent]]?) -> ProjNode[T]
+pub fn[T] reconcile_with_exact_key(ProjKindOps[T], ProjNode[T], ProjNode[T], @ref.Ref[Int32], (T) -> String, trace_ref? : @ref.Ref[Array[ReconcileTraceEvent]]?) -> ProjNode[T]
 
 pub fn to_structured_changes(Array[ReconcileTraceEvent]) -> Array[StructuredChange]
 
@@ -131,6 +131,15 @@ pub fn[T] ProjCursor::step(Self, Direction, ProjNode[T]) -> Self?
 pub impl Eq for ProjCursor
 pub impl Hash for ProjCursor
 
+pub struct ProjKindOps[T] {
+  same_kind : (T, T) -> Bool
+  kind_tag : (T) -> String
+  label : (T) -> String
+  placeholder : (T) -> String
+  unparse : (T) -> String
+}
+pub fn[T] ProjKindOps::ProjKindOps(same_kind~ : (T, T) -> Bool, kind_tag~ : (T) -> String, label~ : (T) -> String, placeholder~ : (T) -> String, unparse~ : (T) -> String) -> Self[T]
+
 #derive(Eq, @debug.Debug)
 pub struct ProjNode[T] {
   node_id : Int32
@@ -145,9 +154,20 @@ pub fn[T, U] ProjNode::fold(Self[T], (FoldNode[T], Array[U]) -> U) -> U
 pub fn[T] ProjNode::id(Self[T]) -> NodeId
 pub fn[T] ProjNode::leaf(T, @seam.SyntaxNode, @ref.Ref[Int32]) -> Self[T]
 pub fn[T, U] ProjNode::map(Self[T], (T) -> U raise?) -> Self[U] raise?
+pub fn[T] ProjNode::summary(Self[T], ProjKindOps[T]) -> String
 pub fn[T] ProjNode::walk_preorder(Self[T], (FoldNode[T]) -> Unit raise?) -> Unit raise?
-pub impl[T : @dowdiness/loom/core.Renderable] Show for ProjNode[T]
 pub impl[T : @json.ToJson] @json.ToJson for ProjNode[T]
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) struct Range {
+  start : Int32
+  end : Int32
+}
+pub fn Range::contains(Self, Int32) -> Bool
+pub fn Range::length(Self) -> Int32
+pub fn Range::minimum_by_length(Self, Self) -> Self
+pub fn Range::new(Int32, Int32) -> Self
+pub impl Show for Range
 
 #derive(Eq)
 pub(all) enum ReconcileTraceEvent {
@@ -163,11 +183,11 @@ pub(all) enum ReconcileTraceEvent {
 #derive(Eq, @debug.Debug)
 type SourceMap
 #alias("_[_]")
-pub fn SourceMap::at(Self, NodeId) -> @dowdiness/loom/core.Range
+pub fn SourceMap::at(Self, NodeId) -> Range
 pub fn[T] SourceMap::from_ast(ProjNode[T]) -> Self
-pub fn SourceMap::get(Self, NodeId) -> @dowdiness/loom/core.Range?
-pub fn SourceMap::get_all_token_spans(Self, NodeId) -> Array[(String, @dowdiness/loom/core.Range)]
-pub fn SourceMap::get_token_span(Self, NodeId, String) -> @dowdiness/loom/core.Range?
+pub fn SourceMap::get(Self, NodeId) -> Range?
+pub fn SourceMap::get_all_token_spans(Self, NodeId) -> Array[(String, Range)]
+pub fn SourceMap::get_token_span(Self, NodeId, String) -> Range?
 pub fn SourceMap::innermost_node_at(Self, Int32) -> NodeId?
 pub fn SourceMap::is_synthetic(Self, NodeId) -> Bool
 pub fn SourceMap::mark_synthetic(Self, NodeId) -> Unit
@@ -175,7 +195,7 @@ pub fn SourceMap::new() -> Self
 pub fn SourceMap::node_count(Self) -> Int32
 pub fn SourceMap::nodes_at_position(Self, Int32) -> Array[NodeId]
 pub fn SourceMap::set_span_from_token(Self, NodeId, String, @seam.SyntaxNode, @seam.RawKind) -> Unit
-pub fn SourceMap::set_token_span(Self, NodeId, String, @dowdiness/loom/core.Range) -> Unit
+pub fn SourceMap::set_token_span(Self, NodeId, String, Range) -> Unit
 pub impl @json.ToJson for SourceMap
 
 #derive(Eq, @debug.Debug)

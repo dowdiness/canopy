@@ -28,12 +28,12 @@
 // row per def + the trailing body), giving a wide sibling list for the LCS DP.
 
 ///|
-let reconcile_lcs_benchmark_source : @loomcore.SourceId = @loomcore.SourceId(
+let reconcile_lcs_benchmark_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:projection-reconcile-lcs-benchmark",
 )
 
 ///|
-fn lcs_setup(n : Int32) -> (ProjNode[@ast.Term], ProjNode[@ast.Term]) raise {
+fn lcs_setup(n : Int32) -> (ProjNode[@ast.Term], ProjNode[@ast.Term]) {
   let (root_a, _) = @lambda_proj.parse_to_proj_node(
     reconcile_lcs_benchmark_source,
     tree_refresh_bench_source(n, "0"),
@@ -49,9 +49,7 @@ fn lcs_setup(n : Int32) -> (ProjNode[@ast.Term], ProjNode[@ast.Term]) raise {
 /// Same wide lists as `lcs_setup`, but with one different-kind child spliced
 /// at the middle of the second tree. The positional fast path requires
 /// same-kind at every index, so this setup reaches the LCS DP table.
-fn lcs_setup_fallback(
-  n : Int32,
-) -> (ProjNode[@ast.Term], ProjNode[@ast.Term]) raise {
+fn lcs_setup_fallback(n : Int32) -> (ProjNode[@ast.Term], ProjNode[@ast.Term]) {
   let (root_a, root_b) = lcs_setup(n)
   let mid = root_b.children.length() / 2
   let new_children : Array[ProjNode[@ast.Term]] = []
@@ -79,7 +77,7 @@ fn lcs_setup_fallback(
 /// Duplicate defs share a key, so the fingerprint machinery sees realistic
 /// same-key siblings while the weighted suffix DP still runs.
 fn bench_exact_key(node : @ast.Term) -> String {
-  @loomcore.Renderable::kind_tag(node)
+  (@lambda_proj.lambda_ops.kind_tag)(node)
 }
 
 ///|
@@ -110,7 +108,13 @@ test "control: fallback workload reaches the LCS DP table" {
   let (root_a, root_b) = lcs_setup_fallback(20)
   let trace = Ref([])
   let counter = Ref(5000)
-  let result = @core.reconcile(root_a, root_b, counter, trace_ref=Some(trace))
+  let result = @core.reconcile(
+    @lambda_proj.lambda_ops,
+    root_a,
+    root_b,
+    counter,
+    trace_ref=Some(trace),
+  )
   let mid = result.children.length() / 2
   let inserted = trace.val.filter(ev => {
     ev is @core.ReconcileTraceEvent::Inserted(_, _, _, _)
@@ -132,10 +136,10 @@ test "control: fallback workload reaches the LCS DP table" {
 /// over the N+1 direct children. The two sources differ only in the final
 /// literal, so their sibling kind sequence is positionally identical — the
 /// positional fast path.
-fn bench_reconcile_fast_path(b : @bench.T, n : Int32) -> Unit raise {
+fn bench_reconcile_fast_path(b : @bench.T, n : Int32) -> Unit {
   let (root_a, root_b) = lcs_setup(n)
   b.bench(() => {
-    let r = @core.reconcile(root_a, root_b, Ref(5000))
+    let r = @core.reconcile(@lambda_proj.lambda_ops, root_a, root_b, Ref(5000))
     b.keep(r)
   })
 }
@@ -143,10 +147,10 @@ fn bench_reconcile_fast_path(b : @bench.T, n : Int32) -> Unit raise {
 ///|
 /// Same wide shape with one different-kind child mid-list — forces the LCS
 /// DP table. Fresh ids start at 5000, above every parsed id in either tree.
-fn bench_reconcile_fallback(b : @bench.T, n : Int32) -> Unit raise {
+fn bench_reconcile_fallback(b : @bench.T, n : Int32) -> Unit {
   let (root_a, root_b) = lcs_setup_fallback(n)
   b.bench(() => {
-    let r = @core.reconcile(root_a, root_b, Ref(5000))
+    let r = @core.reconcile(@lambda_proj.lambda_ops, root_a, root_b, Ref(5000))
     b.keep(r)
   })
 }
@@ -154,10 +158,11 @@ fn bench_reconcile_fallback(b : @bench.T, n : Int32) -> Unit raise {
 ///|
 /// `reconcile_with_exact_key` on the wide lists: fingerprint maps for both
 /// trees plus the weighted suffix DP.
-fn bench_reconcile_exact_key(b : @bench.T, n : Int32) -> Unit raise {
+fn bench_reconcile_exact_key(b : @bench.T, n : Int32) -> Unit {
   let (root_a, root_b) = lcs_setup(n)
   b.bench(() => {
     let r = @core.reconcile_with_exact_key(
+      @lambda_proj.lambda_ops,
       root_a,
       root_b,
       Ref(5000),
