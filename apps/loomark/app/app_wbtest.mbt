@@ -197,6 +197,97 @@ test "first edit promotes Draft target to Registered while preserving generation
 }
 
 ///|
+test "Draft edit with duplicate local or remote ID does not promote to Registered" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let existing_id = test_id(1)
+  let remote_id = test_id(2)
+  let acct = test_account(1)
+  let model = boot_empty(first_document=Example("Existing body"))
+  // 1. Duplicate local ID
+  let (dup_local, _) = update(
+    model,
+    CreateRequested,
+    emit,
+    editor,
+    fresh_id=() => Some(existing_id),
+    now=() => test_time(2000.0),
+  )
+  guard dup_local.page is Editing(before_local) else {
+    abort("expected Editing")
+  }
+  assert_true(before_local.target == Draft(existing_id))
+  let (after_local, _) = update(
+    dup_local,
+    TextChanged(
+      before_local.generation,
+      @text_change.TextChange::ReplaceAll("Clobber"),
+      test_time(2500.0),
+    ),
+    emit,
+    editor,
+  )
+  guard after_local.page is Editing(ed_local) else { abort("expected Editing") }
+  assert_true(ed_local.target == Draft(existing_id))
+  assert_eq(
+    after_local.workspace.find(existing_id).map(d => d.text),
+    Some("Existing body"),
+  )
+  // 2. Duplicate remote-only ID
+  let (signed_in, _) = update(
+    model,
+    Sync(
+      @sync_store.Msg::from_response(AccountResolved(Resolved(acct, "Alice"))),
+    ),
+    emit,
+    editor,
+  )
+  let (discovered, _) = update(
+    signed_in,
+    Sync(
+      @sync_store.Msg::from_response(
+        DiscoveryCompleted(
+          acct,
+          Discovered([
+            Present(remote_id, test_rev(1.0), "Remote body", test_time(1500.0)),
+          ]),
+        ),
+      ),
+    ),
+    emit,
+    editor,
+  )
+  let (dup_remote, _) = update(
+    discovered,
+    CreateRequested,
+    emit,
+    editor,
+    fresh_id=() => Some(remote_id),
+    now=() => test_time(2000.0),
+  )
+  guard dup_remote.page is Editing(before_remote) else {
+    abort("expected Editing")
+  }
+  assert_true(before_remote.target == Draft(remote_id))
+  let (after_remote, _) = update(
+    dup_remote,
+    TextChanged(
+      before_remote.generation,
+      @text_change.TextChange::ReplaceAll("Shadow"),
+      test_time(2500.0),
+    ),
+    emit,
+    editor,
+  )
+  guard after_remote.page is Editing(ed_remote) else {
+    abort("expected Editing")
+  }
+  assert_true(ed_remote.target == Draft(remote_id))
+  assert_eq(after_remote.active_doc(), None)
+  assert_true(after_remote.workspace.is_remote_only(remote_id))
+}
+
+///|
 test "deleting last document reconciles to a fresh empty document" {
   let editor = test_editor()
   let emit = test_emit()
@@ -760,6 +851,14 @@ test "LogoutCompleted keeps active replica mounted" {
   let emit = test_emit()
   let acct = test_account(1)
   let replica_id = test_id(55)
+  let replica_text = "# Synced replica"
+  let replica = @sync_core.Doc::stored_replica(
+    replica_id,
+    acct,
+    replica_text,
+    test_time(1000.0),
+    baseline=Present(test_rev(1.0), replica_text, test_time(1000.0)),
+  )
   let (model, _) = initial_state(emit, false, NewDocument, Embedded)
   let (model, _) = update(
     model,
@@ -771,20 +870,25 @@ test "LogoutCompleted keeps active replica mounted" {
   )
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(Opened(Ok([])))),
+    Sync(@sync_store.Msg::from_response(Opened(Ok([replica])))),
     emit,
     editor,
-    fresh_id=() => Some(replica_id),
-    now=() => test_time(2000.0),
   )
+  guard model.page is Editing(before) else { abort("expected Editing") }
+  assert_true(before.target == Registered(replica_id))
+  assert_eq(model.active_text(), replica_text)
+  let (model, _) = update(model, LogoutRequested, emit, editor)
   let (model, _) = update(
     model,
     Sync(@sync_store.Msg::from_response(LogoutCompleted(true))),
     emit,
     editor,
   )
-  guard model.page is Editing(editing) else { abort("expected Editing") }
-  assert_eq(editing.id(), replica_id)
+  assert_true(model.workspace.session() is SignedOut)
+  guard model.page is Editing(after) else { abort("expected Editing") }
+  assert_true(after.target == Registered(replica_id))
+  assert_eq(after.generation, before.generation)
+  assert_eq(model.active_text(), replica_text)
 }
 
 ///|

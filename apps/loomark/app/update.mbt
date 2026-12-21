@@ -222,10 +222,11 @@ fn create_document(
   }
   let (workspace, ws_effects, text, target) = match intent {
     NewDocument => (model.workspace, [], "", EditingTarget::Draft(id))
-    Example(content) => {
-      let t = model.workspace.create_doc(id, content, now())
-      (t.workspace, t.io, content, EditingTarget::Registered(id))
-    }
+    Example(content) =>
+      match model.workspace.create_doc(id, content, now()) {
+        Some(t) => (t.workspace, t.io, content, EditingTarget::Registered(id))
+        None => return (model, none)
+      }
   }
   let (next, surface) = mount_doc(
     { ..model, workspace, },
@@ -513,10 +514,10 @@ fn reduce(
       let ({ workspace, io: ws_effects, .. }, next_target) = match
         editing.target {
         Draft(id) =>
-          (
-            model.workspace.create_doc(id, text, time),
-            EditingTarget::Registered(id),
-          )
+          match model.workspace.create_doc(id, text, time) {
+            Some(t) => (t, EditingTarget::Registered(id))
+            None => return (model, editor.restore(before))
+          }
         Registered(id) =>
           (model.workspace.edit(id, text, time), EditingTarget::Registered(id))
       }
@@ -578,15 +579,11 @@ fn reduce(
       guard result is Ok(bytes) && decode_import(bytes) is Some(text) else {
         return (model, emit(Notify("The Markdown file could not be imported.")))
       }
-      guard fresh_id() is Some(id) else {
+      guard fresh_id() is Some(id) &&
+        model.workspace.import_doc(id, text, now(), ids~) is Some(transition) else {
         return (model, emit(Notify("A new document could not be created.")))
       }
-      let (model, save_cmd) = apply_ws(
-        model,
-        model.workspace.import_doc(id, text, now(), ids~),
-        io,
-        remember_hint,
-      )
+      let (model, save_cmd) = apply_ws(model, transition, io, remember_hint)
       guard epoch == model.navigation_epoch &&
         model.page is Editing(editing) &&
         editing.delete_target is None &&

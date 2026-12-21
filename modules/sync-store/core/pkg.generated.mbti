@@ -226,7 +226,7 @@ pub fn Workspace::apply_response(Self, Response, ids~ : IdGen) -> Transition
 pub fn Workspace::begin_logout(Self) -> Transition
 pub fn Workspace::cancel_open(Self) -> Self
 pub fn Workspace::catalog_status(Self) -> CatalogStatus
-pub fn Workspace::create_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime) -> Transition
+pub fn Workspace::create_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime) -> Transition?
 pub fn Workspace::current_account(Self) -> @protocol.AccountId?
 pub fn Workspace::delete(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::edit(Self, @protocol.DocumentId, String, @protocol.ChangeTime) -> Transition
@@ -234,7 +234,7 @@ pub fn Workspace::empty() -> Self
 pub fn Workspace::find(Self, @protocol.DocumentId) -> Doc?
 pub fn Workspace::flush_all(Self, ids~ : IdGen) -> Transition
 pub fn Workspace::has_any_docs(Self) -> Bool
-pub fn Workspace::import_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime, ids~ : IdGen) -> Transition
+pub fn Workspace::import_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime, ids~ : IdGen) -> Transition?
 pub fn Workspace::is_listed(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_rechecking(Self) -> Bool
 pub fn Workspace::is_remote_only(Self, @protocol.DocumentId) -> Bool
