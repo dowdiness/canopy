@@ -22,7 +22,7 @@ fn listed_rows(
       Pending
     } else {
       match doc {
-        Some(doc) if !(doc.is_draft() && doc.text == "") =>
+        Some(doc) =>
           Available(
             if doc.account() is Some(_) {
               AllDevices

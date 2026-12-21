@@ -1,5 +1,0 @@
-import {
-  "dowdiness/sync_store/core" @sync_core,
-}
-
-supported_targets = "js"

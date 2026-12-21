@@ -98,11 +98,11 @@ test "create, edit, autosave, link, and sync lifecycle" {
   let ids = test_ids()
   let id = test_id("1")
   let acc = test_account("user-1")
-  let ws = Workspace::empty().create(id, test_time(100.0))
-  assert_true(ws.find(id).unwrap().is_draft())
-  assert_false(ws.is_listed(id))
-
-  let { workspace: ws, io: eff, .. } = ws.edit(id, "# Hello", test_time(200.0))
+  let { workspace: ws, io: eff, .. } = Workspace::empty().create_doc(
+    id,
+    "# Hello",
+    test_time(200.0),
+  )
   assert_true(eff is [ScheduleAutosave(did, _)] && did == id)
   assert_true(ws.is_listed(id))
 
@@ -466,21 +466,18 @@ test "load_storage preserves SignedIn session and stages replica sync via WAL" {
     Resolved(acct, "Writer"),
     ids~,
   )
-  let stored : StoredWorkspace = {
-    docs: [
-      {
-        id,
-        text: "Offline draft",
-        saved_text: Some("Offline draft"),
-        changed_at: test_time(100.0),
-        replica: Some({ account: acct, baseline: Missing, phase: Ready, }),
-        save: Saved,
-        lifecycle: Live,
-        edit_seq: 0,
-      },
-    ],
-    editing_hint: Some(id),
-  }
+  let stored : Array[Doc] = [
+    {
+      id,
+      text: "Offline draft",
+      saved_text: Some("Offline draft"),
+      changed_at: test_time(100.0),
+      replica: Some({ account: acct, baseline: Missing, phase: Ready, }),
+      save: Saved,
+      lifecycle: Live,
+      edit_seq: 0,
+    },
+  ]
   let { workspace: ws, io: eff, .. } = ws.load_storage(stored, ids~)
   assert_eq(ws.session, SignedIn(acct, "Writer"))
   assert_true(ws.find(id) is Some(_))
@@ -494,8 +491,11 @@ test "load_storage preserves SignedIn session and stages replica sync via WAL" {
 test "exact revert to saved_text clears Dirty without extra save and stale seq is ignored" {
   let ids = test_ids()
   let id = test_id("a")
-  let ws = Workspace::empty().create(id, test_time(100.0))
-  let { workspace: ws, .. } = ws.edit(id, "Saved body", test_time(200.0))
+  let { workspace: ws, .. } = Workspace::empty().create_doc(
+    id,
+    "Saved body",
+    test_time(200.0),
+  )
   let seq1 = ws.find(id).unwrap().edit_seq
   let { workspace: ws, io: eff, .. } = ws.autosave_elapsed(id, seq=seq1, ids~)
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
@@ -540,25 +540,22 @@ test "replica delete persistence failure restores Live lifecycle" {
     Resolved(acct, "Writer"),
     ids~,
   )
-  let stored : StoredWorkspace = {
-    docs: [
-      {
-        id,
-        text: "Synced body",
-        saved_text: Some("Synced body"),
-        changed_at: test_time(100.0),
-        replica: Some({
-          account: acct,
-          baseline: Present(test_rev(1.0), "Synced body", test_time(100.0)),
-          phase: Ready,
-        }),
-        save: Saved,
-        lifecycle: Live,
-        edit_seq: 0,
-      },
-    ],
-    editing_hint: None,
-  }
+  let stored : Array[Doc] = [
+    {
+      id,
+      text: "Synced body",
+      saved_text: Some("Synced body"),
+      changed_at: test_time(100.0),
+      replica: Some({
+        account: acct,
+        baseline: Present(test_rev(1.0), "Synced body", test_time(100.0)),
+        phase: Ready,
+      }),
+      save: Saved,
+      lifecycle: Live,
+      edit_seq: 0,
+    },
+  ]
   let { workspace: ws, .. } = ws.load_storage(stored, ids~)
   let { workspace: ws, io: del_eff, .. } = ws.delete(id, ids~)
   guard del_eff is [SaveDoc(r1, _)] else {
@@ -965,7 +962,7 @@ test "WAL durability preserves exact OperationId across browser restart for both
     fail("expected reloaded replica")
   }
   let { workspace: booted, .. } = Workspace::empty().load_storage(
-    { docs: [reloaded], editing_hint: Some(id), },
+    [reloaded],
     ids~,
   )
   let { workspace: _, io: boot_eff, .. } = booted.account_resolved(
@@ -999,7 +996,7 @@ test "WAL durability preserves exact OperationId across browser restart for both
   }
   assert_true(del_reloaded.is_tombstone())
   let { workspace: del_booted, .. } = Workspace::empty().load_storage(
-    { docs: [del_reloaded], editing_hint: Some(id), },
+    [del_reloaded],
     ids~,
   )
   assert_false(del_booted.is_listed(id))
@@ -1366,4 +1363,97 @@ test "failed CommitFork preserves atomicity across flush_all, retry_save, autosa
   )
   let { io: post_io, .. } = ws_post.autosave_elapsed(id, ids~)
   assert_true(post_io is [SaveDoc(_, _)])
+}
+
+///|
+test "create_doc and import_doc ignore duplicate IDs across local, staging, tombstone, and remote-only states" {
+  let ids = test_ids()
+  let acc = test_account("acct-1")
+  let id_local = test_id("1")
+  let id_staging = test_id("2")
+  let id_tombstone = test_id("3")
+  let id_remote = test_id("4")
+  let t1 = test_time(1000.0)
+  let t2 = test_time(2000.0)
+  let rev1 = test_rev(1.0)
+
+  let { workspace: ws, .. } = Workspace::empty().account_resolved(
+    Resolved(acc, "Alice"),
+    ids~,
+  )
+
+  // 1. Saved local doc cannot be overwritten by create_doc or import_doc
+  let { workspace: ws, io: eff, .. } = ws.import_doc(
+    id_local,
+    "saved text",
+    t1,
+    ids~,
+  )
+  guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
+  let { workspace: ws, .. } = ws.save_completed(r1, id_local, true, ids~)
+  let tr_dup_create = ws.create_doc(id_local, "clobbered", t2)
+  assert_eq(tr_dup_create, Transition::pure(ws))
+  let tr_dup_import = ws.import_doc(id_local, "clobbered", t2, ids~)
+  assert_eq(tr_dup_import, Transition::pure(ws))
+  assert_eq(ws.find(id_local).map(d => d.text), Some("saved text"))
+
+  // 2. Replica in WAL Staging cannot have its replica metadata clobbered
+  let { workspace: ws, .. } = ws.load_storage(
+    [
+      Doc::stored_replica(
+        id_staging,
+        acc,
+        "staging text",
+        t1,
+        baseline=Present(rev1, "staging text", t1),
+      ),
+    ],
+    ids~,
+  )
+  let { workspace: ws, .. } = ws.edit(id_staging, "staging edited", t2)
+  let { workspace: ws, .. } = ws.autosave_elapsed(id_staging, ids~)
+  assert_true(ws.find(id_staging).bind(d => d.sync_phase()) is Some(Staging(_)))
+  assert_eq(ws.create_doc(id_staging, "clobbered", t2), Transition::pure(ws))
+  assert_eq(
+    ws.import_doc(id_staging, "clobbered", t2, ids~),
+    Transition::pure(ws),
+  )
+  assert_true(ws.find(id_staging).bind(d => d.sync_phase()) is Some(Staging(_)))
+
+  // 3. Tombstone cannot be resurrected by create_doc or import_doc
+  let { workspace: ws, .. } = ws.load_storage(
+    [
+      Doc::stored_replica(
+        id_tombstone,
+        acc,
+        "to delete",
+        t1,
+        baseline=Present(rev1, "to delete", t1),
+      ),
+    ],
+    ids~,
+  )
+  let { workspace: ws, io: del_io, .. } = ws.delete(id_tombstone, ids~)
+  guard del_io is [SaveDoc(r_del, _)] else {
+    fail("expected tombstone SaveDoc")
+  }
+  let { workspace: ws, .. } = ws.save_completed(r_del, id_tombstone, true, ids~)
+  assert_true(ws.find(id_tombstone).map_or(false, d => d.is_tombstone()))
+  assert_eq(
+    ws.create_doc(id_tombstone, "resurrected", t2),
+    Transition::pure(ws),
+  )
+  assert_eq(
+    ws.import_doc(id_tombstone, "resurrected", t2, ids~),
+    Transition::pure(ws),
+  )
+  assert_true(ws.find(id_tombstone).map_or(false, d => d.is_tombstone()))
+
+  // 4. Remote-only doc in catalog cannot be shadowed by create_doc or import_doc
+  let entry = RemoteEntry::Present(id_remote, rev1, "Remote", t1)
+  let { workspace: ws, .. } = ws.discovery_completed(acc, Discovered([entry]))
+  assert_true(ws.is_remote_only(id_remote))
+  assert_eq(ws.create_doc(id_remote, "shadow", t2), Transition::pure(ws))
+  assert_eq(ws.import_doc(id_remote, "shadow", t2, ids~), Transition::pure(ws))
+  assert_true(ws.is_remote_only(id_remote))
 }

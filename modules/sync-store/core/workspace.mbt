@@ -9,13 +9,12 @@ priv struct PendingFork {
 ///|
 #derive(Eq, Debug)
 pub struct Workspace {
-  session : Session
-  rechecking : Bool
-  docs : Map[DocumentId, Doc]
-  remote_catalog : Map[DocumentId, RemoteEntry]
-  catalog_status : CatalogStatus
-  remote_open : RemoteOpen
-  editing_hint : DocumentId?
+  priv session : Session
+  priv rechecking : Bool
+  priv docs : Map[DocumentId, Doc]
+  priv remote_catalog : Map[DocumentId, RemoteEntry]
+  priv catalog_status : CatalogStatus
+  priv remote_open : RemoteOpen
   priv pending_forks : Array[PendingFork]
   priv next_req_id : Int32
   priv open_seq : Int32
@@ -30,7 +29,6 @@ pub fn Workspace::empty() -> Workspace {
     remote_catalog: Map([]),
     catalog_status: Idle,
     remote_open: Idle,
-    editing_hint: None,
     pending_forks: [],
     next_req_id: 1,
     open_seq: 0,
@@ -38,20 +36,40 @@ pub fn Workspace::empty() -> Workspace {
 }
 
 ///|
-pub fn Workspace::load_storage(
+pub fn Workspace::session(self : Self) -> Session {
+  self.session
+}
+
+///|
+pub fn Workspace::is_rechecking(self : Self) -> Bool {
+  self.rechecking
+}
+
+///|
+pub fn Workspace::catalog_status(self : Self) -> CatalogStatus {
+  self.catalog_status
+}
+
+///|
+pub fn Workspace::remote_open(self : Self) -> RemoteOpen {
+  self.remote_open
+}
+
+///|
+fn Workspace::load_storage(
   self : Self,
-  stored : StoredWorkspace,
+  stored_docs : Array[Doc],
   ids~ : IdGen,
 ) -> Transition {
   let docs = self.docs.copy()
-  for doc in stored.docs {
+  for doc in stored_docs {
     docs[doc.id] = doc
   }
-  let mut state = { ..self, docs, editing_hint: stored.editing_hint, }
+  let mut state = { ..self, docs, }
   let io : Array[IoEffect] = []
   let events : Array[Event] = []
   if state.current_account() is Some(acc) {
-    for doc in stored.docs {
+    for doc in stored_docs {
       if doc.replica is Some(rep) && rep.account == acc {
         let tr = state.maybe_deliver(doc, ids~)
         state = tr.workspace
@@ -77,12 +95,7 @@ pub fn Workspace::load_storage(
 }
 
 ///|
-pub fn Workspace::open_generation(self : Self) -> Int32 {
-  self.open_seq
-}
-
-///|
-pub fn Workspace::opening_id(self : Self) -> DocumentId? {
+fn Workspace::opening_id(self : Self) -> DocumentId? {
   match self.remote_open {
     Fetching(id) | Committing(id, _) => Some(id)
     Idle | Failed(_) => None
@@ -90,29 +103,13 @@ pub fn Workspace::opening_id(self : Self) -> DocumentId? {
 }
 
 ///|
-pub fn Workspace::failed_open_id(self : Self) -> DocumentId? {
-  match self.remote_open {
-    Failed(id) => Some(id)
-    Idle | Fetching(_) | Committing(_, _) => None
-  }
-}
-
-///|
-pub fn Workspace::is_opening(self : Self, id : DocumentId) -> Bool {
+fn Workspace::is_opening(self : Self, id : DocumentId) -> Bool {
   self.opening_id() == Some(id)
 }
 
 ///|
-pub fn Workspace::is_committing(self : Self, id : DocumentId) -> Bool {
+fn Workspace::is_committing(self : Self, id : DocumentId) -> Bool {
   self.remote_open is Committing(cid, _) && cid == id
-}
-
-///|
-pub fn Workspace::committing_open(self : Self) -> (DocumentId, Int32)? {
-  match self.remote_open {
-    Committing(id, req_id) => Some((id, req_id))
-    Idle | Fetching(_) | Failed(_) => None
-  }
 }
 
 ///|
@@ -164,9 +161,6 @@ pub fn Workspace::is_remote_only(self : Self, id : DocumentId) -> Bool {
 pub fn Workspace::local_durability(self : Self) -> LocalDurability {
   let mut saving = false
   for _, doc in self.docs {
-    if doc.lifecycle is Draft {
-      continue
-    }
     match doc.save {
       SaveFailed => return Failed
       Dirty | Saving(_) => saving = true
@@ -185,7 +179,7 @@ pub fn Workspace::visible_docs(self : Self) -> Array[ListedDoc] {
   let rows : Array[(IndexKey, ListedDoc)] = []
   let seen : Map[DocumentId, Bool] = Map([])
   for id, doc in self.docs {
-    if !self.is_visible(doc) || doc.lifecycle is Draft || self.is_committing(id) {
+    if !self.is_visible(doc) || self.is_committing(id) {
       continue
     }
     seen[id] = true
@@ -236,36 +230,6 @@ pub fn Workspace::visible_docs(self : Self) -> Array[ListedDoc] {
   }
   rows.sort_by((a, b) => Compare::compare(a.0, b.0))
   rows.map(r => r.1)
-}
-
-///|
-pub fn Workspace::initial_doc(self : Self) -> DocumentId? {
-  if self.editing_hint is Some(id) &&
-    self.docs.get(id) is Some(doc) &&
-    self.is_visible(doc) &&
-    !doc.is_deleting() {
-    return Some(id)
-  }
-  self.next_local_doc(None)
-}
-
-///|
-pub fn Workspace::next_local_doc(
-  self : Self,
-  excluding : DocumentId?,
-) -> DocumentId? {
-  let candidates : Array[(IndexKey, DocumentId)] = []
-  for id, doc in self.docs {
-    if excluding == Some(id) || !self.is_visible(doc) || doc.is_deleting() {
-      continue
-    }
-    candidates.push((IndexKey(doc.changed_at, id), id))
-  }
-  if candidates.is_empty() {
-    return None
-  }
-  candidates.sort_by_key(item => item.0)
-  Some(candidates[0].1)
 }
 
 ///|

@@ -82,7 +82,15 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
 }
 
 const LEGACY_ACTIVE_KEY = "active"
-const EDITING_DOCUMENT_KEY = "editing-document"
+const EDITING_DOCUMENT_KEY = "loomark:editing-document"
+
+async function readEditingHint(page: Page): Promise<string | null> {
+  return page.evaluate(key => localStorage.getItem(key), EDITING_DOCUMENT_KEY)
+}
+
+async function writeEditingHint(page: Page, value: string): Promise<void> {
+  await page.evaluate(([key, v]) => localStorage.setItem(key, v), [EDITING_DOCUMENT_KEY, value])
+}
 const REPLICA_KEY_PREFIX = "replica/"
 const CATALOG_KEY = "catalog/v1"
 const WELCOME_PATTERN = /^# Welcome to Loomark\n/
@@ -165,8 +173,8 @@ test("a document URL opens that document at startup, and an unknown one the Docu
   await replaceStoreRecords(page, [
     { key: sourceKey(a), value: encodeStoredDocument({ document_id: a, text: "# A\n" }) },
     { key: sourceKey(b), value: encodeStoredDocument({ document_id: b, text: "# B\n" }) },
-    { key: EDITING_DOCUMENT_KEY, value: a },
   ])
+  await writeEditingHint(page, a)
   await page.goto("/" + href)
   await expect(index).toBeHidden()
   await expect(text).toHaveValue("# B\n")
@@ -3339,7 +3347,7 @@ test("duplicate leads select and delete by Document ID", async ({ page }) => {
   const selected = documents.getByRole("button", { name: "Same (2 of 2)", exact: true })
   await selected.click()
   await expect(selected).toHaveAttribute("data-state", "active")
-  await expect.poll(() => readStoredDocumentRaw(page, EDITING_DOCUMENT_KEY))
+  await expect.poll(() => readEditingHint(page))
     .toBe(documentB.document_id)
 
   await openDeleteConfirmation(page, "Same (1 of 2)")
@@ -3416,10 +3424,29 @@ test("startup is read-only and restores an accepted Editing Document", async ({ 
   await replaceStoreRecords(page, [
     { key: sourceKey(documentA.document_id), value: encodeStoredDocument(documentA) },
     { key: sourceKey(documentB.document_id), value: encodeStoredDocument(documentB) },
-    { key: EDITING_DOCUMENT_KEY, value: documentB.document_id },
   ])
+  await writeEditingHint(page, documentB.document_id)
 
   await page.addInitScript(installStoreMutationLog)
+  await page.addInitScript(() => {
+    const writes: string[] = []
+    ;(globalThis as typeof globalThis & { __loomarkLocalStorageWrites?: string[] }).__loomarkLocalStorageWrites = writes
+    const origSet = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (this === globalThis.localStorage) writes.push(`set:${key}`)
+      return origSet.call(this, key, value)
+    }
+    const origRemove = Storage.prototype.removeItem
+    Storage.prototype.removeItem = function (key: string) {
+      if (this === globalThis.localStorage) writes.push(`remove:${key}`)
+      return origRemove.call(this, key)
+    }
+    const origClear = Storage.prototype.clear
+    Storage.prototype.clear = function () {
+      if (this === globalThis.localStorage) writes.push("clear")
+      return origClear.call(this)
+    }
+  })
   await page.reload()
   await openDocuments(page)
   const documents = page.getByRole("complementary", { name: "Documents" })
@@ -3427,16 +3454,19 @@ test("startup is read-only and restores an accepted Editing Document", async ({ 
   await expect(documents.getByRole("button", { name: "B", exact: true }))
     .toHaveAttribute("data-state", "active")
   expect(await readStoreMutationLog(page)).toEqual([])
+  expect(await page.evaluate(() => (
+    (globalThis as typeof globalThis & { __loomarkLocalStorageWrites?: string[] }).__loomarkLocalStorageWrites ?? []
+  ))).toEqual([])
 })
 
-test("a non-string Editing Document is equivalent to no Editing Document", async ({ page }) => {
+test("an invalid Editing Document hint is equivalent to no Editing Document", async ({ page }) => {
   await openApp(page)
   await waitForRepositoryOpen(page)
   const documentA = { document_id: fixtureDocumentId("document-a"), text: "# A\n" }
   await replaceStoreRecords(page, [
     { key: sourceKey(documentA.document_id), value: encodeStoredDocument(documentA) },
-    { key: EDITING_DOCUMENT_KEY, value: { unsupported: true } },
   ])
+  await writeEditingHint(page, "not-a-document-id")
 
   await page.reload()
   await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(documentA.text)
@@ -3470,7 +3500,7 @@ test("Document Sidebar switches saved Sources A to B to A without cross-document
   await documents.getByRole("button", { name: "B", exact: true }).click()
   await expect(text).toHaveValue(documentB.text)
   await expect(page.getByRole("button", { name: "Toggle documents" })).toHaveAttribute("aria-expanded", "true")
-  await expect.poll(() => readStoredDocumentRaw(page, EDITING_DOCUMENT_KEY))
+  await expect.poll(() => readEditingHint(page))
     .toBe(documentB.document_id)
   await expect(page.getByRole("tab", { name: "Split" })).toHaveAttribute(
     "aria-selected",
@@ -3484,7 +3514,7 @@ test("Document Sidebar switches saved Sources A to B to A without cross-document
 
   await documents.getByRole("button", { name: "A edited", exact: true }).click()
   await expect(text).toHaveValue("# A edited\n")
-  await expect.poll(() => readStoredDocumentRaw(page, EDITING_DOCUMENT_KEY))
+  await expect.poll(() => readEditingHint(page))
     .toBe(documentA.document_id)
   await expect(page.getByRole("heading", { name: "A edited" })).toBeVisible()
   expect(await readStoredDocumentRaw(page, sourceKey(documentB.document_id)))
@@ -3504,19 +3534,13 @@ test("Editing Document writes are last-invocation-wins", async ({ page }) => {
   ])
 
   await page.reload()
-  await page.evaluate(installDelayedDocumentCommit, EDITING_DOCUMENT_KEY)
   await openDocuments(page)
   const documents = page.getByRole("complementary", { name: "Documents" })
   const text = page.getByRole("textbox", { name: "Text" })
   await documents.getByRole("button", { name: "B", exact: true }).click()
   await documents.getByRole("button", { name: "A", exact: true }).click()
   await expect(text).toHaveValue(documentA.text)
-  await expect.poll(() => page.evaluate(() => (
-    (globalThis as typeof globalThis & {
-      __loomarkDelayedCommitCompletions?: number
-    }).__loomarkDelayedCommitCompletions ?? 0
-  ))).toBe(2)
-  await expect.poll(() => readStoredDocumentRaw(page, EDITING_DOCUMENT_KEY))
+  await expect.poll(() => readEditingHint(page))
     .toBe(documentA.document_id)
 
   await page.reload()
@@ -3524,7 +3548,13 @@ test("Editing Document writes are last-invocation-wins", async ({ page }) => {
 })
 
 test("remember failure cannot affect editing or Source recovery", async ({ page }) => {
-  await page.addInitScript(installDocumentPutFailure, EDITING_DOCUMENT_KEY)
+  await page.addInitScript((blockedKey: string) => {
+    const orig = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === blockedKey) throw new DOMException("QuotaExceededError", "QuotaExceededError")
+      return orig.call(this, key, value)
+    }
+  }, EDITING_DOCUMENT_KEY)
   await openApp(page)
   await waitForRepositoryOpen(page)
   const documentA = { document_id: fixtureDocumentId("document-a"), text: "# A\n" }
@@ -3541,7 +3571,7 @@ test("remember failure cannot affect editing or Source recovery", async ({ page 
   await documents.getByRole("button", { name: "B", exact: true }).click()
   await expect(text).toHaveValue(documentB.text)
   await expect(page.getByRole("heading", { name: "Document recovery" })).toHaveCount(0)
-  expect(await readStoredDocumentRaw(page, EDITING_DOCUMENT_KEY)).toBeUndefined()
+  expect(await readEditingHint(page)).toBeNull()
 
   // The URL names B, so a reload opens it without the failed remember.
   await page.reload()
@@ -3578,9 +3608,7 @@ test("New stays ephemeral and its first Source save is not remembered", async ({
   const mutations = await readStoreMutationLog(page)
   expect(mutations.some(mutation => mutation.key === sourceKey(created.document_id)))
     .toBe(true)
-  expect(mutations.some(mutation => mutation.key === EDITING_DOCUMENT_KEY))
-    .toBe(false)
-  expect(await readStoredDocumentRaw(page, EDITING_DOCUMENT_KEY)).toBeUndefined()
+  expect(await readEditingHint(page)).toBeNull()
   const renamed = await readStoredDocuments(page)
 
   // Without an Editing Document hint, the most recently changed one opens.
@@ -3589,7 +3617,7 @@ test("New stays ephemeral and its first Source save is not remembered", async ({
   await expect(documents.getByRole("button", { name: "Project notes", exact: true }))
     .toHaveAttribute("data-state", "active")
   await expect(text).toHaveValue("# Project notes\n")
-  expect(await readStoredDocumentRaw(page, EDITING_DOCUMENT_KEY)).toBeUndefined()
+  expect(await readEditingHint(page)).toBeNull()
   expect(await readStoredDocuments(page)).toEqual(renamed)
 })
 
@@ -3716,8 +3744,8 @@ test("Delete document activates and remembers the newest fallback", async ({ pag
     { key: sourceKey(documentA.document_id), value: encodeStoredDocument(documentA) },
     { key: sourceKey(documentB.document_id), value: encodeStoredDocument(documentB) },
     { key: sourceKey(documentC.document_id), value: encodeStoredDocument(documentC) },
-    { key: EDITING_DOCUMENT_KEY, value: documentA.document_id },
   ])
+  await writeEditingHint(page, documentA.document_id)
   await page.reload()
 
   const text = page.getByRole("textbox", { name: "Text" })
@@ -3734,7 +3762,7 @@ test("Delete document activates and remembers the newest fallback", async ({ pag
   await dialog.getByRole("button", { name: "Delete document" }).click()
 
   await expect(text).toHaveValue(newestC.text)
-  await expect.poll(() => readStoredDocumentRaw(page, EDITING_DOCUMENT_KEY))
+  await expect.poll(() => readEditingHint(page))
     .toBe(documentC.document_id)
   await expect.poll(() => readStoredDocumentRaw(page, sourceKey(documentA.document_id)))
     .toBeUndefined()
@@ -4032,35 +4060,6 @@ test("old three-field Source records remain preserved and unreadable", async ({ 
   await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(valid.text)
   await expect(page.getByRole("button", { name: "Legacy", exact: true })).toHaveCount(0)
   expect(await readStoredDocumentRaw(page, legacyKey)).toBe(legacy)
-})
-
-test("a legacy database is recreated cleanly at version 3", async ({ page }) => {
-  // A static file shares the origin, so the old database exists before Loomark opens it.
-  await page.goto("/favicon.svg")
-  const legacySource = { document_id: fixtureDocumentId("legacy-source"), text: "# Old source\n" }
-  await page.evaluate(record => new Promise<void>((resolve, reject) => {
-    const open = indexedDB.open("loomark", 2)
-    open.onupgradeneeded = () => {
-      const store = open.result.createObjectStore("documents")
-      store.put(record.value, record.key)
-    }
-    open.onsuccess = () => {
-      open.result.close()
-      resolve()
-    }
-    open.onerror = () => reject(open.error)
-  }), { key: `source/v1/${legacySource.document_id}`, value: JSON.stringify(legacySource) })
-
-  await openApp(page)
-  await waitForWelcome(page)
-  expect(await readStoredDocumentRaw(page, `source/v1/${legacySource.document_id}`)).toBeUndefined()
-  expect(await page.evaluate(() => new Promise<number>(resolve => {
-    const open = indexedDB.open("loomark")
-    open.onsuccess = () => {
-      resolve(open.result.version)
-      open.result.close()
-    }
-  }))).toBe(3)
 })
 
 test("unknown metadata is preserved and cannot override a Source", async ({ page }) => {

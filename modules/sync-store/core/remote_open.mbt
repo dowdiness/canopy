@@ -32,7 +32,7 @@ pub fn Workspace::cancel_open(self : Self) -> Workspace {
 }
 
 ///|
-pub fn Workspace::remote_fetched(
+fn Workspace::remote_fetched(
   self : Self,
   account : AccountId,
   id : DocumentId,

@@ -1,4 +1,27 @@
 ///|
+const EDITING_HINT_KEY : String = "loomark:editing-document"
+
+///|
+extern "js" fn ffi_local_storage_get(key : String) -> String =
+  #| (key) => { try { const v = globalThis.localStorage?.getItem(key); return typeof v === "string" ? v : ""; } catch { return ""; } }
+
+///|
+extern "js" fn ffi_local_storage_set(key : String, value : String) -> Unit =
+  #| (key, value) => { try { globalThis.localStorage?.setItem(key, value); } catch {} }
+
+///|
+fn read_editing_hint() -> DocumentId? {
+  let raw = ffi_local_storage_get(EDITING_HINT_KEY)
+  if raw.is_empty() {
+    None
+  } else {
+    Some(@sync_core.DocumentId::parse(raw)) catch {
+      _ => None
+    }
+  }
+}
+
+///|
 pub fn app() -> Val[Html] {
   let editor = MarkdownEditor::MarkdownEditor(EDITOR_TEXT_ID)
   // Resolve stable browser handles once at the composition boundary.
@@ -16,18 +39,17 @@ pub fn app() -> Val[Html] {
   let fonts = @browser.document_fonts(@dom.document())
   let origin = @base_uri.origin_of_base_uri(window.current_url())
   let store = @sync_store.Store(
-    storage=@sync_browser.IndexedDbStorage(
-      db_name="loomark",
-      db_version=3,
-      reset_before_version=3,
-    ),
+    storage=@sync_browser.IndexedDbStorage(db_name="loomark", db_version=3),
     transport=@sync_browser.FetchTransport(
       origin~,
       account_header="X-Loomark-Account",
     ),
-    ids=@workspace.browser_ids(),
+    ids=@sync_browser.browser_ids(),
     autosave_delay_ms=AUTOSAVE_IDLE_MS,
   )
+  let remember_hint : (DocumentId) -> Cmd = id => {
+    @cmd.effect(() => ffi_local_storage_set(EDITING_HINT_KEY, id.value()))
+  }
   // Loomark opens on the Document index, or on the document its URL names; a
   // page that embeds it opens the Editor.
   let screen = if embedded {
@@ -59,9 +81,14 @@ pub fn app() -> Val[Html] {
       let (model, emit) = @rabbita.create_state_with_init(
         init=emit => {
           let (model, cmd) = initial_state(
-            emit, initial_compact, first_document, screen,
+            emit,
+            initial_compact,
+            first_document,
+            screen,
+            initial_hint=read_editing_hint(),
           )
-          (model, batch([cmd, store.open(emit.map(m => Sync(m)))]))
+          let open_cmd = store.open(emit.map(m => Sync(m)))
+          (model, batch([cmd, open_cmd]))
         },
         update=(model, msg, emit) => {
           match msg {
@@ -76,7 +103,13 @@ pub fn app() -> Val[Html] {
                 },
               )
             _ => {
-              let (next, cmd, io) = update_with_io(model, msg, emit, editor)
+              let (next, cmd, io) = update_with_io(
+                model,
+                msg,
+                emit,
+                editor,
+                remember_hint~,
+              )
               (next, batch([cmd, store.run(io, emit.map(m => Sync(m)))]))
             }
           }

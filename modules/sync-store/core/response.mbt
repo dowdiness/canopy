@@ -7,10 +7,10 @@ pub fn Workspace::apply_response(
   ids~ : IdGen,
 ) -> Transition {
   match response {
-    Opened(Ok(stored)) => {
-      let tr = self.load_storage(stored, ids~)
+    Opened(Ok(docs)) => {
+      let tr = self.load_storage(docs, ids~)
       let events = tr.events.copy()
-      events.insert(0, Opened(Ok(stored)))
+      events.insert(0, Opened(Ok(docs)))
       { workspace: tr.workspace, io: tr.io, events, }
     }
     Opened(Err(failure)) => Transition::of(self, events=[Opened(Err(failure))])

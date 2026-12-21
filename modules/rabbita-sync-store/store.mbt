@@ -1,26 +1,28 @@
 ///|
 /// Opaque message carrying a completed I/O or timer response back to the store.
 #derive(Eq, Debug)
-pub struct Msg(@core.Response)
+pub struct Msg {
+  priv response : @core.Response
+}
 
 ///|
 pub fn Msg::from_response(response : @core.Response) -> Msg {
-  Msg(response)
+  { response, }
 }
 
 ///|
 pub fn Msg::response(self : Msg) -> @core.Response {
-  self.0
+  self.response
 }
 
 ///|
 /// Rabbita adapter that executes `IoEffect` values via injected drivers and
 /// routes completed `Response` values back into `Workspace::apply_response`.
 pub struct Store[S, T] {
-  storage : S
-  transport : T
-  ids : @core.IdGen
-  autosave_delay_ms : Int32
+  priv storage : S
+  priv transport : T
+  priv ids : @core.IdGen
+  priv autosave_delay_ms : Int32
 }
 
 ///|
@@ -40,7 +42,9 @@ pub fn[S : @core.StorageDriver, T] Store::open(
   emit : @cmd.Emit[Msg],
 ) -> @cmd.Cmd {
   let storage = self.storage
-  @cmd.perform(r => emit(Msg(Opened(r))), async fn() noraise { storage.open() })
+  @cmd.perform(r => emit({ response: Opened(r), }), async fn() noraise {
+    storage.open()
+  })
 }
 
 ///|
@@ -60,63 +64,65 @@ pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::run(
     match eff {
       SaveDoc(req_id, doc) =>
         cmds.push(
-          @cmd.perform(ok => emit(Msg(DocSaved(req_id, doc.id, ok))), async fn() noraise {
-            storage.save_doc(doc)
-          }),
+          @cmd.perform(
+            ok => emit({ response: DocSaved(req_id, doc.id, ok), }),
+            async fn() noraise { storage.save_doc(doc) },
+          ),
         )
       CommitFork(req_id, recovery, adopted) =>
         cmds.push(
           @cmd.perform(
-            ok => emit(Msg(ForkCommitted(req_id, adopted.id, recovery.id, ok))),
+            ok => {
+              emit({
+                response: ForkCommitted(req_id, adopted.id, recovery.id, ok),
+              })
+            },
             async fn() noraise { storage.commit_fork(recovery, adopted) },
           ),
         )
       DeleteDoc(req_id, id, account) =>
         cmds.push(
-          @cmd.perform(ok => emit(Msg(DocDeleted(req_id, id, ok))), async fn() noraise {
+          @cmd.perform(ok => emit({ response: DocDeleted(req_id, id, ok), }), async fn() noraise {
             storage.delete_doc(id, account)
           }),
         )
-      SaveEditingHint(id) =>
-        cmds.push(
-          @cmd.effect(async fn() noraise { storage.save_editing_hint(id) }),
-        )
       ResolveAccount =>
         cmds.push(
-          @cmd.perform(r => emit(Msg(AccountResolved(r))), async fn() noraise {
+          @cmd.perform(r => emit({ response: AccountResolved(r), }), async fn() noraise {
             transport.resolve_account()
           }),
         )
       SignOut =>
         cmds.push(
-          @cmd.perform(ok => emit(Msg(LogoutCompleted(ok))), async fn() noraise {
+          @cmd.perform(ok => emit({ response: LogoutCompleted(ok), }), async fn() noraise {
             transport.sign_out()
           }),
         )
       Discover(account) =>
         cmds.push(
-          @cmd.perform(r => emit(Msg(DiscoveryCompleted(account, r))), async fn() noraise {
-            transport.discover(account)
-          }),
+          @cmd.perform(
+            r => emit({ response: DiscoveryCompleted(account, r), }),
+            async fn() noraise { transport.discover(account) },
+          ),
         )
       FetchRemote(account, id, open_gen) =>
         cmds.push(
           @cmd.perform(
-            r => emit(Msg(RemoteFetched(account, id, r, open_gen))),
+            r => emit({ response: RemoteFetched(account, id, r, open_gen), }),
             async fn() noraise { transport.fetch(account, id) },
           ),
         )
       Deliver(account, id, op) =>
         cmds.push(
           @cmd.perform(
-            r => emit(Msg(DeliveryCompleted(account, id, op.id, r))),
+            r => emit({ response: DeliveryCompleted(account, id, op.id, r), }),
             async fn() noraise { transport.deliver(account, id, op) },
           ),
         )
       ScheduleAutosave(id, seq) =>
         cmds.push(
           @cmd.delay(
-            emit(Msg(AutosaveElapsed(id, seq))),
+            emit({ response: AutosaveElapsed(id, seq), }),
             self.autosave_delay_ms,
           ),
         )
@@ -148,5 +154,5 @@ pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::apply(
   msg : Msg,
   emit : @cmd.Emit[Msg],
 ) -> (@core.Workspace, Array[@core.Event], @cmd.Cmd) {
-  self.commit(workspace.apply_response(msg.0, ids=self.ids), emit)
+  self.commit(workspace.apply_response(msg.response, ids=self.ids), emit)
 }

@@ -8,7 +8,7 @@ using @html {type Attrs}
 using @editor {type MarkdownEditor}
 
 ///|
-using @workspace {
+using @sync_core {
   type AccountId,
   type ChangeTime,
   type Doc,
@@ -24,7 +24,7 @@ using @cmd {batch, none}
 #derive(Eq)
 priv enum Page {
   /// What to open when nothing is stored yet.
-  Loading(CreationIntent)
+  Loading(CreationIntent, DocumentId?)
   OpeningNew(EditorMode, Int32)
   Editing(EditingDocument)
   Recovery(OpenFailure)
@@ -135,7 +135,7 @@ fn EditorMode::engaged(self : Self, pane : ScrollPane) -> EditorMode {
 fn Model::active_doc(self : Self) -> Doc? {
   match self.page {
     Editing(editing) => self.workspace.find(editing.activation.id)
-    Loading(_) | OpeningNew(_, _) | Recovery(_) => None
+    Loading(_, _) | OpeningNew(_, _) | Recovery(_) => None
   }
 }
 
@@ -155,6 +155,9 @@ priv struct Activation {
 #derive(Eq)
 priv struct EditingDocument {
   activation : Activation
+  /// True while the active editor holds an untouched blank document not yet
+  /// registered in `Workspace`.
+  is_draft : Bool
   delete_target : DocumentId?
   composing : Bool
   mode : EditorMode

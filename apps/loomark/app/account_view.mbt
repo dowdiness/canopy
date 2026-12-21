@@ -1,14 +1,14 @@
 ///|
 #derive(Eq)
 priv struct AccountControlsInput {
-  session : @workspace.Session
+  session : @sync_core.Session
   sign_in : @sign_in.View
 }
 
 ///|
 fn account_controls_input(model : Model) -> AccountControlsInput {
   {
-    session: model.workspace.session,
+    session: model.workspace.session(),
     sign_in: model.sign_in.view(sign_in_readiness(model)),
   }
 }

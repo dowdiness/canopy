@@ -53,10 +53,10 @@ fn stored_source_doc(
   text : String,
   changed_at : Double,
 ) -> Doc {
-  @workspace.Doc::stored_local(
+  @sync_core.Doc::stored_local(
     id,
     text,
-    @workspace.ChangeTime::parse(changed_at) catch {
+    @sync_core.ChangeTime::parse(changed_at) catch {
       _ => abort("invalid test changed_at")
     },
   )
@@ -66,14 +66,14 @@ fn stored_source_doc(
 fn navigation_stored(
   one : DocumentId,
   two : DocumentId,
-) -> @workspace.StoredWorkspace {
-  {
-    docs: [
+) -> (Array[Doc], DocumentId?) {
+  (
+    [
       stored_source_doc(one, "one", 2000.0),
       stored_source_doc(two, "two", 1000.0),
     ],
-    editing_hint: Some(one),
-  }
+    Some(one),
+  )
 }
 
 ///|
@@ -94,13 +94,13 @@ fn replay_navigation(
   let a = test_id(99)
   let b = two
   let stored = navigation_stored(one, two)
-  let entry = @workspace.RemoteEntry::Present(
+  let entry = @sync_core.RemoteEntry::Present(
     a,
     test_rev(1.0),
     "remote",
     test_time(0.0),
   )
-  let remote_doc = @workspace.RemoteDocument::Present(
+  let remote_doc = @sync_core.RemoteDocument::Present(
     test_rev(1.0),
     "remote",
     test_time(0.0),
@@ -110,10 +110,11 @@ fn replay_navigation(
     false,
     NewDocument,
     Browsing({ position: AtIndex, card_deletion: None, }),
+    initial_hint=stored.1,
   )
   let (booted, _) = update(
     booted,
-    Sync(@sync_store.Msg::from_response(Opened(Ok(stored)))),
+    Sync(@sync_store.Msg::from_response(Opened(Ok(stored.0)))),
     emit,
     editor,
   )
@@ -139,6 +140,7 @@ fn replay_navigation(
   let slots = [false]
   let mut position = 0
   let mut drafts = 0
+  let mut last_open_gen : Int32 = 0
   fn url(href : String) -> @url.Url raise {
     @url.parse("https://loomark.test/" + href)
   }
@@ -159,7 +161,7 @@ fn replay_navigation(
       _ => document_href(model.workspace, key)
     }
     let mut commands = ""
-    let log : Array[@workspace.IoEffect] = []
+    let log : Array[@sync_core.IoEffect] = []
     let mut sent = false
     fn send(msg : Msg) -> Unit {
       sent = true
@@ -171,6 +173,11 @@ fn replay_navigation(
         fresh_id=() => Some(draft),
         now=() => test_time(5000.0 + drafts.to_double()),
       )
+      for eff in emitted_io {
+        if eff is FetchRemote(_, _, Some(g)) {
+          last_open_gen = g
+        }
+      }
       log.append(emitted_io)
       model = next
       commands = commands + @debug.to_string(cmd)
@@ -183,9 +190,10 @@ fn replay_navigation(
           false,
           NewDocument,
           startup_screen(Some(url(href))),
+          initial_hint=stored.1,
         )
         model = cold
-        send(Sync(@sync_store.Msg::from_response(Opened(Ok(stored)))))
+        send(Sync(@sync_store.Msg::from_response(Opened(Ok(stored.0)))))
         send(
           Sync(
             @sync_store.Msg::from_response(
@@ -204,7 +212,7 @@ fn replay_navigation(
         assert_eq(log.filter(e => e is FetchRemote(_, _, _)).length(), 1)
       }
       Recheck => {
-        let stale_gen = model.workspace.open_generation()
+        let stale_gen = last_open_gen
         send(VisibilityChanged(false))
         send(
           Sync(
@@ -289,7 +297,7 @@ fn replay_navigation(
             ),
           ),
         )
-        if model.workspace.committing_open() is Some((cid, rid)) {
+        if model.workspace.remote_open() is Committing(cid, rid) {
           send(Sync(@sync_store.Msg::from_response(DocSaved(rid, cid, true))))
         }
       }
@@ -344,7 +352,7 @@ fn replay_navigation(
       Index =>
         assert_true(
           model.screen is Browsing({ position: AtIndex, .. }) &&
-          model.workspace.remote_open is Idle,
+          model.workspace.remote_open() is Idle,
         )
       Loading | Failed => {
         assert_true(
@@ -352,10 +360,13 @@ fn replay_navigation(
           pos == a,
         )
         if view is Loading {
-          assert_eq(model.workspace.opening_id(), Some(a))
-          assert_eq(model.workspace.failed_open_id(), None)
+          assert_true(
+            model.workspace.remote_open()
+            is (Fetching(oid) | Committing(oid, _)) &&
+            oid == a,
+          )
         } else {
-          assert_eq(model.workspace.remote_open, Failed(a))
+          assert_true(model.workspace.remote_open() is Failed(id) && id == a)
         }
       }
       Editor => {

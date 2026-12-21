@@ -68,7 +68,7 @@ pub(all) enum DiscoveryResult {
 
 ///|
 #derive(Eq, Debug)
-pub(all) enum Session {
+pub enum Session {
   Checking
   SignedOut
   SignedIn(AccountId, String)
@@ -79,7 +79,7 @@ pub(all) enum Session {
 
 ///|
 #derive(Eq, Debug)
-pub(all) enum CatalogStatus {
+pub enum CatalogStatus {
   Idle
   Loading
   Ready
@@ -88,7 +88,7 @@ pub(all) enum CatalogStatus {
 
 ///|
 #derive(Eq, Debug)
-pub(all) enum SaveState {
+pub enum SaveState {
   Saved
   Dirty
   Saving(Int32)
@@ -98,7 +98,7 @@ pub(all) enum SaveState {
 ///|
 /// Reason why synchronization is paused without retrying.
 #derive(Eq, Debug)
-pub(all) enum PauseReason {
+pub enum PauseReason {
   DocumentTooLarge
   RevisionLimitReached
 }
@@ -106,7 +106,7 @@ pub(all) enum PauseReason {
 ///|
 /// Current synchronization phase for an account-linked replica.
 #derive(Eq, Debug)
-pub(all) enum SyncPhase {
+pub enum SyncPhase {
   Ready
   /// Operation being persisted to local storage (WAL) before network delivery starts.
   Staging(PendingOp)
@@ -125,7 +125,7 @@ pub(all) enum SyncPhase {
 ///|
 /// Account-scoped synchronization state. Absent for local-only Source documents.
 #derive(Eq, Debug)
-pub(all) struct Replica {
+pub struct Replica {
   account : AccountId
   baseline : Baseline
   phase : SyncPhase
@@ -134,9 +134,7 @@ pub(all) struct Replica {
 ///|
 /// Exclusive lifecycle state of a document in the local workspace.
 #derive(Eq, Debug)
-pub(all) enum DocLifecycle {
-  /// Newly created empty document not yet persisted to local storage.
-  Draft
+pub enum DocLifecycle {
   /// Normal persisted (or dirty) document visible to the user.
   Live
   /// Local deletion or replica tombstone write in flight; shown disabled until storage confirms.
@@ -178,11 +176,6 @@ pub fn Doc::baseline(self : Self) -> Baseline {
 }
 
 ///|
-pub fn Doc::is_draft(self : Self) -> Bool {
-  self.lifecycle is Draft
-}
-
-///|
 pub fn Doc::is_deleting(self : Self) -> Bool {
   self.lifecycle is (DeletingLocal | Tombstone)
 }
@@ -207,13 +200,6 @@ pub(all) enum OpenFailure {
 }
 
 ///|
-#derive(Eq, Debug)
-pub(all) struct StoredWorkspace {
-  docs : Array[Doc]
-  editing_hint : DocumentId?
-}
-
-///|
 /// Self-contained I/O instruction emitted by the pure state machine.
 /// Drivers can execute every variant without inspecting `Workspace`.
 #derive(Eq, Debug)
@@ -221,7 +207,6 @@ pub(all) enum IoEffect {
   SaveDoc(Int32, Doc)
   CommitFork(Int32, Doc, Doc)
   DeleteDoc(Int32, DocumentId, AccountId?)
-  SaveEditingHint(DocumentId)
   ResolveAccount
   SignOut
   Discover(AccountId)
@@ -233,8 +218,8 @@ pub(all) enum IoEffect {
 ///|
 /// UI-facing domain event emitted by the pure state machine.
 #derive(Eq, Debug)
-pub(all) enum Event {
-  Opened(Result[StoredWorkspace, OpenFailure])
+pub enum Event {
+  Opened(Result[Array[Doc], OpenFailure])
   Forked(DocumentId, DocumentId)
   RemoteOpened(DocumentId)
   DeleteSaveFailed(DocumentId)
@@ -246,7 +231,7 @@ pub(all) enum Event {
 /// Completed I/O or timer result fed back into the pure state machine.
 #derive(Eq, Debug)
 pub(all) enum Response {
-  Opened(Result[StoredWorkspace, OpenFailure])
+  Opened(Result[Array[Doc], OpenFailure])
   DocSaved(Int32, DocumentId, Bool)
   ForkCommitted(Int32, DocumentId, DocumentId, Bool)
   DocDeleted(Int32, DocumentId, Bool)
@@ -299,7 +284,7 @@ pub struct ListedDoc {
 /// Lifecycle state for opening a remote-only document.
 /// Makes illegal combinations of fetching, committing to local storage, and failure unrepresentable.
 #derive(Eq, Debug)
-pub(all) enum RemoteOpen {
+pub enum RemoteOpen {
   Idle
   Fetching(DocumentId)
   Committing(DocumentId, Int32)

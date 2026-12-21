@@ -40,10 +40,16 @@ fn opening_base_model() -> (
   let two = test_id(2)
   let remote = test_id(99)
   let stored = navigation_stored(one, two)
-  let (model, _) = initial_state(emit, false, NewDocument, Embedded)
+  let (model, _) = initial_state(
+    emit,
+    false,
+    NewDocument,
+    Embedded,
+    initial_hint=stored.1,
+  )
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(Opened(Ok(stored)))),
+    Sync(@sync_store.Msg::from_response(Opened(Ok(stored.0)))),
     emit,
     editor,
   )
@@ -128,7 +134,7 @@ fn replay_opening(
         assert_eq(next.workspace, model.workspace)
       }
       let next = if event is Body1 &&
-        next.workspace.committing_open() is Some((cid, rid)) {
+        next.workspace.remote_open() is Committing(cid, rid) {
         let (committed, _) = update(
           next,
           Sync(@sync_store.Msg::from_response(DocSaved(rid, cid, true))),
@@ -151,7 +157,7 @@ fn replay_opening(
       .visible_docs()
       .filter(doc => doc.id == remote)
       .length()
-    let retry = model.workspace.failed_open_id() == Some(remote)
+    let retry = model.workspace.remote_open() is Failed(fid) && fid == remote
     assert_eq(
       (
         (i, event),

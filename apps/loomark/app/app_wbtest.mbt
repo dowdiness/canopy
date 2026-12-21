@@ -1,5 +1,5 @@
 ///|
-fn app_test_ids() -> @workspace.IdGen {
+fn app_test_ids() -> @sync_core.IdGen {
   let doc_seq = Ref(100)
   let op_seq = Ref(100)
   fn pad12(n : Int32) -> String {
@@ -15,14 +15,14 @@ fn app_test_ids() -> @workspace.IdGen {
     document_id: () => {
       let n = doc_seq.val
       doc_seq.val = n + 1
-      @workspace.DocumentId::parse("10000000-0000-4000-8000-" + pad12(n)) catch {
+      @sync_core.DocumentId::parse("10000000-0000-4000-8000-" + pad12(n)) catch {
         _ => abort("invalid test doc uuid")
       }
     },
     operation_id: () => {
       let n = op_seq.val
       op_seq.val = n + 1
-      @workspace.OperationId::parse("20000000-0000-4000-8000-" + pad12(n)) catch {
+      @sync_core.OperationId::parse("20000000-0000-4000-8000-" + pad12(n)) catch {
         _ => abort("invalid test op uuid")
       }
     },
@@ -52,8 +52,8 @@ fn test_time(ms : Double) -> ChangeTime {
 }
 
 ///|
-fn test_rev(r : Double) -> @workspace.SavedRevision {
-  @workspace.SavedRevision::parse(r) catch {
+fn test_rev(r : Double) -> @sync_core.SavedRevision {
+  @sync_core.SavedRevision::parse(r) catch {
     _ => abort("invalid test rev")
   }
 }
@@ -85,11 +85,7 @@ fn boot_empty(
   let (model, _) = initial_state(emit, false, first_document, screen)
   let (model, _) = update(
     model,
-    Sync(
-      @sync_store.Msg::from_response(
-        Opened(Ok({ docs: [], editing_hint: None, })),
-      ),
-    ),
+    Sync(@sync_store.Msg::from_response(Opened(Ok([])))),
     emit,
     editor,
     fresh_id=() => Some(test_id(1)),
@@ -171,9 +167,10 @@ test "creating new document discards untouched ephemeral doc and switches" {
     now=() => test_time(2000.0),
   )
   assert_eq(model.workspace.find(test_id(1)), None)
-  assert_true(model.workspace.find(test_id(2)) is Some(_))
+  assert_eq(model.workspace.find(test_id(2)), None)
   guard model.page is Editing(editing) else { abort("expected Editing") }
   assert_eq(editing.activation.id, test_id(2))
+  assert_true(editing.is_draft)
 }
 
 ///|
@@ -236,7 +233,7 @@ test "account resolution, discovery, and opening a remote-only document" {
     emit,
     editor,
   )
-  assert_eq(model.workspace.session, SignedIn(acct, "Alice"))
+  assert_true(model.workspace.session() is SignedIn(a, "Alice") && a == acct)
   let (model, _) = update(
     model,
     Sync(
@@ -260,7 +257,7 @@ test "account resolution, discovery, and opening a remote-only document" {
     emit,
     editor,
   )
-  assert_eq(model.workspace.remote_open, Fetching(remote_id))
+  assert_true(model.workspace.remote_open() is Fetching(id) && id == remote_id)
   let (model, _) = update(
     model,
     Sync(
@@ -279,7 +276,7 @@ test "account resolution, discovery, and opening a remote-only document" {
     editor,
   )
   // Editor waits for IndexedDB commit (DocSaved) before opening
-  guard model.workspace.remote_open is Committing(cid, req_id) &&
+  guard model.workspace.remote_open() is Committing(cid, req_id) &&
     cid == remote_id else {
     abort("expected Committing")
   }
@@ -289,7 +286,7 @@ test "account resolution, discovery, and opening a remote-only document" {
     emit,
     editor,
   )
-  assert_eq(model.workspace.remote_open, Idle)
+  assert_true(model.workspace.remote_open() is Idle)
   guard model.page is Editing(editing) else { abort("expected Editing") }
   assert_eq(editing.activation.id, remote_id)
   assert_eq(model.active_text(), "# Remote Doc\nFull body")
@@ -403,10 +400,10 @@ test "remote open failure sets open_failed and RetryOpen retries fetch" {
     emit,
     editor,
   )
-  assert_eq(model.workspace.remote_open, Failed(remote_id))
+  assert_true(model.workspace.remote_open() is Failed(id) && id == remote_id)
   // Clicking the failed card again triggers RetryOpen
   let (model, _) = update(model, DocumentSelected(remote_id), emit, editor)
-  assert_eq(model.workspace.remote_open, Fetching(remote_id))
+  assert_true(model.workspace.remote_open() is Fetching(id) && id == remote_id)
 }
 
 ///|
@@ -643,20 +640,16 @@ test "Opened preserves SignedIn when AccountResolved arrives first" {
     emit,
     editor,
   )
-  assert_eq(model.workspace.session, SignedIn(acct, "Writer"))
+  assert_true(model.workspace.session() is SignedIn(a, "Writer") && a == acct)
   let (model, _) = update(
     model,
-    Sync(
-      @sync_store.Msg::from_response(
-        Opened(Ok({ docs: [], editing_hint: None, })),
-      ),
-    ),
+    Sync(@sync_store.Msg::from_response(Opened(Ok([])))),
     emit,
     editor,
     fresh_id=() => Some(test_id(1)),
     now=() => test_time(1000.0),
   )
-  assert_eq(model.workspace.session, SignedIn(acct, "Writer"))
+  assert_true(model.workspace.session() is SignedIn(a, "Writer") && a == acct)
   assert_true(model.page is Editing(_))
 }
 
@@ -665,13 +658,10 @@ test "allocation failure enters OpeningNew on final deletion and RetryOpeningNew
   let emit = test_emit()
   let editor = test_editor()
   let (model, _) = initial_state(emit, false, NewDocument, Embedded)
+  let existing = Doc::stored_local(test_id(1), "Note 1", test_time(1000.0))
   let (model, _) = update(
     model,
-    Sync(
-      @sync_store.Msg::from_response(
-        Opened(Ok({ docs: [], editing_hint: None, })),
-      ),
-    ),
+    Sync(@sync_store.Msg::from_response(Opened(Ok([existing])))),
     emit,
     editor,
     fresh_id=() => Some(test_id(1)),
@@ -758,11 +748,7 @@ test "LogoutCompleted keeps active replica mounted" {
   )
   let (model, _) = update(
     model,
-    Sync(
-      @sync_store.Msg::from_response(
-        Opened(Ok({ docs: [], editing_hint: None, })),
-      ),
-    ),
+    Sync(@sync_store.Msg::from_response(Opened(Ok([])))),
     emit,
     editor,
     fresh_id=() => Some(replica_id),
@@ -850,7 +836,7 @@ test "missing source link settles immediately on Opened without waiting for acco
   let replica_id = test_id(1)
   let acct = test_account(1)
   let rep_text = "# Synced\n"
-  let replica = @workspace.Doc::stored_replica(
+  let replica = @sync_core.Doc::stored_replica(
     replica_id,
     acct,
     rep_text,
@@ -863,11 +849,7 @@ test "missing source link settles immediately on Opened without waiting for acco
   let (model, _) = initial_state(emit, false, NewDocument, screen)
   let (model, _) = update(
     model,
-    Sync(
-      @sync_store.Msg::from_response(
-        Opened(Ok({ docs: [replica], editing_hint: None, })),
-      ),
-    ),
+    Sync(@sync_store.Msg::from_response(Opened(Ok([replica])))),
     emit,
     editor,
     fresh_id=() => Some(test_id(2)),
@@ -898,9 +880,9 @@ fn update(
   msg : Msg,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId? = @workspace.fresh_document_id,
-  now~ : () -> ChangeTime = @workspace.now_change_time,
-  ids~ : @workspace.IdGen = @workspace.browser_ids(),
+  fresh_id~ : () -> DocumentId? = @sync_browser.fresh_document_id,
+  now~ : () -> ChangeTime = @sync_browser.now_change_time,
+  ids~ : @sync_core.IdGen = @sync_browser.browser_ids(),
 ) -> (Model, Cmd) {
   let (next, cmd, _io) = update_with_io(
     model,

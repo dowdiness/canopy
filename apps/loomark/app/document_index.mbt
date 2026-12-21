@@ -91,8 +91,15 @@ fn index_seeds(
   model : Model,
   editing : EditingDocument,
 ) -> Array[@document_index.Seed[DocumentId]] {
-  let opening = model.workspace.opening_id()
-  let failed = model.workspace.failed_open_id()
+  let remote_open = model.workspace.remote_open()
+  let opening = match remote_open {
+    Fetching(id) | Committing(id, _) => Some(id)
+    Idle | Failed(_) => None
+  }
+  let failed = match remote_open {
+    Failed(id) => Some(id)
+    Idle | Fetching(_) | Committing(_, _) => None
+  }
   listed_rows(model, editing).map(row => {
     let (changed_at, seed) = row
     let id = seed.docid()
@@ -131,10 +138,10 @@ fn resolve_route(
   guard url_account is Some(expected) else {
     return if model.workspace.is_listed(id) { Found } else { Missing }
   }
-  if model.workspace.rechecking {
+  if model.workspace.is_rechecking() {
     return Pending
   }
-  match model.workspace.session {
+  match model.workspace.session() {
     Checking => return Pending
     SessionUnavailable => return Unavailable
     SignedIn(acc, _) if acc != expected => return Missing
@@ -144,7 +151,7 @@ fn resolve_route(
   if model.workspace.is_listed(id) {
     return Found
   }
-  match model.workspace.catalog_status {
+  match model.workspace.catalog_status() {
     Idle | Loading => Pending
     Ready => Missing
     Unavailable => Unavailable
@@ -292,7 +299,7 @@ fn open_from_index(
   if model.workspace.find(id) is Some(doc) &&
     model.workspace.is_visible(doc) &&
     !doc.is_deleting() &&
-    !model.workspace.is_committing(id) {
+    !(model.workspace.remote_open() is Committing(cid, _) && cid == id) {
     return Forward(model.navigated().cancel_selection(), DocumentSelected(id))
   }
   request_card(model, browsing, id)
@@ -300,15 +307,14 @@ fn open_from_index(
 
 ///|
 fn request_card(model : Model, browsing : Browsing, id : DocumentId) -> Browse {
-  if model.workspace.failed_open_id() == Some(id) {
-    Forward(model, RetryOpen(id))
-  } else if model.workspace.is_opening(id) {
-    Handled(model, none)
-  } else {
-    Handled(
-      model.navigated().cancel_selection(),
-      browsing.position.navigate(document_href(model.workspace, id)),
-    )
+  match model.workspace.remote_open() {
+    Failed(fid) if fid == id => Forward(model, RetryOpen(id))
+    Fetching(oid) | Committing(oid, _) if oid == id => Handled(model, none)
+    _ =>
+      Handled(
+        model.navigated().cancel_selection(),
+        browsing.position.navigate(document_href(model.workspace, id)),
+      )
   }
 }
 
@@ -340,7 +346,8 @@ fn settle_route(
   model : Model,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  io : Array[@workspace.IoEffect],
+  io : Array[@sync_core.IoEffect],
+  remember_hint : (DocumentId) -> Cmd,
 ) -> (Model, Cmd) {
   let (id, url_account) = match model.screen {
     Browsing({ position: OpeningLink(id, acc), .. })
@@ -369,12 +376,12 @@ fn settle_route(
         }),
         @nav.replace_url("#/"),
       )
-    Found if !(model.workspace.remote_open is Idle) => (model, none)
+    Found if !(model.workspace.remote_open() is Idle) => (model, none)
     Found =>
       if id == editing.activation.id {
         enter_editor(model, none)
       } else {
-        select_document(model, id, emit, editor, io)
+        select_document(model, id, emit, editor, io, remember_hint)
       }
   }
 }
@@ -406,7 +413,7 @@ fn settle_screen(model : Model) -> (Model, Cmd) {
       (return_to_index(model, editing), none)
     (Writing(AtDocument(writing)), Editing(editing)) if writing !=
       editing.activation.id &&
-      model.workspace.opening_id() is None => {
+      !(model.workspace.remote_open() is (Fetching(_) | Committing(_, _))) => {
       let named = editing.activation.id
       (
         { ..model, screen: Writing(AtDocument(named)), },
