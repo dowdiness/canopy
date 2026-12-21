@@ -5,7 +5,7 @@
 > work or current guidance. GitHub Issues is the canonical active backlog.
 
 Current guidance:
-[Task Tracking](../development/task-tracking.md) ·
+[Task tracking policy](https://github.com/dowdiness/canopy/issues/1537) ·
 [Plan Template](../plans/TEMPLATE.md)
 
 ## Priority Legend

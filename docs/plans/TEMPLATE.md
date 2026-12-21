@@ -7,9 +7,8 @@ Keep one plan file per task. Link the plan from the canonical GitHub issue and
 link the issue from the plan — the links are reciprocal and required in both
 directions. When implementation completes, delete or archive the plan in the
 same change and record the outcome in the issue. See
-[Completing a plan](../development/task-tracking.md#completing-a-plan) for the
-decision criteria, preserving requirements, and updating links. Superseded or
-abandoned plans also leave `docs/plans/`.
+[Completing a plan](#completing-a-plan) below. Superseded or abandoned plans
+also leave `docs/plans/`.
 
 ```md
 # <Task Title>
@@ -82,3 +81,22 @@ task.
 - Optional implementation notes.
 - Link related GitHub issues, PRs, or archived plans.
 ```
+
+## Completing a plan
+
+- Archive to `docs/archive/` when the plan contains useful rationale,
+  alternatives, validation evidence, or historical context. Prefer archiving
+  when uncertain whether that information will be needed.
+- Delete when the plan has no remaining value beyond information already
+  preserved in current documentation, the issue, or the PR. Git history retains
+  the old file; deletion must not discard the only record of a current contract.
+- Before either action, move any still-applicable requirements or operational
+  guidance to their canonical documents and update incoming repository links.
+  Update issue/PR links to point to the archive, current guidance, or a
+  historical commit permalink instead of a removed branch path.
+- Archived plans must clearly state their terminal status and outcome. Record
+  completion in the issue even when the plan is deleted. A completed plan must
+  not remain in `docs/plans/` merely because its checklist is marked done.
+- For partially completed work, retain the plan only while it still owns
+  unfinished scope. Clearly distinguish the completed and remaining work; do not
+  discard the remaining scope.

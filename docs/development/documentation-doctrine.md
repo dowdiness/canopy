@@ -33,8 +33,8 @@ If an architecture doc needs to reference code, link to the file — don't inlin
 3. Deleted or moved to `docs/archive/` when implementation is complete
 4. If retained in the archive, marked with a terminal status and outcome at the top
 
-Follow [Completing a plan](task-tracking.md#completing-a-plan) to choose deletion
-or archiving, preserve current requirements, and repair incoming links.
+Follow [Completing a plan](../plans/TEMPLATE.md#completing-a-plan) to choose
+deletion or archiving, preserve current requirements, and repair incoming links.
 Archived plans are historical: they describe the implementation at that time
 and must not be treated as current guidance.
 
@@ -64,7 +64,8 @@ it owns:
   adoption.
 - Performance reports describe measurements at a particular date and under
   stated conditions, not guarantees for the current implementation.
-- GitHub Issues own active work status, as defined in [Task Tracking](task-tracking.md).
+- GitHub Issues own active work status, as defined in the
+  [task tracking policy](https://github.com/dowdiness/canopy/issues/1537).
   Archived documents preserve history, not an execution queue.
 
 Read the status and scope of relevant decisions, including partial
@@ -115,7 +116,7 @@ When a major optimization lands, old performance docs are not updated — they'r
 
 1. **Architecture docs never reference specific types, fields, or line numbers.** Link to files instead.
 2. **Completed plans leave `docs/plans/`.** Delete or archive them in the same
-   change that completes implementation, following the task-tracking policy.
+   change that completes implementation, following the plan completion policy.
 3. **Performance claims in issues include when they were measured.** Stale numbers lead to wasted optimization effort.
 4. **Distinguish intended and implemented behaviour.** Code is authoritative for
    current implementation details; use [document roles and conflicts](#document-roles-and-conflicts)

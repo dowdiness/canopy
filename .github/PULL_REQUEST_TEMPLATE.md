@@ -4,6 +4,13 @@
 
 -
 
+## Issue linkage
+
+<!-- Use Closes #N when this PR completes the issue; use Refs #N for partial work.
+     If there is no issue, explain why. -->
+
+Closes #
+
 ## UI and review evidence
 
 <!-- Complete for UI or visual changes; otherwise write N/A. `.impeccable.md` is the canonical design source. -->

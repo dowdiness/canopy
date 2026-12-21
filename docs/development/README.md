@@ -45,7 +45,7 @@ references here as needed.
 
 ## Process and maintenance
 
-- **[Task Tracking](task-tracking.md)** — rules for TODOs, plans, and issues.
+- **[Task tracking policy](https://github.com/dowdiness/canopy/issues/1537)** — canonical rules for issues, plans, and labels (GitHub Issue).
 - **[Technical Debt](technical-debt.md)** — where debt should be fixed and how
   to retire old paths.
 - **[Documentation Doctrine](documentation-doctrine.md)** — how docs in this
