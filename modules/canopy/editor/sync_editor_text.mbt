@@ -78,131 +78,137 @@ fn AuthorityCore::stop_capturing(self : AuthorityCore) -> Unit {
 }
 
 ///|
-pub fn[T] SyncEditor::insert(self : SyncEditor[T], text : String) -> Unit raise {
+priv enum DeleteDirection {
+  Forward
+  Backward
+}
+
+///|
+fn plan_cursor_delete(
+  source : String,
+  cursor : Int32,
+  direction : DeleteDirection,
+) -> @text_change.Edit? {
+  match direction {
+    Forward => {
+      let start = @moji.prev_grapheme_boundary(source, cursor)
+      guard start < source.length() else { return None }
+      Some({
+        start,
+        end: @moji.next_grapheme_boundary(source, start + 1),
+        text: "",
+      })
+    }
+    Backward => {
+      let end = @moji.next_grapheme_boundary(source, cursor)
+      guard end > 0 else { return None }
+      Some({
+        start: @moji.prev_grapheme_boundary(source, end - 1),
+        end,
+        text: "",
+      })
+    }
+  }
+}
+
+///|
+fn[T] SyncEditor::insert_at_cursor(
+  self : SyncEditor[T],
+  text : String,
+  timestamp_ms : Int32?,
+) -> Unit raise {
   self.ensure_parser_healthy()
   self.reject_projection_observer_reentry()
   errdefer self.settle_interrupted_mutation()
   self.taint_pending_transforms()
   let before_version = self.authority.doc.version()
   let old_source = self.authority.get_text()
-  self.interaction.set_cursor_prev_grapheme_boundary(
-    old_source,
-    self.interaction.cursor,
-  )
-  let insert_start = self.interaction.cursor
-  let item_start = utf16_offset_to_item_pos(old_source, insert_start)
-  self.authority.insert_text(@text.Pos::at(item_start), text)
+  let start = @moji.prev_grapheme_boundary(old_source, self.interaction.cursor)
+  self.interaction.set_cursor(start)
+  let pos = @text.Pos::at(utf16_offset_to_item_pos(old_source, start))
+  match timestamp_ms {
+    Some(time) => self.authority.insert_and_record(pos, text, time)
+    None => self.authority.insert_text(pos, text)
+  }
   if self.authority.doc.version() != before_version {
     self.observe_authority_acceptance()
   }
+  let new_source = self.authority.get_text()
   self.interaction.set_cursor_next_grapheme_boundary(
-    self.authority.get_text(),
-    insert_start + text.length(),
+    new_source,
+    start + text.length(),
   )
   self.apply_local_text_change(
     old_source,
-    self.authority.get_text(),
-    @text_change.Edit::{ start: insert_start, end: insert_start, text, },
+    new_source,
+    { start, end: start, text, },
     before_version~,
   )
 }
 
 ///|
-pub fn[T] SyncEditor::delete(self : SyncEditor[T]) -> Bool raise Failure {
+fn[T] SyncEditor::delete_at_cursor(
+  self : SyncEditor[T],
+  direction : DeleteDirection,
+  timestamp_ms : Int32?,
+) -> Bool raise Failure {
   self.ensure_parser_healthy()
   self.reject_projection_observer_reentry()
   errdefer self.settle_interrupted_mutation()
   self.taint_pending_transforms()
   let before_version = self.authority.doc.version()
   let old_source = self.authority.get_text()
-  if !@moji.is_grapheme_boundary(old_source, self.interaction.cursor) {
-    self.interaction.set_cursor_prev_grapheme_boundary(
-      old_source,
-      self.interaction.cursor,
-    )
-  }
-  if self.interaction.cursor >= old_source.length() {
+  guard plan_cursor_delete(old_source, self.interaction.cursor, direction)
+    is Some(edit) else {
     return false
   }
-  let delete_start = self.interaction.cursor
-  let right = @moji.next_grapheme_boundary(
-    old_source,
-    self.interaction.cursor + 1,
+  self.interaction.set_cursor(
+    match direction {
+      Forward => edit.start
+      Backward => edit.end
+    },
   )
-  if right == delete_start {
-    return false
-  }
-  let item_start = utf16_offset_to_item_pos(old_source, delete_start)
-  let item_end = utf16_offset_to_item_pos(old_source, right)
-  try
-    self.authority.delete_range(@text.Range::from_ints(item_start, item_end))
-  catch {
-    error => self.reject_mutation(error)
-  } noraise {
-    _ => {
-      if self.authority.doc.version() != before_version {
-        self.observe_authority_acceptance()
-      }
-      let new_text = self.authority.get_text()
-      self.interaction.set_cursor_next_grapheme_boundary(
-        new_text,
-        clamp_utf16_offset(new_text, self.interaction.cursor),
-      )
-      self.apply_local_text_change(
-        old_source,
-        new_text,
-        @text_change.Edit::{ start: delete_start, end: right, text: "", },
-        before_version~,
-      )
-      true
+  try {
+    let range = @text.Range::from_ints(
+      utf16_offset_to_item_pos(old_source, edit.start),
+      utf16_offset_to_item_pos(old_source, edit.end),
+    )
+    match timestamp_ms {
+      Some(time) => self.authority.delete_range_and_record(range, time)
+      None => self.authority.delete_range(range)
     }
+  } catch {
+    error => return self.reject_mutation(error)
   }
+  if self.authority.doc.version() != before_version {
+    self.observe_authority_acceptance()
+  }
+  let new_source = self.authority.get_text()
+  match direction {
+    Forward =>
+      self.interaction.set_cursor_next_grapheme_boundary(
+        new_source,
+        clamp_utf16_offset(new_source, self.interaction.cursor),
+      )
+    Backward => self.interaction.set_cursor(edit.start)
+  }
+  self.apply_local_text_change(old_source, new_source, edit, before_version~)
+  true
+}
+
+///|
+pub fn[T] SyncEditor::insert(self : SyncEditor[T], text : String) -> Unit raise {
+  self.insert_at_cursor(text, None)
+}
+
+///|
+pub fn[T] SyncEditor::delete(self : SyncEditor[T]) -> Bool raise Failure {
+  self.delete_at_cursor(Forward, None)
 }
 
 ///|
 pub fn[T] SyncEditor::backspace(self : SyncEditor[T]) -> Bool raise Failure {
-  self.ensure_parser_healthy()
-  self.reject_projection_observer_reentry()
-  errdefer self.settle_interrupted_mutation()
-  self.taint_pending_transforms()
-  let before_version = self.authority.doc.version()
-  let old_source = self.authority.get_text()
-  if !@moji.is_grapheme_boundary(old_source, self.interaction.cursor) {
-    self.interaction.set_cursor_next_grapheme_boundary(
-      old_source,
-      self.interaction.cursor,
-    )
-  }
-  if self.interaction.cursor > 0 {
-    let delete_end = self.interaction.cursor
-    let left = @moji.prev_grapheme_boundary(
-      old_source,
-      self.interaction.cursor - 1,
-    )
-    let item_start = utf16_offset_to_item_pos(old_source, left)
-    let item_end = utf16_offset_to_item_pos(old_source, delete_end)
-    try
-      self.authority.delete_range(@text.Range::from_ints(item_start, item_end))
-    catch {
-      error => self.reject_mutation(error)
-    } noraise {
-      _ => {
-        if self.authority.doc.version() != before_version {
-          self.observe_authority_acceptance()
-        }
-        self.interaction.set_cursor(left)
-        self.apply_local_text_change(
-          old_source,
-          self.authority.get_text(),
-          @text_change.Edit::{ start: left, end: delete_end, text: "", },
-          before_version~,
-        )
-        true
-      }
-    }
-  } else {
-    false
-  }
+  self.delete_at_cursor(Backward, None)
 }
 
 ///|
@@ -373,6 +379,46 @@ fn[T] SyncEditor::apply_diagnostic_fix_candidate(
 }
 
 ///|
+fn plan_splice(
+  source : String,
+  start : Int32,
+  deleted_len : Int32,
+  inserted : String,
+  policy : SplicePolicy,
+) -> @text_change.Edit? {
+  let length = source.length()
+  match policy {
+    ExactBoundaries => {
+      guard start >= 0 &&
+        start <= length &&
+        deleted_len >= 0 &&
+        deleted_len <= length - start else {
+        return None
+      }
+      let end = start + deleted_len
+      let boundaries = @moji.grapheme_boundaries(source)
+      if boundaries.binary_search(start) is Err(_) ||
+        boundaries.binary_search(end) is Err(_) {
+        None
+      } else {
+        Some({ start, end, text: inserted, })
+      }
+    }
+    SnapToGrapheme => {
+      let offset = clamp_utf16_offset(source, start)
+      let count = deleted_len.clamp(min=0, max=length - offset)
+      let left = @moji.prev_grapheme_boundary(source, offset)
+      let right = if count == 0 {
+        left
+      } else {
+        @moji.next_grapheme_boundary(source, offset + count)
+      }
+      Some({ start: left, end: right, text: inserted, })
+    }
+  }
+}
+
+///|
 fn[T] SyncEditor::apply_text_edit_mutation_only(
   self : SyncEditor[T],
   old_source : String,
@@ -383,56 +429,23 @@ fn[T] SyncEditor::apply_text_edit_mutation_only(
   record_undo : Bool,
   policy : SplicePolicy,
 ) -> @text_change.Edit? raise Failure {
-  let text_len = old_source.length()
-  editor_perf_begin("applyEditPolicy")
-  let resolved : (Int32, Int32)? = match policy {
-    ExactBoundaries =>
-      if start < 0 ||
-        deleted_len < 0 ||
-        start > text_len ||
-        start + deleted_len > text_len {
-        None
-      } else {
-        let boundaries = @moji.grapheme_boundaries(old_source)
-        if boundaries.binary_search(start) is Err(_) ||
-          boundaries.binary_search(start + deleted_len) is Err(_) {
-          None
-        } else {
-          Some((start, deleted_len))
-        }
-      }
-    SnapToGrapheme => {
-      let clamped_start = clamp_utf16_offset(old_source, start)
-      let max_delete_len = text_len - clamped_start
-      let clamped_delete_len = if deleted_len < 0 {
-        0
-      } else if deleted_len > max_delete_len {
-        max_delete_len
-      } else {
-        deleted_len
-      }
-      if clamped_delete_len == 0 {
-        Some((@moji.prev_grapheme_boundary(old_source, clamped_start), 0))
-      } else {
-        let new_start = @moji.prev_grapheme_boundary(old_source, clamped_start)
-        let new_end = @moji.next_grapheme_boundary(
-          old_source,
-          clamped_start + clamped_delete_len,
-        )
-        Some((new_start, new_end - new_start))
-      }
-    }
-  }
-  editor_perf_end("applyEditPolicy")
-  guard resolved is Some((safe_start, safe_delete_len)) else { return None }
+  let resolved = editor_perf_measure("applyEditPolicy", () => {
+    plan_splice(old_source, start, deleted_len, inserted, policy)
+  })
+  guard resolved is Some(edit) else { return None }
   guard editor_perf_measure("crdtReplace", () => {
     self.apply_replace_span(
-      old_source, safe_start, safe_delete_len, inserted, timestamp_ms, record_undo,
+      old_source,
+      edit.start,
+      edit.deleted_length(),
+      edit.text,
+      timestamp_ms,
+      record_undo,
     )
   }) else {
     return None
   }
-  Some({ start: safe_start, end: safe_start + safe_delete_len, text: inserted, })
+  Some(edit)
 }
 
 ///|

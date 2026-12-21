@@ -55,36 +55,7 @@ pub fn[T] SyncEditor::insert_and_record(
   text : String,
   timestamp_ms : Int32,
 ) -> Unit raise {
-  self.ensure_parser_healthy()
-  self.reject_projection_observer_reentry()
-  errdefer self.settle_interrupted_mutation()
-  self.taint_pending_transforms()
-  let before_version = self.authority.doc.version()
-  let old_source = self.authority.get_text()
-  self.interaction.set_cursor_prev_grapheme_boundary(
-    old_source,
-    self.interaction.cursor,
-  )
-  let insert_start = self.interaction.cursor
-  let item_start = utf16_offset_to_item_pos(old_source, insert_start)
-  self.authority.insert_and_record(
-    @text.Pos::at(item_start),
-    text,
-    timestamp_ms,
-  )
-  if self.authority.doc.version() != before_version {
-    self.observe_authority_acceptance()
-  }
-  self.interaction.set_cursor_next_grapheme_boundary(
-    self.authority.get_text(),
-    insert_start + text.length(),
-  )
-  self.apply_local_text_change(
-    old_source,
-    self.authority.get_text(),
-    @text_change.Edit::{ start: insert_start, end: insert_start, text, },
-    before_version~,
-  )
+  self.insert_at_cursor(text, Some(timestamp_ms))
 }
 
 ///|
@@ -92,54 +63,7 @@ pub fn[T] SyncEditor::delete_and_record(
   self : SyncEditor[T],
   timestamp_ms : Int32,
 ) -> Bool raise Failure {
-  self.ensure_parser_healthy()
-  self.reject_projection_observer_reentry()
-  errdefer self.settle_interrupted_mutation()
-  self.taint_pending_transforms()
-  let before_version = self.authority.doc.version()
-  let old_source = self.authority.get_text()
-  if !@moji.is_grapheme_boundary(old_source, self.interaction.cursor) {
-    self.interaction.set_cursor_prev_grapheme_boundary(
-      old_source,
-      self.interaction.cursor,
-    )
-  }
-  if self.interaction.cursor >= old_source.length() {
-    return false
-  }
-  let delete_start = self.interaction.cursor
-  let right = @moji.next_grapheme_boundary(
-    old_source,
-    self.interaction.cursor + 1,
-  )
-  if right == delete_start {
-    return false
-  }
-  let item_start = utf16_offset_to_item_pos(old_source, delete_start)
-  let item_end = utf16_offset_to_item_pos(old_source, right)
-  try {
-    self.authority.delete_range_and_record(
-      @text.Range::from_ints(item_start, item_end),
-      timestamp_ms,
-    )
-    if self.authority.doc.version() != before_version {
-      self.observe_authority_acceptance()
-    }
-    let new_text = self.authority.get_text()
-    self.interaction.set_cursor_next_grapheme_boundary(
-      new_text,
-      clamp_utf16_offset(new_text, self.interaction.cursor),
-    )
-    self.apply_local_text_change(
-      old_source,
-      new_text,
-      @text_change.Edit::{ start: delete_start, end: right, text: "", },
-      before_version~,
-    )
-    true
-  } catch {
-    error => self.reject_mutation(error)
-  }
+  self.delete_at_cursor(Forward, Some(timestamp_ms))
 }
 
 ///|
@@ -147,48 +71,7 @@ pub fn[T] SyncEditor::backspace_and_record(
   self : SyncEditor[T],
   timestamp_ms : Int32,
 ) -> Bool raise Failure {
-  self.ensure_parser_healthy()
-  self.reject_projection_observer_reentry()
-  errdefer self.settle_interrupted_mutation()
-  self.taint_pending_transforms()
-  let before_version = self.authority.doc.version()
-  let old_source = self.authority.get_text()
-  if !@moji.is_grapheme_boundary(old_source, self.interaction.cursor) {
-    self.interaction.set_cursor_next_grapheme_boundary(
-      old_source,
-      self.interaction.cursor,
-    )
-  }
-  if self.interaction.cursor > 0 {
-    let delete_end = self.interaction.cursor
-    let left = @moji.prev_grapheme_boundary(
-      old_source,
-      self.interaction.cursor - 1,
-    )
-    let item_start = utf16_offset_to_item_pos(old_source, left)
-    let item_end = utf16_offset_to_item_pos(old_source, delete_end)
-    try {
-      self.authority.delete_range_and_record(
-        @text.Range::from_ints(item_start, item_end),
-        timestamp_ms,
-      )
-      if self.authority.doc.version() != before_version {
-        self.observe_authority_acceptance()
-      }
-      self.interaction.set_cursor(left)
-      self.apply_local_text_change(
-        old_source,
-        self.authority.get_text(),
-        @text_change.Edit::{ start: left, end: delete_end, text: "", },
-        before_version~,
-      )
-      true
-    } catch {
-      error => self.reject_mutation(error)
-    }
-  } else {
-    false
-  }
+  self.delete_at_cursor(Backward, Some(timestamp_ms))
 }
 
 ///|

@@ -82,6 +82,28 @@ test "insert_at inserts at specified position without moving cursor" {
 }
 
 ///|
+test "forward delete preserves observer cursor moves" {
+  for recorded in [false, true] {
+    let editor = @probe.new_test_editor("delete-cursor")
+    editor.set_text("abc")
+    editor.move_cursor(0)
+    let (deleted, accepted) = editor.observe_projection_during(
+      phase => if phase is AuthorityAccepted { try! editor.move_cursor(2) },
+      () => {
+        if recorded {
+          editor.delete_and_record(1000)
+        } else {
+          editor.delete()
+        }
+      },
+    )
+    assert_true(deleted && accepted)
+    assert_eq(editor.get_text(), "bc")
+    assert_eq(editor.get_cursor(), 2)
+  }
+}
+
+///|
 test "delete_at deletes at specified position without moving cursor" {
   let editor = try! @probe.new_test_editor("test-agent")
   editor.set_text("hello!")
@@ -733,4 +755,33 @@ test "partial span failure preserves accepted history and rejects stale projecti
   replay.apply_sync(editor.export_all())
   assert_eq(replay.get_text(), "abc!")
   assert_eq(replay.get_version(), accepted_version)
+}
+
+///|
+test "splice planning rejects invalid exact endpoints and expands snapped ranges" {
+  assert_eq(plan_splice("a😀b", 2, 0, "", ExactBoundaries), None)
+  assert_eq(plan_splice("a😀b", 1, 2147483647, "", ExactBoundaries), None)
+  assert_eq(
+    plan_splice("a😀b", 2, 0, "x", SnapToGrapheme),
+    Some({ start: 1, end: 1, text: "x", }),
+  )
+  assert_eq(
+    plan_splice("e\u{301}z", 1, 1, "", SnapToGrapheme),
+    Some({ start: 0, end: 2, text: "", }),
+  )
+  assert_eq(plan_splice("e\u{301}z", 1, 1, "", ExactBoundaries), None)
+}
+
+///|
+test "cursor deletion selects one cluster in either direction" {
+  assert_eq(
+    plan_cursor_delete("a😀b", 3, Backward),
+    Some({ start: 1, end: 3, text: "", }),
+  )
+  assert_eq(
+    plan_cursor_delete("a😀b", 2, Forward),
+    Some({ start: 1, end: 3, text: "", }),
+  )
+  assert_eq(plan_cursor_delete("a😀b", 0, Backward), None)
+  assert_eq(plan_cursor_delete("a😀b", 4, Forward), None)
 }
