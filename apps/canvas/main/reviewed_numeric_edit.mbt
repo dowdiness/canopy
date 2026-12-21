@@ -214,6 +214,9 @@ priv struct ReviewSession {
   /// Bumped on every pin change so an approval never survives a protection
   /// change, even one that was later reverted.
   mut protection_generation : Int32
+  /// Set once the session captures its first binding witness (a proposal or
+  /// a Domain Pin); from then on every settle records its bindings.
+  mut tracking_bindings : Bool
 }
 
 ///|
@@ -224,6 +227,7 @@ fn ReviewSession::new() -> ReviewSession {
     reviews: {},
     pins: [],
     protection_generation: 0,
+    tracking_bindings: false,
   }
 }
 
@@ -271,9 +275,7 @@ fn SourceBackedGraph::pin_field(
     Some(node) => node
     None => return Err(TargetMissing)
   }
-  self.review.add_pin(
-    DomainPin(target=capture_target(node, self.journal.revision), parameter~),
-  )
+  self.review.add_pin(DomainPin(target=self.capture_target(node), parameter~))
   Ok(())
 }
 
@@ -326,7 +328,14 @@ fn binding_span_of(node : @graph_dsl.GraphNode) -> TrackedSpan {
 }
 
 ///|
-fn capture_target(node : @graph_dsl.GraphNode, basis : Int32) -> ProposalTarget {
+fn SourceBackedGraph::capture_target(
+  self : SourceBackedGraph,
+  node : @graph_dsl.GraphNode,
+) -> ProposalTarget {
+  // The basis state itself is valid and owns the binding; later settles are
+  // recorded because tracking is now on.
+  self.review.tracking_bindings = true
+  let basis = self.journal.revision
   {
     binding: node.binding(),
     constructor_name: node.constructor_name(),
@@ -370,7 +379,7 @@ fn SourceBackedGraph::propose_numeric_edit(
   }
   Ok({
     source_id: self.source_id,
-    target: capture_target(node, self.journal.revision),
+    target: self.capture_target(node),
     parameter,
     expected_number: number,
     expected_unit,

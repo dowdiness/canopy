@@ -115,10 +115,15 @@ fn SourceBackedGraph::attachment_apply_edit(
 /// graph-valid. The live attachment can report stale diagnostics for valid
 /// text after incremental edits, so an invalid live result is checked against
 /// an isolated fresh projection before concluding the text binds nothing.
+///
+/// Only sessions that have captured a binding witness pay for this: every
+/// witness is captured after tracking starts, so no witness can need evidence
+/// from an unobserved state.
 fn SourceBackedGraph::observe_settled_identity(
   self : SourceBackedGraph,
   source : String,
 ) -> Unit {
+  guard self.review.tracking_bindings else { return }
   let doc = match self.attachment.current_result() {
     Ok(doc) => Some(doc)
     Err(_) =>

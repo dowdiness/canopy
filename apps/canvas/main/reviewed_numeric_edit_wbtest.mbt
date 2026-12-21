@@ -824,3 +824,21 @@ test "review panel: an outcome or discard for an older review leaves the shown r
   @debug.assert_eq(source_review_discard(handle, shown, 2).review_id, None)
   destroy_source_graph(handle)
 }
+
+///|
+test "reviewed edit: sessions without a binding witness skip identity observation" {
+  let source = "osc = sine(freq: 440Hz)\nsub = sine(freq: 440Hz)\nbus = lowpass(input: sub, cutoff: 1800Hz) -> audio"
+  let (handle, graph) = review_fixture(source)
+  let settled = fn() {
+    match graph.journal.entries.last() {
+      Some(entry) => entry.settled_nodes is Some(_)
+      None => false
+    }
+  }
+  editor_edit(graph, [change(0, 0, "lfo = sine(freq: 2Hz)\n")])
+  inspect(settled(), content="false")
+  ignore(osc_proposal(graph, FieldOnly))
+  editor_edit(graph, [change(0, 0, "\n")])
+  inspect(settled(), content="true")
+  destroy_source_graph(handle)
+}
