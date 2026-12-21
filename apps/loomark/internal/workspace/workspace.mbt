@@ -263,3 +263,13 @@ fn Workspace::without_doc(self : Self, id : DocumentId) -> Workspace {
   docs.remove(id)
   { ..self, docs, }
 }
+
+///|
+fn Workspace::without_remote_entry(self : Self, id : DocumentId) -> Workspace {
+  if !self.remote_catalog.contains(id) {
+    return self
+  }
+  let catalog = self.remote_catalog.copy()
+  catalog.remove(id)
+  { ..self, remote_catalog: catalog, }
+}

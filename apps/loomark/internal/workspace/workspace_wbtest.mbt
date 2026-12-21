@@ -823,3 +823,46 @@ test "WAL durability preserves exact OperationId across browser restart for both
   assert_eq(del_op2.id, del_op1.id)
   assert_eq(del_op2.content, Delete)
 }
+
+///|
+test "acknowledged delete and accepted remote deletion remove stale remote_catalog entries" {
+  let acc = test_account("acct-1")
+  let id1 = test_id("e")
+  let id2 = test_id("f")
+
+  // 1. Local delete of a discovered synced doc clears remote_catalog upon server ack.
+  let ws = setup_synced_doc(id1, acc, "hello", 1.0)
+  let (ws, _) = ws.discovery_completed(
+    acc,
+    Discovered([Present(id1, test_rev(1.0), "hello", test_time(100.0))]),
+  )
+  let (ws, eff) = ws.delete(id1)
+  guard eff is [SaveDoc(req_save, _)] else { fail("expected WAL SaveDoc") }
+  let (ws, eff) = ws.save_completed(req_save, id1, true)
+  guard eff is [Deliver(_, _, op)] else { fail("expected Deliver(Delete)") }
+  let (ws, eff) = ws.delivery_completed(
+    acc,
+    id1,
+    op.id,
+    Acknowledged(test_rev(2.0)),
+  )
+  guard eff is [DeleteDoc(req_del, _)] else { fail("expected DeleteDoc") }
+  let ws = ws.delete_completed(req_del, id1, true)
+  assert_false(ws.is_listed(id1))
+  assert_false(ws.is_remote_only(id1))
+  assert_true(ws.visible_docs().is_empty())
+
+  // 2. Accepting a remote deletion also clears any stale Present catalog entry.
+  let ws2 = setup_synced_doc(id2, acc, "world", 1.0)
+  let (ws2, _) = ws2.discovery_completed(
+    acc,
+    Discovered([Present(id2, test_rev(1.0), "world", test_time(100.0))]),
+  )
+  let (ws2, _) = ws2.remote_fetched(acc, id2, Found(Deleted(test_rev(2.0))))
+  let (ws2, eff) = ws2.accept_remote(id2)
+  guard eff is [DeleteDoc(req_del2, _)] else { fail("expected DeleteDoc") }
+  let ws2 = ws2.delete_completed(req_del2, id2, true)
+  assert_false(ws2.is_listed(id2))
+  assert_false(ws2.is_remote_only(id2))
+  assert_true(ws2.visible_docs().is_empty())
+}

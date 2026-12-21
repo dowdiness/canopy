@@ -75,11 +75,7 @@ pub fn Workspace::remote_fetched(
               let (persisted, eff) = state.persist_raw(doc)
               ({ ..persisted, remote_open: Committing(id, req_id), }, eff)
             }
-            Deleted(_) | Missing => {
-              let catalog = state.remote_catalog.copy()
-              catalog.remove(id)
-              ({ ..state, remote_catalog: catalog, }, [])
-            }
+            Deleted(_) | Missing => (state.without_remote_entry(id), [])
           }
         Some(doc) => {
           guard doc.replica is Some(rep) else { return (state, []) }

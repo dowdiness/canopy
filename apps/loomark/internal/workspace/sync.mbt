@@ -242,7 +242,10 @@ pub fn Workspace::delivery_completed(
       match op.content {
         Delete => {
           let req_id = self.next_req_id
-          let next = { ..self, next_req_id: req_id + 1, }
+          let next = {
+            ..self.without_remote_entry(id),
+            next_req_id: req_id + 1,
+          }
           (next, [DeleteDoc(req_id, id)])
         }
         Save(sent_text, sent_time) => {
@@ -324,7 +327,10 @@ pub fn Workspace::accept_remote(
     Deleted(_) | Missing => {
       let req_id = self.next_req_id
       let deleting_doc = { ..doc, lifecycle: DeletingLocal, }
-      let next = { ..self.with_doc(deleting_doc), next_req_id: req_id + 1, }
+      let next = {
+        ..self.with_doc(deleting_doc).without_remote_entry(id),
+        next_req_id: req_id + 1,
+      }
       (next, [DeleteDoc(req_id, id)])
     }
   }
