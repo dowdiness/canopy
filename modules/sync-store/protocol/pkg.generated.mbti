@@ -33,8 +33,6 @@ pub fn encode_remote_document(DocumentId, RemoteDocument) -> @json.Json?
 
 pub fn encode_remote_entry(RemoteEntry) -> @json.Json
 
-pub fn valid_base_revision(Double) -> Bool
-
 // Errors
 pub(all) suberror InvalidValue {
   InvalidDocumentId
@@ -52,6 +50,15 @@ pub fn AccountId::value(Self) -> String
 pub impl Compare for AccountId
 pub impl @json.FromJson for AccountId
 pub impl @json.ToJson for AccountId
+
+#derive(Compare, Eq, @debug.Debug)
+pub struct BaseRevision(Double)
+pub fn BaseRevision::from_saved(SavedRevision) -> Self
+pub fn BaseRevision::parse(Double) -> Self raise InvalidValue
+pub fn BaseRevision::value(Self) -> Double
+pub fn BaseRevision::zero() -> Self
+pub impl @json.FromJson for BaseRevision
+pub impl @json.ToJson for BaseRevision
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum Baseline {
@@ -99,7 +106,7 @@ pub(all) enum PendingContent {
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct PendingOp {
   id : OperationId
-  base_revision : Double
+  base_revision : BaseRevision
   content : PendingContent
 }
 

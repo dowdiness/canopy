@@ -23,14 +23,14 @@ pub fn encode_mutation(op : PendingOp) -> Json {
     Save(text, changed_at) =>
       {
         "operationId": Json(op.id.value()),
-        "baseRevision": Json(op.base_revision),
+        "baseRevision": Json(op.base_revision.value()),
         "text": Json(text),
         "changedAt": Json(changed_at.value()),
       }
     Delete =>
       {
         "operationId": Json(op.id.value()),
-        "baseRevision": Json(op.base_revision),
+        "baseRevision": Json(op.base_revision.value()),
       }
   }
 }
@@ -41,28 +41,24 @@ pub fn decode_mutation(value : Json, deleting~ : Bool) -> PendingOp? {
     guard value is Object(f) else { return None }
     match f {
       { "operationId": String(op_id), "baseRevision": Number(base_rev, ..), .. } if deleting &&
-        f.length() == 2 => {
-        guard valid_base_revision(base_rev) else { return None }
+        f.length() == 2 =>
         Some({
           id: OperationId::parse(op_id),
-          base_revision: base_rev,
+          base_revision: BaseRevision::parse(base_rev),
           content: Delete,
         })
-      }
       {
         "operationId": String(op_id),
         "baseRevision": Number(base_rev, ..),
         "text": String(text),
         "changedAt": Number(changed_at, ..),
         ..
-      } if !deleting && f.length() == 4 => {
-        guard valid_base_revision(base_rev) else { return None }
+      } if !deleting && f.length() == 4 =>
         Some({
           id: OperationId::parse(op_id),
-          base_revision: base_rev,
+          base_revision: BaseRevision::parse(base_rev),
           content: Save(text, ChangeTime::parse(changed_at)),
         })
-      }
       _ => None
     }
   } catch {
@@ -100,7 +96,7 @@ pub fn decode_receipt(
       return None
     }
     let revision = SavedRevision::parse(rev)
-    if revision.value() == pending.base_revision + 1.0 {
+    if revision.value() == pending.base_revision.value() + 1.0 {
       Some(revision)
     } else {
       None

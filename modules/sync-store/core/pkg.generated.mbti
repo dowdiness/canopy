@@ -243,6 +243,8 @@ pub fn Workspace::visible_docs(Self) -> Array[ListedDoc]
 // Type aliases
 pub using @protocol {type AccountId}
 
+pub using @protocol {type BaseRevision}
+
 pub using @protocol {type Baseline}
 
 pub using @protocol {type ChangeTime}

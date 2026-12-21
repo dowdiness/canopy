@@ -4,13 +4,17 @@ test "wire mutation round-trips between encode_mutation and decode_mutation" {
   let t = ChangeTime::parse(1700000000000.0)
   let save_op : PendingOp = {
     id: op_id,
-    base_revision: 0.0,
+    base_revision: BaseRevision::zero(),
     content: Save("hello", t),
   }
   let encoded_save = encode_mutation(save_op)
   assert_eq(decode_mutation(encoded_save, deleting=false), Some(save_op))
   assert_eq(decode_mutation(encoded_save, deleting=true), None)
-  let del_op : PendingOp = { id: op_id, base_revision: 2.0, content: Delete, }
+  let del_op : PendingOp = {
+    id: op_id,
+    base_revision: BaseRevision::parse(2.0),
+    content: Delete,
+  }
   let encoded_del = encode_mutation(del_op)
   assert_eq(decode_mutation(encoded_del, deleting=true), Some(del_op))
   assert_eq(decode_mutation(encoded_del, deleting=false), None)
@@ -25,7 +29,7 @@ test "wire receipt, document, and discovery page round-trip" {
   let t = ChangeTime::parse(100.0)
   let pending : PendingOp = {
     id: op_id,
-    base_revision: 1.0,
+    base_revision: BaseRevision::parse(1.0),
     content: Save("hi", t),
   }
   let receipt_body = encode_receipt({

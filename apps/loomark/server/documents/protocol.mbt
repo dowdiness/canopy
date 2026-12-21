@@ -9,12 +9,12 @@ fn decode_mutation(value : Json, deleting~ : Bool) -> @store.Mutation? {
   try {
     match @protocol.decode_mutation(value, deleting~) {
       Some({ id, base_revision, content: Delete, }) =>
-        Some(@store.Mutation(id.value(), base_revision, None))
+        Some(@store.Mutation(id.value(), base_revision.value(), None))
       Some({ id, base_revision, content: Save(text, changed_at), }) =>
         Some(
           @store.Mutation(
             id.value(),
-            base_revision,
+            base_revision.value(),
             Some(@store.Content(text, changed_at.value())),
           ),
         )

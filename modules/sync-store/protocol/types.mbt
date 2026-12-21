@@ -38,7 +38,7 @@ pub(all) enum PendingContent {
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct PendingOp {
   id : OperationId
-  base_revision : Double
+  base_revision : BaseRevision
   content : PendingContent
 }
 

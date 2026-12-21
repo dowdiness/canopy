@@ -14,8 +14,48 @@ fn valid_uuid(value : String) -> Bool {
 }
 
 ///|
-pub fn valid_base_revision(value : Double) -> Bool {
-  value >= 0.0 && value <= 9007199254740990.0 && @double.floor(value) == value
+#derive(Eq, Compare, Debug)
+pub struct BaseRevision(Double)
+
+///|
+pub fn BaseRevision::zero() -> BaseRevision {
+  BaseRevision(0.0)
+}
+
+///|
+pub fn BaseRevision::from_saved(rev : SavedRevision) -> BaseRevision {
+  BaseRevision(rev.value())
+}
+
+///|
+pub fn BaseRevision::parse(value : Double) -> BaseRevision raise InvalidValue {
+  guard value >= 0.0 &&
+    value <= 9007199254740990.0 &&
+    @double.floor(value) == value else {
+    raise InvalidRevision
+  }
+  BaseRevision(value)
+}
+
+///|
+pub fn BaseRevision::value(self : Self) -> Double {
+  self.0
+}
+
+///|
+pub impl @json.ToJson for BaseRevision with fn to_json(self) {
+  Json::number(self.0)
+}
+
+///|
+pub impl @json.FromJson for BaseRevision with fn from_json(json, path) {
+  match json {
+    Json::Number(n, ..) =>
+      BaseRevision::parse(n) catch {
+        _ => raise @json.JsonDecodeError((path, "invalid base revision"))
+      }
+    _ => raise @json.JsonDecodeError((path, "expected number for BaseRevision"))
+  }
 }
 
 ///|

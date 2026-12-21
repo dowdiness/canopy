@@ -1,5 +1,6 @@
 ///|
 pub using @protocol {
+  type BaseRevision,
   type InvalidValue,
   type AccountId,
   type Baseline,

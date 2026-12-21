@@ -14,7 +14,7 @@ fn Workspace::stage_replica(self : Self, doc : Doc, ids~ : IdGen) -> Replica? {
             (Present(rev, _, _), Ready | RetryWait(None)) => {
               let op : PendingOp = {
                 id: (ids.operation_id)(),
-                base_revision: rev.value(),
+                base_revision: BaseRevision::from_saved(rev),
                 content: Delete,
               }
               Some({ ..rep, phase: Staging(op), })
@@ -28,7 +28,7 @@ fn Workspace::stage_replica(self : Self, doc : Doc, ids~ : IdGen) -> Replica? {
                 id: (ids.operation_id)(),
                 base_revision: rep.baseline
                 .revision()
-                .map_or(0.0, r => r.value()),
+                .map_or(BaseRevision::zero(), BaseRevision::from_saved),
                 content: Save(doc.text, doc.changed_at),
               }
               Some({ ..rep, phase: Staging(op), })

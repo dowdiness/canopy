@@ -97,10 +97,6 @@ pub fn decode_storage_entry(key : String, raw : String) -> Doc? {
           edit_seq: 0,
         }
       Synced(id~, text~, changed_at~, deleting~, replica~) => {
-        if replica.pending is Some(op) &&
-          !@protocol.valid_base_revision(op.base_revision) {
-          return None
-        }
         let phase : SyncPhase = match replica.pending {
           Some(op) => RetryWait(Some(op))
           None => Ready

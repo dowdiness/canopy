@@ -29,7 +29,7 @@ test "local and replica documents round-trip through storage codec" {
 
   let pending : PendingOp = {
     id: op_id,
-    base_revision: 2.0,
+    base_revision: BaseRevision::from_saved(rev),
     content: Save("edited body", t),
   }
   let replica_doc : Doc = {
@@ -57,13 +57,25 @@ test "local and replica documents round-trip through storage codec" {
     replica: Some({
       account: acc,
       baseline: Present(rev, "base body", t),
-      phase: Staging({ id: op_id, base_revision: 2.0, content: Delete, }),
+      phase: Staging({
+        id: op_id,
+        base_revision: BaseRevision::from_saved(rev),
+        content: Delete,
+      }),
     }),
   }
   let decoded_tomb = decode_storage_entry(rep_key, encode_doc(tombstone)).unwrap()
   assert_true(decoded_tomb.is_tombstone())
   assert_eq(
     decoded_tomb.sync_phase(),
-    Some(RetryWait(Some({ id: op_id, base_revision: 2.0, content: Delete, }))),
+    Some(
+      RetryWait(
+        Some({
+          id: op_id,
+          base_revision: BaseRevision::from_saved(rev),
+          content: Delete,
+        }),
+      ),
+    ),
   )
 }

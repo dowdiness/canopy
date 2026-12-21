@@ -121,7 +121,7 @@ test "create, edit, autosave, link, and sync lifecycle" {
   }
   assert_eq(d_acc, acc)
   assert_eq(d_id, id)
-  assert_eq(op.base_revision, 0.0)
+  assert_eq(op.base_revision.value(), 0.0)
 
   // Acknowledge delivery
   let (ws, eff) = ws.delivery_completed(
@@ -216,7 +216,7 @@ test "transient Unavailable retry preserves exact OperationId without redundant 
   let (ws, eff) = ws.retry_sync(id, ids~)
   guard eff is [Deliver(_, _, op2)] else { fail("expected Deliver on retry") }
   assert_eq(op2.id, op1.id)
-  assert_eq(op2.base_revision, 1.0)
+  assert_eq(op2.base_revision.value(), 1.0)
 
   // Acknowledge succeeds with retried op
   let (_, eff) = ws.delivery_completed(
@@ -259,7 +259,7 @@ test "OperationRejected (422) stages a fresh rotated OperationId in WAL before r
     fail("expected rotated Deliver after WAL commit")
   }
   assert_true(op2.id != op1.id)
-  assert_eq(op2.base_revision, 1.0)
+  assert_eq(op2.base_revision.value(), 1.0)
 }
 
 ///|
@@ -333,7 +333,7 @@ test "in-flight edit during delivery pushes next revision after ack" {
   guard eff is [Deliver(_, _, op2)] else {
     fail("expected follow-up Deliver for v3")
   }
-  assert_eq(op2.base_revision, 2.0)
+  assert_eq(op2.base_revision.value(), 2.0)
   assert_eq(op2.content, Save("v3", test_time(300.0)))
 }
 
@@ -366,7 +366,7 @@ test "synced document deletion stays visible-disabled during WAL save, then beco
   assert_eq(d_acc, acc)
   assert_eq(d_id, id)
   assert_eq(op.content, Delete)
-  assert_eq(op.base_revision, 1.0)
+  assert_eq(op.base_revision.value(), 1.0)
 
   // Editing while tombstone is ignored
   let (ws, edit_eff) = ws.edit(id, "nope", test_time(500.0))
@@ -665,7 +665,7 @@ test "canonical codec round-trips Source, Ready Replica, Sending Replica, and To
   let t2 = ChangeTime::parse(1700000005000.0)
   let op : PendingOp = {
     id: (ids.operation_id)(),
-    base_revision: 3.0,
+    base_revision: BaseRevision::parse(3.0),
     content: Save("Edited body", t2),
   }
   let source_doc : Doc = {
@@ -708,7 +708,7 @@ test "canonical codec round-trips Source, Ready Replica, Sending Replica, and To
   }
   let del_op : PendingOp = {
     id: (ids.operation_id)(),
-    base_revision: 3.0,
+    base_revision: BaseRevision::parse(3.0),
     content: Delete,
   }
   let tombstone_doc : Doc = {
