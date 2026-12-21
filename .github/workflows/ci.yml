@@ -620,6 +620,14 @@ jobs:
         working-directory: apps/web
         run: npm run test:boundaries
 
+      - name: Test GenUI feasibility flow
+        working-directory: apps/web
+        run: node --test src/features/genui/core/genui-feasibility-flow.test.mjs
+
+      - name: Test GenUI veriss layout and a11y gate
+        working-directory: apps/web
+        run: npm run test:genui:veriss
+
       - name: Install prosemirror dependencies
         working-directory: examples/prosemirror
         run: npm ci

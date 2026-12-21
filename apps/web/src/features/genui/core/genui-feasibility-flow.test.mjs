@@ -71,7 +71,7 @@ test('commit mode invokes only commit once with opaque candidate bytes', async (
   assert.deepEqual(result, expected)
 })
 
-test('invalid modes fail before either callback runs', async () => {
+test('invalid modes and non-function verifyLayout fail before callbacks run', async () => {
   let calls = 0
   await assert.rejects(
     runFeasibilityCandidate({
@@ -83,5 +83,77 @@ test('invalid modes fail before either callback runs', async () => {
     }),
     /mode must be "evaluate" or "commit"/,
   )
+  await assert.rejects(
+    runFeasibilityCandidate({
+      mode: 'commit',
+      candidateJson: '{}',
+      fixture,
+      evaluateCandidate: () => { calls += 1 },
+      commitCandidate: () => { calls += 1 },
+      verifyLayout: 'not-a-function',
+    }),
+    /verifyLayout must be a function/,
+  )
   assert.equal(calls, 0)
+})
+
+test('gated commit runs evaluate -> verifyLayout -> commit when verified', async () => {
+  const order = []
+  const safeOutput = { type: 'panel', children: [{ type: 'text', value: 'Orders' }] }
+
+  const result = await runFeasibilityCandidate({
+    mode: 'commit',
+    candidateJson: '{"ok":true}',
+    fixture,
+    evaluateCandidate() {
+      order.push('evaluate')
+      return { success: true, classification: 'feasible', safeOutputSha256: 'abc', safeOutput }
+    },
+    verifyLayout(node) {
+      order.push('verifyLayout')
+      assert.deepEqual(node, safeOutput)
+      return { success: true, classification: 'verified', status: 'verified' }
+    },
+    commitCandidate() {
+      order.push('commit')
+      return { success: true, classification: 'success', session: { revision: 2 } }
+    },
+  })
+
+  assert.deepEqual(order, ['evaluate', 'verifyLayout', 'commit'])
+  assert.equal(result.success, true)
+  assert.equal(result.layout.classification, 'verified')
+})
+
+test('gated commit fails closed and skips commit on violation or unknown', async () => {
+  let commitCalls = 0
+  const safeOutput = { type: 'panel', children: [{ type: 'text', value: 'Orders' }] }
+
+  for (const classification of ['layout_violation', 'layout_unknown']) {
+    const result = await runFeasibilityCandidate({
+      mode: 'commit',
+      candidateJson: '{"ok":true}',
+      fixture,
+      evaluateCandidate() {
+        return { success: true, classification: 'feasible', safeOutputSha256: 'abc', safeOutput }
+      },
+      verifyLayout() {
+        return {
+          success: false,
+          classification,
+          diagnostics: [{ code: 'E_TEST', message: 'overflow at 320px' }],
+        }
+      },
+      commitCandidate() {
+        commitCalls += 1
+        return { success: true, classification: 'success' }
+      },
+    })
+
+    assert.equal(result.success, false)
+    assert.equal(result.classification, classification)
+    assert.equal(result.error.code, 'E_TEST')
+  }
+
+  assert.equal(commitCalls, 0)
 })
