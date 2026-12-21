@@ -230,11 +230,13 @@ export function registerSyncModelTests(): void {
             await installAckPersistSchedule(page, persistFaults)
           }
 
-          if (plannedPutCalls === 0) return
-
           await openActions(page)
           const menu = page.locator("#loomark-more-actions-content")
           const syncButton = menu.getByRole("button", { name: "Sync", exact: true })
+          if (plannedPutCalls === 0) {
+            await expect(syncButton).toBeHidden()
+            return
+          }
           await expect(syncButton).toBeVisible({ timeout: 2_000 })
           await syncButton.click()
 
@@ -250,10 +252,12 @@ export function registerSyncModelTests(): void {
               async () => (await readAckPersistStatus(page))?.consumed ?? 0,
               { timeout: 5_000 },
             ).toBeGreaterThanOrEqual(attempt + 1)
-            await expect(page.locator(".loomark-footer")).toHaveAttribute("data-attention", "true", { timeout: 5_000 })
-            // Trigger Loomark's visibility-return recovery (`VisibilityChanged(false)` -> `Workspace::recheck_account` -> `Workspace::account_resolved`),
-            // which retries the failed IndexedDB receipt write without issuing another network PUT.
-            await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+            // Retry the failed IndexedDB receipt write via Loomark's user-facing `Retry save`
+            // control (`RetrySave(id)` -> `Workspace::retry_save`) without issuing another PUT.
+            await openActions(page)
+            const retrySave = menu.getByRole("button", { name: "Retry save", exact: true })
+            await expect(retrySave).toBeVisible({ timeout: 5_000 })
+            await retrySave.click()
             await expect.poll(
               async () => (await readAckPersistStatus(page))?.consumed ?? 0,
               { timeout: 5_000 },
@@ -272,12 +276,7 @@ export function registerSyncModelTests(): void {
           const menu = page.locator("#loomark-more-actions-content")
           const menuAttention = (await menu.locator(".loomark-menu-attention").textContent()) ?? ""
           if (menuAttention.includes("Sync paused")) return "paused"
-          if (
-            menuAttention.includes("Not saved")
-            || menuAttention.includes("Sync information was not saved on this device.")
-          ) {
-            return "unsaved"
-          }
+          if (menuAttention.includes("Not saved")) return "unsaved"
           if (await menu.getByRole("button", { name: "Retry sync", exact: true }).isVisible()) {
             return "retrying"
           }
