@@ -1,162 +1,58 @@
 ///|
 fn view(
-  model : @rabbita.Val[Model],
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-) -> @rabbita.Val[@rabbita.Html] {
-  let page = model.map(model => model.page)
-  let focus_mode = model.map(model => model.focus_mode)
-  // Profiles follow the settled Recent documents source, not each keystroke.
+  model : Val[Model],
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+) -> Val[Html] {
+  let page = model.map(m => m.page)
+  let compact = model.map(m => m.compact)
+  let focus_mode = model.map(m => m.focus_mode)
   let profile = model
-    .map(model => {
-      guard model.page is Editing(editing) else { return None }
-      editing.settled_text()
-    })
+    .map(m => m.active_doc().map(doc => doc.text))
     .map(source => source.map(text_profile))
-  let japanese = profile.map(profile => profile is Some({ japanese: true, .. }))
-  let editor_input : @rabbita.Val[EditorInput?] = model.map2(japanese, (
-    model,
-    japanese,
-  ) => {
-    match model.page {
+  let japanese = profile.map(p => p is Some({ japanese: true, .. }))
+  let editor_input : Val[EditorInput?] = model.map2(japanese, (m, japanese) => {
+    match m.page {
       Editing(editing) =>
         Some({
           activation: editing.activation,
-          show_new_document_hint: local_durability(
-            editing,
-            editing.activation.key,
-          )
-          is Some(NotStarted),
-          disabled: model.sign_in.blocks_editing(),
-          read_only: editing.deletion_blocks_document_changes(),
+          show_new_document_hint: document_durability(m) is Some(NotStarted),
+          disabled: m.sign_in.blocks_editing(),
+          read_only: editing.deletion_blocks_document_changes(m.workspace),
           mode: editing.mode.kind(),
           preview: editing.preview,
           japanese,
         })
-      Loading(_, _) | OpeningNew(_, _) | Recovery(_, _) => None
+      Loading(_) | OpeningNew(_, _) | Recovery(_) => None
     }
   })
-
-  let compact = page.map(page => {
-    match page {
-      Loading(compact, _) => compact
-      OpeningNew(opening, _) => opening.compact
-      Editing(editing) => editing.compact
-      Recovery(_, compact) => compact
-    }
-  })
-  let on_editor : @rabbita.Emit[EditorUiEvent] = emit.map(event => {
-    match event {
-      // Runs when the event is dispatched, so the edit carries its own time.
-      InputChanged(generation, input) =>
-        Msg::InputChanged(
-          generation,
-          input,
-          @source_repository.ChangeTime::now(),
-        )
-      CompositionStarted(generation) => Msg::CompositionStarted(generation)
-      CompositionEnded(generation) => Msg::CompositionEnded(generation)
-      PaneEngaged(pane) => Msg::PaneEngaged(pane)
-    }
-  })
-  let editor_panes = build_editor_view(editor_input, compact, editor, on_editor)
-  let on_sync : @rabbita.Emit[SyncIntent] = emit.map(intent => {
-    match intent {
-      RetryAccount => Msg::RetryAccount
-      StartSync(action) => Msg::StartSync(action)
-      AcceptRemote(action) => Msg::AcceptRemote(action)
-      RetrySync(action) => Msg::RetrySync(action)
-      RetrySelection(action) => Msg::RetrySelection(action)
-    }
-  })
-  let on_account : @rabbita.Emit[AccountIntent] = emit.map(intent => {
-    match intent {
-      RetryAccount => Msg::RetryAccount
-      SignIn(action) => Msg::SignIn(@sign_in.Invoke(action))
-      LogoutRequested => Msg::LogoutRequested
-    }
-  })
-  let on_document : @rabbita.Emit[DocumentIntent] = emit.map(intent => {
-    match intent {
-      CreateRequested => Msg::CreateRequested
-      MenuToggled => Msg::MenuToggled
-      ImportFilesSelected(files) => Msg::ImportFilesSelected(files)
-      ExportRequested => Msg::ExportRequested
-      ExampleSelected(activation, text) =>
-        Msg::ExampleSelected(activation, text)
-      NotesRequested(back) => Msg::NotesRequested(back)
-    }
-  })
-  let on_mode = emit.map(mode => ModeSelected(mode))
-  let account = model.map(model => account_status(model.sync()))
+  let editor_panes = build_editor_view(editor_input, compact, editor, emit)
   let durability = model.map(document_durability)
-  let replica_persistence = model.map(document_replica_persistence)
-  let document_sync = model.map(document_sync)
-  let document_remote = model.map(document_remote_state)
-  let document_activity = model.map(document_sync_activity)
-  let selection = model.map(selection_activity)
-  let account_view = account.view(account => {
-    account_status_view(account, on_sync)
+  let sync_input = model.map(sync_status_input)
+  let sync_status = sync_input.view(input => render_sync_status(input, emit))
+  let sync_attention = sync_input.map(input => {
+    render_sync_attention(input, emit)
   })
-  let durability_view = durability.view(durability => {
-    local_durability_option_view(durability)
-  })
-  let replica_persistence_view = replica_persistence.view(persistence => {
-    replica_persistence_option_view(persistence)
-  })
-  let document_sync_view = document_sync.view(sync => {
-    document_sync_option_view(sync, on_sync)
-  })
-  let document_remote_view = document_remote.view(remote => {
-    remote_state_option_view(remote, on_sync)
-  })
-  let document_activity_view = document_activity.view2(durability, (
-    activity,
-    durability,
-  ) => activity_option_view(activity, durability, on_sync))
-  let selection_view = selection.view(activity => {
-    selection_activity_view(activity, on_sync)
-  })
-  let sync_status = account_view.view7(
-    durability_view, replica_persistence_view, document_sync_view, document_remote_view,
-    document_activity_view, selection_view, sync_status_view,
-  )
-  let sync_attention = document_remote.map3(
-    replica_persistence,
-    document_activity,
-    (remote, persistence, activity) => {
-      let attention = sync_attention_view(
-        remote, persistence, activity, on_sync,
-      )
-      (attention, persistence)
-    },
-  )
-  let remote_seeds = model.map(remote_documents).map(remote_document_seeds)
-  let recent_seeds = page.map2(remote_seeds, (page, remote) => {
-    match page {
-      Editing(editing) => recent_document_seeds(editing, remote)
-      Loading(_, _) | OpeningNew(_, _) | Recovery(_, _) => @vector.Vector([])
+  let recent_seeds = model.map(m => {
+    match m.page {
+      Editing(editing) => recent_document_seeds(m, editing)
+      Loading(_) | OpeningNew(_, _) | Recovery(_) => @vector.Vector([])
     }
   })
-  let delete_confirmation = page.map(page => {
-    match page {
-      Editing(editing) =>
-        match editing.deletion {
-          DeleteConfirmation(id) => Some(id)
-          NoDeletion => None
-        }
-      Loading(_, _) | OpeningNew(_, _) | Recovery(_, _) => None
+  let delete_confirmation = page.map(p => {
+    match p {
+      Editing(editing) => editing.delete_target
+      Loading(_) | OpeningNew(_, _) | Recovery(_) => None
     }
   })
-  // Resizing must preserve the sidebar state, so it outlives responsive editor branches.
   let sidebar_state = @sidebar.SidebarProviderState::SidebarProviderState(true)
   let recent_documents_view = @recent_documents.build(
     input=recent_seeds,
     visible=sidebar_state.visible(),
-    can_create=model.map(model => {
-      match model.page {
+    can_create=model.map(m => {
+      match m.page {
         Editing(editing) =>
-          editing.can_activate() && !model.sign_in.blocks_editing()
+          editing.can_activate(m.workspace) && !m.sign_in.blocks_editing()
         _ => false
       }
     }),
@@ -173,32 +69,33 @@ fn view(
     }),
     close_after_action=sidebar_state.collapse(),
   )
-  let account_input = model.map(account_controls_input)
-  let account_controls = account_input.view(input => {
-    account_controls(input, on_account)
-  })
-  let tools_input = model.map(document_tools_input)
-  let tools = tools_input.view(input => {
-    match input {
-      None => @html.nothing
-      Some(input) => sidebar_tools(input, sidebar_state.collapse(), on_document)
-    }
-  })
-  let toolbar_input = model.map(toolbar_input)
-  let toolbar = toolbar_input.view4(account_controls, sync_status, focus_mode, (
-    input,
-    account,
-    sync_status,
-    focus_mode,
-  ) => {
-    match input {
-      None => @html.nothing
-      Some(input) =>
-        document_toolbar(input, account, sync_status, focus_mode, on_document)
-    }
-  })
-  let mode = page.map(page => {
-    match page {
+  let account_controls = model
+    .map(account_controls_input)
+    .view(input => account_controls(input, emit))
+  let tools = model
+    .map(document_tools_input)
+    .view(input => {
+      match input {
+        None => @html.nothing
+        Some(input) => sidebar_tools(input, sidebar_state.collapse(), emit)
+      }
+    })
+  let toolbar = model
+    .map(toolbar_input)
+    .view4(account_controls, sync_status, focus_mode, (
+      input,
+      account,
+      sync_status,
+      focus_mode,
+    ) => {
+      match input {
+        None => @html.nothing
+        Some(input) =>
+          document_toolbar(input, account, sync_status, focus_mode, emit)
+      }
+    })
+  let mode = page.map(p => {
+    match p {
       Editing(editing) => Some(editing.mode.kind())
       _ => None
     }
@@ -209,9 +106,7 @@ fn view(
       None => @html.nothing
     }
   })
-  let characters = profile.map(profile => {
-    profile.map(profile => profile.characters)
-  })
+  let characters = profile.map(p => p.map(p => p.characters))
   let footer = mode.view5(durability, sync_attention, characters, focus_mode, (
     mode,
     durability,
@@ -219,53 +114,51 @@ fn view(
     characters,
     focus_mode,
   ) => {
-    let (sync_attention, persistence) = attention
     match mode {
       Some(mode) =>
         document_footer(
-          mode, durability, persistence, sync_attention, focus_mode, characters,
-          on_mode,
+          mode, durability, attention, focus_mode, characters, emit,
         )
       None => @html.nothing
     }
   })
-  let phase = page.map(page => {
-    match page {
-      Loading(_, _) => LoadingScreen
-      OpeningNew(_, _) => CreationScreen
-      Recovery(failure, _) => RecoveryScreen(failure)
+  let phase = page.map(p => {
+    match p {
+      Loading(_) => LoadingScreen
+      OpeningNew(_, _) => OpeningNewScreen
+      Recovery(failure) => RecoveryScreen(failure)
       Editing(_) => EditingScreen
     }
   })
-  let focus_disabled = model.map(model => {
-    match model.page {
+  let creation_action = @html.button(
+    class="mt-4 inline-flex h-8 cursor-pointer items-center justify-center rounded-sm border border-lm-rule bg-lm-paper px-3 text-sm font-medium text-lm-ink hover:bg-lm-accent-soft",
+    on_click=emit(RetryOpeningNewCreation),
+    "Retry creating",
+  )
+  let focus_disabled = model.map(m => {
+    match m.page {
       Editing(editing) =>
-        !editing.can_activate() ||
-        editing.deletion is DeleteConfirmation(_) ||
-        model.sign_in.blocks_editing()
+        !editing.can_activate(m.workspace) ||
+        editing.delete_target is Some(_) ||
+        m.sign_in.blocks_editing()
       _ => true
     }
   })
   let focus_controls = focus_mode.map2(focus_disabled, (focused, disabled) => {
     (focused, focus_mode_toggle(focused, disabled, emit(FocusModeToggled)))
   })
-  // The Document index, over the Editor while it is in front. It stays drawn
-  // behind the Editor, so Back finds its scroll position unchanged; an
-  // embedded Loomark has none.
-  let browsing = model.map(model => {
-    model.screen is Browsing(_) && model.page is Editing(_)
-  })
-  let has_index = model.map(model => !(model.screen is Embedded))
+  let browsing = model.map(m => m.screen is Browsing(_) && m.page is Editing(_))
+  let has_index = model.map(m => !(m.screen is Embedded))
   let index = has_index.switch_by(
     has_index => {
       if has_index {
         @document_index.view(
-          model.map(model => model.index),
-          on_delete=emit.map(key => IndexDeleteRequested(key)),
+          model.map(m => m.index),
+          on_delete=emit.map(id => IndexDeleteRequested(id)),
           emit.map(msg => IndexMsg(msg)),
         )
       } else {
-        @rabbita.Val::constant(@html.nothing)
+        Val::constant(@html.nothing)
       }
     },
     by=has_index => if has_index { "index" } else { "none" },
@@ -301,10 +194,7 @@ fn view(
         editor,
         footer,
         dialog,
-        creation_action: @rui.button(
-          on_click=emit(RetryOpeningNewCreation),
-          "Retry creating",
-        ),
+        creation_action,
       }
     },
   )
@@ -321,8 +211,7 @@ fn document_tools_input(model : Model) -> DocumentToolsInput? {
   guard model.page is Editing(editing) else { return None }
   Some({
     activation: editing.activation,
-    examples_disabled: model.sign_in.blocks_editing(),
-    import_disabled: model.sign_in.blocks_editing(),
+    disabled: model.sign_in.blocks_editing(),
   })
 }
 
@@ -330,7 +219,8 @@ fn document_tools_input(model : Model) -> DocumentToolsInput? {
 fn toolbar_input(model : Model) -> ToolbarInput? {
   guard model.page is Editing(editing) else { return None }
   Some({
-    can_create: editing.can_activate() && !model.sign_in.blocks_editing(),
+    can_create: editing.can_activate(model.workspace) &&
+    !model.sign_in.blocks_editing(),
     menu_open: editing.menu_open,
     import_disabled: model.sign_in.blocks_editing(),
     has_notes: !(model.screen is Embedded),

@@ -1,6 +1,0 @@
-import {
-  "dowdiness/loomark/internal/source_repository",
-  "moonbitlang/core/immut/sorted_map",
-}
-
-supported_targets = "js"

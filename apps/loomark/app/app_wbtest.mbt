@@ -1,0 +1,784 @@
+///|
+fn test_id(n : Int32) -> DocumentId {
+  let suffix = n.to_string().pad_start(12, '0')
+  DocumentId::parse("11111111-1111-4111-8111-\{suffix}") catch {
+    _ => abort("invalid test id")
+  }
+}
+
+///|
+fn test_account(n : Int32) -> AccountId {
+  AccountId::parse("acct-\{n}") catch {
+    _ => abort("invalid test account")
+  }
+}
+
+///|
+fn test_time(ms : Double) -> ChangeTime {
+  ChangeTime::parse(ms) catch {
+    _ => abort("invalid test time")
+  }
+}
+
+///|
+fn test_rev(r : Double) -> @workspace.SavedRevision {
+  @workspace.SavedRevision::parse(r) catch {
+    _ => abort("invalid test rev")
+  }
+}
+
+///|
+fn test_url(raw : String) -> @url.Url {
+  @url.parse(raw) catch {
+    _ => abort("invalid test url")
+  }
+}
+
+///|
+fn test_editor() -> MarkdownEditor {
+  MarkdownEditor::MarkdownEditor(EDITOR_TEXT_ID)
+}
+
+///|
+fn test_emit() -> Emit[Msg] {
+  @cmd.Emit(_ => none)
+}
+
+///|
+fn boot_empty(
+  screen~ : Screen = Embedded,
+  first_document~ : CreationIntent = NewDocument,
+) -> Model {
+  let editor = test_editor()
+  let emit = test_emit()
+  let (model, _) = initial_state(emit, false, first_document, screen)
+  let (model, _) = update(
+    model,
+    Opened(Ok({ docs: [], editing_hint: None, })),
+    emit,
+    editor,
+    fresh_id=() => Some(test_id(1)),
+    now=() => test_time(1000.0),
+  )
+  model
+}
+
+///|
+test "startup with empty storage seeds welcome example when not embedded" {
+  let model = boot_empty(
+    screen=Browsing({ position: AtIndex, card_deletion: None, }),
+    first_document=Example("# Welcome"),
+  )
+  assert_true(model.page is Editing(_))
+  assert_eq(model.active_text(), "# Welcome")
+  assert_true(document_durability(model) == Some(Saving))
+}
+
+///|
+test "startup with storage unavailable enters recovery screen" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let (model, _) = initial_state(emit, false, NewDocument, Embedded)
+  let (model, _) = update(model, Opened(Err(StorageUnavailable)), emit, editor)
+  assert_true(model.page is Recovery(StorageUnavailable))
+}
+
+///|
+test "editing, autosave, and save completion update durability" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty()
+  assert_true(document_durability(model) == Some(NotStarted))
+  let change = @text_change.TextChange::ReplaceAll("# Hello")
+  let (model, _) = update(
+    model,
+    TextChanged(0, change, test_time(2000.0)),
+    emit,
+    editor,
+  )
+  assert_eq(model.active_text(), "# Hello")
+  assert_true(document_durability(model) == Some(Saving))
+  let (model, _) = update(model, AutosaveElapsed(test_id(1), 1), emit, editor)
+  let req_id = match model.active_doc() {
+    Some({ save: Saving(id), .. }) => id
+    _ => abort("expected Saving state")
+  }
+  let (model, _) = update(
+    model,
+    DocSaved(req_id, test_id(1), true),
+    emit,
+    editor,
+  )
+  assert_true(document_durability(model) == Some(Stored))
+}
+
+///|
+test "creating new document discards untouched ephemeral doc and switches" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty()
+  let (model, _) = update(
+    model,
+    CreateRequested,
+    emit,
+    editor,
+    fresh_id=() => Some(test_id(2)),
+    now=() => test_time(2000.0),
+  )
+  assert_eq(model.workspace.find(test_id(1)), None)
+  assert_true(model.workspace.find(test_id(2)) is Some(_))
+  guard model.page is Editing(editing) else { abort("expected Editing") }
+  assert_eq(editing.activation.id, test_id(2))
+}
+
+///|
+test "deleting last document reconciles to a fresh empty document" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty(first_document=Example("Note 1"))
+  let (model, _) = update(model, DeleteRequested(test_id(1)), emit, editor)
+  guard model.page is Editing(editing) else { abort("expected Editing") }
+  assert_true(editing.delete_target == Some(test_id(1)))
+  let (model, _) = update(
+    model,
+    DeleteConfirmed(test_id(1)),
+    emit,
+    editor,
+    fresh_id=() => Some(test_id(2)),
+    now=() => test_time(3000.0),
+  )
+  guard model.page is Editing(after) else { abort("expected Editing") }
+  assert_eq(after.activation.id, test_id(2))
+  assert_eq(model.active_text(), "")
+}
+
+///|
+test "editing is blocked while delete confirmation is active" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty(first_document=Example("Original"))
+  let (model, _) = update(model, DeleteRequested(test_id(1)), emit, editor)
+  let (model, _) = update(
+    model,
+    TextChanged(
+      0,
+      @text_change.TextChange::ReplaceAll("Mutated"),
+      test_time(2000.0),
+    ),
+    emit,
+    editor,
+  )
+  assert_eq(model.active_text(), "Original")
+  let (model, _) = update(model, DeleteCancelled, emit, editor)
+  guard model.page is Editing(after) else { abort("expected Editing") }
+  assert_eq(after.delete_target, None)
+}
+
+///|
+test "account resolution, discovery, and opening a remote-only document" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let acct = test_account(1)
+  let remote_id = test_id(99)
+  let model = boot_empty(
+    screen=Browsing({ position: AtIndex, card_deletion: None, }),
+  )
+  let (model, _) = update(
+    model,
+    AccountResolved(Resolved(acct, "Alice")),
+    emit,
+    editor,
+  )
+  assert_eq(model.workspace.session, SignedIn(acct, "Alice"))
+  let (model, _) = update(
+    model,
+    DiscoveryCompleted(
+      acct,
+      Discovered([
+        Present(remote_id, test_rev(1.0), "# Remote Doc", test_time(5000.0)),
+      ]),
+    ),
+    emit,
+    editor,
+  )
+  assert_true(model.workspace.is_listed(remote_id))
+  assert_true(model.workspace.is_remote_only(remote_id))
+  let (model, _) = update(
+    model,
+    UrlChanged(test_url("https://loomark.test/#/d/\{remote_id}")),
+    emit,
+    editor,
+  )
+  assert_eq(model.workspace.remote_open, Fetching(remote_id))
+  let (model, _) = update(
+    model,
+    RemoteFetched(
+      acct,
+      remote_id,
+      Found(
+        Present(test_rev(1.0), "# Remote Doc\nFull body", test_time(5000.0)),
+      ),
+      None,
+    ),
+    emit,
+    editor,
+  )
+  // Editor waits for IndexedDB commit (DocSaved) before opening
+  guard model.workspace.remote_open is Committing(cid, req_id) &&
+    cid == remote_id else {
+    abort("expected Committing")
+  }
+  let (model, _) = update(
+    model,
+    DocSaved(req_id, remote_id, true),
+    emit,
+    editor,
+  )
+  assert_eq(model.workspace.remote_open, Idle)
+  guard model.page is Editing(editing) else { abort("expected Editing") }
+  assert_eq(editing.activation.id, remote_id)
+  assert_eq(model.active_text(), "# Remote Doc\nFull body")
+  assert_true(model.screen == Writing(AtDocument(remote_id)))
+}
+
+///|
+test "routing to missing document redirects to index once signed out" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let missing_id = test_id(404)
+  let acct = test_account(1)
+  let model = boot_empty(
+    screen=Browsing({
+      position: OpeningLink(missing_id, Some(acct)),
+      card_deletion: None,
+    }),
+  )
+  // While session is Checking, account-scoped route stays Pending on OpeningLink
+  assert_true(
+    model.screen ==
+    Browsing({
+      position: OpeningLink(missing_id, Some(acct)),
+      card_deletion: None,
+    }),
+  )
+  // Once SignedOut, Missing resolves to AtIndex
+  let (model, _) = update(model, AccountResolved(SignedOut), emit, editor)
+  assert_true(
+    model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
+  )
+}
+
+///|
+test "routing stays on OpeningLink when account session is unavailable" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let target_id = test_id(503)
+  let acct = test_account(1)
+  let model = boot_empty(
+    screen=Browsing({
+      position: OpeningLink(target_id, Some(acct)),
+      card_deletion: None,
+    }),
+  )
+  let (model, _) = update(
+    model,
+    AccountResolved(AccountUnavailable),
+    emit,
+    editor,
+  )
+  assert_true(
+    model.screen ==
+    Browsing({
+      position: OpeningLink(target_id, Some(acct)),
+      card_deletion: None,
+    }),
+  )
+}
+
+///|
+test "remote open failure sets open_failed and RetryOpen retries fetch" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let acct = test_account(1)
+  let remote_id = test_id(77)
+  let model = boot_empty(
+    screen=Browsing({ position: AtIndex, card_deletion: None, }),
+  )
+  let (model, _) = update(
+    model,
+    AccountResolved(Resolved(acct, "Alice")),
+    emit,
+    editor,
+  )
+  let (model, _) = update(
+    model,
+    DiscoveryCompleted(
+      acct,
+      Discovered([Present(remote_id, test_rev(1.0), "Title", test_time(5000.0))]),
+    ),
+    emit,
+    editor,
+  )
+  let (model, _) = update(
+    model,
+    UrlChanged(test_url("https://loomark.test/#/d/\{remote_id}")),
+    emit,
+    editor,
+  )
+  let (model, _) = update(
+    model,
+    RemoteFetched(acct, remote_id, Unavailable, None),
+    emit,
+    editor,
+  )
+  assert_eq(model.workspace.remote_open, Failed(remote_id))
+  // Clicking the failed card again triggers RetryOpen
+  let (model, _) = update(model, DocumentSelected(remote_id), emit, editor)
+  assert_eq(model.workspace.remote_open, Fetching(remote_id))
+}
+
+///|
+test "card deletion from index keeps user on Browsing screen and clears card_deletion" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty(
+    screen=Browsing({ position: AtIndex, card_deletion: None, }),
+    first_document=Example("Card Note"),
+  )
+  let (model, _) = update(model, IndexDeleteRequested(test_id(1)), emit, editor)
+  assert_true(
+    model.screen ==
+    Browsing({ position: AtIndex, card_deletion: Some(test_id(1)), }),
+  )
+  let (model, _) = update(model, DeleteCancelled, emit, editor)
+  assert_true(
+    model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
+  )
+  // Now confirm deletion from card
+  let (model, _) = update(model, IndexDeleteRequested(test_id(1)), emit, editor)
+  let (model, _) = update(
+    model,
+    DeleteConfirmed(test_id(1)),
+    emit,
+    editor,
+    fresh_id=() => Some(test_id(2)),
+    now=() => test_time(3000.0),
+  )
+  // While DeleteDoc is in flight, card_deletion stays set on Browsing
+  assert_true(
+    model.screen ==
+    Browsing({ position: AtIndex, card_deletion: Some(test_id(1)), }),
+  )
+  // Once DocDeleted completes, settle_screen clears card_deletion while staying on Browsing
+  let (model, _) = update(model, DocDeleted(1, test_id(1), true), emit, editor)
+  assert_true(
+    model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
+  )
+}
+
+///|
+test "returning to index via UrlChanged transitions Writing to Browsing" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty(
+    screen=Browsing({ position: AtIndex, card_deletion: None, }),
+    first_document=Example("Hello"),
+  )
+  let (model, _) = update(
+    model,
+    UrlChanged(test_url("https://loomark.test/#/d/\{test_id(1)}")),
+    emit,
+    editor,
+  )
+  assert_true(model.screen == Writing(AtDocument(test_id(1))))
+  let (model, _) = update(
+    model,
+    UrlChanged(test_url("https://loomark.test/#/")),
+    emit,
+    editor,
+  )
+  assert_true(
+    model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
+  )
+}
+
+///|
+test "sync lifecycle: link to account, deliver, and accept remote update" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let acct = test_account(1)
+  let model = boot_empty(first_document=Example("Initial"))
+  let (model, _) = update(
+    model,
+    AccountResolved(Resolved(acct, "Alice")),
+    emit,
+    editor,
+  )
+  let (model, _) = update(model, StartSync(test_id(1)), emit, editor)
+  let req_id = match model.active_doc() {
+    Some({ save: Saving(r), replica: Some(_), .. }) => r
+    _ => abort("expected Saving + linked account")
+  }
+  let (model, _) = update(
+    model,
+    DocSaved(req_id, test_id(1), true),
+    emit,
+    editor,
+  )
+  let op_id = match model.active_doc() {
+    Some({ replica: Some({ phase: Sending(op), .. }), .. }) => op.id
+    _ => abort("expected Pending delivery after durable save")
+  }
+  let (model, _) = update(
+    model,
+    DeliveryCompleted(acct, test_id(1), op_id, Acknowledged(test_rev(1.0))),
+    emit,
+    editor,
+  )
+  assert_true(
+    model.active_doc()
+    is Some(
+      {
+        replica: Some({ baseline: Present(_, "Initial", _), phase: Ready, .. }),
+        ..
+      },
+    ),
+  )
+  let (model, _) = update(
+    model,
+    RemoteFetched(
+      acct,
+      test_id(1),
+      Found(Present(test_rev(2.0), "Updated remotely", test_time(9000.0))),
+      None,
+    ),
+    emit,
+    editor,
+  )
+  assert_true(
+    model.active_doc()
+    is Some(
+      { replica: Some({ phase: UpdateAvailable(Present(_, _, _)), .. }), .. },
+    ),
+  )
+  let (model, _) = update(model, AcceptRemote(test_id(1)), emit, editor)
+  assert_eq(model.active_text(), "Updated remotely")
+}
+
+///|
+test "ViewportChanged updates compact flag across page states" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let (model, _) = initial_state(emit, false, NewDocument, Embedded)
+  let (model, _) = update(model, ViewportChanged(500.0), emit, editor)
+  assert_eq(model.compact, true)
+  let (model, _) = update(model, ViewportChanged(1024.0), emit, editor)
+  assert_eq(model.compact, false)
+}
+
+///|
+test "focus mode toggle and escape handling" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty()
+  assert_eq(model.focus_mode, false)
+  let (model, _) = update(model, FocusModeToggled, emit, editor)
+  assert_eq(model.focus_mode, true)
+  let (model, _) = update(model, EscapePressed, emit, editor)
+  assert_eq(model.focus_mode, false)
+}
+
+///|
+test "composition blocks document switching until ended" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty(first_document=Example("First"))
+  let (model, _) = update(model, CompositionStarted(0), emit, editor)
+  guard model.page is Editing(editing) else { abort("expected Editing") }
+  assert_eq(editing.can_activate(model.workspace), false)
+  let (model, _) = update(model, CompositionEnded(0), emit, editor)
+  guard model.page is Editing(after) else { abort("expected Editing") }
+  assert_eq(after.can_activate(model.workspace), true)
+}
+
+///|
+test "import markdown creates and activates new document" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty()
+  let bytes = @utf8.encode("# Imported\r\nLine 2")
+  let (model, _) = update(
+    { ..model, imports_pending: 1, },
+    ImportReadCompleted(model.navigation_epoch, Ok(bytes)),
+    emit,
+    editor,
+    fresh_id=() => Some(test_id(7)),
+    now=() => test_time(4000.0),
+  )
+  assert_eq(model.imports_pending, 0)
+  assert_eq(model.active_text(), "# Imported\nLine 2")
+}
+
+///|
+test "index_route parses source, replica, and bare document URLs" {
+  let id = test_id(3)
+  let src_url = @url.parse("https://example.com/#/d/source/36/\{id}")
+  assert_true(
+    index_route(src_url) is Some(CardFromIndex(parsed, None)) && parsed == id,
+  )
+  let rep_url = @url.parse(
+    "https://example.com/#/d/replica/9/account-a/36/\{id}",
+  )
+  assert_true(
+    index_route(rep_url) is Some(CardFromIndex(parsed, Some(acct))) &&
+    parsed == id &&
+    acct.value() == "account-a",
+  )
+  let bad_len = @url.parse(
+    "https://example.com/#/d/replica/3/account-a/36/\{id}",
+  )
+  assert_true(index_route(bad_len) is None)
+}
+
+///|
+test "Opened preserves SignedIn when AccountResolved arrives first" {
+  let emit = test_emit()
+  let editor = test_editor()
+  let acct = test_account(1)
+  let (model, _) = initial_state(emit, false, NewDocument, Embedded)
+  let (model, _) = update(
+    model,
+    AccountResolved(Resolved(acct, "Writer")),
+    emit,
+    editor,
+  )
+  assert_eq(model.workspace.session, SignedIn(acct, "Writer"))
+  let (model, _) = update(
+    model,
+    Opened(Ok({ docs: [], editing_hint: None, })),
+    emit,
+    editor,
+    fresh_id=() => Some(test_id(1)),
+    now=() => test_time(1000.0),
+  )
+  assert_eq(model.workspace.session, SignedIn(acct, "Writer"))
+  assert_true(model.page is Editing(_))
+}
+
+///|
+test "allocation failure enters OpeningNew on final deletion and RetryOpeningNewCreation recovers" {
+  let emit = test_emit()
+  let editor = test_editor()
+  let (model, _) = initial_state(emit, false, NewDocument, Embedded)
+  let (model, _) = update(
+    model,
+    Opened(Ok({ docs: [], editing_hint: None, })),
+    emit,
+    editor,
+    fresh_id=() => Some(test_id(1)),
+    now=() => test_time(1000.0),
+  )
+  let (model, _) = update(model, DeleteRequested(test_id(1)), emit, editor)
+  let (model, _) = update(
+    model,
+    DeleteConfirmed(test_id(1)),
+    emit,
+    editor,
+    fresh_id=() => None,
+    now=() => test_time(2000.0),
+  )
+  assert_true(model.page is OpeningNew(_, _))
+  let (model, _) = update(
+    model,
+    RetryOpeningNewCreation,
+    emit,
+    editor,
+    fresh_id=() => Some(test_id(2)),
+    now=() => test_time(3000.0),
+  )
+  assert_true(
+    model.page is Editing({ activation: { id, .. }, .. }) && id == test_id(2),
+  )
+}
+
+///|
+test "replica URL with different account redirects to index when signed in" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let acct_a = test_account(1)
+  let acct_b = test_account(2)
+  let doc_id = test_id(88)
+  let model = boot_empty(
+    screen=Browsing({
+      position: OpeningLink(doc_id, Some(acct_a)),
+      card_deletion: None,
+    }),
+  )
+  let (model, _) = update(
+    model,
+    AccountResolved(Resolved(acct_b, "Bob")),
+    emit,
+    editor,
+  )
+  let (model, _) = update(
+    model,
+    DiscoveryCompleted(
+      acct_b,
+      Discovered([
+        Present(doc_id, test_rev(1.0), "# Bob's doc", test_time(5000.0)),
+      ]),
+    ),
+    emit,
+    editor,
+  )
+  assert_true(
+    model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
+  )
+}
+
+///|
+test "LogoutCompleted keeps active replica mounted" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let acct = test_account(1)
+  let replica_id = test_id(55)
+  let (model, _) = initial_state(emit, false, NewDocument, Embedded)
+  let (model, _) = update(
+    model,
+    AccountResolved(Resolved(acct, "Alice")),
+    emit,
+    editor,
+  )
+  let (model, _) = update(
+    model,
+    Opened(Ok({ docs: [], editing_hint: None, })),
+    emit,
+    editor,
+    fresh_id=() => Some(replica_id),
+    now=() => test_time(2000.0),
+  )
+  let (model, _) = update(model, LogoutCompleted(true), emit, editor)
+  guard model.page is Editing(editing) else { abort("expected Editing") }
+  assert_eq(editing.activation.id, replica_id)
+}
+
+///|
+test "sidebar item for active doc stays Editing while browsing and selecting it enters editor" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty(
+    screen=Browsing({ position: AtIndex, card_deletion: None, }),
+    first_document=Example("# First"),
+  )
+  guard model.page is Editing(editing) else { abort("expected Editing") }
+  let rows = listed_rows(model, editing)
+  assert_true(rows.length() == 1)
+  let (_, seed) = rows[0]
+  assert_true(seed.selection() is Editing)
+  let href = document_href(model.workspace, editing.activation.id)
+  let (model, cmd) = update(
+    model,
+    DocumentSelected(editing.activation.id),
+    emit,
+    editor,
+  )
+  assert_true(
+    @debug.to_string(cmd).contains(
+      @debug.to_string(@browser.push_document(href)),
+    ),
+  )
+  let (model, _) = update(
+    model,
+    UrlChanged(test_url("https://loomark.test/" + href)),
+    emit,
+    editor,
+  )
+  assert_true(model.screen == Writing(AtDocument(editing.activation.id)))
+}
+
+///|
+test "selecting local doc from Browsing enters Writing synchronously before UrlChanged" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let model = boot_empty(
+    screen=Browsing({ position: AtIndex, card_deletion: None, }),
+    first_document=Example("# Synced"),
+  )
+  guard model.page is Editing(editing) else { abort("expected Editing") }
+  let id = editing.activation.id
+  let href = document_href(model.workspace, id)
+  let (model, cmd) = update(model, DocumentSelected(id), emit, editor)
+  // Screen must become Writing immediately (removing #loomark-editor inert) before UrlChanged arrives.
+  assert_true(model.screen == Writing(AtDocument(id)))
+  assert_true(
+    @debug.to_string(cmd).contains(
+      @debug.to_string(@browser.push_document(href)),
+    ),
+  )
+  // Echoed UrlChanged from push_document is an idempotent no-op.
+  let (after_url, url_cmd) = update(
+    model,
+    UrlChanged(test_url("https://loomark.test/" + href)),
+    emit,
+    editor,
+  )
+  assert_true(after_url.screen == Writing(AtDocument(id)))
+  assert_false(@debug.to_string(url_cmd).contains("Nav"))
+}
+
+///|
+test "missing source link settles immediately on Opened without waiting for account" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let missing_id = test_id(99)
+  let replica_id = test_id(1)
+  let acct = test_account(1)
+  let rep_text = "# Synced\n"
+  let rep_key = @workspace.replica_storage_key(acct, replica_id)
+  let header = Json::object({
+    "account_id": Json::string(acct.value()),
+    "document_id": Json::string(replica_id.value()),
+    "state": Json::object({
+      "kind": Json::string("live"),
+      "current": Json::number(0.0),
+      "changed_at": Json::number(1000.0),
+      "baseline": Json::object({ "kind": Json::string("missing") }),
+      "phase": Json::object({ "kind": Json::string("ready") }),
+    }),
+    "recovery_document_id": Json::null(),
+    "text_lengths": Json::array([Json::number(rep_text.length().to_double())]),
+  }).stringify()
+  let raw_replica = "loomark-replica\n" +
+    header.length().to_string() +
+    "\n" +
+    header +
+    rep_text
+  guard @workspace.decode_storage_entry(rep_key, raw_replica) is Some(replica) else {
+    abort("expected replica to decode")
+  }
+  let screen = Screen::Browsing({
+    position: OpeningLink(missing_id, None),
+    card_deletion: None,
+  })
+  let (model, _) = initial_state(emit, false, NewDocument, screen)
+  let (model, _) = update(
+    model,
+    Opened(Ok({ docs: [replica], editing_hint: None, })),
+    emit,
+    editor,
+    fresh_id=() => Some(test_id(2)),
+    now=() => test_time(2000.0),
+  )
+  // Source link is purely local: settles to AtIndex immediately even while Checking.
+  assert_true(model.screen is Browsing({ position: AtIndex, .. }))
+  // Selecting the replica after AccountResolved activates it cleanly.
+  let (model, _) = update(
+    model,
+    AccountResolved(Resolved(acct, "Account A")),
+    emit,
+    editor,
+  )
+  let (model, _) = update(model, DocumentSelected(replica_id), emit, editor)
+  assert_true(model.screen is Writing(AtDocument(id)) && id == replica_id)
+  assert_eq(model.active_text(), "# Synced\n")
+}

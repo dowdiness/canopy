@@ -7,7 +7,7 @@ pub(all) enum Editor {
 
 ///|
 pub(all) enum Readiness {
-  SignedOut(editor~ : Editor, durability~ : @documents.LocalDurability)
+  SignedOut(editor~ : Editor, durability~ : @workspace.LocalDurability)
   EditorUnavailable
   CheckingAccount
   SignedIn
@@ -49,7 +49,7 @@ pub enum Effect {
 ///|
 #derive(Eq)
 pub enum Failure {
-  Save(@documents.LocalSaveFailure)
+  Save
   Authentication
 }
 
@@ -73,21 +73,22 @@ pub enum Outcome {
 
 ///|
 #derive(Eq)
-pub enum SignIn {
-  Idle(generation~ : Int32, pending~ : Request?)
-  SavingChanges(generation~ : Int32, pending~ : Request?)
-  Connecting(generation~ : Int32, request~ : Request)
-  RedirectPending(
-    generation~ : Int32,
-    destination~ : @account_http.GoogleAuthorizationUrl,
-  )
-  Leaving(generation~ : Int32)
-  SaveFailed(
-    generation~ : Int32,
-    pending~ : Request?,
-    failure~ : @documents.LocalSaveFailure,
-  )
-  AuthenticationFailed(generation~ : Int32, pending~ : Request?)
+priv enum Phase {
+  Idle
+  SavingChanges
+  Connecting(Request)
+  RedirectPending(@account_http.GoogleAuthorizationUrl)
+  Leaving
+  SaveFailed
+  AuthFailed
+}
+
+///|
+#derive(Eq)
+pub struct SignIn {
+  priv generation : Int32
+  priv pending : Request?
+  priv phase : Phase
 }
 
 ///|
@@ -99,32 +100,7 @@ pub struct Transition {
 
 ///|
 pub fn SignIn::SignIn() -> SignIn {
-  Idle(generation=0, pending=None)
-}
-
-///|
-fn SignIn::generation(self : Self) -> Int32 {
-  match self {
-    Idle(generation~, ..)
-    | SavingChanges(generation~, ..)
-    | Connecting(generation~, ..)
-    | RedirectPending(generation~, ..)
-    | Leaving(generation~)
-    | SaveFailed(generation~, ..)
-    | AuthenticationFailed(generation~, ..) => generation
-  }
-}
-
-///|
-fn SignIn::pending(self : Self) -> Request? {
-  match self {
-    Idle(pending~, ..)
-    | SavingChanges(pending~, ..)
-    | SaveFailed(pending~, ..)
-    | AuthenticationFailed(pending~, ..) => pending
-    Connecting(request~, ..) => Some(request)
-    RedirectPending(..) | Leaving(..) => None
-  }
+  { generation: 0, pending: None, phase: Idle, }
 }
 
 ///|
@@ -137,34 +113,41 @@ fn SignIn::transition(
 }
 
 ///|
-pub fn SignIn::blocks_editing(self : Self) -> Bool {
-  match self {
-    SavingChanges(..) | Connecting(..) | RedirectPending(..) | Leaving(..) =>
-      true
-    Idle(..) | SaveFailed(..) | AuthenticationFailed(..) => false
+fn SignIn::in_flight(self : Self) -> Bool {
+  self.phase is (SavingChanges | Connecting(_) | RedirectPending(_))
+}
+
+///|
+pub fn SignIn::is_saving_changes(self : Self) -> Bool {
+  self.phase is SavingChanges
+}
+
+///|
+pub fn SignIn::connecting_request(self : Self) -> Request? {
+  match self.phase {
+    Connecting(request) => Some(request)
+    _ => None
   }
+}
+
+///|
+pub fn SignIn::blocks_editing(self : Self) -> Bool {
+  self.in_flight() || self.phase is Leaving
 }
 
 ///|
 pub fn SignIn::view(self : Self, readiness : Readiness) -> View {
   let action = match readiness {
-    SignedOut(editor=Ready, durability~) if !(durability
-      is @documents.AwaitingInput) => Some(Action::Begin)
+    SignedOut(editor=Ready, ..) => Some(Action::Begin)
     _ => None
   }
-  match self {
-    SavingChanges(generation~, ..)
-    | Connecting(generation~, ..)
-    | RedirectPending(generation~, ..) => InProgress(Action::Cancel(generation))
-    Leaving(..) => View::Leaving
-    SaveFailed(failure~, ..) =>
-      View::Failed(Failure::Save(failure), retry=action)
-    AuthenticationFailed(..) => View::Failed(Authentication, retry=action)
-    Idle(..) =>
-      match action {
-        Some(action) => Available(action)
-        None => View::Unavailable
-      }
+  match self.phase {
+    SavingChanges | Connecting(_) | RedirectPending(_) =>
+      InProgress(Action::Cancel(self.generation))
+    Leaving => View::Leaving
+    SaveFailed => View::Failed(Failure::Save, retry=action)
+    AuthFailed => View::Failed(Authentication, retry=action)
+    Idle => action.map_or(View::Unavailable, a => Available(a))
   }
 }
 
@@ -176,33 +159,19 @@ fn SignIn::invoke(
 ) -> Transition {
   match action {
     Begin =>
-      match self {
-        Idle(..) | SaveFailed(..) | AuthenticationFailed(..) =>
-          match readiness {
-            SignedOut(..) =>
-              SavingChanges(
-                generation=self.generation() + 1,
-                pending=self.pending(),
-              ).transition(effects=[SaveChanges])
-            _ => self.transition(outcome=Outcome::Unavailable)
-          }
-        SavingChanges(..)
-        | Connecting(..)
-        | RedirectPending(..)
-        | Leaving(..) => self.transition(outcome=Outcome::Superseded)
+      if self.blocks_editing() {
+        self.transition(outcome=Superseded)
+      } else if readiness is SignedOut(..) {
+        { ..self, generation: self.generation + 1, phase: SavingChanges, }.transition(effects=[
+            SaveChanges,
+          ],
+        )
+      } else {
+        self.transition(outcome=Unavailable)
       }
-    Cancel(observed) if observed != self.generation() =>
-      self.transition(outcome=Outcome::Superseded)
-    Cancel(_) =>
-      match self {
-        SavingChanges(..) | Connecting(..) | RedirectPending(..) =>
-          Idle(generation=self.generation(), pending=self.pending()).transition(effects=[
-              FocusEditor,
-            ],
-          )
-        Idle(..) | SaveFailed(..) | AuthenticationFailed(..) | Leaving(..) =>
-          self.transition(outcome=Outcome::Superseded)
-      }
+    Cancel(obs) if obs == self.generation && self.in_flight() =>
+      { ..self, phase: Idle, }.transition(effects=[FocusEditor])
+    Cancel(_) => self.transition(outcome=Superseded)
   }
 }
 
@@ -210,111 +179,60 @@ fn SignIn::invoke(
 fn SignIn::receive(
   self : Self,
   request : Request,
-  authorization_url : @account_http.GoogleAuthorizationUrl?,
+  url : @account_http.GoogleAuthorizationUrl?,
   readiness : Readiness,
 ) -> Transition {
-  match self {
-    Connecting(generation~, request=current) if current == request =>
-      match readiness {
-        SignedIn | AccountUnavailable =>
-          Idle(generation~, pending=None).transition(
-            outcome=Outcome::RequestReleased,
-          )
-        SignedOut(..) | EditorUnavailable | CheckingAccount =>
-          match authorization_url {
-            Some(destination) =>
-              RedirectPending(generation~, destination~).transition()
-            None =>
-              SignIn::AuthenticationFailed(generation~, pending=None).transition()
-          }
+  match self.phase {
+    Connecting(cur) if cur == request =>
+      if readiness is (SignedIn | AccountUnavailable) {
+        { ..self, pending: None, phase: Idle, }.transition(
+          outcome=RequestReleased,
+        )
+      } else {
+        match url {
+          Some(dest) =>
+            { ..self, pending: None, phase: RedirectPending(dest), }.transition()
+          None => { ..self, pending: None, phase: AuthFailed, }.transition()
+        }
       }
-    Idle(generation~, pending=Some(current)) if current == request =>
-      Idle(generation~, pending=None).transition(
-        outcome=Outcome::RequestReleased,
-      )
-    SavingChanges(generation~, pending=Some(current)) if current == request =>
-      SavingChanges(generation~, pending=None).transition(
-        outcome=Outcome::RequestReleased,
-      )
-    SaveFailed(generation~, pending=Some(current), failure~) if current ==
-      request =>
-      SaveFailed(generation~, pending=None, failure~).transition(
-        outcome=Outcome::RequestReleased,
-      )
-    AuthenticationFailed(generation~, pending=Some(current)) if current ==
-      request =>
-      SignIn::AuthenticationFailed(generation~, pending=None).transition(
-        outcome=Outcome::RequestReleased,
-      )
-    _ => self.transition(outcome=Outcome::Superseded)
+    _ if self.pending == Some(request) =>
+      { ..self, pending: None, }.transition(outcome=RequestReleased)
+    _ => self.transition(outcome=Superseded)
   }
 }
 
 ///|
 fn SignIn::advance(self : Self, readiness : Readiness) -> Transition {
-  match (self, readiness) {
-    (
-      SavingChanges(..)
-      | Connecting(..)
-      | RedirectPending(..),
-      SignedIn
-      | AccountUnavailable,
-    ) =>
-      return Idle(generation=self.generation(), pending=self.pending()).transition()
-    (_, CheckingAccount) => return self.transition()
-    _ => ()
+  if self.in_flight() && readiness is (SignedIn | AccountUnavailable) {
+    return { ..self, phase: Idle, }.transition()
   }
-  match self {
-    Connecting(..) => self.transition()
-    SavingChanges(generation~, pending~) =>
-      match readiness {
-        SignedOut(editor~, durability~) =>
-          match editor {
-            Importing => self.transition()
-            Ready | ConfirmingDelete =>
-              match durability {
-                @documents.LocalDurability::AwaitingInput
-                | @documents.LocalDurability::Saving => self.transition()
-                @documents.LocalDurability::Failed(failure) =>
-                  SaveFailed(generation~, pending~, failure~).transition()
-                @documents.LocalDurability::Durable =>
-                  match pending {
-                    Some(request) =>
-                      Connecting(generation~, request~).transition()
-                    None => {
-                      let request = Request::{ serial: generation, }
-                      Connecting(generation~, request~).transition(effects=[
-                        RequestAuthorizationUrl(request),
-                      ])
-                    }
-                  }
-              }
+  guard self.phase is (SavingChanges | RedirectPending(_)) &&
+    readiness is SignedOut(editor=Ready | ConfirmingDelete, durability~) else {
+    return self.transition()
+  }
+  match durability {
+    @workspace.LocalDurability::Saving => self.transition()
+    @workspace.LocalDurability::Failed =>
+      { ..self, phase: SaveFailed, }.transition()
+    @workspace.LocalDurability::Durable =>
+      match self.phase {
+        SavingChanges =>
+          match self.pending {
+            Some(req) => { ..self, phase: Connecting(req), }.transition()
+            None => {
+              let req : Request = { serial: self.generation, }
+              { ..self, pending: Some(req), phase: Connecting(req), }.transition(effects=[
+                  RequestAuthorizationUrl(req),
+                ],
+              )
+            }
           }
-        EditorUnavailable | CheckingAccount | SignedIn | AccountUnavailable =>
-          self.transition()
+        RedirectPending(dest) =>
+          { ..self, pending: None, phase: Leaving, }.transition(effects=[
+            Navigate(dest),
+          ])
+        _ => self.transition()
       }
-    RedirectPending(generation~, destination~) =>
-      match readiness {
-        SignedOut(editor~, durability~) =>
-          match editor {
-            Importing => self.transition()
-            Ready | ConfirmingDelete =>
-              match durability {
-                @documents.LocalDurability::AwaitingInput
-                | @documents.LocalDurability::Saving => self.transition()
-                @documents.LocalDurability::Failed(failure) =>
-                  SaveFailed(generation~, pending=None, failure~).transition()
-                @documents.LocalDurability::Durable =>
-                  SignIn::Leaving(generation~).transition(effects=[
-                    Navigate(destination),
-                  ])
-              }
-          }
-        EditorUnavailable | CheckingAccount | SignedIn | AccountUnavailable =>
-          self.transition()
-      }
-    Idle(..) | SaveFailed(..) | AuthenticationFailed(..) | Leaving(..) =>
-      self.transition()
   }
 }
 
@@ -326,46 +244,30 @@ pub fn SignIn::update(
 ) -> Transition {
   let result = match event {
     Invoke(action) => {
-      let result = self.invoke(action, readiness)
-      if result.effects is [SaveChanges] {
-        return result
+      let r = self.invoke(action, readiness)
+      if r.effects is [SaveChanges] {
+        return r
       }
-      result
+      r
     }
-    AuthorizationReceived(request, authorization_url) =>
-      self.receive(request, authorization_url, readiness)
+    AuthorizationReceived(req, url) => self.receive(req, url, readiness)
     Interrupted =>
-      match self {
-        SavingChanges(..) | Connecting(..) | RedirectPending(..) =>
-          Idle(generation=self.generation(), pending=self.pending()).transition()
-        Idle(..) | SaveFailed(..) | AuthenticationFailed(..) | Leaving(..) =>
-          self.transition()
+      if self.in_flight() {
+        { ..self, phase: Idle, }.transition()
+      } else {
+        self.transition()
       }
     Refresh => self.transition()
     PageRestored =>
-      match self {
-        Leaving(generation~) =>
-          return Idle(generation~, pending=None).transition(effects=[
-            CheckAccount,
-          ])
-        _ => return self.transition()
+      return if self.phase is Leaving {
+        { ..self, pending: None, phase: Idle, }.transition(effects=[
+          CheckAccount,
+        ])
+      } else {
+        self.transition()
       }
-    AuthenticationFailed =>
-      SignIn::AuthenticationFailed(
-        generation=self.generation(),
-        pending=self.pending(),
-      ).transition()
+    AuthenticationFailed => { ..self, phase: AuthFailed, }.transition()
   }
   let next = result.state.advance(readiness)
-  {
-    ..next,
-    outcome: result.outcome,
-    effects: if result.effects.is_empty() {
-      next.effects
-    } else if next.effects.is_empty() {
-      result.effects
-    } else {
-      result.effects + next.effects
-    },
-  }
+  { ..next, outcome: result.outcome, effects: result.effects + next.effects, }
 }

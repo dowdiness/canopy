@@ -7,28 +7,17 @@ priv struct EditorInput {
   read_only : Bool
   mode : @editor.Mode
   preview : @editor.EditorState
-  /// Declares Japanese content so assistive technology and typography use it.
   japanese : Bool
 }
 
 ///|
-priv enum EditorUiEvent {
-  InputChanged(Int32, @editor.InputEdit)
-  CompositionStarted(Int32)
-  CompositionEnded(Int32)
-  PaneEngaged(ScrollPane)
-}
-
-///|
 fn build_editor_view(
-  input : @rabbita.Val[EditorInput?],
-  compact : @rabbita.Val[Bool],
-  editor : @editor.MarkdownEditor,
-  on_event : @rabbita.Emit[EditorUiEvent],
-) -> @rabbita.Val[@rabbita.Html] {
-  fn editor_panels(
-    orientation : @rui.SeparatorOrientation,
-  ) -> @rabbita.Val[@rabbita.Html] {
+  input : Val[EditorInput?],
+  compact : Val[Bool],
+  editor : MarkdownEditor,
+  emit : Emit[Msg],
+) -> Val[Html] {
+  fn editor_panels(orientation : @rui.SeparatorOrientation) -> Val[Html] {
     @rui.resizable_panel_group_with_input(
       id="loomark-editor-panels",
       input~,
@@ -49,11 +38,11 @@ fn build_editor_view(
                 scope~,
                 side=@rui.FirstPanel,
                 class="flex min-h-0 min-w-0 overflow-hidden bg-lm-paper",
-                attrs=@html.Attrs::build()
+                attrs=Attrs::build()
                   .id("loomark-text-pane")
-                  .on_wheel(_ => on_event(PaneEngaged(TextPane)))
-                  .on_pointerdown(_ => on_event(PaneEngaged(TextPane)))
-                  .on_keydown(_ => on_event(PaneEngaged(TextPane))),
+                  .on_wheel(_ => emit(PaneEngaged(TextPane)))
+                  .on_pointerdown(_ => emit(PaneEngaged(TextPane)))
+                  .on_keydown(_ => emit(PaneEngaged(TextPane))),
                 style=if split {
                   ["display:block;overflow:hidden"]
                 } else if text_visible {
@@ -77,7 +66,7 @@ fn build_editor_view(
                   }
                 },
                 text_area_view(
-                  on_event,
+                  emit,
                   editor,
                   input.activation,
                   japanese=input.japanese,
@@ -91,7 +80,7 @@ fn build_editor_view(
                 with_handle=true,
                 aria_label="Resize editor and preview",
                 class="loomark-divider",
-                attrs=@html.Attrs::build().hidden(!split),
+                attrs=Attrs::build().hidden(!split),
                 style=if split { [] } else { ["display:none"] },
               ),
               @rui.resizable_panel(
@@ -100,9 +89,9 @@ fn build_editor_view(
                 class="flex min-h-0 min-w-0 overflow-hidden bg-lm-paper",
                 attrs=content_language(input.japanese)
                   .hidden(!preview_visible)
-                  .on_wheel(_ => on_event(PaneEngaged(PreviewPane)))
-                  .on_pointerdown(_ => on_event(PaneEngaged(PreviewPane)))
-                  .on_keydown(_ => on_event(PaneEngaged(PreviewPane))),
+                  .on_wheel(_ => emit(PaneEngaged(PreviewPane)))
+                  .on_pointerdown(_ => emit(PaneEngaged(PreviewPane)))
+                  .on_keydown(_ => emit(PaneEngaged(PreviewPane))),
                 style=if split {
                   ["overflow:hidden"]
                 } else if preview_visible {
@@ -120,21 +109,9 @@ fn build_editor_view(
     )
   }
 
-  fn wide_editor_panels() -> @rabbita.Val[@rabbita.Html] {
-    editor_panels(@rui.Horizontal)
-  }
-
-  fn compact_editor_panels() -> @rabbita.Val[@rabbita.Html] {
-    editor_panels(@rui.Vertical)
-  }
-
   compact.switch_by(
     compact => {
-      if compact {
-        compact_editor_panels()
-      } else {
-        wide_editor_panels()
-      }
+      editor_panels(if compact { @rui.Vertical } else { @rui.Horizontal })
     },
     by=compact => if compact { "compact" } else { "wide" },
   )
@@ -158,8 +135,8 @@ fn mode_dom_id(mode : @editor.Mode) -> String {
 fn mode_tab(
   mode : @editor.Mode,
   selected_mode : @editor.Mode,
-  on_select : @rabbita.Emit[@editor.Mode],
-) -> @rabbita.Html {
+  emit : Emit[Msg],
+) -> Html {
   let name = mode_name(mode)
   let icon_class = "pointer-events-none block size-4"
   let icon = match mode {
@@ -172,10 +149,10 @@ fn mode_tab(
     selected=mode == selected_mode,
     controls="loomark-editor-panel",
     id=mode_dom_id(mode),
-    on_value_change=@cmd.Emit(_ => on_select(mode)),
+    on_value_change=@cmd.Emit(_ => emit(ModeSelected(mode))),
     title=name,
     class="loomark-mode-button",
-    attrs=@html.Attrs::build().aria_label(name),
+    attrs=Attrs::build().aria_label(name),
     style=[
       "width:2.25rem;height:2.25rem;min-height:2.25rem;flex:none;padding:0",
     ],
@@ -184,7 +161,7 @@ fn mode_tab(
 }
 
 ///|
-fn mode_content(mode : @editor.Mode, content : @rabbita.Html) -> @rabbita.Html {
+fn mode_content(mode : @editor.Mode, content : Html) -> Html {
   @rui.tabs_content(
     value=mode_name(mode).to_lower(),
     selected=true,
@@ -198,14 +175,14 @@ fn mode_content(mode : @editor.Mode, content : @rabbita.Html) -> @rabbita.Html {
 
 ///|
 fn text_area_view(
-  on_event : @rabbita.Emit[EditorUiEvent],
-  editor : @editor.MarkdownEditor,
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
   activation : Activation,
   show_new_document_hint~ : Bool,
   japanese~ : Bool,
   disabled? : Bool,
   read_only? : Bool,
-) -> @rabbita.Html {
+) -> Html {
   @html.div(
     class="loomark-source-frame h-full min-h-0 w-full min-w-0",
     attrs=content_language(japanese)
@@ -223,13 +200,17 @@ fn text_area_view(
         "activation-\{activation.generation}",
         editor.input_view(
           "Text",
-          input => on_event(InputChanged(activation.generation, input)),
+          input => {
+            emit(InputChanged(activation.generation, input, ChangeTime::now()))
+          },
           composing => {
-            if composing {
-              on_event(CompositionStarted(activation.generation))
-            } else {
-              on_event(CompositionEnded(activation.generation))
-            }
+            emit(
+              if composing {
+                CompositionStarted(activation.generation)
+              } else {
+                CompositionEnded(activation.generation)
+              },
+            )
           },
           disabled?,
           read_only?,
@@ -245,8 +226,8 @@ fn text_area_view(
         @html.div(
           id=WRITING_FOCUS_LAYER_ID,
           class="loomark-writing-dimming",
-          attrs=@html.Attrs::build().aria_hidden("true").inert(true),
-          ([] : Array[@rabbita.Html]),
+          attrs=Attrs::build().aria_hidden("true").inert(true),
+          ([] : Array[Html]),
         ),
       ),
     ]),
@@ -254,9 +235,8 @@ fn text_area_view(
 }
 
 ///|
-/// The interface stays English; only document content declares Japanese.
-fn content_language(japanese : Bool) -> @html.Attrs {
-  let attrs = @html.Attrs::build()
+fn content_language(japanese : Bool) -> Attrs {
+  let attrs = Attrs::build()
   if japanese {
     attrs.lang("ja")
   } else {

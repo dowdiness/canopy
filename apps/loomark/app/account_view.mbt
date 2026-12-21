@@ -1,15 +1,20 @@
 ///|
-priv enum AccountIntent {
-  RetryAccount
-  SignIn(@sign_in.Action)
-  LogoutRequested
+#derive(Eq)
+priv struct AccountControlsInput {
+  session : @workspace.Session
+  sign_in : @sign_in.View
 }
 
 ///|
-fn account_controls(
-  input : AccountControlsInput,
-  emit : @rabbita.Emit[AccountIntent],
-) -> @rabbita.Html {
+fn account_controls_input(model : Model) -> AccountControlsInput {
+  {
+    session: model.workspace.session,
+    sign_in: model.sign_in.view(sign_in_readiness(model)),
+  }
+}
+
+///|
+fn account_controls(input : AccountControlsInput, emit : Emit[Msg]) -> Html {
   if input.session is SessionUnavailable {
     return @html.div(class="flex flex-col gap-2", [
       @html.p(
@@ -26,14 +31,15 @@ fn account_controls(
   }
   let (label, disabled, command) = match input.sign_in {
     @sign_in.InProgress(cancel) =>
-      ("Cancel sign-in", false, emit(SignIn(cancel)))
-    Leaving => ("Signing in…", true, @cmd.none)
-    Available(start) => ("Login with Google", false, emit(SignIn(start)))
+      ("Cancel sign-in", false, emit(SignIn(@sign_in.Invoke(cancel))))
+    Leaving => ("Signing in…", true, none)
+    Available(start) =>
+      ("Login with Google", false, emit(SignIn(@sign_in.Invoke(start))))
     Failed(_, retry=Some(retry)) =>
-      ("Retry sign-in", false, emit(SignIn(retry)))
+      ("Retry sign-in", false, emit(SignIn(@sign_in.Invoke(retry))))
     Unavailable | Failed(_, retry=None) =>
       match input.session {
-        NoAccount =>
+        SignedOut =>
           (
             if input.sign_in is @sign_in.Failed(_, ..) {
               "Retry sign-in"
@@ -41,12 +47,12 @@ fn account_controls(
               "Login with Google"
             },
             true,
-            @cmd.none,
+            none,
           )
-        Current(_, _) => ("Sign out", false, emit(LogoutRequested))
-        Revoking(_) => ("Signing out…", true, @cmd.none)
-        LogoutUnconfirmed(_) => ("Retry sign-out", false, emit(LogoutRequested))
-        Resolving(_) => ("Checking account…", true, @cmd.none)
+        SignedIn(_, _) => ("Sign out", false, emit(LogoutRequested))
+        SigningOut(_, _) => ("Signing out…", true, none)
+        SignOutFailed(_, _) => ("Retry sign-out", false, emit(LogoutRequested))
+        Checking => ("Checking account…", true, none)
         SessionUnavailable => return @html.nothing
       }
   }
@@ -55,24 +61,19 @@ fn account_controls(
   } else {
     ""
   }
-  let google_sign_in = input.session is NoAccount &&
+  let google_sign_in = input.session is SignedOut &&
     !(input.sign_in is @sign_in.InProgress(_))
   @html.div(class="flex min-w-0 flex-wrap items-center gap-1", [
     @html.span(
       hidden=progress == "",
       class="text-xs text-lm-muted",
-      attrs=@html.Attrs::build().role("status"),
+      attrs=Attrs::build().role("status"),
       @html.text(progress),
     ),
     match input.session {
-      Current(_, name) =>
+      SignedIn(_, name) | SigningOut(_, name) | SignOutFailed(_, name) =>
         @html.span(class="min-w-0 flex-1 break-words text-sm text-lm-ink", name)
-      Revoking(attempt) | LogoutUnconfirmed(attempt) =>
-        @html.span(
-          class="min-w-0 flex-1 break-words text-sm text-lm-ink",
-          attempt.name(),
-        )
-      Resolving(_) | NoAccount | SessionUnavailable => @html.nothing
+      _ => @html.nothing
     },
     @html.button(
       type_="button",

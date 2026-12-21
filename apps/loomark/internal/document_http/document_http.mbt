@@ -1,361 +1,365 @@
 ///|
-#derive(Eq, Debug)
-pub(all) enum RemoteResult {
-  Found(@source_repository.RemoteDocument)
-  AccountChanged
-  Unavailable
+using @workspace {
+  type AccountId,
+  type ChangeTime,
+  type DeliveryResult,
+  type DiscoveryResult,
+  type DocumentId,
+  type PendingContent,
+  type PendingOp,
+  type RemoteDocument,
+  type RemoteEntry,
+  type RemoteResult,
+  type SavedRevision,
 }
 
 ///|
-#derive(Eq, Debug)
-pub(all) enum DiscoveryResult {
-  Discovered(Array[@source_repository.RemoteEntry])
-  AccountChanged
-  Unavailable
-}
+#external
+priv type CompleteResponse
+
+///|
+extern "js" fn complete_fetch(
+  url : String,
+  http_method : String,
+  account : String,
+  body : String?,
+) -> @js_async.Promise[CompleteResponse] =
+  #| async (url, method, account, body) => {
+  #|   const headers = { "X-Loomark-Account": account };
+  #|   const init = { method, headers };
+  #|   if (body !== undefined) { headers["Content-Type"] = "application/json"; init.body = body; }
+  #|   const r = await fetch(url, init);
+  #|   const text = new TextDecoder("utf-8", { fatal: true }).decode(await r.arrayBuffer());
+  #|   return { status: r.status, body: text };
+  #| }
+
+///|
+extern "js" fn CompleteResponse::status(self : CompleteResponse) -> Int32 = "r => r.status"
+
+///|
+extern "js" fn CompleteResponse::body(self : CompleteResponse) -> String = "r => r.body"
 
 ///|
 extenum @cmd.Extension += {
-  Deliver(
-    @source_repository.AccountId,
-    @source_repository.DocumentId,
-    @source_repository.PendingOperation,
-    (@replication.DeliveryResult) -> @cmd.Cmd,
-  )
-  Get(
-    @source_repository.AccountId,
-    @source_repository.DocumentId,
-    (RemoteResult) -> @cmd.Cmd,
-  )
-  Discover(@source_repository.AccountId, (DiscoveryResult) -> @cmd.Cmd)
+  Deliver(AccountId, DocumentId, PendingOp, (DeliveryResult) -> @cmd.Cmd)
+  Get(AccountId, DocumentId, (RemoteResult) -> @cmd.Cmd)
+  Discover(AccountId, (DiscoveryResult) -> @cmd.Cmd)
 }
 
 ///|
-fn operation_json(operation : @source_repository.PendingOperation) -> String {
-  let fields : Map[String, Json] = {
-    "operationId": operation.operation_id().value(),
-    "baseRevision": operation.base_revision(),
+fn operation_json(op : PendingOp) -> String {
+  let payload : Json = match op.content {
+    PendingContent::Save(text, changed_at) =>
+      {
+        "operationId": Json(op.id.value()),
+        "baseRevision": Json(op.base_revision),
+        "text": Json(text),
+        "changedAt": Json(changed_at.value()),
+      }
+    Delete =>
+      {
+        "operationId": Json(op.id.value()),
+        "baseRevision": Json(op.base_revision),
+      }
   }
-  match operation.content() {
-    @source_repository.PendingContent::Save(content) => {
-      fields["text"] = Json(content.text())
-      fields["changedAt"] = Json(content.changed_at().value())
-    }
-    Delete => ()
-  }
-  Json::object(fields).stringify()
+  payload.stringify()
 }
 
 ///|
 fn error_code(body : String) -> String? {
-  let value = @json.parse(body) catch { _ => return None }
-  guard value is Json::Object(fields) &&
-    fields.length() == 1 &&
-    fields.get("error") is Some(Json::String(code)) else {
-    return None
+  try {
+    guard @json.parse(body) is Object(f) &&
+      f.length() == 1 &&
+      f is { "error": String(code), .. } else {
+      return None
+    }
+    Some(code)
+  } catch {
+    _ => None
   }
-  Some(code)
+}
+
+///|
+fn is_account_changed(r : CompleteResponse) -> Bool {
+  r.status() == 401 ||
+  (r.status() == 409 && error_code(r.body()) == Some("account_changed"))
 }
 
 ///|
 fn receipt(
   body : String,
-  document_id : @source_repository.DocumentId,
-  pending : @source_repository.PendingOperation,
-) -> @source_repository.SavedRevision? {
-  let value = @json.parse(body) catch { _ => return None }
-  guard value is Json::Object(fields) &&
-    fields.length() == 3 &&
-    fields.get("id") is Some(Json::String(id)) &&
-    fields.get("operationId") is Some(Json::String(operation)) &&
-    fields.get("revision") is Some(Json::Number(revision, ..)) &&
-    id == document_id.value() &&
-    operation == pending.operation_id().value() else {
-    return None
+  doc_id : DocumentId,
+  pending : PendingOp,
+) -> SavedRevision? {
+  try {
+    guard @json.parse(body) is Object(f) &&
+      f.length() == 3 &&
+      f
+      is {
+        "id": String(id),
+        "operationId": String(op),
+        "revision": Number(rev, ..),
+        ..
+      } &&
+      id == doc_id.value() &&
+      op == pending.id.value() else {
+      return None
+    }
+    let revision = SavedRevision::parse(rev)
+    if revision.value() == pending.base_revision + 1.0 {
+      Some(revision)
+    } else {
+      None
+    }
+  } catch {
+    _ => None
   }
-  let revision = @source_repository.SavedRevision::parse(revision) catch {
-    _ => return None
-  }
-  guard revision.value() == pending.base_revision() + 1.0 else { return None }
-  Some(revision)
 }
 
 ///|
-fn remote_document(
-  body : String,
-  document_id : @source_repository.DocumentId,
-) -> @source_repository.RemoteDocument? {
-  let value = @json.parse(body) catch { _ => return None }
-  guard value is Json::Object(fields) &&
-    fields.get("id") is Some(Json::String(id)) &&
-    id == document_id.value() &&
-    fields.get("revision") is Some(Json::Number(revision, ..)) else {
-    return None
-  }
-  let revision = @source_repository.SavedRevision::parse(revision) catch {
-    _ => return None
-  }
-  match (fields.get("deleted"), fields.get("text"), fields.get("changedAt")) {
-    (Some(Json::False), Some(Json::String(text)), Some(Json::Number(time, ..))) if fields.length() ==
-      5 => {
-      let changed_at = @source_repository.ChangeTime::parse(time) catch {
-        _ => return None
-      }
-      Some(
-        @source_repository.RemoteDocument::Present(
-          revision,
-          @source_repository.Content(text, changed_at),
-        ),
-      )
+fn remote_document(body : String, doc_id : DocumentId) -> RemoteDocument? {
+  try {
+    guard @json.parse(body) is Object(f) else { return None }
+    match f {
+      {
+        "id": String(id),
+        "revision": Number(rev, ..),
+        "deleted": False,
+        "text": String(text),
+        "changedAt": Number(t, ..),
+        ..
+      } if f.length() == 5 && id == doc_id.value() =>
+        Some(Present(SavedRevision::parse(rev), text, ChangeTime::parse(t)))
+      {
+        "id": String(id),
+        "revision": Number(rev, ..),
+        "deleted": True,
+        "text": Null,
+        ..
+      } if f.length() == 4 && id == doc_id.value() =>
+        Some(Deleted(SavedRevision::parse(rev)))
+      _ => None
     }
-    (Some(Json::True), Some(Json::Null), None) if fields.length() == 4 =>
-      Some(@source_repository.RemoteDocument::Deleted(revision))
+  } catch {
     _ => None
   }
 }
 
 ///|
 priv struct DiscoveryPage {
-  documents : Array[@source_repository.RemoteEntry]
+  documents : Array[RemoteEntry]
   next : String?
 }
 
 ///|
 fn discovery_page(body : String, after : String?) -> DiscoveryPage? {
-  let value = @json.parse(body) catch { _ => return None }
-  guard value is Json::Object(fields) &&
-    fields.length() == 2 &&
-    fields.get("documents") is Some(Json::Array(documents)) else {
-    return None
-  }
-  let parsed : Array[@source_repository.RemoteEntry] = []
-  let mut previous = after
-  for value in documents {
-    guard value is Json::Object(entry) &&
-      entry.get("id") is Some(Json::String(raw_id)) &&
-      entry.get("revision") is Some(Json::Number(raw_revision, ..)) else {
+  try {
+    guard @json.parse(body) is Object(f) &&
+      f.length() == 2 &&
+      f is { "documents": Array(docs), "next": next_json, .. } else {
       return None
     }
-    let id = @source_repository.DocumentId::parse(raw_id) catch {
-      _ => return None
-    }
-    let revision = @source_repository.SavedRevision::parse(raw_revision) catch {
-      _ => return None
-    }
-    guard previous.map(value => value < raw_id).unwrap_or(true) else {
-      return None
-    }
-    let document = match
-      (
-        entry.get("deleted"),
-        entry.get("preview"),
-        entry.get("changedAt"),
-        entry.length(),
-      ) {
-      (
-        Some(Json::False),
-        Some(Json::String(preview)),
-        Some(Json::Number(time, ..)),
-        5,
-      ) if preview.char_length() <= 80 => {
-        let changed_at = @source_repository.ChangeTime::parse(time) catch {
-          _ => return None
-        }
-        @source_repository.RemoteEntry::Present(
-          id, revision, preview, changed_at,
-        )
+    let parsed : Array[RemoteEntry] = []
+    let mut prev = after
+    for v in docs {
+      guard v is Object(e) else { return None }
+      let (raw_id, entry) = match e {
+        {
+          "id": String(raw_id),
+          "revision": Number(raw_rev, ..),
+          "deleted": False,
+          "preview": String(preview),
+          "changedAt": Number(t, ..),
+          ..
+        } if e.length() == 5 &&
+          preview.char_length() <= 80 &&
+          prev.map(p => p < raw_id).unwrap_or(true) =>
+          (
+            raw_id,
+            RemoteEntry::Present(
+              DocumentId::parse(raw_id),
+              SavedRevision::parse(raw_rev),
+              preview,
+              ChangeTime::parse(t),
+            ),
+          )
+        {
+          "id": String(raw_id),
+          "revision": Number(raw_rev, ..),
+          "deleted": True,
+          ..
+        } if e.length() == 3 && prev.map(p => p < raw_id).unwrap_or(true) =>
+          (
+            raw_id,
+            RemoteEntry::Deleted(
+              DocumentId::parse(raw_id),
+              SavedRevision::parse(raw_rev),
+            ),
+          )
+        _ => return None
       }
-      (Some(Json::True), None, None, 3) =>
-        @source_repository.RemoteEntry::Deleted(id, revision)
-      _ => return None
+      parsed.push(entry)
+      prev = Some(raw_id)
     }
-    parsed.push(document)
-    previous = Some(raw_id)
+    match next_json {
+      Null => Some({ documents: parsed, next: None, })
+      String(next) if !docs.is_empty() && prev == Some(next) =>
+        Some({ documents: parsed, next: Some(next), })
+      _ => None
+    }
+  } catch {
+    _ => None
   }
-  let next = match fields.get("next") {
-    Some(Json::Null) => None
-    Some(Json::String(next)) if documents.length() > 0 && previous == Some(next) =>
-      Some(next)
-    _ => return None
-  }
-  Some({ documents: parsed, next, })
 }
 
 ///|
 async fn request_discovery(
   origin : String,
-  account : @source_repository.AccountId,
+  account : AccountId,
 ) -> DiscoveryResult noraise {
   try {
-    let documents : Array[@source_repository.RemoteEntry] = []
+    let documents : Array[RemoteEntry] = []
     let mut after : String? = None
     while true {
-      let suffix = after.map(cursor => "?after=" + cursor).unwrap_or("")
-      let response = complete_get(
+      let suffix = after.map(c => "?after=" + c).unwrap_or("")
+      let r = complete_fetch(
         origin + "/api/documents" + suffix,
+        "GET",
         account.value(),
+        None,
       ).wait()
-      match response.status() {
-        200 =>
-          match discovery_page(response.body(), after) {
-            Some(page) => {
-              documents.append(page.documents)
-              match page.next {
-                Some(next) => after = Some(next)
-                None => return Discovered(documents)
-              }
-            }
-            None => return Unavailable
-          }
-        401 => return AccountChanged
-        409 if error_code(response.body()) == Some("account_changed") =>
-          return AccountChanged
-        _ => return Unavailable
+      if is_account_changed(r) {
+        return AccountChanged
+      }
+      guard r.status() == 200 && discovery_page(r.body(), after) is Some(page) else {
+        return Unavailable
+      }
+      documents.append(page.documents)
+      match page.next {
+        Some(next) => after = Some(next)
+        None => return Discovered(documents)
       }
     }
     DiscoveryResult::Unavailable
   } catch {
-    _ => Unavailable
+    _ => DiscoveryResult::Unavailable
   } noraise {
-    result => result
+    r => r
   }
 }
 
 ///|
 async fn request_remote(
   origin : String,
-  account : @source_repository.AccountId,
-  document_id : @source_repository.DocumentId,
+  account : AccountId,
+  doc_id : DocumentId,
 ) -> RemoteResult noraise {
   try {
-    let response = complete_get(
-      origin + "/api/documents/" + document_id.value(),
+    let r = complete_fetch(
+      origin + "/api/documents/" + doc_id.value(),
+      "GET",
       account.value(),
+      None,
     ).wait()
-    match response.status() {
-      200 =>
-        match remote_document(response.body(), document_id) {
-          Some(remote) => Found(remote)
-          None => Unavailable
-        }
-      401 => AccountChanged
-      409 if error_code(response.body()) == Some("account_changed") =>
-        AccountChanged
-      _ => Unavailable
+    if is_account_changed(r) {
+      RemoteResult::AccountChanged
+    } else if r.status() == 200 && remote_document(r.body(), doc_id) is Some(d) {
+      Found(d)
+    } else {
+      RemoteResult::Unavailable
     }
   } catch {
-    _ => Unavailable
+    _ => RemoteResult::Unavailable
   } noraise {
-    result => result
+    r => r
   }
 }
 
 ///|
 async fn request(
   origin : String,
-  account : @source_repository.AccountId,
-  document_id : @source_repository.DocumentId,
-  operation : @source_repository.PendingOperation,
-) -> @replication.DeliveryResult noraise {
+  account : AccountId,
+  doc_id : DocumentId,
+  op : PendingOp,
+) -> DeliveryResult noraise {
   try {
-    let url = origin + "/api/documents/" + document_id.value()
-    let body = operation_json(operation)
-    let http_method = match operation.content() {
-      @source_repository.PendingContent::Save(_) => "PUT"
-      Delete => "DELETE"
+    let verb = if op.content is PendingContent::Save(_, _) {
+      "PUT"
+    } else {
+      "DELETE"
     }
-    let response = complete_mutation(url, http_method, account.value(), body).wait()
-    match response.status() {
-      200 =>
-        match receipt(response.body(), document_id, operation) {
-          Some(revision) => @replication.Acknowledged(revision)
-          None => @replication.Unavailable
-        }
-      401 => @replication.AccountChanged
-      409 =>
-        match error_code(response.body()) {
-          Some("account_changed") => @replication.AccountChanged
-          Some("revision_conflict") => @replication.RevisionConflict
-          _ => @replication.Unavailable
-        }
-      413 => @replication.DocumentTooLarge
-      422 => @replication.OperationRejected
-      _ => @replication.Unavailable
+    let r = complete_fetch(
+      origin + "/api/documents/" + doc_id.value(),
+      verb,
+      account.value(),
+      Some(operation_json(op)),
+    ).wait()
+    if is_account_changed(r) {
+      DeliveryResult::AccountChanged
+    } else {
+      match r.status() {
+        200 =>
+          receipt(r.body(), doc_id, op).map_or(DeliveryResult::Unavailable, rev => {
+            DeliveryResult::Acknowledged(rev)
+          })
+        409 if error_code(r.body()) == Some("revision_conflict") =>
+          DeliveryResult::RevisionConflict
+        413 => DeliveryResult::DocumentTooLarge
+        422 => DeliveryResult::OperationRejected
+        _ => DeliveryResult::Unavailable
+      }
     }
   } catch {
-    _ => @replication.Unavailable
+    _ => DeliveryResult::Unavailable
   } noraise {
-    result => result
+    r => r
   }
 }
 
 ///|
 let op : @cmd.Op = @cmd.Op()
-  ..on_debug(extension => {
-    match extension {
+  ..on_debug(ext => {
+    match ext {
       Get(_, _, _) => @debug.Repr("DocumentGet")
       _ => raise @cmd.Unhandled
     }
   })
-  ..on_invoke((extension, context) => {
-    match extension {
-      Deliver(account, document_id, operation, done) =>
-        @cmd.Async(() => {
-          done(
-            request(
-              @base_uri.origin_of_base_uri(context.get_base_uri()),
-              account,
-              document_id,
-              operation,
-            ),
-          )
-        })
-      Get(account, document_id, done) =>
-        @cmd.Async(() => {
-          done(
-            request_remote(
-              @base_uri.origin_of_base_uri(context.get_base_uri()),
-              account,
-              document_id,
-            ),
-          )
-        })
-      Discover(account, done) =>
-        @cmd.Async(() => {
-          done(
-            request_discovery(
-              @base_uri.origin_of_base_uri(context.get_base_uri()),
-              account,
-            ),
-          )
-        })
+  ..on_invoke((ext, ctx) => {
+    let origin = @base_uri.origin_of_base_uri(ctx.get_base_uri())
+    match ext {
+      Deliver(acc, id, op, done) =>
+        @cmd.Async(() => done(request(origin, acc, id, op)))
+      Get(acc, id, done) =>
+        @cmd.Async(() => done(request_remote(origin, acc, id)))
+      Discover(acc, done) =>
+        @cmd.Async(() => done(request_discovery(origin, acc)))
       _ => raise @cmd.Unhandled
     }
   })
 
 ///|
 pub fn deliver(
-  account : @source_repository.AccountId,
-  document_id : @source_repository.DocumentId,
-  operation : @source_repository.PendingOperation,
-  emit : @cmd.Emit[@replication.DeliveryResult],
+  account : AccountId,
+  document_id : DocumentId,
+  operation : PendingOp,
+  emit : @cmd.Emit[DeliveryResult],
 ) -> @cmd.Cmd {
-  op.request(Deliver(account, document_id, operation, result => emit(result)))
+  op.request(Deliver(account, document_id, operation, r => emit(r)))
 }
 
 ///|
 pub fn get(
-  account : @source_repository.AccountId,
-  document_id : @source_repository.DocumentId,
+  account : AccountId,
+  document_id : DocumentId,
   emit : @cmd.Emit[RemoteResult],
 ) -> @cmd.Cmd {
-  op.request(Get(account, document_id, result => emit(result)))
+  op.request(Get(account, document_id, r => emit(r)))
 }
 
 ///|
 pub fn discover(
-  account : @source_repository.AccountId,
+  account : AccountId,
   emit : @cmd.Emit[DiscoveryResult],
 ) -> @cmd.Cmd {
-  op.request(Discover(account, result => emit(result)))
+  op.request(Discover(account, r => emit(r)))
 }

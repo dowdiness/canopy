@@ -2,8 +2,8 @@
 #derive(Eq)
 priv enum ScreenPhase {
   LoadingScreen
-  RecoveryScreen(@source_repository.OpenFailure)
-  CreationScreen
+  OpeningNewScreen
+  RecoveryScreen(OpenFailure)
   EditingScreen
 }
 
@@ -12,29 +12,26 @@ priv enum ScreenPhase {
 priv struct LayoutInput {
   phase : ScreenPhase
   focus_mode : Bool
-  focus_toggle : @rabbita.Html
+  focus_toggle : Html
   compact : Bool
-  navigation : @rabbita.Html
-  tools : @rabbita.Html
-  toolbar : @rabbita.Html
-  editor : @rabbita.Html
-  footer : @rabbita.Html
-  dialog : @rabbita.Html
-  creation_action : @rabbita.Html
+  navigation : Html
+  tools : Html
+  toolbar : Html
+  editor : Html
+  footer : Html
+  dialog : Html
+  creation_action : Html
   /// The Document index, shown over the Editor while `browsing`.
-  index : @rabbita.Html
+  index : Html
   browsing : Bool
 }
 
 ///|
-fn screen_layout(
-  sidebar : @sidebar.SidebarScope,
-  input : LayoutInput,
-) -> @rabbita.Html {
+fn screen_layout(sidebar : @sidebar.SidebarScope, input : LayoutInput) -> Html {
   @html.div(
     id="loomark-root",
     class="flex h-full min-h-0 w-full min-w-0 overflow-hidden bg-lm-foundation font-lm-ui text-lm-ink scheme-light-dark selection:bg-lm-accent-soft",
-    attrs=@html.Attrs::build()
+    attrs=Attrs::build()
       .role("region")
       .data_set("focus-mode", if input.focus_mode { "true" } else { "false" })
       .aria_label("Loomark Markdown Editor"),
@@ -45,23 +42,24 @@ fn screen_layout(
             class="grid min-h-full place-items-center text-lm-muted [&_p]:m-0",
             [@html.p("Loading document")],
           )
+        OpeningNewScreen =>
+          @html.div(
+            class="mx-auto w-[min(calc(100%-2rem),36rem)] pt-[max(4rem,20vh)] pb-8 [&_h1]:mt-0 [&_h1]:mb-3 [&_h1]:text-xl [&_h1]:leading-[1.3] [&_p]:m-0 [&_p]:leading-[1.6] [&_p]:text-lm-muted",
+            [
+              @html.h1("New document"),
+              @html.p("A new document could not be created."),
+              input.creation_action,
+            ],
+          )
         RecoveryScreen(failure) => {
           let message = match failure {
-            @source_repository.OpenFailure::StorageUnavailable =>
-              "Browser storage is unavailable."
-            @source_repository.OpenFailure::ReadFailed =>
-              "Browser storage failed while reading the document."
+            StorageUnavailable => "Browser storage is unavailable."
           }
           @html.div(
             class="mx-auto w-[min(calc(100%-2rem),36rem)] pt-[max(4rem,20vh)] pb-8 [&_h1]:mt-0 [&_h1]:mb-3 [&_h1]:text-xl [&_h1]:leading-[1.3] [&_p]:m-0 [&_p]:leading-[1.6] [&_p]:text-lm-muted",
             [@html.h1("Document recovery"), @html.p(message)],
           )
         }
-        CreationScreen =>
-          @html.div(
-            class="mx-auto w-[min(calc(100%-2rem),36rem)] pt-[max(4rem,20vh)] pb-8 [&_h1]:mt-0 [&_h1]:mb-3 [&_h1]:text-xl [&_h1]:leading-[1.3] [&_p]:m-0 [&_p]:leading-[1.6]",
-            [@html.h1("New document"), input.creation_action],
-          )
         EditingScreen => {
           let editor_inert = !input.focus_mode &&
             input.compact &&
@@ -73,9 +71,6 @@ fn screen_layout(
                 sidebar,
                 id="loomark-document-sidebar",
                 mobile=false,
-                side=@sidebar.SidebarLeft,
-                variant=@sidebar.SidebarDefault,
-                collapsible=@sidebar.SidebarOffcanvas,
                 aria_label="Documents",
                 class="loomark-sidebar [--rui-sidebar:var(--color-lm-foundation)] [--rui-sidebar-foreground:var(--color-lm-ink)] [--rui-sidebar-border:var(--color-lm-rule)] [--rui-sidebar-accent:var(--color-lm-accent-soft)] [--rui-sidebar-accent-foreground:var(--color-lm-accent)]",
                 [input.navigation, input.tools],
@@ -87,9 +82,7 @@ fn screen_layout(
                 @html.div(
                   id="loomark-editor",
                   class="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-lm-paper",
-                  attrs=@html.Attrs::build().inert(
-                    editor_inert || input.browsing,
-                  ),
+                  attrs=Attrs::build().inert(editor_inert || input.browsing),
                   [
                     input.toolbar,
                     input.editor,
@@ -106,9 +99,7 @@ fn screen_layout(
                   } else {
                     "loomark-index-layer covered absolute inset-0 z-40 overflow-y-auto bg-lm-foundation"
                   },
-                  attrs=@html.Attrs::build().inert(
-                    editor_inert || !input.browsing,
-                  ),
+                  attrs=Attrs::build().inert(editor_inert || !input.browsing),
                   input.index,
                 ),
               ]),
@@ -126,7 +117,7 @@ fn document_sidebar_trigger(
   scope : @sidebar.SidebarScope,
   compact : Bool,
   focus_mode : Bool,
-) -> @rabbita.Html {
+) -> Html {
   let focus = compact && @sidebar.sidebar_is_collapsed(scope)
   @sidebar.sidebar_trigger(
     scope,
@@ -134,11 +125,11 @@ fn document_sidebar_trigger(
     controls="loomark-document-sidebar",
     aria_label="Toggle documents",
     class="loomark-sidebar-trigger fixed left-3 z-50 active:opacity-50 max-[520px]:left-2",
-    attrs=@html.Attrs::build().inert(focus_mode),
+    attrs=Attrs::build().inert(focus_mode),
     on_click=if focus {
       @sidebar.sidebar_focus("loomark-document-sidebar")
     } else {
-      @cmd.none
+      none
     },
     @view.panel_icon("block size-4 shrink-0"),
   )

@@ -1,23 +1,22 @@
 module Navigation {
   type Event = Start | DirectB | CardA | SidebarA | CardB | SidebarB | New
              | Fail | Retry | Complete | Delete | Missing | Back | Forward | Notes
-             | OnlyB | DeleteNoId | RetryCreation | DirectA | Recheck | OtherAccount | Tombstone
+             | DirectA | Recheck | OtherAccount | Tombstone
   type Command = Stay | Push | Replace | GoBack | PushIndex
   type Url = Home | A | B | Draft
-  type Screen = Index | Loading | Failed | Editor | CreationFailed | RetryAtIndex
+  type Screen = Index | Loading | Failed | Editor
   type Fault = Correct | ExtraPush | ShowFallback | KeepIntent | AssumeSlot | ReplaceSame | ReuseDraft | DeleteOriginal
-             | IgnoreRetryBack | RevealRetry | ForgetLink | ImplicitRetry | KeepUrl | CrossAccount
+             | ForgetLink | ImplicitRetry | KeepUrl | CrossAccount
   type Entry = { url: Url, slot: bool }
   type Browser = { entries: List[Entry], pos: int }
   type State = { view: Screen, wanted: bool, fetching: bool, warm: bool,
-                 browser: Browser, ended: bool, mountedB: bool, drafts: int, single: bool }
+                 browser: Browser, ended: bool, mountedB: bool, drafts: int }
 
   pure def initial(direct: bool): State = {
     view: if (direct) Editor else Index, wanted: false, fetching: false, warm: false,
     browser: { entries: [{ url: if (direct) B else Home, slot: false }], pos: 0 },
-    ended: false, mountedB: direct, drafts: 0, single: false,
+    ended: false, mountedB: direct, drafts: 0,
   }
-  pure val singleRoot = { ...initial(false), single: true, mountedB: true }
   // A cold link after matching account and discovery, before the first GET returns.
   pure val remoteRoot = { ...initial(false), view: Loading, wanted: true, fetching: true,
     browser: { entries: [{ url: A, slot: false }], pos: 0 } }
@@ -30,17 +29,11 @@ module Navigation {
   }
   pure val choices = Set(CardA, SidebarA, CardB, SidebarB, New)
   pure val events = choices.union(Set(Fail, Retry, Complete, Delete, Missing, Back, Forward, Notes,
-                                      Recheck, OtherAccount, Tombstone, DeleteNoId, RetryCreation))
+                                      Recheck, OtherAccount, Tombstone))
   pure def allowed(s: State, e: Event): bool = {
     val b = s.browser
     if (s.ended) e == Complete and s.fetching
-    else if (s.single) match s.view {
-      | Index => e == CardB
-      | Editor => e == DeleteNoId
-      | CreationFailed => e == Back
-      | RetryAtIndex => e == RetryCreation
-      | _ => false
-    } else match e {
+    else match e {
       | Fail => s.view == Loading
       | Recheck => s.wanted
       | OtherAccount => s.wanted
@@ -96,9 +89,6 @@ module Navigation {
     val b = navigate(s.browser, e, c)
     val moved = { ...s, browser: b }
     match e {
-      | DeleteNoId => { ...moved, view: CreationFailed, mountedB: false }
-      | RetryCreation => { ...moved, view: if (s.view == RetryAtIndex and f != RevealRetry) Index else Editor,
-                           drafts: s.drafts + 1, ended: true }
       | Fail => { ...moved, view: Failed, fetching: false }
       | Recheck => if (f == ForgetLink) { ...moved, wanted: false, fetching: false }
                    else if (f == ImplicitRetry) { ...moved, view: Loading, fetching: true } else moved
@@ -116,8 +106,7 @@ module Navigation {
         val home = current(b) == Home
         val history = if (f == AssumeSlot and e == Back and not(home))
           { ...b, entries: b.entries.replaceAt(b.pos, { url: current(b), slot: true }) } else b
-        if (s.view == CreationFailed) { ...moved, view: if (f == IgnoreRetryBack) CreationFailed else RetryAtIndex }
-        else { ...moved, browser: history, view: if (home) Index else if (remote) Loading else Editor,
+        { ...moved, browser: history, view: if (home) Index else if (remote) Loading else Editor,
           mountedB: if (home or remote) s.mountedB else current(b) == B,
           drafts: if (e == New and (f != ReuseDraft or s.drafts == 0)) s.drafts + 1 else s.drafts,
           wanted: remote, fetching: remote or s.fetching }
@@ -133,8 +122,6 @@ module Navigation {
       choices.contains(e) implies c == (if (current(s.browser) == Home) Push
         else if (e == SidebarB and s.view == Editor and s.mountedB) Stay else Replace),
       e == New implies t.drafts == s.drafts + 1,
-      e == DeleteNoId implies c == Stay and b == s.browser and t.view == CreationFailed and not(t.mountedB),
-      e == RetryCreation implies c == Stay and b == s.browser and t.view == Index and t.drafts == 1,
       Set(CardA, SidebarA).contains(e) implies t.view == Loading and current(b) == A,
       Set(CardB, SidebarB, New).contains(e) implies t.view == Editor and current(b) == (if (e == New) Draft else B),
       e == Retry implies c == Stay and b == s.browser and t.view == Loading and t.fetching,
@@ -147,8 +134,7 @@ module Navigation {
       Set(Missing, Notes).contains(e) implies t.view == Index and current(b) == Home and not(t.wanted),
       Set(Back, Forward).contains(e) implies c == Stay and b.entries == s.browser.entries
         and b.pos == s.browser.pos + (if (e == Back) -1 else 1)
-        and (if (s.view == CreationFailed) t.view == RetryAtIndex and current(b) == Home
-             else t.view == (if (current(b) == Home) Index else if (current(b) == A) Loading else Editor)),
+        and t.view == (if (current(b) == Home) Index else if (current(b) == A) Loading else Editor),
       t.view == Index implies not(t.wanted),
       e == Missing implies c == Replace and t.fetching,
       e == Notes implies c == (if (fromIndex) GoBack else PushIndex),
@@ -169,12 +155,9 @@ module Navigation {
     val directIndex = advance(Correct, initial(true), Notes)
     val draftIndex = advance(Correct, advance(Correct, initial(false), New), Back)
     val behindB = advance(Correct, advance(Correct, directIndex, CardA), Fail)
-    val failedCreation = advance(Correct, advance(Correct, singleRoot, CardB), DeleteNoId)
     assert(and {
       caught(ForgetLink, remoteRoot, Recheck), caught(ImplicitRetry, failed, Recheck),
       caught(KeepUrl, remoteRoot, Tombstone), caught(CrossAccount, remoteRoot, OtherAccount),
-      caught(IgnoreRetryBack, failedCreation, Back),
-      caught(RevealRetry, advance(Correct, failedCreation, Back), RetryCreation),
       Set(CardB, SidebarB, New).forall(e => caught(ExtraPush, failed, e)),
       caught(ShowFallback, failed, Delete),
       caught(KeepIntent, loading, Missing), caught(KeepIntent, stale, Complete),
@@ -212,8 +195,6 @@ module Navigation {
   run explicitRetryTest = failedA.then(send(Recheck)).then(send(Retry)).then(send(Complete))
   run mismatchTest = cold.then(send(OtherAccount))
   run tombstoneTest = cold.then(send(Tombstone))
-  run retryBackTest = record(singleRoot, OnlyB, Stay).then(send(CardB))
-    .then(send(DeleteNoId)).then(send(Back)).then(send(RetryCreation))
   run cardTest = failedA.then(send(CardB)).then(send(Back)).then(send(Forward))
   run sidebarTest = failedA.then(send(SidebarB)).then(send(Notes))
   run newTest = failedA.then(send(New)).then(send(Back))

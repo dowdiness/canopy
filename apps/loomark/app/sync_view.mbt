@@ -1,82 +1,106 @@
 ///|
-priv enum SyncIntent {
-  RetryAccount
-  StartSync(@documents.StartSync)
-  AcceptRemote(@documents.AcceptRemote)
-  RetrySync(@sync.Retry)
-  RetrySelection(@sync.SelectionRetry)
+#derive(Eq)
+priv enum LocalDurability {
+  NotStarted
+  Saving
+  Stored
+  NotStored
 }
 
 ///|
-fn sync_status_label(text : String) -> @rabbita.Html {
+#derive(Eq)
+priv struct SyncStatusInput {
+  catalog_unavailable : Bool
+  doc_id : DocumentId?
+  durability : LocalDurability?
+  can_link : Bool
+  sync : @workspace.SyncPhase?
+  open_failed : DocumentId?
+}
+
+///|
+fn doc_durability(doc : Doc) -> LocalDurability {
+  match doc.save {
+    Saved if doc.is_draft() && doc.text == "" => NotStarted
+    Saved => Stored
+    Dirty | Saving(_) => Saving
+    SaveFailed => NotStored
+  }
+}
+
+///|
+fn document_durability(model : Model) -> LocalDurability? {
+  model.active_doc().map(doc_durability)
+}
+
+///|
+fn sync_status_input(model : Model) -> SyncStatusInput {
+  let doc = model.active_doc()
+  let can_link = match (doc, model.workspace.current_account()) {
+    (Some(d), Some(_)) =>
+      d.replica is None && !(d.is_draft() && d.text == "") && !d.is_deleting()
+    _ => false
+  }
+  {
+    catalog_unavailable: model.workspace.session is SignedIn(_, _) &&
+    model.workspace.catalog_status is Unavailable,
+    doc_id: doc.map(d => d.id),
+    durability: doc.map(doc_durability),
+    can_link,
+    sync: doc.bind(d => d.sync_phase()),
+    open_failed: model.workspace.failed_open_id(),
+  }
+}
+
+///|
+fn sync_status_label(text : String) -> Html {
   @html.span(hidden=text.is_empty(), class="min-w-0 px-1.5 py-1", text)
 }
 
 ///|
-fn sync_status_button(
-  text : String,
-  message : SyncIntent?,
-  emit : @rabbita.Emit[SyncIntent],
-) -> @rabbita.Html {
+fn sync_status_button(text : String, message : Msg?, emit : Emit[Msg]) -> Html {
   @html.button(
     type_="button",
     hidden=message is None,
     class="min-h-8 shrink-0 cursor-pointer rounded-md border border-lm-rule bg-transparent px-2 py-1 text-xs text-lm-muted transition-colors duration-150 hover:bg-lm-foundation hover:text-lm-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-lm-accent max-[641px]:min-h-11",
-    on_click?=message.map(message => emit(message)),
+    on_click?=message.map(m => emit(m)),
     text,
   )
 }
 
 ///|
-fn account_status_view(
-  status : AccountStatus,
-  emit : @rabbita.Emit[SyncIntent],
-) -> @rabbita.Html {
-  match status {
-    Checking
-    | SignedOut
-    | SignedIn(_)
-    | SigningOut(_)
-    | SignOutUnconfirmed(_)
-    | Unavailable => @html.nothing
-    SyncUnavailable =>
-      sync_status_button("Retry document connection", Some(RetryAccount), emit)
-  }
+fn sync_status_block(
+  notice : String,
+  button : String,
+  msg : Msg,
+  emit : Emit[Msg],
+) -> Html {
+  @html.div(class="flex flex-col items-start gap-1", [
+    sync_status_label(notice),
+    sync_status_button(button, Some(msg), emit),
+  ])
 }
 
 ///|
-fn local_durability_view(durability : LocalDurability) -> @rabbita.Html {
-  match durability {
-    NotStarted | Saving | Stored => @html.nothing
-    NotStored => sync_status_label("Not saved on this device")
-  }
-}
-
-///|
-fn save_indicator(
-  durability : LocalDurability?,
-  persistence : @replica_persistence.Status?,
-) -> @rabbita.Html {
+fn save_indicator(durability : LocalDurability?) -> Html {
   let (label, icon) = match durability {
     None | Some(NotStarted) =>
       (
         "",
         @html.span(
           hidden=true,
-          attrs=@html.Attrs::build().aria_hidden("true"),
+          attrs=Attrs::build().aria_hidden("true"),
           @html.nothing,
         ),
       )
     Some(NotStored) => ("Not saved", @view.unsaved_icon("block size-4"))
-    Some(Saving) if persistence is Some(Retryable(_, _)) =>
-      ("Not saved", @view.unsaved_icon("block size-4"))
     Some(Saving) => ("Saving on this device", @view.saving_icon("block size-4"))
     Some(Stored) => ("Saved on this device", @view.saved_icon("block size-4"))
   }
   @html.span(
     class="loomark-save-status inline-flex h-9 shrink-0 items-center",
     title=label,
-    attrs=@html.Attrs::build()
+    attrs=Attrs::build()
       .role("status")
       .aria_live("polite")
       .aria_atomic("true")
@@ -86,150 +110,99 @@ fn save_indicator(
 }
 
 ///|
-fn remote_state_view(
-  remote : @documents.RemoteState,
-  emit : @rabbita.Emit[SyncIntent],
-) -> @rabbita.Html {
-  match remote {
-    @documents.RemoteState::Current | LocalAhead | RemoteAhead | Concurrent =>
-      @html.nothing
-    Diverged => sync_status_label("Conflicting changes")
-    DeletedRemotely => sync_status_label("Deletion pending")
-    UpdateAvailable(action) =>
-      sync_status_button("Open update", Some(AcceptRemote(action)), emit)
-    DeletionAvailable(action) =>
-      sync_status_button(
-        "Remove deleted document",
-        Some(AcceptRemote(action)),
+fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
+  let account = if input.catalog_unavailable {
+    sync_status_button("Retry document connection", Some(RetryAccount), emit)
+  } else {
+    @html.nothing
+  }
+  let durability = match (input.durability, input.doc_id) {
+    (Some(NotStored), Some(id)) =>
+      sync_status_block(
+        "Not saved on this device",
+        "Retry save",
+        RetrySave(id),
         emit,
       )
-    Unavailable => @html.nothing
+    _ => @html.nothing
   }
-}
-
-///|
-fn replica_persistence_view(
-  persistence : @replica_persistence.Status,
-) -> @rabbita.Html {
-  match persistence {
-    @replica_persistence.Status::Current | Persisting => @html.nothing
-    Retryable(_, _) =>
-      sync_status_label("Sync information was not saved on this device.")
+  let link = match (input.can_link, input.doc_id) {
+    (true, Some(id)) => sync_status_button("Sync", Some(StartSync(id)), emit)
+    _ => @html.nothing
   }
-}
-
-///|
-fn activity_view(
-  activity : @sync.Activity,
-  durability : LocalDurability?,
-  emit : @rabbita.Emit[SyncIntent],
-) -> @rabbita.Html {
-  match activity {
-    @sync.Activity::Idle | Working => @html.nothing
-    Retryable(action) =>
-      @html.div(class="flex flex-col items-start gap-1", [
-        sync_status_label(
-          if durability is Some(Stored) {
-            "Saved on this device. Sync failed."
-          } else {
-            "Sync failed."
-          },
-        ),
-        sync_status_button("Retry sync", Some(RetrySync(action)), emit),
-      ])
-    Blocked => sync_status_label("Sync paused")
+  let sync_view = match (input.sync, input.doc_id) {
+    (Some(UpdateAvailable(Present(_, _, _))), Some(id)) =>
+      sync_status_button("Open update", Some(AcceptRemote(id)), emit)
+    (Some(UpdateAvailable(Deleted(_) | Missing)), Some(id)) =>
+      sync_status_button(
+        "Remove deleted document",
+        Some(AcceptRemote(id)),
+        emit,
+      )
+    (Some(Diverged(Present(_, _, _))), Some(id)) =>
+      sync_status_block(
+        "Conflicting changes",
+        "Open remote version",
+        AcceptRemote(id),
+        emit,
+      )
+    (Some(Diverged(Deleted(_) | Missing)), Some(id)) =>
+      sync_status_block(
+        "Deletion pending",
+        "Remove deleted document",
+        AcceptRemote(id),
+        emit,
+      )
+    (Some(RetryWait(_)), Some(id)) =>
+      sync_status_block(
+        if input.durability is Some(Stored) {
+          "Saved on this device. Sync failed."
+        } else {
+          "Sync failed."
+        },
+        "Retry sync",
+        RetrySync(id),
+        emit,
+      )
+    (Some(PausedTooLarge), _) => sync_status_label("Sync paused")
+    _ => @html.nothing
   }
-}
-
-///|
-fn selection_activity_view(
-  activity : @sync.SelectionActivity,
-  emit : @rabbita.Emit[SyncIntent],
-) -> @rabbita.Html {
-  match activity {
-    @sync.SelectionActivity::Idle | Working => @html.nothing
-    Retryable(action) =>
-      sync_status_button("Retry opening", Some(RetrySelection(action)), emit)
-  }
-}
-
-///|
-fn render_document_sync(
-  sync : DocumentSync,
-  emit : @rabbita.Emit[SyncIntent],
-) -> @rabbita.Html {
-  match sync {
-    DeviceOnly | Unavailable | Linking | Linked => @html.nothing
-    SyncAvailable(action) =>
-      sync_status_button("Sync", Some(StartSync(action)), emit)
-  }
-}
-
-///|
-fn local_durability_option_view(durability : LocalDurability?) -> @rabbita.Html {
-  match durability {
+  let opening = match input.open_failed {
+    Some(id) => sync_status_button("Retry opening", Some(RetryOpen(id)), emit)
     None => @html.nothing
-    Some(durability) => local_durability_view(durability)
   }
-}
-
-///|
-fn document_sync_option_view(
-  sync : DocumentSync?,
-  emit : @rabbita.Emit[SyncIntent],
-) -> @rabbita.Html {
-  match sync {
-    None => @html.nothing
-    Some(sync) => render_document_sync(sync, emit)
-  }
-}
-
-///|
-fn replica_persistence_option_view(
-  persistence : @replica_persistence.Status?,
-) -> @rabbita.Html {
-  match persistence {
-    None => @html.nothing
-    Some(persistence) => replica_persistence_view(persistence)
-  }
-}
-
-///|
-fn remote_state_option_view(
-  remote : @documents.RemoteState?,
-  emit : @rabbita.Emit[SyncIntent],
-) -> @rabbita.Html {
-  match remote {
-    None => @html.nothing
-    Some(remote) => remote_state_view(remote, emit)
-  }
-}
-
-///|
-fn activity_option_view(
-  activity : @sync.Activity?,
-  durability : LocalDurability?,
-  emit : @rabbita.Emit[SyncIntent],
-) -> @rabbita.Html {
-  match activity {
-    None => @html.nothing
-    Some(activity) => activity_view(activity, durability, emit)
-  }
-}
-
-///|
-fn sync_status_view(
-  account : @rabbita.Html,
-  durability : @rabbita.Html,
-  persistence : @rabbita.Html,
-  sync : @rabbita.Html,
-  remote : @rabbita.Html,
-  activity : @rabbita.Html,
-  opening : @rabbita.Html,
-) -> @rabbita.Html {
   @html.div(
     class="loomark-menu-attention flex min-w-0 flex-col items-start gap-1 text-xs text-lm-muted empty:hidden",
-    attrs=@html.Attrs::build().role("status").aria_live("polite"),
-    [account, durability, persistence, sync, remote, activity, opening],
+    attrs=Attrs::build().role("status").aria_live("polite"),
+    [account, durability, link, sync_view, opening],
+  )
+}
+
+///|
+fn render_sync_attention(
+  input : SyncStatusInput,
+  emit : Emit[Msg],
+) -> (Html, Bool) {
+  let (notice, action) : (String, (String, Msg)?) = match
+    (input.sync, input.doc_id) {
+    (Some(UpdateAvailable(Present(_, _, _))), Some(id)) =>
+      ("", Some(("Open update", AcceptRemote(id))))
+    (Some(UpdateAvailable(Deleted(_) | Missing)), Some(id)) =>
+      ("", Some(("Remove deleted document", AcceptRemote(id))))
+    (Some(Diverged(Present(_, _, _))), _) => ("Conflicting changes", None)
+    (Some(Diverged(Deleted(_) | Missing)), _) => ("Deletion pending", None)
+    (Some(RetryWait(_)), Some(id)) => ("", Some(("Retry sync", RetrySync(id))))
+    _ => ("", None)
+  }
+  let (action_label, message) = match action {
+    Some((label, message)) => (label, Some(message))
+    None => ("", None)
+  }
+  (
+    @html.fragment([
+      sync_status_label(notice),
+      sync_status_button(action_label, message, emit),
+    ]),
+    !notice.is_empty() || action is Some(_),
   )
 }

@@ -1,45 +1,31 @@
 ///|
-fn document_id() -> @source_repository.DocumentId {
-  @source_repository.DocumentId::parse("10000000-0000-4000-8000-000000000001") catch {
+fn document_id() -> DocumentId {
+  DocumentId::parse("10000000-0000-4000-8000-000000000001") catch {
     _ => abort("valid document id")
   }
 }
 
 ///|
-fn operation_id() -> @source_repository.OperationId {
-  @source_repository.OperationId::parse("20000000-0000-4000-8000-000000000002") catch {
+fn operation_id() -> @workspace.OperationId {
+  @workspace.OperationId::parse("20000000-0000-4000-8000-000000000002") catch {
     _ => abort("valid operation id")
   }
 }
 
 ///|
-fn second_operation_id() -> @source_repository.OperationId {
-  @source_repository.OperationId::parse("20000000-0000-4000-8000-000000000003") catch {
+fn second_operation_id() -> @workspace.OperationId {
+  @workspace.OperationId::parse("20000000-0000-4000-8000-000000000003") catch {
     _ => abort("valid operation id")
   }
 }
 
 ///|
-fn pending_save() -> @source_repository.PendingOperation {
-  let replica = @source_repository.DocumentReplica(
-    @source_repository.AccountId::parse("account") catch {
-      _ => abort("valid account")
-    },
-    @source_repository.Document::create(
-      document_id(),
-      "exact text",
-      test_change_time(0.0),
-    ),
-  )
-  guard replica.directive()
-    is @source_repository.ReplicaDirective::CreateOperation(draft) else {
-    abort("save draft")
+fn pending_save() -> PendingOp {
+  {
+    id: operation_id(),
+    base_revision: 0.0,
+    content: PendingContent::Save("exact text", test_change_time(0.0)),
   }
-  guard draft.start(operation_id()).replica().directive()
-    is @source_repository.ReplicaDirective::Send(operation) else {
-    abort("pending save")
-  }
-  operation
 }
 
 ///|
@@ -85,46 +71,16 @@ extern "js" fn restore_fetch() -> Unit =
 
 ///|
 test "mutation JSON is derived from a typed pending operation" {
-  let save = pending_save()
   assert_eq(
-    parse_json(operation_json(save)),
+    parse_json(operation_json(pending_save())),
     parse_json(
       "{\"baseRevision\":0,\"operationId\":\"20000000-0000-4000-8000-000000000002\",\"text\":\"exact text\",\"changedAt\":0}",
     ),
   )
-
-  let replica = @source_repository.DocumentReplica(
-    @source_repository.AccountId::parse("account") catch {
-      _ => abort("valid account")
-    },
-    @source_repository.Document::create(
-      document_id(),
-      "exact text",
-      test_change_time(0.0),
-    ),
-  )
-  guard replica.directive()
-    is @source_repository.ReplicaDirective::CreateOperation(save_draft) else {
-    abort("save draft")
-  }
-  let acknowledged = save_draft
-    .start(operation_id())
-    .replica()
-    .acknowledge(
-      operation_id(),
-      @source_repository.SavedRevision::parse(1.0) catch {
-        _ => abort("valid revision")
-      },
-    )
-    .replica()
-  let deleting = acknowledged.request_deletion().replica()
-  guard deleting.directive()
-    is @source_repository.ReplicaDirective::CreateOperation(delete_draft) else {
-    abort("delete draft")
-  }
-  guard delete_draft.start(second_operation_id()).replica().directive()
-    is @source_repository.ReplicaDirective::Send(deletion) else {
-    abort("pending deletion")
+  let deletion : PendingOp = {
+    id: second_operation_id(),
+    base_revision: 1.0,
+    content: PendingContent::Delete,
   }
   assert_eq(
     parse_json(operation_json(deletion)),
@@ -164,16 +120,15 @@ test "remote parser distinguishes present documents and tombstones" {
       "{\"id\":\"10000000-0000-4000-8000-000000000001\",\"revision\":3,\"deleted\":false,\"text\":\"remote\",\"changedAt\":5}",
       document_id(),
     )
-    is Some(@source_repository.RemoteDocument::Present(revision, content)) &&
-    revision.value() == 3.0 &&
-    content.text() == "remote",
+    is Some(RemoteDocument::Present(revision, "remote", _)) &&
+    revision.value() == 3.0,
   )
   assert_true(
     remote_document(
       "{\"id\":\"10000000-0000-4000-8000-000000000001\",\"revision\":4,\"deleted\":true,\"text\":null}",
       document_id(),
     )
-    is Some(@source_repository.RemoteDocument::Deleted(revision)) &&
+    is Some(RemoteDocument::Deleted(revision)) &&
     revision.value() == 4.0,
   )
   assert_eq(
@@ -216,7 +171,7 @@ async test "HTTP requests complete pagination and reject interrupted bodies" {
     "{\"documents\":[{\"id\":\"\{first_id}\",\"revision\":1,\"deleted\":false,\"preview\":\"Partial\",\"changedAt\":1}],\"next\":null}",
   )
   defer restore_fetch()
-  let account = @source_repository.AccountId::parse("account") catch {
+  let account = AccountId::parse("account") catch {
     _ => abort("valid account")
   }
   guard request_discovery("https://discovery.test", account)
@@ -228,7 +183,7 @@ async test "HTTP requests complete pagination and reject interrupted bodies" {
   assert_eq(entries[1].document_id().value(), second_id)
   assert_eq(
     request("https://delivery.test", account, document_id(), pending_save()),
-    @replication.DeliveryResult::Unavailable,
+    DeliveryResult::Unavailable,
   )
   assert_eq(
     request_discovery("https://interrupted.test", account),
@@ -249,8 +204,8 @@ test "error parser rejects ambiguous response shapes" {
 }
 
 ///|
-fn test_change_time(value : Double) -> @source_repository.ChangeTime {
-  @source_repository.ChangeTime::parse(value) catch {
+fn test_change_time(value : Double) -> ChangeTime {
+  ChangeTime::parse(value) catch {
     _ => abort("change time")
   }
 }

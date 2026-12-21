@@ -1,129 +1,117 @@
-// The Document index as the app hosts it: its cards are the Recent documents
-// entries, and choosing one is a Document switch in the Editor behind it.
-
 ///|
-/// What a URL fragment names, parsed once. Any other fragment, such as a
-/// heading anchor followed in Preview, names nothing and leaves the screen.
 priv enum IndexRoute {
-  /// The Document index itself: no fragment, or `#/`.
   IndexPage
   NewFromIndex
-  /// The document whose key the fragment holds.
-  CardFromIndex(@documents.Key)
+  CardFromIndex(DocumentId, AccountId?)
+}
+
+///|
+fn parse_replica_route(rest : StringView) -> (DocumentId, AccountId)? {
+  let mut slash = -1
+  for i in 0..<rest.length() {
+    if rest[i] == '/' {
+      slash = i
+      break
+    }
+  }
+  guard slash > 0 else { return None }
+  let mut acc_len = 0
+  for i in 0..<slash {
+    let ch = rest[i]
+    guard ch is ('0'..<='9') else { return None }
+    acc_len = acc_len * 10 + (ch.to_int() - '0'.to_int())
+  }
+  guard acc_len > 0 else { return None }
+  let after_len = rest[slash + 1:]
+  guard after_len.length() > acc_len + 4 else { return None }
+  let acc_raw = after_len[0:acc_len].to_owned()
+  let acc = AccountId::parse(acc_raw) catch { _ => return None }
+  let tail = after_len[acc_len:]
+  guard tail.strip_prefix("/36/") is Some(id_raw) else { return None }
+  let id = DocumentId::parse(id_raw.to_owned()) catch { _ => return None }
+  Some((id, acc))
 }
 
 ///|
 fn index_route(url : @url.Url) -> IndexRoute? {
   let fragment = url.fragment.unwrap_or("")
-  let path = if fragment.has_prefix("#") {
-    fragment.exact_view(start=1).to_owned()
-  } else {
-    fragment
-  }
-  if path == "" || path == "/" {
-    Some(IndexPage)
-  } else if path == "/new" {
-    Some(NewFromIndex)
-  } else if path.has_prefix("/d/") {
-    @documents.Key::parse(path.exact_view(start=3).to_owned()).map(key => {
-      CardFromIndex(key)
-    })
-  } else {
-    None
+  let path = fragment.strip_prefix("#").unwrap_or(fragment[:])
+  match path {
+    "" | "/" => Some(IndexPage)
+    "/new" => Some(NewFromIndex)
+    _ =>
+      path
+      .strip_prefix("/d/")
+      .bind(raw => {
+        if raw.strip_prefix("source/36/") is Some(id_raw) {
+          Some(CardFromIndex(DocumentId::parse(id_raw.to_owned()), None)) catch {
+            _ => None
+          }
+        } else if raw.strip_prefix("replica/") is Some(rest) {
+          parse_replica_route(rest).map(pair => {
+            CardFromIndex(pair.0, Some(pair.1))
+          })
+        } else {
+          Some(CardFromIndex(DocumentId::parse(raw.to_owned()), None)) catch {
+            _ => None
+          }
+        }
+      })
   }
 }
 
 ///|
-fn document_href(key : @documents.Key) -> String {
-  "#/d/\{key}"
+fn document_href(workspace : Workspace, id : DocumentId) -> String {
+  match workspace.find(id) {
+    Some(doc) if doc.account() is Some(acc) =>
+      "#/d/replica/\{acc.value().length()}/\{acc.value()}/36/\{id}"
+    None if workspace.is_remote_only(id) &&
+      workspace.current_account() is Some(acc) =>
+      "#/d/replica/\{acc.value().length()}/\{acc.value()}/36/\{id}"
+    _ => "#/d/source/36/\{id}"
+  }
 }
 
 ///|
-/// The screen Loomark starts on: the document a startup URL names, otherwise
-/// the Document index.
 fn startup_screen(url : @url.Url?) -> Screen {
   let position = match url.bind(index_route) {
-    Some(CardFromIndex(key)) => Position::OpeningLink(key)
+    Some(CardFromIndex(id, acc)) => Position::OpeningLink(id, acc)
     _ => AtIndex
   }
   Browsing({ position, card_deletion: None, })
 }
 
 ///|
-/// An index with nothing listed yet.
-fn empty_index() -> @document_index.DocumentIndex[@documents.Key] {
+fn empty_index() -> @document_index.DocumentIndex[DocumentId] {
   @document_index.DocumentIndex([][:], new_href="#/new")
 }
 
 ///|
-/// The Recent documents entries, with documents being deleted kept in place.
-fn listed_documents(
-  model : Model,
-  editing : EditingDocument,
-) -> Array[
-  (@source_repository.IndexKey, @recent_documents.Seed[@documents.Key]),
-] {
-  let remote = remote_document_seeds(remote_documents(model))
-  listed_rows(editing, remote, item => item.index_text)
-}
-
-///|
-/// Only the protocol knows which card owns a read or persistence retry.
-fn selected_card(model : Model) -> (@documents.Key, Msg?)? {
-  guard model.sync().selection() is Some({ account, document_id, .. }) else {
-    return None
-  }
-  let key = @documents.Key::replica(account, document_id)
-  match selection_activity(model) {
-    Retryable(action) => Some((key, Some(RetrySelection(action))))
-    Working if model.replication.status(account, document_id) is Retryable(_, _) =>
-      Some((key, Some(DocumentSelected(key))))
-    Working | Idle => Some((key, None))
-  }
-}
-
-///|
-/// Every document as the Document index lists it, most recently changed
-/// first.
 fn index_seeds(
   model : Model,
   editing : EditingDocument,
-) -> Array[@document_index.Seed[@documents.Key]] {
-  let selected = selected_card(model)
-  listed_documents(model, editing).map(row => {
-    let (@source_repository.IndexKey(changed_at, _), seed) = row
-    let key = seed.docid()
+) -> Array[@document_index.Seed[DocumentId]] {
+  let opening = model.workspace.opening_id()
+  let failed = model.workspace.failed_open_id()
+  listed_rows(model, editing).map(row => {
+    let (changed_at, seed) = row
+    let id = seed.docid()
     @document_index.Seed::{
-      key,
-      href: document_href(key),
+      key: id,
+      href: document_href(model.workspace, id),
       text: seed.source(),
       changed_at: changed_at.value(),
       status: seed.status(),
       deletion: seed.deletion(),
-      opening: if selected is Some((card, retry)) && card == key {
-        if retry is Some(_) {
-          Retryable
-        } else {
-          Loading
-        }
+      opening: if failed == Some(id) {
+        Retryable
+      } else if opening == Some(id) {
+        Loading
       } else {
         Idle
       },
     }
   })
-}
-
-///|
-fn is_listed(
-  model : Model,
-  editing : EditingDocument,
-  key : @documents.Key,
-) -> Bool {
-  let in_catalog = key is Replica(account, id) &&
-    model.sync().session() is Current(current, _) &&
-    current == account &&
-    model.sync().remote_entry(id) is Some(Present(_, _, _, _))
-  editing.documents.is_listed(key, in_catalog~)
 }
 
 ///|
@@ -135,65 +123,56 @@ priv enum RouteResolution {
 }
 
 ///|
-/// A matching saved Replica needs identity confirmation, not a catalog fetch.
-/// A failed lookup tells us nothing about a remote-only document's existence.
 fn resolve_route(
   model : Model,
-  editing : EditingDocument,
-  key : @documents.Key,
+  id : DocumentId,
+  url_account : AccountId?,
 ) -> RouteResolution {
-  guard key is Replica(account, id) else {
-    return if is_listed(model, editing, key) { Found } else { Missing }
+  guard url_account is Some(expected) else {
+    return if model.workspace.is_listed(id) { Found } else { Missing }
   }
-  let sync = model.sync()
-  match sync.session() {
-    Resolving(_) => Pending
-    SessionUnavailable => Unavailable
-    Current(current, _) if current == account =>
-      if is_listed(model, editing, key) {
-        Found
-      } else if sync.remote_entry(id) is Some(Deleted(_, _)) {
-        Missing
-      } else if sync.discovering() {
-        Pending
-      } else {
-        match sync.observation() {
-          Observed => Missing
-          Unknown => Pending
-          Unavailable => Unavailable
-        }
-      }
-    Current(_, _) | NoAccount | Revoking(_) | LogoutUnconfirmed(_) => Missing
+  if model.workspace.rechecking {
+    return Pending
+  }
+  match model.workspace.session {
+    Checking => return Pending
+    SessionUnavailable => return Unavailable
+    SignedIn(acc, _) if acc != expected => return Missing
+    SignedOut | SigningOut(_, _) | SignOutFailed(_, _) => return Missing
+    SignedIn(_, _) => ()
+  }
+  if model.workspace.is_listed(id) {
+    return Found
+  }
+  match model.workspace.catalog_status {
+    Idle | Loading => Pending
+    Ready => Missing
+    Unavailable => Unavailable
   }
 }
 
 ///|
-/// What the screen does with a message before `reduce` sees it.
 priv enum Browse {
-  Handled(Model, @rabbita.Cmd)
-  /// `msg`, or the opening intent a link stands for, goes on to `reduce`.
+  Handled(Model, Cmd)
   Forward(Model, Msg)
 }
 
 ///|
-/// Keep the index mounted while the editor is in front.
 fn with_browsing(model : Model, browsing : Browsing) -> Model {
   { ..model, index: model.index.shown(), screen: Browsing(browsing), }
 }
 
 ///|
-/// Only an explicit open can uncover the editor. Reconciliation after a
-/// deletion may change the mounted document without leaving the index.
-fn enter_editor(model : Model, command : @rabbita.Cmd) -> (Model, @rabbita.Cmd) {
+fn enter_editor(model : Model, command : Cmd) -> (Model, Cmd) {
   guard model.page is Editing(editing) else { return (model, command) }
   let position = match model.screen {
     Browsing({ position, .. }) | Writing(position) => position
     Embedded => return (model, command)
   }
-  let named = editing.activation.key
+  let named = editing.activation.id
   let history = match position {
-    AtDocument(current) | OpeningLink(current) if current == named => @cmd.none
-    _ => position.navigate(document_href(named))
+    AtDocument(current) | OpeningLink(current, _) if current == named => none
+    _ => position.navigate(document_href(model.workspace, named))
   }
   (
     {
@@ -201,39 +180,36 @@ fn enter_editor(model : Model, command : @rabbita.Cmd) -> (Model, @rabbita.Cmd) 
       index: model.index.covered(),
       screen: Writing(AtDocument(named)),
     },
-    @cmd.batch([command, history]),
+    batch([command, history]),
   )
 }
 
 ///|
-/// Both commands emit UrlChanged. Only the first choice adds history.
-fn Position::navigate(self : Self, href : String) -> @rabbita.Cmd {
+fn Position::navigate(self : Self, href : String) -> Cmd {
   match self {
     AtIndex => @browser.push_document(href)
-    OpeningLink(_) | AtDocument(_) => @browser.replace_document(href)
+    OpeningLink(_, _) | AtDocument(_) => @browser.replace_document(href)
   }
 }
 
 ///|
-/// Navigation can supersede an open even when the mounted editor stays put.
 fn Model::cancel_selection(self : Self) -> Self {
   let screen = match self.screen {
-    Browsing({ position: OpeningLink(key), .. } as browsing) =>
-      Screen::Browsing({ ..browsing, position: AtDocument(key), })
-    Writing(OpeningLink(key)) => Writing(AtDocument(key))
+    Browsing({ position: OpeningLink(id, _), .. } as browsing) =>
+      Screen::Browsing({ ..browsing, position: AtDocument(id), })
+    Writing(OpeningLink(id, _)) => Writing(AtDocument(id))
     screen => screen
   }
-  { ..self, screen, replication: self.replication.cancel_selection(), }
+  { ..self, screen, workspace: self.workspace.cancel_open(), }
 }
 
 ///|
-/// The index in front again after the Editor held `editing`'s document.
 fn return_to_index(model : Model, editing : EditingDocument) -> Model {
   let seeds = index_seeds(model, editing)
   {
     ..model,
     screen: Browsing({ position: AtIndex, card_deletion: None, }),
-    index: model.index.returned_from(seeds[:], key=editing.activation.key),
+    index: model.index.returned_from(seeds[:], key=editing.activation.id),
   }
 }
 
@@ -247,12 +223,11 @@ fn browse(model : Model, msg : Msg) -> Browse {
     (Browsing(browsing), msg) => browse_index(model, browsing, editing, msg)
     (_, DocumentSelected(_)) =>
       Forward(model.navigated().cancel_selection(), msg)
-    // Traversal is asynchronous. A file read can finish before popstate.
-    (Writing(AtDocument(_) | OpeningLink(_)), NotesRequested(back)) =>
+    (Writing(AtDocument(_) | OpeningLink(_, _)), NotesRequested(back)) =>
       Handled(
         {
           ..model.navigated().cancel_selection(),
-          screen: Writing(AtDocument(editing.activation.key)),
+          screen: Writing(AtDocument(editing.activation.id)),
         },
         if back {
           @nav.back()
@@ -266,7 +241,7 @@ fn browse(model : Model, msg : Msg) -> Browse {
       | UrlChanged(_)
       | IndexDeleteRequested(_)
       | NotesRequested(_),
-    ) => Handled(model, @cmd.none)
+    ) => Handled(model, none)
     _ => Forward(model, msg)
   }
 }
@@ -279,139 +254,140 @@ fn browse_index(
   msg : Msg,
 ) -> Browse {
   match msg {
-    DocumentSelected(key) => request_card(model, browsing, key)
-    UrlRequested(Internal(url)) if index_route(url) is Some(CardFromIndex(key)) =>
-      request_card(model, browsing, key)
-    UrlRequested(Internal(url)) if index_route(url) is Some(NewFromIndex) =>
-      Forward(model, CreateRequested)
+    DocumentSelected(id) => open_from_index(model, browsing, id)
     UrlRequested(Internal(url)) =>
-      Handled(model, @nav.push_url("#" + url.fragment.unwrap_or("/")))
+      match index_route(url) {
+        Some(CardFromIndex(id, _)) => open_from_index(model, browsing, id)
+        Some(NewFromIndex) => Forward(model, CreateRequested)
+        _ => Handled(model, @nav.push_url("#" + url.fragment.unwrap_or("/")))
+      }
     UrlRequested(External(href)) => Handled(model, @nav.load(href))
-    IndexDeleteRequested(key) =>
+    IndexDeleteRequested(id) =>
       Forward(
-        with_browsing(model, { ..browsing, card_deletion: Some(key), }),
-        DeleteRequested(key),
+        with_browsing(model, { ..browsing, card_deletion: Some(id), }),
+        DeleteRequested(id),
       )
     DeleteRequested(_) =>
       Forward(with_browsing(model, { ..browsing, card_deletion: None, }), msg)
-    // Cancelling returns focus to the card's trash button, which asked.
-    DeleteCancelled if browsing.card_deletion is Some(key) &&
-      editing.deletion is DeleteConfirmation(_) =>
+    DeleteCancelled if browsing.card_deletion is Some(id) &&
+      editing.delete_target is Some(_) =>
       Handled(
         with_browsing(
-          { ..model, page: Editing({ ..editing, deletion: NoDeletion, }), },
+          { ..model, page: Editing({ ..editing, delete_target: None, }), },
           { ..browsing, card_deletion: None, },
         ),
-        @browser.focus_after_render(@document_index.card_delete_dom_id(key)),
+        @browser.focus_after_render(@document_index.card_delete_dom_id(id)),
       )
-    NotesRequested(_) => Handled(model, @cmd.none)
+    NotesRequested(_) => Handled(model, none)
     _ => Forward(model, msg)
   }
 }
 
 ///|
-fn request_card(
+fn open_from_index(
   model : Model,
   browsing : Browsing,
-  key : @documents.Key,
+  id : DocumentId,
 ) -> Browse {
-  if selected_card(model) is Some((selected, retry)) && selected == key {
-    match retry {
-      Some(message) => Forward(model, message)
-      None => Handled(model, @cmd.none)
-    }
+  if model.workspace.find(id) is Some(doc) &&
+    model.workspace.is_visible(doc) &&
+    !doc.is_deleting() &&
+    !model.workspace.is_committing(id) {
+    return Forward(model.navigated().cancel_selection(), DocumentSelected(id))
+  }
+  request_card(model, browsing, id)
+}
+
+///|
+fn request_card(model : Model, browsing : Browsing, id : DocumentId) -> Browse {
+  if model.workspace.failed_open_id() == Some(id) {
+    Forward(model, RetryOpen(id))
+  } else if model.workspace.is_opening(id) {
+    Handled(model, none)
   } else {
     Handled(
       model.navigated().cancel_selection(),
-      browsing.position.navigate(document_href(key)),
+      browsing.position.navigate(document_href(model.workspace, id)),
     )
   }
 }
 
 ///|
-/// Record the browser's destination even before a working copy exists.
 fn accept_url(model : Model, url : @url.Url) -> Browse {
   let position = match index_route(url) {
-    None => return Handled(model, @cmd.none)
+    None => return Handled(model, none)
     Some(NewFromIndex) => return Handled(model, @nav.replace_url("#/"))
     Some(IndexPage) => Position::AtIndex
-    Some(CardFromIndex(key)) => OpeningLink(key)
+    Some(CardFromIndex(id, acc)) => OpeningLink(id, acc)
   }
-  // Our own push/replace also emits UrlChanged. Do not interrupt imports.
   if model.screen is Writing(AtDocument(current)) &&
-    position == OpeningLink(current) {
-    return Handled(model, @cmd.none)
+    position is OpeningLink(target, _) &&
+    target == current {
+    return Handled(model, none)
   }
-  let model = {
-    ..model.navigated(),
-    replication: model.replication.cancel_selection(),
-  }
+  let model = { ..model.navigated(), workspace: model.workspace.cancel_open(), }
   let next = match model.screen {
     Writing(_) if model.page is Editing(_) =>
       { ..model, screen: Writing(position), }
     Browsing(browsing) => with_browsing(model, { ..browsing, position, })
     _ => with_browsing(model, { position, card_deletion: None, })
   }
-  Handled(next, @cmd.none)
+  Handled(next, none)
 }
 
 ///|
-/// A link is fulfilled only when its editor is visible. While a selection
-/// exists, the protocol alone owns its GET, durability and explicit retries.
 fn settle_route(
   model : Model,
-  emit : @rabbita.Emit[Msg],
-  editor : @editor.MarkdownEditor,
-) -> (Model, @rabbita.Cmd) {
-  let key = match model.screen {
-    Browsing({ position: OpeningLink(key), .. }) | Writing(OpeningLink(key)) =>
-      key
-    _ => return (model, @cmd.none)
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+) -> (Model, Cmd) {
+  let (id, url_account) = match model.screen {
+    Browsing({ position: OpeningLink(id, acc), .. })
+    | Writing(OpeningLink(id, acc)) => (id, acc)
+    _ => return (model, none)
   }
-  guard model.page is Editing(editing) &&
-    !editing.documents.is_composing(editing.activation.key) else {
-    return (model, @cmd.none)
+  guard model.page is Editing(editing) && !editing.composing else {
+    return (model, none)
   }
-  match resolve_route(model, editing, key) {
-    Pending => (model, @cmd.none)
-    Unavailable if model.screen is Browsing(_) => (model, @cmd.none)
+  match resolve_route(model, id, url_account) {
+    Pending => (model, none)
+    Unavailable if model.screen is Browsing(_) => (model, none)
     Unavailable =>
       (
         with_browsing(model, {
-          position: OpeningLink(key),
+          position: OpeningLink(id, url_account),
           card_deletion: None,
         }),
-        @cmd.none,
+        none,
       )
     Missing =>
       (
-        with_browsing(
-          { ..model, replication: model.replication.cancel_selection(), },
-          { position: AtIndex, card_deletion: None, },
-        ),
+        with_browsing({ ..model, workspace: model.workspace.cancel_open(), }, {
+          position: AtIndex,
+          card_deletion: None,
+        }),
         @nav.replace_url("#/"),
       )
-    Found if model.sync().has_selection() => (model, @cmd.none)
+    Found if !(model.workspace.remote_open is Idle) => (model, none)
     Found =>
-      if key == editing.activation.key {
-        enter_editor(model, @cmd.none)
+      if id == editing.activation.id {
+        enter_editor(model, none)
       } else {
-        select_document(model, key, emit, editor)
+        select_document(model, id, emit, editor)
       }
   }
 }
 
 ///|
-fn settle_screen(model : Model) -> (Model, @rabbita.Cmd) {
+fn settle_screen(model : Model) -> (Model, Cmd) {
   match (model.screen, model.page) {
     (Browsing(browsing), Editing(editing)) => {
       let seeds = index_seeds(model, editing)
       match browsing.card_deletion {
-        // The document deleted from its card is gone; focus takes its place.
-        Some(key) if !seeds.iter().any(seed => seed.key == key) => {
+        Some(id) if !seeds.iter().any(seed => seed.key == id) => {
           let index = model.index.removed(
             seeds[:],
-            key~,
+            key=id,
             announcement="Document deleted",
           )
           (
@@ -419,24 +395,23 @@ fn settle_screen(model : Model) -> (Model, @rabbita.Cmd) {
               ..browsing,
               card_deletion: None,
             }),
-            @cmd.none,
+            none,
           )
         }
-        _ => ({ ..model, index: model.index.listing(seeds[:]), }, @cmd.none)
+        _ => ({ ..model, index: model.index.listing(seeds[:]), }, none)
       }
     }
-    (Writing(AtIndex), Editing(editing)) if !editing.documents.is_composing(
-        editing.activation.key,
-      ) => (return_to_index(model, editing), @cmd.none)
+    (Writing(AtIndex), Editing(editing)) if !editing.composing =>
+      (return_to_index(model, editing), none)
     (Writing(AtDocument(writing)), Editing(editing)) if writing !=
-      editing.activation.key &&
-      !model.sync().has_selection() => {
-      let named = editing.activation.key
+      editing.activation.id &&
+      model.workspace.opening_id() is None => {
+      let named = editing.activation.id
       (
         { ..model, screen: Writing(AtDocument(named)), },
-        @browser.replace_document(document_href(named)),
+        @browser.replace_document(document_href(model.workspace, named)),
       )
     }
-    _ => (model, @cmd.none)
+    _ => (model, none)
   }
 }

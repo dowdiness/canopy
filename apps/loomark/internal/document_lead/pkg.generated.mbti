@@ -14,12 +14,13 @@ pub fn extract(String) -> DocumentLead
 
 // Types and methods
 #derive(Eq, Hash, @debug.Debug)
-type DocumentLead
-pub fn DocumentLead::description(Self) -> String
-pub fn DocumentLead::description_truncated(Self) -> Bool
-pub fn DocumentLead::form(Self) -> DocumentLeadForm
-pub fn DocumentLead::primary(Self) -> String
-pub fn DocumentLead::primary_truncated(Self) -> Bool
+pub struct DocumentLead {
+  form : DocumentLeadForm
+  primary : String
+  description : String
+  primary_truncated : Bool
+  description_truncated : Bool
+}
 
 #derive(Eq, Hash, @debug.Debug)
 pub enum DocumentLeadForm {

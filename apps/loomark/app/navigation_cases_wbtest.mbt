@@ -160,17 +160,6 @@ test "navigation: resumeTest" {
 }
 
 ///|
-test "navigation: retryBackTest" {
-  replay_navigation([
-    (OnlyB, Stay, Index, Home),
-    (CardB, Push, Editor, B),
-    (DeleteNoId, Stay, CreationFailed, B),
-    (Back, Stay, RetryAtIndex, Home),
-    (RetryCreation, Stay, Index, Home),
-  ])
-}
-
-///|
 test "navigation: retryTest" {
   replay_navigation([
     (Start, Stay, Index, Home),

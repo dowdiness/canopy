@@ -2,12 +2,8 @@ import {
   "dowdiness/js_ffi" @js,
   "dowdiness/loomark/internal/account_http",
   "dowdiness/loomark/internal/sign_in",
-  "dowdiness/loomark/internal/replica_persistence",
-  "dowdiness/loomark/internal/replication",
   "dowdiness/loomark/internal/document_http",
-  "dowdiness/loomark/internal/documents",
-  "dowdiness/loomark/internal/source_repository",
-  "dowdiness/loomark/internal/sync",
+  "dowdiness/loomark/internal/workspace",
   "dowdiness/loomark/internal/writing_focus/browser" @writing_focus_browser,
   "dowdiness/loomark/internal/viewport",
   "dowdiness/loomark/internal/examples",
@@ -19,7 +15,6 @@ import {
   "dowdiness/loomark/internal/view",
   "dowdiness/loomark/internal/sidebar",
   "dowdiness/rabbita_markdown/editor",
-  "dowdiness/loomark/internal/timeout",
   "dowdiness/text_change",
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
@@ -33,10 +28,8 @@ import {
   "moonbit-community/rui",
 }
 
+supported_targets = "js"
+
 import {
   "moonbitlang/core/debug",
-  "moonbit-community/rabbita/testing",
-  "moonbitlang/async",
 } for "wbtest"
-
-supported_targets = "js"

@@ -2,7 +2,6 @@
 package "dowdiness/loomark/internal/view"
 
 import {
-  "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
 }
 
@@ -10,10 +9,6 @@ import {
 pub fn arrow_left_icon(String) -> @html.Html
 
 pub fn download_icon(String) -> @html.Html
-
-pub fn failure_notice(String, String, on_action~ : @cmd.Cmd?) -> @html.Html
-
-pub fn folder_icon(String) -> @html.Html
 
 pub fn more_icon(String) -> @html.Html
 

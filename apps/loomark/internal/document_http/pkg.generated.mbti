@@ -2,35 +2,20 @@
 package "dowdiness/loomark/internal/document_http"
 
 import {
-  "dowdiness/loomark/internal/replication",
-  "dowdiness/loomark/internal/source_repository",
+  "dowdiness/loomark/internal/workspace",
   "moonbit-community/rabbita/cmd",
-  "moonbitlang/core/debug",
 }
 
 // Values
-pub fn deliver(@source_repository.AccountId, @source_repository.DocumentId, @source_repository.PendingOperation, @cmd.Emit[@replication.DeliveryResult]) -> @cmd.Cmd
+pub fn deliver(@workspace.AccountId, @workspace.DocumentId, @workspace.PendingOp, @cmd.Emit[@workspace.DeliveryResult]) -> @cmd.Cmd
 
-pub fn discover(@source_repository.AccountId, @cmd.Emit[DiscoveryResult]) -> @cmd.Cmd
+pub fn discover(@workspace.AccountId, @cmd.Emit[@workspace.DiscoveryResult]) -> @cmd.Cmd
 
-pub fn get(@source_repository.AccountId, @source_repository.DocumentId, @cmd.Emit[RemoteResult]) -> @cmd.Cmd
+pub fn get(@workspace.AccountId, @workspace.DocumentId, @cmd.Emit[@workspace.RemoteResult]) -> @cmd.Cmd
 
 // Errors
 
 // Types and methods
-#derive(Eq, @debug.Debug)
-pub(all) enum DiscoveryResult {
-  Discovered(Array[@source_repository.RemoteEntry])
-  AccountChanged
-  Unavailable
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) enum RemoteResult {
-  Found(@source_repository.RemoteDocument)
-  AccountChanged
-  Unavailable
-}
 
 // Type aliases
 

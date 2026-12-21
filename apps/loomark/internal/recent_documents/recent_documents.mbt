@@ -1,5 +1,4 @@
 ///|
-/// Presentation state resolved by the app; extraction is owned by this feature.
 #derive(Eq)
 pub(all) enum Selection {
   Editing
@@ -22,7 +21,6 @@ pub(all) enum DeletionScope {
 }
 
 ///|
-/// Whether deletion is currently available for a document row.
 #derive(Eq)
 pub(all) enum DeletionAvailability {
   Available(DeletionScope)
@@ -102,10 +100,11 @@ priv struct PresentedRow[Id] {
 
 ///|
 fn[Id] row_base_label(row : Row[Id]) -> String {
-  if row.lead.primary() == "" {
+  let p = row.lead.primary
+  if p == "" {
     "Empty document"
   } else {
-    row.lead.primary()
+    p
   }
 }
 
@@ -115,17 +114,17 @@ fn[Id] rows_presented(
 ) -> @vector.Vector[PresentedRow[Id]] {
   let values = rows.to_array()
   @vector.Vector(
-    values.mapi((index, row) => {
+    values.mapi((i, row) => {
       let base = row_base_label(row)
-      let total = values.count_if(other => row_base_label(other) == base)
+      let total = values.count_if(o => row_base_label(o) == base)
       let ordinal = if total == 1 {
         None
       } else {
         Some(
           (
             values
-            .exact_view(end=index + 1)
-            .count_if(other => row_base_label(other) == base),
+            .exact_view(end=i + 1)
+            .count_if(o => row_base_label(o) == base),
             total,
           ),
         )
@@ -139,7 +138,7 @@ fn[Id] rows_presented(
 fn[Id] row_label(row : PresentedRow[Id]) -> String {
   let base = row_base_label(row.row)
   match row.ordinal {
-    Some((number, total)) => "\{base} (\{number} of \{total})"
+    Some((n, total)) => "\{base} (\{n} of \{total})"
     None => base
   }
 }
@@ -179,14 +178,14 @@ fn status_view(
         "Delete failed",
       )
     Available(_) | Blocked =>
-      match status {
-        Saved => @html.nothing
-        Unsaved =>
-          @html.span(
-            class="i-lucide-alert-circle ml-1 inline-block size-3.5 align-[-0.15em] text-lm-muted",
-            attrs=@html.Attrs::build().role("img").aria_label("Not saved"),
-            @html.nothing,
-          )
+      if status is Unsaved {
+        @html.span(
+          class="i-lucide-alert-circle ml-1 inline-block size-3.5 align-[-0.15em] text-lm-muted",
+          attrs=@html.Attrs::build().role("img").aria_label("Not saved"),
+          @html.nothing,
+        )
+      } else {
+        @html.nothing
       }
   }
 }
@@ -204,36 +203,36 @@ fn[Id : Show] render_row(
   let attrs = @html.Attrs::build()
   let children = [
     @html.div(
-      class=if row.lead.form() is @document_lead.DocumentLeadForm::Code {
+      class=if row.lead.form is @document_lead.DocumentLeadForm::Code {
         "overflow-hidden whitespace-pre-wrap break-words rounded bg-lm-surface px-1 font-lm-mono text-xs leading-5 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]"
       } else {
         "overflow-hidden whitespace-pre-wrap break-words text-sm leading-5 font-medium text-lm-ink [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]"
       },
-      row.lead.primary(),
+      row.lead.primary,
     ),
   ]
-  if row.lead.description() != "" {
+  if row.lead.description != "" {
     children.push(
       @html.div(
         class="mt-1 overflow-hidden whitespace-pre-wrap break-words text-xs leading-5 text-lm-muted [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]",
-        row.lead.description(),
+        row.lead.description,
       ),
     )
-    ignore(attrs.aria_description(row.lead.description()))
+    ignore(attrs.aria_description(row.lead.description))
   }
   children.push(status_view(seed.status, seed.deletion))
   @sidebar.sidebar_menu_item([
     @sidebar.sidebar_menu_button(
-      is_active=seed.selection is Selection::Editing,
-      disabled=seed.selection is Selection::Blocked,
+      is_active=seed.selection is Editing,
+      disabled=seed.selection is Blocked,
       aria_label=label,
       title=label,
       attrs~,
       class="loomark-document-row active:opacity-50",
-      on_click=if seed.selection is Selection::Editing {
+      on_click=if seed.selection is Blocked {
         @cmd.none
       } else {
-        @cmd.batch([emit(Intent::Select(key)), close])
+        @cmd.batch([emit(Select(key)), close])
       },
       style=[
         "height:auto;min-height:2.5rem;align-items:flex-start;padding-block:0.5rem;padding-inline-end:2.5rem",
@@ -242,15 +241,12 @@ fn[Id : Show] render_row(
     ),
     @sidebar.sidebar_menu_action(
       id="loomark-delete-\{key}",
-      disabled=match seed.deletion {
-        Available(_) | Failed(_) => false
-        Blocked | Pending => true
-      },
+      disabled=!(seed.deletion is (Available(_) | Failed(_))),
       aria_label="Delete \"\{label}\"",
       title="Delete \"\{label}\"",
       class="loomark-sidebar-action loomark-delete-action",
       style=["width:2rem;height:2rem"],
-      on_click=emit(Intent::RequestDelete(key)),
+      on_click=emit(RequestDelete(key)),
       @view.trash_icon("block size-4 shrink-0"),
     ),
   ])
@@ -275,70 +271,6 @@ pub fn RecentDocumentsFeature::dialog(self : Self) -> @rabbita.Val[@html.Html] {
 }
 
 ///|
-fn[Id : Eq] row_component(
-  seed : @rabbita.Val[Seed[Id]],
-) -> @rabbita.Val[Row[Id]] {
-  let source = seed.map(seed => seed.source)
-  let lead = source.map(@document_lead.extract)
-  seed.map2(lead, (seed, lead) => { seed, lead, })
-}
-
-///|
-fn[Id : Eq + Show] presented_row_component(
-  key : Id,
-  row : @rabbita.Val[PresentedRow[Id]],
-  compact : @rabbita.Val[Bool],
-  on_intent : @cmd.Emit[Intent[Id]],
-  close_after_action : @cmd.Cmd,
-) -> @rabbita.Val[@html.Html] {
-  row.map2(compact, (row, compact) => {
-    render_row(
-      key,
-      row,
-      on_intent,
-      if compact {
-        close_after_action
-      } else {
-        @cmd.none
-      },
-    )
-  })
-}
-
-///|
-fn[Id : Eq + Hash + Show] visible_documents(
-  rows : @rabbita.Val[@vector.Vector[Row[Id]]],
-  compact : @rabbita.Val[Bool],
-  on_intent : @cmd.Emit[Intent[Id]],
-  close_after_action : @cmd.Cmd,
-) -> @rabbita.Val[@html.Html] {
-  let presented = rows.map(rows_presented)
-  presented
-  .assoc_by(
-    (key, row) => {
-      presented_row_component(key, row, compact, on_intent, close_after_action)
-    },
-    by=row => row.row.seed.docid,
-  )
-  .view(rows => {
-    if rows.is_empty() {
-      @html.div(
-        class="px-3 py-6 text-sm text-lm-muted",
-        attrs=@html.Attrs::build().role("status"),
-        "No documents yet",
-      )
-    } else {
-      @sidebar.sidebar_menu(rows.to_array())
-    }
-  })
-}
-
-///|
-fn empty_component() -> @rabbita.Val[@html.Html] {
-  @rabbita.Val::constant(@html.nothing)
-}
-
-///|
 fn[Id] available_delete_dialog(
   id : Id,
   row : PresentedRow[Id],
@@ -350,9 +282,9 @@ fn[Id] available_delete_dialog(
       (
         (),
         if value == "confirm" {
-          on_intent(Intent::ConfirmDelete(id))
+          on_intent(ConfirmDelete(id))
         } else {
-          on_intent(Intent::CancelDelete)
+          on_intent(CancelDelete)
         },
       )
     },
@@ -388,31 +320,6 @@ fn[Id] available_delete_dialog(
 }
 
 ///|
-fn[Id : Eq] delete_dialog(
-  id : Id,
-  rows : @rabbita.Val[@vector.Vector[Row[Id]]],
-  on_intent : @cmd.Emit[Intent[Id]],
-) -> @rabbita.Val[@html.Html] {
-  let candidate = rows
-    .map(rows_presented)
-    .map(rows => rows.iter().find_first(row => row.row.seed.docid == id))
-  candidate.switch_by(
-    candidate => {
-      match candidate {
-        Some(row) => available_delete_dialog(id, row, on_intent)
-        None => empty_component()
-      }
-    },
-    by=candidate => {
-      match candidate {
-        Some(row) => "available-\{delete_confirmation_label(row)}"
-        None => "unavailable"
-      }
-    },
-  )
-}
-
-///|
 pub fn[Id : Eq + Hash + Show] build(
   input~ : @rabbita.Val[@vector.Vector[Seed[Id]]],
   visible~ : @rabbita.Val[Bool],
@@ -422,36 +329,66 @@ pub fn[Id : Eq + Hash + Show] build(
   on_intent~ : @cmd.Emit[Intent[Id]],
   close_after_action~ : @cmd.Cmd,
 ) -> RecentDocumentsFeature {
-  let rows = input.assoc_by((_, seed) => row_component(seed), by=seed => {
-    seed.docid
-  })
+  let rows = input.assoc_by(
+    (_, seed) => {
+      let lead = seed.map(s => s.source).map(@document_lead.extract)
+      seed.map2(lead, (seed, lead) => { seed, lead, })
+    },
+    by=seed => seed.docid,
+  )
+  let empty = () => @rabbita.Val::constant(@html.nothing)
   let content = visible.switch_by(
-    visible => {
-      if visible {
-        visible_documents(rows, compact, on_intent, close_after_action)
+    v => {
+      if v {
+        rows
+        .map(rows_presented)
+        .assoc_by(
+          (key, row) => {
+            row.map2(compact, (row, c) => {
+              render_row(
+                key,
+                row,
+                on_intent,
+                if c {
+                  close_after_action
+                } else {
+                  @cmd.none
+                },
+              )
+            })
+          },
+          by=r => r.row.seed.docid,
+        )
+        .view(rs => {
+          if rs.is_empty() {
+            @html.div(
+              class="px-3 py-6 text-sm text-lm-muted",
+              attrs=@html.Attrs::build().role("status"),
+              "No documents yet",
+            )
+          } else {
+            @sidebar.sidebar_menu(rs.to_array())
+          }
+        })
       } else {
-        empty_component()
+        empty()
       }
     },
-    by=visible => if visible { "visible" } else { "hidden" },
+    by=v => if v { "visible" } else { "hidden" },
   )
-  let navigation = can_create.map3(compact, content, (
-    can_create,
-    compact,
-    content,
-  ) => {
+  let navigation = can_create.map3(compact, content, (can, c, content) => {
     @html.div(class="contents", [
       @sidebar.sidebar_header(
         style=["align-items:flex-end"],
         @sidebar.sidebar_menu_button(
-          disabled=!can_create,
+          disabled=!can,
           aria_label="New document",
           title="New document",
           class="loomark-new-document",
           style=["width:2rem;height:2rem;justify-content:center;padding:0"],
           on_click=@cmd.batch([
-            on_intent(Intent::Create),
-            if compact {
+            on_intent(Create),
+            if c {
               close_after_action
             } else {
               @cmd.none
@@ -468,12 +405,29 @@ pub fn[Id : Eq + Hash + Show] build(
   let dialog = delete_target.switch_by(
     target => {
       match target {
-        None => empty_component()
-        Some(id) => delete_dialog(id, rows, on_intent)
+        None => empty()
+        Some(id) =>
+          rows
+          .map(rows_presented)
+          .map(rs => rs.iter().find_first(r => r.row.seed.docid == id))
+          .switch_by(
+            c => {
+              match c {
+                Some(row) => available_delete_dialog(id, row, on_intent)
+                None => empty()
+              }
+            },
+            by=c => {
+              match c {
+                Some(row) => "available-\{delete_confirmation_label(row)}"
+                None => "unavailable"
+              }
+            },
+          )
       }
     },
-    by=target => {
-      match target {
+    by=t => {
+      match t {
         Some(id) => "confirm-\{id}"
         None => "closed"
       }

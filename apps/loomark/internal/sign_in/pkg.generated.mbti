@@ -3,7 +3,7 @@ package "dowdiness/loomark/internal/sign_in"
 
 import {
   "dowdiness/loomark/internal/account_http",
-  "dowdiness/loomark/internal/documents",
+  "dowdiness/loomark/internal/workspace",
 }
 
 // Values
@@ -42,7 +42,7 @@ pub(all) enum Event {
 
 #derive(Eq)
 pub enum Failure {
-  Save(@documents.LocalSaveFailure)
+  Save
   Authentication
 }
 
@@ -54,7 +54,7 @@ pub enum Outcome {
 }
 
 pub(all) enum Readiness {
-  SignedOut(editor~ : Editor, durability~ : @documents.LocalDurability)
+  SignedOut(editor~ : Editor, durability~ : @workspace.LocalDurability)
   EditorUnavailable
   CheckingAccount
   SignedIn
@@ -67,17 +67,13 @@ pub struct Request {
 }
 
 #derive(Eq)
-pub enum SignIn {
-  Idle(generation~ : Int32, pending~ : Request?)
-  SavingChanges(generation~ : Int32, pending~ : Request?)
-  Connecting(generation~ : Int32, request~ : Request)
-  RedirectPending(generation~ : Int32, destination~ : @account_http.GoogleAuthorizationUrl)
-  Leaving(generation~ : Int32)
-  SaveFailed(generation~ : Int32, pending~ : Request?, failure~ : @documents.LocalSaveFailure)
-  AuthenticationFailed(generation~ : Int32, pending~ : Request?)
+pub struct SignIn {
+  // private fields
 }
 pub fn SignIn::SignIn() -> Self
 pub fn SignIn::blocks_editing(Self) -> Bool
+pub fn SignIn::connecting_request(Self) -> Request?
+pub fn SignIn::is_saving_changes(Self) -> Bool
 pub fn SignIn::update(Self, Event, Readiness) -> Transition
 pub fn SignIn::view(Self, Readiness) -> View
 

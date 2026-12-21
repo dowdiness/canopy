@@ -1,24 +1,48 @@
 ///|
+using @rabbita {type Cmd, type Emit, type Html, type Val}
+
+///|
+using @html {type Attrs}
+
+///|
+using @editor {type MarkdownEditor}
+
+///|
+using @workspace {
+  type AccountId,
+  type ChangeTime,
+  type Doc,
+  type DocumentId,
+  type OpenFailure,
+  type OperationId,
+  type Workspace,
+}
+
+///|
+using @cmd {batch, none}
+
+///|
 #derive(Eq)
 priv enum Page {
-  /// Compact viewport, and what to open when nothing is stored yet.
-  Loading(Bool, CreationIntent)
-  OpeningNew(OpeningNewContext, CreationIntent)
+  /// What to open when nothing is stored yet.
+  Loading(CreationIntent)
+  OpeningNew(EditorMode, Int32)
   Editing(EditingDocument)
-  Recovery(@source_repository.OpenFailure, Bool)
+  Recovery(OpenFailure)
 }
 
 ///|
 #derive(Eq)
 priv struct Model {
   page : Page
+  compact : Bool
+  workspace : Workspace
   /// Whether the Document index or the Editor is in front.
   screen : Screen
   /// The Document index, kept while the Editor is in front so Back returns
   /// to the same search, scroll position, and card. An embedded Loomark
   /// never draws it.
-  index : @document_index.DocumentIndex[@documents.Key]
-  replication : @replication.State
+  index : @document_index.DocumentIndex[DocumentId]
   sign_in : @sign_in.SignIn
   focus_mode : Bool
   imports_pending : Int32
@@ -27,14 +51,10 @@ priv struct Model {
 }
 
 ///|
-/// Which screen is in front. The Editor always holds a document, so the
-/// Document index can show over it, and choosing a card is a Document switch.
 #derive(Eq)
 priv enum Screen {
   Browsing(Browsing)
-  /// The Editor is in front.
   Writing(Position)
-  /// Loomark is embedded in another page: the Editor alone, with no index.
   Embedded
 }
 
@@ -42,19 +62,15 @@ priv enum Screen {
 #derive(Eq)
 priv struct Browsing {
   position : Position
-  /// The document whose deletion was asked for from its card, so focus
-  /// returns to the card rather than to Recent documents.
-  card_deletion : @documents.Key?
+  card_deletion : DocumentId?
 }
 
 ///|
-/// The same history entry can be in front of either screen. A pending link
-/// survives a retired GET; abandoning it still occupies the document slot.
 #derive(Eq)
 priv enum Position {
   AtIndex
-  OpeningLink(@documents.Key)
-  AtDocument(@documents.Key)
+  OpeningLink(DocumentId, AccountId?)
+  AtDocument(DocumentId)
 }
 
 ///|
@@ -65,56 +81,11 @@ priv enum ScrollPane {
 }
 
 ///|
-fn Model::sync(self : Self) -> @sync.State {
-  self.replication.protocol()
-}
-
-///|
-fn Model::with_sync(self : Self, sync : @sync.State) -> Self {
-  { ..self, replication: self.replication.with_protocol(sync), }
-}
-
-///|
-fn Model::with_page(self : Self, page : Page) -> Self {
-  { ..self, page, }
-}
-
-///|
-#derive(Eq)
-priv struct OpeningNewContext {
-  documents : @documents.Model
-  mode : EditorMode
-  compact : Bool
-  next_activation_generation : Int32
-}
-
-///|
-#derive(Eq)
-priv struct Activation {
-  key : @documents.Key
-  generation : Int32
-}
-
-///|
-#derive(Eq)
-priv struct EditingDocument {
-  activation : Activation
-  documents : @documents.Model
-  deletion : DocumentDeletion
-  mode : EditorMode
-  menu_open : Bool
-  compact : Bool
-  preview : @editor.EditorState
-  /// The reading position held in the pane being read since the latest
-  /// Editor-mode change, until the user engages a pane or the text changes.
-  reading_anchor : @viewport.ReadingAnchor?
-}
-
-///|
-/// The active document's text as Recent documents last settled it, which
-/// lags typing by a short pause.
-fn EditingDocument::settled_text(self : Self) -> String? {
-  self.documents.settled_text(self.activation.key)
+fn ScrollPane::name(self : Self) -> String {
+  match self {
+    TextPane => "text"
+    PreviewPane => "preview"
+  }
 }
 
 ///|
@@ -127,6 +98,75 @@ priv enum EditorMode {
 }
 
 ///|
+fn EditorMode::kind(self : Self) -> @editor.Mode {
+  match self {
+    Text => Text
+    Preview => Preview
+    Split(..) => Split
+  }
+}
+
+///|
+fn EditorMode::reading_pane(self : Self) -> ScrollPane {
+  match self {
+    Text => TextPane
+    Preview => PreviewPane
+    Split(reading~) => reading
+  }
+}
+
+///|
+fn EditorMode::chosen(self : Self, kind : @editor.Mode) -> EditorMode {
+  match kind {
+    Text => Text
+    Preview => Preview
+    Split => Split(reading=self.reading_pane())
+  }
+}
+
+///|
+fn EditorMode::engaged(self : Self, pane : ScrollPane) -> EditorMode {
+  match self {
+    Split(..) => Split(reading=pane)
+    mode => mode
+  }
+}
+
+///|
+fn Model::active_doc(self : Self) -> Doc? {
+  match self.page {
+    Editing(editing) => self.workspace.find(editing.activation.id)
+    Loading(_) | OpeningNew(_, _) | Recovery(_) => None
+  }
+}
+
+///|
+fn Model::active_text(self : Self) -> String {
+  self.active_doc().map_or("", doc => doc.text)
+}
+
+///|
+#derive(Eq)
+priv struct Activation {
+  id : DocumentId
+  generation : Int32
+}
+
+///|
+#derive(Eq)
+priv struct EditingDocument {
+  activation : Activation
+  delete_target : DocumentId?
+  composing : Bool
+  mode : EditorMode
+  menu_open : Bool
+  preview : @editor.EditorState
+  /// The reading position held in the pane being read since the latest
+  /// Editor-mode change, until the user engages a pane or the text changes.
+  reading_anchor : @viewport.ReadingAnchor?
+}
+
+///|
 #derive(Eq)
 priv enum CreationIntent {
   NewDocument
@@ -134,37 +174,15 @@ priv enum CreationIntent {
 }
 
 ///|
-priv enum DocumentUpdate {
-  Updated(@documents.Transition)
-  Unchanged
-  Obsolete
-  Fault(String)
-}
-
-///|
-#derive(Eq)
-priv enum DocumentDeletion {
-  NoDeletion
-  DeleteConfirmation(@documents.Key)
-}
-
-///|
-#derive(Eq)
-priv struct AccountControlsInput {
-  session : @sync.Session
-  sign_in : @sign_in.View
-}
-
-///|
 priv enum Msg {
   Notify(String)
   NotificationFocusReturn
   AuthenticationReturned(Bool)
-  Opened(@source_repository.OpenResult)
+  Opened(Result[@workspace.StoredWorkspace, OpenFailure])
   ExampleSelected(Activation, String)
   /// Editor input, stamped with the device clock when it happened.
-  InputChanged(Int32, @editor.InputEdit, @source_repository.ChangeTime)
-  TextChanged(Int32, @text_change.TextChange, @source_repository.ChangeTime)
+  InputChanged(Int32, @editor.InputEdit, ChangeTime)
+  TextChanged(Int32, @text_change.TextChange, ChangeTime)
   CompositionStarted(Int32)
   CompositionEnded(Int32)
   ModeSelected(@editor.Mode)
@@ -178,57 +196,38 @@ priv enum Msg {
   PreviewEvent(@editor.EditorEvent)
   PaneEngaged(ScrollPane)
   ViewportChanged(Double)
-  DocumentMaximumElapsed(Int32)
-  DocumentSaved(@documents.SaveOperation, @source_repository.Document)
-  DocumentSaveFailed(@documents.SaveOperation, @source_repository.SaveFailure)
-  DocumentDeleted(@documents.DeleteOperation, @source_repository.DocumentId)
-  DocumentDeleteFailed(
-    @documents.DeleteOperation,
-    @source_repository.DeleteFailure,
-  )
-  ApplyPendingEdit(@documents.Key, Int32)
+  AutosaveElapsed(DocumentId, Int32)
+  DocSaved(Int32, DocumentId, Bool)
+  DocDeleted(Int32, DocumentId, Bool)
   VisibilityChanged(Bool)
   PageRestored
   RetryAccount
-  StartSync(@documents.StartSync)
-  AcceptRemote(@documents.AcceptRemote)
-  RetrySync(@sync.Retry)
-  RetrySelection(@sync.SelectionRetry)
-  DocumentSelected(@documents.Key)
+  StartSync(DocumentId)
+  AcceptRemote(DocumentId)
+  RetrySync(DocumentId)
+  RetrySave(DocumentId)
+  RetryOpen(DocumentId)
+  DocumentSelected(DocumentId)
   CreateRequested
   RetryOpeningNewCreation
-  DeleteRequested(@documents.Key)
+  DeleteRequested(DocumentId)
   DeleteCancelled
-  DeleteConfirmed(@documents.Key)
+  DeleteConfirmed(DocumentId)
   SignIn(@sign_in.Event)
   LogoutRequested
-  LogoutCompleted(@sync.LogoutAttempt, @account_http.LogoutResult)
-  Sync(SyncMsg)
-  IndexMsg(@document_index.Msg[@documents.Key])
-  /// A card or New was followed in the Document index.
+  LogoutCompleted(Bool)
+  AccountResolved(@workspace.AccountResult)
+  DiscoveryCompleted(AccountId, @workspace.DiscoveryResult)
+  RemoteFetched(AccountId, DocumentId, @workspace.RemoteResult, Int32?)
+  DeliveryCompleted(
+    AccountId,
+    DocumentId,
+    OperationId,
+    @workspace.DeliveryResult,
+  )
+  IndexMsg(@document_index.Msg[DocumentId])
   UrlRequested(@url.UrlRequest)
   UrlChanged(@url.Url)
-  /// `Notes` was chosen in the Editor toolbar.
   NotesRequested(Bool)
-  /// Delete document was chosen on this document's card.
-  IndexDeleteRequested(@documents.Key)
-}
-
-///|
-priv enum SyncMsg {
-  AccountResolved(Int32, @sync.AccountResult)
-  DiscoveryCompleted(
-    @source_repository.AccountId,
-    @sync.DiscoveryId,
-    @document_http.DiscoveryResult,
-  )
-  ReplicaWriteCompleted(
-    @replica_persistence.Attempt,
-    Result[Unit, @source_repository.ReplicaFailure],
-  )
-  OperationPrepared(@sync.OperationAttempt, @source_repository.OperationId?)
-  DeliveryCompleted(@sync.DeliveryAttempt, @replication.DeliveryResult)
-  RemoteCompleted(@sync.ReadAttempt, @document_http.RemoteResult)
-  OpenCompleted(@sync.OpenAttempt, @document_http.RemoteResult)
-  RecoveryCreated(@sync.RecoveryAttempt, @source_repository.CreateResult)
+  IndexDeleteRequested(DocumentId)
 }

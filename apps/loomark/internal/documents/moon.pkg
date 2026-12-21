@@ -1,6 +1,0 @@
-import {
-  "dowdiness/loomark/internal/source_repository",
-  "dowdiness/loomark/internal/replica_persistence",
-}
-
-supported_targets = "js"

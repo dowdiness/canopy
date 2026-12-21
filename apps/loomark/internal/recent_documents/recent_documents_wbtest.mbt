@@ -130,7 +130,7 @@ test "bounded lead labels do not expose omitted source" {
     status=RowStatus::Saved,
   )
   let lead = @document_lead.extract(seed.source)
-  assert_false(lead.primary().contains("SECRET"))
-  assert_true(lead.primary_truncated())
+  assert_false(lead.primary.contains("SECRET"))
+  assert_true(lead.primary_truncated)
   assert_true(row_base_label({ seed, lead, }) != "Empty document")
 }

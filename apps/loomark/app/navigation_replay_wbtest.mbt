@@ -2,7 +2,6 @@
 #derive(Debug)
 priv enum NavigationEvent {
   Start
-  OnlyB
   DirectA
   DirectB
   Recheck
@@ -17,8 +16,6 @@ priv enum NavigationEvent {
   Retry
   Complete
   Delete
-  DeleteNoId
-  RetryCreation
   Missing
   Back
   Forward
@@ -39,8 +36,6 @@ priv enum NavigationView {
   Index
   Loading
   Failed
-  CreationFailed
-  RetryAtIndex
   Editor
 }
 
@@ -53,6 +48,34 @@ priv enum NavigationUrl {
 }
 
 ///|
+fn stored_source_doc(
+  id : DocumentId,
+  text : String,
+  changed_at : Double,
+) -> Doc {
+  let raw = Json::object({
+    "document_id": Json::string(id.value()),
+    "text": Json::string(text),
+    "changed_at": Json::number(changed_at),
+  }).stringify()
+  @workspace.decode_storage_entry(@workspace.source_storage_key(id), raw).unwrap()
+}
+
+///|
+fn navigation_stored(
+  one : DocumentId,
+  two : DocumentId,
+) -> @workspace.StoredWorkspace {
+  {
+    docs: [
+      stored_source_doc(one, "one", 2000.0),
+      stored_source_doc(two, "two", 1000.0),
+    ],
+    editing_hint: Some(one),
+  }
+}
+
+///|
 /// Feed Rabbita's URL notification back only after checking the command
 /// that caused it. Browser traversal itself issues no app command.
 fn replay_navigation(
@@ -61,36 +84,46 @@ fn replay_navigation(
   ],
   report~ : Bool = false,
 ) -> Unit raise {
-  let account = sync_test_account("account")
-  let id = document_id("remote")
-  let a = @documents.Key::replica(account, id)
-  let single = trace[0].0 is OnlyB
-  let b = source_key(if single { "one" } else { "two" })
-  let body = @source_repository.RemoteDocument::Present(
-    @source_repository.SavedRevision::parse(1),
-    @source_repository.Content("remote", test_change_time(0)),
+  let editor = test_editor()
+  let emit = test_emit()
+  let acct = test_account(1)
+  let other_acct = test_account(2)
+  let one = test_id(1)
+  let two = test_id(2)
+  let a = test_id(99)
+  let b = two
+  let stored = navigation_stored(one, two)
+  let entry = @workspace.RemoteEntry::Present(
+    a,
+    test_rev(1.0),
+    "remote",
+    test_time(0.0),
   )
-  let snapshot = if single {
-    @source_repository.SavedDocuments::from_documents([
-      documents_test_document("one", "one"),
-    ]).unwrap()
-  } else {
-    test_snapshot()
-  }
-  let editing = {
-    ..test_editing(),
-    documents: @documents.Model(snapshot).project_account(account),
-  }
-  let initial = test_model(
-    Editing(editing),
-    if single {
-      @sync.State()
-    } else {
-      discovered_sync(account, body.entry(id).unwrap())
-    },
+  let remote_doc = @workspace.RemoteDocument::Present(
+    test_rev(1.0),
+    "remote",
+    test_time(0.0),
   )
-  let mut model = return_to_index(initial, editing)
-  let mut attempt : @sync.OpenAttempt? = None
+  let (booted, _) = initial_state(
+    emit,
+    false,
+    NewDocument,
+    Browsing({ position: AtIndex, card_deletion: None, }),
+  )
+  let (booted, _) = update(booted, Opened(Ok(stored)), emit, editor)
+  let (booted, _) = update(
+    booted,
+    AccountResolved(Resolved(acct, "Writer")),
+    emit,
+    editor,
+  )
+  let (initial, _) = update(
+    booted,
+    DiscoveryCompleted(acct, Discovered([entry])),
+    emit,
+    editor,
+  )
+  let mut model = initial
   let slots = [false]
   let mut position = 0
   let mut drafts = 0
@@ -99,90 +132,55 @@ fn replay_navigation(
   }
   let checked = trace.map(row => {
     let (event, expected, view, dest) = row
-    if event is New || event is RetryCreation {
+    if event is New {
       drafts += 1
     }
-    let draft = "draft-\{drafts}"
+    let draft = test_id(100 + drafts)
     let key = match dest {
       A => a
       B => b
-      Draft => source_key(draft)
-      Home => source_key("one")
+      Draft => draft
+      Home => one
     }
     let href = match dest {
       Home => "#/"
-      _ => document_href(key)
+      _ => document_href(model.workspace, key)
     }
-    let saved = model.page.saved_documents().unwrap()
     let mut commands = ""
     let mut sent = false
     fn send(msg : Msg) -> Unit {
       sent = true
-      let fresh = if event is DeleteNoId { None } else { Some(draft) }
-      let (next, cmd) = test_root_update(model, msg, id=fresh)
+      let (next, cmd) = update(
+        model,
+        msg,
+        emit,
+        editor,
+        fresh_id=() => Some(draft),
+        now=() => test_time(5000.0 + drafts.to_double()),
+      )
       commands += @debug.to_string(cmd)
       model = next
     }
     match event {
-      Start | OnlyB => ()
+      Start => ()
       DirectA => {
-        model = {
-          ..test_model(Loading(false, NewDocument), @sync.State()),
-          screen: startup_screen(Some(url(href))),
-        }
-        send(Opened(Ready(snapshot, snapshot.find(document_id("one")))))
-        guard model.sync().session() is Resolving(request) else {
-          fail("lookup")
-        }
-        let result = @sync.AccountResult::Resolved(account, "Writer")
-        let (sync, discovery) = model.sync().resolved(request, result).0.begin_discovery()
-        send(Sync(AccountResolved(request, result)))
-        assert_false(commands.contains("DocumentGet"))
-        assert_eq(model.sync(), sync)
-        let entry = body.entry(id).unwrap()
-        let observed = sync.discovered(
-            account,
-            discovery.unwrap(),
-            Some([entry]),
-          ).0
-        guard observed.select(id).advance_selection(None) is (_, Fetch(open)) else {
-          fail("GET")
-        }
-        attempt = Some(open)
-        send(
-          Sync(
-            DiscoveryCompleted(account, discovery.unwrap(), Discovered([entry])),
-          ),
+        let (cold, _) = initial_state(
+          emit,
+          false,
+          NewDocument,
+          startup_screen(Some(url(href))),
         )
+        model = cold
+        send(Opened(Ok(stored)))
+        send(AccountResolved(Resolved(acct, "Writer")))
+        assert_false(commands.contains("DocumentGet"))
+        send(DiscoveryCompleted(acct, Discovered([entry])))
         assert_eq(commands.split("DocumentGet").count() - 1, 1, msg=commands)
       }
-      Recheck | OtherAccount => {
-        let old = attempt.unwrap()
+      Recheck => {
+        let stale_gen = model.workspace.open_generation()
         send(VisibilityChanged(false))
-        guard model.sync().session() is Resolving(request) else {
-          fail("recheck")
-        }
-        let stale = Msg::Sync(OpenCompleted(old, Found(body)))
-        let (early, ignored) = test_root_update(model, stale)
-        assert_eq(early.replication, model.replication)
-        assert_false(@debug.to_string(ignored).contains("IndexedDBApply"))
-        let result = @sync.AccountResult::Resolved(
-          if event is OtherAccount {
-            sync_test_account("other")
-          } else {
-            account
-          },
-          "Writer",
-        )
-        if view is Loading {
-          let sync = model.sync().resolved(request, result).0
-          guard sync.select(id).advance_selection(None) is (_, Fetch(open)) else {
-            fail("resume")
-          }
-          assert_true(old != open)
-          attempt = Some(open)
-        }
-        send(Sync(AccountResolved(request, result)))
+        send(AccountResolved(Resolved(acct, "Writer")))
         assert_eq(
           commands.split("DocumentGet").count() - 1,
           if view is Loading {
@@ -191,95 +189,55 @@ fn replay_navigation(
             0
           },
         )
-        let resumed = model
-        send(stale)
-        assert_eq(model.replication, resumed.replication)
-        assert_false(commands.contains("IndexedDBApply"))
+        assert_false(commands.contains("WorkspacePut"))
+        if view is Loading {
+          let resumed = model
+          send(RemoteFetched(acct, a, Found(remote_doc), Some(stale_gen)))
+          assert_eq(model.workspace, resumed.workspace)
+        }
+      }
+      OtherAccount => {
+        send(VisibilityChanged(false))
+        send(AccountResolved(Resolved(other_acct, "Writer")))
+        send(DiscoveryCompleted(other_acct, Discovered([])))
       }
       Tombstone =>
-        send(
-          Sync(
-            OpenCompleted(
-              attempt.unwrap(),
-              Found(Deleted(@source_repository.SavedRevision::parse(2))),
-            ),
-          ),
-        )
+        send(RemoteFetched(acct, a, Found(Deleted(test_rev(2.0))), None))
       DirectB => {
         model = {
           ..initial,
-          screen: startup_screen(Some(url(document_href(b)))),
+          screen: startup_screen(Some(url(document_href(initial.workspace, b)))),
         }
-        send(ViewportChanged(1024))
+        send(ViewportChanged(1024.0))
       }
       CardA | CardB => send(UrlRequested(Internal(url(href))))
       New if model.screen is Writing(_) => send(CreateRequested)
       New => send(UrlRequested(Internal(url("#/new"))))
       SidebarA => send(DocumentSelected(a))
       SidebarB => send(DocumentSelected(b))
-      Fail => send(Sync(OpenCompleted(attempt.unwrap(), Unavailable)))
-      Retry => {
-        guard selection_activity(model) is Retryable(action) else {
-          fail("missing retry")
-        }
-        guard model.replication.retry_selection(saved, action).1
-          is Network(OpenRemote(next)) else {
-          fail("expected GET")
-        }
-        attempt = Some(next)
-        send(UrlRequested(Internal(url(document_href(a)))))
-      }
+      Fail => send(RemoteFetched(acct, a, Unavailable, None))
+      Retry =>
+        send(UrlRequested(Internal(url(document_href(model.workspace, a)))))
       Complete => {
-        let open = attempt.unwrap()
-        if model.sync().has_selection() {
-          guard model.replication.opened(saved, open, body).1
-            is Some(Persist(write)) else {
-            fail("expected write")
-          }
-          send(Sync(OpenCompleted(open, Found(body))))
-          assert_true(model.screen is Browsing(_))
-          send(Sync(ReplicaWriteCompleted(write, Ok(()))))
-        } else {
-          send(Sync(OpenCompleted(open, Found(body))))
-          assert_true(
-            model.page.saved_documents().unwrap().replica(account, id) is None,
-          )
+        send(RemoteFetched(acct, a, Found(remote_doc), None))
+        if model.workspace.committing_open() is Some((cid, rid)) {
+          send(DocSaved(rid, cid, true))
         }
       }
-      Delete | DeleteNoId => {
-        guard model.page is Editing(editing) &&
-          editing.activation.key is Source(source) else {
-          fail("mounted source")
-        }
-        let mounted = editing.activation.key
-        guard expect_document_delete(editing.documents, mounted).effects
-          is [DeleteSource(op)] else {
-          fail("delete source")
-        }
-        if event is DeleteNoId {
-          send(DeleteRequested(mounted))
-        } else {
-          send(IndexDeleteRequested(mounted))
-        }
+      Delete => {
+        guard model.page is Editing(editing) else { fail("mounted doc") }
+        let mounted = editing.activation.id
+        send(IndexDeleteRequested(mounted))
         send(DeleteConfirmed(mounted))
-        send(DocumentDeleted(op, source))
-        if event is Delete {
-          assert_true(
-            model.page is Editing(page) &&
-            page.activation.key != mounted &&
-            page.documents.text(mounted) is None,
-          )
-        }
-      }
-      RetryCreation => {
-        send(RetryOpeningNewCreation)
+        send(DocDeleted(1, mounted, true))
         assert_true(
           model.page is Editing(page) &&
-          page.activation.key == source_key(draft) &&
-          page.documents.text(b) is None,
+          page.activation.id != mounted &&
+          model.workspace.find(mounted) is None,
         )
       }
-      Missing => send(UrlChanged(url(document_href(source_key("missing")))))
+      Missing =>
+        send(UrlChanged(url(document_href(model.workspace, test_id(404)))))
       Notes => send(NotesRequested(slots[position]))
       Back => position -= 1
       Forward => position += 1
@@ -308,44 +266,32 @@ fn replay_navigation(
       }
     }
     if nav is Some(_) || event is Back || event is Forward {
-      if dest is A {
-        guard model.replication.select(saved, id).1
-          is Some(Network(OpenRemote(open))) else {
-          fail("expected open")
-        }
-        attempt = Some(open)
-      }
       send(UrlChanged(url(href)))
     }
-    assert_eq(!sent, event is (Start | OnlyB))
+    assert_eq(!sent, event is Start)
     let nav_count = if nav is Some(_) { 1 } else { 0 }
     assert_eq(commands.split("Nav").count() - 1, nav_count, msg=commands)
     match view {
-      CreationFailed | RetryAtIndex => {
-        assert_true(model.page is OpeningNew(_, NewDocument))
-        if view is RetryAtIndex {
-          assert_true(model.screen is Browsing({ position: AtIndex, .. }))
-        }
-      }
       Index =>
         assert_true(
           model.screen is Browsing({ position: AtIndex, .. }) &&
-          !model.sync().has_selection(),
+          model.workspace.remote_open is Idle,
         )
       Loading | Failed => {
         assert_true(
-          model.screen is Browsing({ position: OpeningLink(position), .. }) &&
-          position == a,
+          model.screen is Browsing({ position: OpeningLink(pos, _), .. }) &&
+          pos == a,
         )
-        guard selected_card(model) is Some((card, retry)) else {
-          fail("no card")
+        if view is Loading {
+          assert_eq(model.workspace.opening_id(), Some(a))
+          assert_eq(model.workspace.failed_open_id(), None)
+        } else {
+          assert_eq(model.workspace.remote_open, Failed(a))
         }
-        assert_eq(card, a)
-        assert_eq(retry is Some(_), view is Failed)
       }
       Editor => {
         assert_true(model.screen == Writing(AtDocument(key)))
-        assert_true(model.page is Editing(page) && page.activation.key == key)
+        assert_true(model.page is Editing(page) && page.activation.id == key)
       }
     }
     event
