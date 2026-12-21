@@ -59,7 +59,7 @@ fn run_workspace_effect(
       let seq = workspace.find(id).map_or(0, doc => doc.edit_seq)
       @cmd.delay(emit(AutosaveElapsed(id, seq)), AUTOSAVE_IDLE_MS)
     }
-    Forked(_, _) => none
+    Forked(_, _) | RemoteOpened(_) | DeleteSaveFailed(_) => none
   }
 }
 
@@ -694,18 +694,9 @@ fn reduce(
     AutosaveElapsed(id, seq) =>
       apply_ws(model, model.workspace.autosave_elapsed(id, seq~), emit)
     DocSaved(req_id, id, ok) => {
-      let was_opening_commit = ok &&
-        model.workspace.remote_open == Committing(id, req_id)
-      let was_deleting = !ok &&
-        model.workspace.find(id) is Some(doc) &&
-        doc.is_deleting() &&
-        doc.save == Saving(req_id)
-      let (model, ws_cmd) = apply_ws(
-        model,
-        model.workspace.save_completed(req_id, id, ok),
-        emit,
-      )
-      if was_opening_commit &&
+      let (ws, effs) = model.workspace.save_completed(req_id, id, ok)
+      let (model, ws_cmd) = apply_ws(model, (ws, effs), emit)
+      if effs.iter().any(e => e is RemoteOpened(oid) && oid == id) &&
         model.workspace.find(id) is Some(_) &&
         model.page is Editing(editing) &&
         !model.sign_in.blocks_editing() &&
@@ -713,17 +704,13 @@ fn reduce(
         let (next, act_cmd) = activate_doc(model, editing, id, emit, editor)
         return enter_editor(next, batch([ws_cmd, act_cmd]))
       }
-      (
-        model,
-        batch([
-          ws_cmd,
-          if was_deleting {
-            emit(Notify("The deletion was not saved."))
-          } else {
-            none
-          },
-        ]),
-      )
+      if effs.iter().any(e => e is DeleteSaveFailed(_)) {
+        return (
+          model,
+          batch([ws_cmd, emit(Notify("The deletion was not saved."))]),
+        )
+      }
+      (model, ws_cmd)
     }
     DocDeleted(req_id, id, ok) => {
       let model = {

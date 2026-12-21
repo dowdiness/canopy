@@ -513,6 +513,8 @@ pub(all) enum Effect {
   Deliver(AccountId, DocumentId, PendingOp)
   ScheduleAutosave(DocumentId)
   Forked(DocumentId, DocumentId)
+  RemoteOpened(DocumentId)
+  DeleteSaveFailed(DocumentId)
 }
 
 ///|

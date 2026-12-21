@@ -435,7 +435,8 @@ test "replica delete persistence failure restores Live lifecycle" {
   guard del_eff is [SaveDoc(r1, _)] else {
     fail("expected SaveDoc for replica delete")
   }
-  let (ws, _) = ws.save_completed(r1, id, false)
+  let (ws, fail_eff) = ws.save_completed(r1, id, false)
+  assert_eq(fail_eff, [DeleteSaveFailed(id)])
   assert_true(ws.find(id) is Some({ lifecycle: Live, save: Saved, .. }))
 }
 

@@ -219,6 +219,27 @@ pub fn Workspace::retry_save(
 }
 
 ///|
+/// Promote a WAL-committed Staging operation to Sending (and emit Deliver)
+/// when its account is active, or hold it in RetryWait otherwise.
+fn Workspace::promote_staged(
+  self : Self,
+  doc : Doc,
+  rep : Replica,
+  op : PendingOp,
+) -> (Workspace, Array[Effect]) {
+  if self.current_account() == Some(rep.account) {
+    let sending = { ..doc, replica: Some({ ..rep, phase: Sending(op), }), }
+    (self.with_doc(sending), [Deliver(rep.account, doc.id, op)])
+  } else {
+    let waiting = {
+      ..doc,
+      replica: Some({ ..rep, phase: RetryWait(Some(op)), }),
+    }
+    (self.with_doc(waiting), [])
+  }
+}
+
+///|
 pub fn Workspace::save_completed(
   self : Self,
   req_id : Int32,
@@ -230,7 +251,9 @@ pub fn Workspace::save_completed(
     if ok {
       let saved_doc = { ..doc, save: Saved, saved_text: Some(doc.text), }
       let next = { ..self.with_doc(saved_doc), remote_open: Idle, }
-      return next.maybe_deliver(saved_doc)
+      let (delivered, effs) = next.maybe_deliver(saved_doc)
+      effs.push(RemoteOpened(id))
+      return (delivered, effs)
     } else {
       return ({ ..self.without_doc(id), remote_open: Failed(id), }, [])
     }
@@ -239,80 +262,29 @@ pub fn Workspace::save_completed(
     Saving(active) if active == req_id =>
       if ok {
         let saved_doc = { ..doc, save: Saved, saved_text: Some(doc.text), }
-        match saved_doc.lifecycle {
-          DeletingLocal =>
-            match saved_doc.replica {
-              Some(
-                { account, phase: Staging({ content: Delete, .. } as op), .. } as rep,
-              ) =>
-                if self.current_account() == Some(account) {
-                  let sending = {
-                    ..saved_doc,
-                    lifecycle: Tombstone,
-                    replica: Some({ ..rep, phase: Sending(op), }),
-                  }
-                  (self.with_doc(sending), [Deliver(account, id, op)])
-                } else {
-                  let waiting = {
-                    ..saved_doc,
-                    lifecycle: Tombstone,
-                    replica: Some({ ..rep, phase: RetryWait(Some(op)), }),
-                  }
-                  (self.with_doc(waiting), [])
-                }
-              _ => {
-                let del_req = self.next_req_id
-                let next = {
-                  ..self.with_doc(saved_doc),
-                  next_req_id: del_req + 1,
-                }
-                (next, [DeleteDoc(del_req, id)])
-              }
-            }
-          Tombstone =>
-            match saved_doc.replica {
-              Some(
-                { account, phase: Staging({ content: Delete, .. } as op), .. } as rep,
-              ) =>
-                if self.current_account() == Some(account) {
-                  let sending = {
-                    ..saved_doc,
-                    replica: Some({ ..rep, phase: Sending(op), }),
-                  }
-                  (self.with_doc(sending), [Deliver(account, id, op)])
-                } else {
-                  let waiting = {
-                    ..saved_doc,
-                    replica: Some({ ..rep, phase: RetryWait(Some(op)), }),
-                  }
-                  (self.with_doc(waiting), [])
-                }
-              _ => self.with_doc(saved_doc).maybe_deliver(saved_doc)
-            }
-          Draft | Live =>
-            match saved_doc.replica {
-              Some(
-                {
-                  account,
-                  phase: Staging({ content: Save(_, _), .. } as op),
-                  ..
-                } as rep,
-              ) =>
-                if self.current_account() == Some(account) {
-                  let sending = {
-                    ..saved_doc,
-                    replica: Some({ ..rep, phase: Sending(op), }),
-                  }
-                  (self.with_doc(sending), [Deliver(account, id, op)])
-                } else {
-                  let waiting = {
-                    ..saved_doc,
-                    replica: Some({ ..rep, phase: RetryWait(Some(op)), }),
-                  }
-                  (self.with_doc(waiting), [])
-                }
-              _ => self.with_doc(saved_doc).maybe_deliver(saved_doc)
-            }
+        match (saved_doc.lifecycle, saved_doc.replica) {
+          (
+            DeletingLocal,
+            Some({ phase: Staging({ content: Delete, .. } as op), .. } as rep),
+          ) =>
+            self.promote_staged({ ..saved_doc, lifecycle: Tombstone, }, rep, op)
+          (DeletingLocal, _) => {
+            let del_req = self.next_req_id
+            let next = { ..self.with_doc(saved_doc), next_req_id: del_req + 1, }
+            (next, [DeleteDoc(del_req, id)])
+          }
+          (
+            Tombstone,
+            Some({ phase: Staging({ content: Delete, .. } as op), .. } as rep),
+          )
+          | (
+            Draft
+            | Live,
+            Some(
+              { phase: Staging({ content: Save(_, _), .. } as op), .. } as rep,
+            ),
+          ) => self.promote_staged(saved_doc, rep, op)
+          _ => self.with_doc(saved_doc).maybe_deliver(saved_doc)
         }
       } else if doc.lifecycle is DeletingLocal {
         let restored_save : SaveState = if doc.saved_text == Some(doc.text) {
@@ -326,7 +298,7 @@ pub fn Workspace::save_completed(
           replica: cancel_staging(doc.replica),
           save: restored_save,
         }
-        (self.with_doc(restored), [])
+        (self.with_doc(restored), [DeleteSaveFailed(id)])
       } else {
         let failed = {
           ..doc,
