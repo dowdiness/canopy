@@ -57,12 +57,11 @@ fn AuthorityCore::export_since(
 ///|
 // Result is ordinary data here; preserve the existing caller contract.
 #warnings("-result_error_return")
-fn AuthorityCore::admit_transition_with_tracking(
+fn AuthorityCore::admit_transition(
   self : AuthorityCore,
   msg : @text.SyncMessage,
   limits : @sync.Limits?,
 ) -> Result[@text.TextSyncTransition, @text.TextError] {
-  self.undo.set_tracking(false)
   let transition_result : Result[@text.TextSyncTransition, @text.TextError] = Ok(
     match limits {
       None => self.doc.sync().apply_transition(msg)
@@ -71,7 +70,6 @@ fn AuthorityCore::admit_transition_with_tracking(
   ) catch {
     error => Err(error)
   }
-  self.undo.set_tracking(true)
   transition_result
 }
 
@@ -1167,8 +1165,7 @@ fn[T] SyncEditor::admit_with_policy_using_snapshot_reader(
 ) -> @text.SyncReport raise {
   self.ensure_parser_healthy()
   self.reject_projection_observer_reentry()
-  let transition = match
-    self.authority.admit_transition_with_tracking(msg, limits) {
+  let transition = match self.authority.admit_transition(msg, limits) {
     Ok(transition) => transition
     Err(error) => {
       if error is @text.TextError::ProjectionRecoveryRequired {

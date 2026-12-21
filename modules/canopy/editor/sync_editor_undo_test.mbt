@@ -132,3 +132,18 @@ test "history exports only the settled command and is empty at either limit" {
   assert_eq(peer.get_version(), writer.get_version())
   assert_true(writer.redo_and_export() is None)
 }
+
+///|
+test "tracking stays disabled across admission until explicitly enabled" {
+  let writer = @probe.new_test_editor("suppressed")
+  let peer = @probe.new_test_editor("remote")
+  writer.set_tracking(false)
+  peer.set_text("a")
+  writer.apply_sync(peer.export_all())
+  writer.insert_at(1, "b", 1000)
+  assert_false(writer.can_undo())
+  writer.set_tracking(true)
+  writer.insert_at(2, "c", 1001)
+  assert_true(writer.undo())
+  assert_eq(writer.get_text(), "ab")
+}

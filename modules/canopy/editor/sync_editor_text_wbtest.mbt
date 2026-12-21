@@ -937,8 +937,7 @@ fn admit_unsettled(
   target : SyncEditor[@probe.TestExpr],
   source : SyncEditor[@probe.TestExpr],
 ) -> @text.TextSyncTransition raise {
-  match
-    target.authority.admit_transition_with_tracking(source.export_all(), None) {
+  match target.authority.admit_transition(source.export_all(), None) {
     Ok(transition) => transition
     Err(error) => raise error
   }

@@ -56,10 +56,7 @@ fn measure_segmented_remote_admission(
   segmented.target.reject_projection_observer_reentry()
   let transition_start = @bench.monotonic_clock_start()
   let transition = match
-    segmented.target.authority.admit_transition_with_tracking(
-      segmented.incoming,
-      None,
-    ) {
+    segmented.target.authority.admit_transition(segmented.incoming, None) {
     Ok(transition) => transition
     Err(_) => fail("benchmark transition production failed")
   }
