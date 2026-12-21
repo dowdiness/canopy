@@ -185,25 +185,23 @@ fn[T] SourceBackedGraph::stop_parser(
 }
 
 ///|
-/// Apply one positional editor or lowered edit to the attachment and record it
-/// in the session journal. A stopped parser refuses before anything is
-/// recorded; otherwise the entry is recorded before publication, because the
-/// source text is canonical even if parser publication fails.
-fn SourceBackedGraph::attachment_apply_edit(
+/// Apply one positional change set — a lowered graph operation or one batch
+/// the source editor delivered — to the attachment and record it in the
+/// session journal. A stopped parser refuses before anything is recorded;
+/// otherwise the entry is recorded before publication, because the source
+/// text is canonical even if parser publication fails.
+fn SourceBackedGraph::attachment_apply_changes(
   self : SourceBackedGraph,
-  edit : @text_change.Edit,
+  changes : @text_change.ChangeSet,
   new_source : String,
 ) -> Unit raise Failure {
   self.raise_if_stopped()
-  self.journal.record(Edited(edit))
-  let changes = @text_change.ChangeSet(source=self.live_source, edits=[edit]) catch {
-    error => self.stop_parser("edit does not fit the live source: \{error}")
-  }
+  self.journal.record(Edited(changes))
   let applied = changes.apply(self.live_source) catch {
-    error => self.stop_parser("edit does not fit the live source: \{error}")
+    error => self.stop_parser("changes do not fit the live source: \{error}")
   }
   guard applied == new_source else {
-    self.stop_parser("edit does not produce the expected source")
+    self.stop_parser("changes do not produce the expected source")
   }
   self.live.apply_changes(changes) catch {
     @loom.SourceMismatch => self.stop_parser("live source diverged")
@@ -714,14 +712,10 @@ fn SourceBackedGraph::apply_source_edit(
   // Source is canonical even if parser publication fails after acceptance.
   self.source = new_source
   match edit {
-    // One replacement keeps positional lineage. Several replacements are
-    // published as a whole-source reset, which no tracked range survives.
+    // A lowered edit keeps positional lineage, however many ranges it
+    // replaces; ranges it does not touch survive it.
     ExactLoweredEdit(edit) =>
-      match edit.replacements() {
-        [replacement] =>
-          self.attachment_apply_edit(replacement.to_edit(), new_source)
-        _ => self.attachment_reset(new_source)
-      }
+      self.attachment_apply_changes(edit.change_set(), new_source)
     WholeSourceReplacement(_) => self.attachment_reset(new_source)
   }
   match self.current_result() {
@@ -735,44 +729,39 @@ fn SourceBackedGraph::apply_source_edit(
 }
 
 ///|
-/// Apply one CodeMirror transaction — delivered as an ordered batch of
-/// pre-transaction `ChangeDelta`s — to the source-backed graph as a sequence
-/// of loom edits.
+/// Apply one batch of CodeMirror changes to the source-backed graph as one
+/// change set.
 ///
-/// `changes_to_edits` rebases each change onto the document the previous one
-/// produced, so the attachment's incremental reparse sees the same per-edit
-/// stream a user typing into the editor would generate, rather than one
-/// whole-document replacement.
+/// CodeMirror reports every replaced range of a delivered batch in the
+/// coordinates of the document before that batch, which is exactly a
+/// `ChangeSet` over `self.source`; the attachment reparses it once and the
+/// journal records it as one transition. Only the state after the whole batch
+/// is observed.
 ///
 /// The editor is the source of truth for text: `self.source` always tracks the
-/// editor's buffer (`expected_doc`, the editor's authoritative post-transaction
+/// editor's buffer (`expected_doc`, the editor's authoritative post-batch
 /// text), and the rendered graph is derived — `current_result()` when valid,
 /// else `last_good()` (see `source_graph_doc_for_render`). We therefore do NOT
 /// roll back when a batch leaves the source not graph-valid: the attachment
-/// keeps the invalid `current_source` and its identity tracker realigns node
-/// identity across the failed intermediate parses, so the next valid keystroke
-/// recovers incrementally with stable identity (no whole-source churn).
+/// keeps the invalid source and its identity tracker realigns node identity
+/// across failed parses, so the next valid keystroke recovers incrementally
+/// with stable identity (no whole-source churn).
 fn SourceBackedGraph::apply_codemirror_changes(
   self : SourceBackedGraph,
   changes : Array[@codemirror.ChangeDelta],
   expected_doc : String,
 ) -> SourceGraphOperationResultJson raise Failure {
   self.raise_if_stopped()
-  let edits = changes_to_edits(self.source, changes)
-  let mut attachment_source = self.source
+  let old_source = self.source
   // The editor is canonical. Save its authoritative text before a fallible
   // parser publication so a terminal Failure cannot leave stale/partial text.
   self.source = expected_doc
-  for edit, new_source in Iter2(edits.iter()) {
-    self.attachment_apply_edit(edit, new_source)
-    attachment_source = new_source
-  }
-  // Stale-editor guard: the deltas are expressed against the editor's
-  // pre-transaction buffer. If the incremental result does not equal the
-  // editor's authoritative post-transaction text, the adapter had diverged
-  // from the editor. Reparse the editor's text so the keystroke wins.
-  if attachment_source != expected_doc {
-    self.attachment_reset(expected_doc)
+  match codemirror_change_set(old_source, changes, expected_doc) {
+    Some(change_set) => self.attachment_apply_changes(change_set, expected_doc)
+    // Stale-editor guard: the batch does not take the adapter's text to the
+    // editor's, so the adapter had diverged from the editor. Reparse the
+    // editor's text so the keystroke wins.
+    None => self.attachment_reset(expected_doc)
   }
   match source_graph_current_doc(self) {
     Ok(doc) => {
@@ -787,7 +776,7 @@ fn SourceBackedGraph::apply_codemirror_changes(
 }
 
 ///|
-/// Handle-addressed entry point for applying a CodeMirror transaction to a
+/// Handle-addressed entry point for applying a CodeMirror change batch to a
 /// registered source-backed graph. The source CodeMirror editor's
 /// `listen(on_change=...)` subscription forwards its `ChangeDelta` batch here.
 fn apply_source_graph_codemirror_changes(

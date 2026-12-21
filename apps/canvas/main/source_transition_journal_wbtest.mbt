@@ -118,12 +118,52 @@ test "source journal: an owner absent from a valid state cannot resurrect" {
 }
 
 ///|
-/// An edit replacing `old_len` code units at `start` with `new_len` units of
-/// placeholder text. The journal reads only positions and lengths.
+/// Length of the placeholder document the journal tests edit.
+const TEST_DOC_LENGTH : Int32 = 100
+
+///|
+/// One change set replacing `old_len` code units at `start` with `new_len`
+/// units of placeholder text in a `TEST_DOC_LENGTH` document. The journal
+/// reads only positions and lengths.
 fn test_edit(
   start : Int32,
   old_len : Int32,
   new_len : Int32,
-) -> @text_change.Edit {
-  { start, end: start + old_len, text: "x".repeat(new_len), }
+) -> @text_change.ChangeSet {
+  @text_change.ChangeSet::replace(
+    old_length=TEST_DOC_LENGTH,
+    start~,
+    end=start + old_len,
+    text="x".repeat(new_len),
+  ) catch {
+    error => abort("invalid test edit: \{error}")
+  }
+}
+
+///|
+test "span tracking: a change set projects the span through all its edits at once" {
+  let span = boundary_span()
+  // Both edits are in pre-change coordinates: an insertion before the span and
+  // a replacement after it. Neither touches [10, 15).
+  let changes = @text_change.ChangeSet(source="x".repeat(TEST_DOC_LENGTH), edits=[
+    { start: 2, end: 2, text: "abc", },
+    { start: 20, end: 25, text: "", },
+  ]) catch {
+    error => abort("invalid test changes: \{error}")
+  }
+  @debug.assert_eq(span.through(changes), Some({ start: 13, end: 18, }))
+  // A second edit inside the span edits it, wherever the first one lands.
+  let touching = @text_change.ChangeSet(source="x".repeat(TEST_DOC_LENGTH), edits=[
+    { start: 2, end: 2, text: "abc", },
+    { start: 12, end: 13, text: "y", },
+  ]) catch {
+    error => abort("invalid test changes: \{error}")
+  }
+  @debug.assert_eq(span.through(touching), None)
+}
+
+///|
+test "span tracking: a span outside the changed document has no successor" {
+  let span : TrackedSpan = { start: 95, end: 105, }
+  @debug.assert_eq(span.through(test_edit(0, 0, 1)), None)
 }

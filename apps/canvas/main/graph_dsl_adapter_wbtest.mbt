@@ -275,14 +275,13 @@ test "SetParam lowers to an exact source edit and preserves graph ids" {
   let lowered = ok_lowered(
     before.set_number(node="osc", param="freq", value="880"),
   )
-  match lowered.replacements() {
-    [replacement] =>
-      attachment.attachment_apply_edit(
-        replacement.to_edit(),
-        lowered.new_source(),
-      )
-    _ => abort("expected one exact incremental edit")
+  guard lowered.replacements() is [_] else {
+    abort("expected one exact incremental edit")
   }
+  attachment.attachment_apply_changes(
+    lowered.change_set(),
+    lowered.new_source(),
+  )
   inspect(live_state_label(attachment), content="Current")
   let after = ok_current_graph_doc(attachment.current_result())
   match after.tokens_for_role(@graph_dsl.NumericParameter) {

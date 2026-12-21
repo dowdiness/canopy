@@ -17,16 +17,21 @@ fn review_fixture(source : String) -> (Int32, SourceBackedGraph) {
 }
 
 ///|
-/// Apply one editor transaction (changes in pre-transaction coordinates) the
-/// way the CodeMirror listener does.
+/// Apply one editor batch (changes in pre-batch coordinates) the way the
+/// CodeMirror listener does.
 fn editor_edit(
   graph : SourceBackedGraph,
   changes : Array[@codemirror.ChangeDelta],
 ) -> Unit {
-  let edits = changes_to_edits(graph.source, changes)
-  let final_doc = match edits.last() {
-    Some((_, doc)) => doc
-    None => graph.source
+  let edits : Array[@text_change.Edit] = changes.map(change => {
+    start: change.from,
+    end: change.to,
+    text: change.insert,
+  })
+  let final_doc = @text_change.ChangeSet(source=graph.source, edits~).apply(
+    graph.source,
+  ) catch {
+    error => abort("editor batch does not fit: \{error}")
   }
   ignore(graph.apply_codemirror_changes(changes, final_doc)) catch {
     error => abort("editor change failed: " + error.to_string())
@@ -342,6 +347,53 @@ test "reviewed edit: a binding renamed away and restored byte-for-byte cannot re
     blocked(graph.evaluate_proposal(proposal)),
     TargetContinuity(TargetAbsent),
   )
+  destroy_source_graph(handle)
+}
+
+///|
+test "reviewed edit: a multi-range lowered edit keeps continuity of untouched ranges" {
+  let (handle, graph) = review_fixture(REVIEW_SOURCE)
+  let osc = osc_proposal(graph, FieldOnly)
+  let sub = match graph.propose_numeric_edit("sub", "freq", "880", FieldOnly) {
+    Ok(proposal) => proposal
+    Err(reason) => abort("expected proposal: " + reason.describe())
+  }
+  // Renaming osc replaces its binding and the bus input reference: two ranges.
+  let doc = ok_current_graph_doc(graph.current_result())
+  let lowered = match doc.rename_node(from="osc", to="oscillator") {
+    Some(lowered) => lowered
+    None => abort("expected rename lowering")
+  }
+  inspect(lowered.replacements().length(), content="2")
+  match graph.apply_source_edit(ExactLoweredEdit(lowered)) {
+    Ok(_) => ()
+    Err(message) => abort("rename failed: " + message)
+  }
+  // The renamed binding token was edited; the sub line only shifted.
+  @debug.assert_eq(
+    blocked(graph.evaluate_proposal(osc)),
+    TargetContinuity(RangeEdited),
+  )
+  ignore(ready(graph.evaluate_proposal(sub)))
+  destroy_source_graph(handle)
+}
+
+///|
+test "reviewed edit: only the state after a whole editor batch is observed" {
+  let source = "osc = sine(freq: 440Hz)"
+  let (handle, graph) = review_fixture(source)
+  let proposal = osc_proposal(graph, FieldOnly)
+  // Applied one edit at a time, `xosc = sine(freq: 440Hz)` would be a
+  // graph-valid state without osc. As one batch it never exists: the session
+  // sees only the invalid `xosc = sine(freq: )`.
+  editor_edit(graph, [change(0, 0, "x"), change(17, 22, "")])
+  @debug.assert_eq(graph.source, "xosc = sine(freq: )")
+  inspect(graph.current_result() is Ok(_), content="false")
+  editor_edit(graph, [change(0, 1, ""), change(18, 18, "440Hz")])
+  @debug.assert_eq(graph.source, source)
+  // osc's binding characters were never edited and no observed valid state
+  // lacked osc, so continuity holds.
+  ignore(ready(graph.evaluate_proposal(proposal)))
   destroy_source_graph(handle)
 }
 

@@ -448,17 +448,22 @@ fn check_pins(
   pins : Array[ReviewPin],
   target : @graph_dsl.GraphNode,
   parameter : String,
-  replacement : @graph_dsl.SourceReplacement,
+  changes : @text_change.ChangeSet,
 ) -> BlockReason? {
   for index, pin in pins {
     match pin {
       RangePin(span~, basis~) =>
         match journal.project(span, basis) {
           Err(loss) => return Some(PinLost(index, loss))
-          Ok(current) =>
-            if edit_touches_span(replacement.to_edit(), current) {
+          Ok(current) => {
+            // A pin outside the document no longer names live characters.
+            let pinned = changes.overlaps(current.start, current.end) catch {
+              _ => return Some(PinLost(index, RangeEdited))
+            }
+            if pinned {
               return Some(RangePinned(index))
             }
+          }
         }
       DomainPin(target=pinned, parameter=pinned_parameter) =>
         match resolve_target(journal, doc, pinned) {
@@ -688,9 +693,8 @@ fn SourceBackedGraph::evaluate_proposal(
     Some(lowered) => lowered
     None => return Blocked(LoweringFailed)
   }
-  let replacement = match lowered.replacements() {
-    [replacement] => replacement
-    _ => return Blocked(CandidateRejected("source diff has several ranges"))
+  guard lowered.replacements() is [_] else {
+    return Blocked(CandidateRejected("source diff has several ranges"))
   }
   match
     check_pins(
@@ -699,7 +703,7 @@ fn SourceBackedGraph::evaluate_proposal(
       self.review.pins,
       node,
       proposal.parameter,
-      replacement,
+      lowered.change_set(),
     ) {
     Some(reason) => return Blocked(reason)
     None => ()
