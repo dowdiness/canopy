@@ -473,7 +473,7 @@ module sync_faults {
     noPutWithoutAccount and
     boundedRecoveryReady
 
-  // --- Existing 8 deterministic witness runs ----------------------------
+  // --- HTTP / pre-commit fault witness runs -----------------------------
   run putCleanPassTest =
     init
       .then(accountFulfil)

@@ -95,7 +95,6 @@ try {
 
     const plan = compilePlan(trace, {
       name: planName,
-      spec: "tests/model/sync_faults.qnt",
       actionOutcomes: { loseResponse: "pass" },
       ignoreActions: ["init", "start", "stutter", "noop", "unchanged", "persistFail", "persistOk"],
       stateVars: ["serverRevision"],

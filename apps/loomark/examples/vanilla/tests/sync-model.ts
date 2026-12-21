@@ -182,7 +182,6 @@ export function registerSyncModelTests(): void {
 
       const persistFaults = schedule?.persist ?? []
       const expectedPersistFailCount = persistFaults.filter(d => d === "fail").length
-      let lastPersistStatus: PersistFaultStatus | undefined
 
       // Derive retry clicks and expected wire-level PUT observations directly from the FaultPlan.
       const plannedPutCalls = plan.expect.calls?.put ?? 0
@@ -231,17 +230,17 @@ export function registerSyncModelTests(): void {
             await installAckPersistSchedule(page, persistFaults)
           }
 
+          if (plannedPutCalls === 0) return
+
           await openActions(page)
           const menu = page.locator("#loomark-more-actions-content")
           const syncButton = menu.getByRole("button", { name: "Sync", exact: true })
-          const canSync = await syncButton.waitFor({ state: "visible", timeout: 2_000 }).then(() => true, () => false)
-          if (!canSync) return
-
+          await expect(syncButton).toBeVisible({ timeout: 2_000 })
           await syncButton.click()
+
           const retry = page.locator(".loomark-footer").getByRole("button", { name: "Retry sync" })
           for (let attempt = 0; attempt < retryClicks; attempt += 1) {
-            const retryAppeared = await retry.waitFor({ state: "visible", timeout: 2_000 }).then(() => true, () => false)
-            if (!retryAppeared) break
+            await expect(retry).toBeVisible({ timeout: 2_000 })
             await retry.click()
             await retry.waitFor({ state: "hidden", timeout: 800 }).then(() => undefined, () => undefined)
           }
@@ -289,9 +288,6 @@ export function registerSyncModelTests(): void {
           return syncPending ? "local-only" : "synced"
         },
         stateProbe: async (page) => {
-          if (persistFaults.length > 0) {
-            lastPersistStatus = await readAckPersistStatus(page)
-          }
           const d1 = await fetch(`${ORIGIN}/__e2e__/state?account=primary`).then(r => r.json()) as WorkerStateSnapshot
           const records = await scanStoreRecords(page)
           return projectSyncState({
@@ -317,6 +313,23 @@ export function registerSyncModelTests(): void {
             if (!persistedOk) {
               failures.push(`local ${local.kind} storage does not contain exact typedText`)
             }
+            if (persistFaults.length > 0) {
+              const persistStatus = await readAckPersistStatus(page)
+              if (!persistStatus) {
+                failures.push("IndexedDB persistence fault status was not observed")
+              } else {
+                if (persistStatus.fired.fail !== expectedPersistFailCount) {
+                  failures.push(
+                    `expected ${expectedPersistFailCount} IndexedDB persistence failure(s), got ${persistStatus.fired.fail}`,
+                  )
+                }
+                if (persistStatus.consumed !== persistFaults.length) {
+                  failures.push(
+                    `expected all ${persistFaults.length} IndexedDB persistence entries to be consumed, got ${persistStatus.consumed}`,
+                  )
+                }
+              }
+            }
             return failures.length > 0 ? failures.join("; ") : undefined
           },
         },
@@ -333,21 +346,6 @@ export function registerSyncModelTests(): void {
           status.consumed,
           `plan "${plan.name}": expected all ${workerFaults.length} Worker fault entries to be consumed, got ${status.consumed}`,
         ).toBe(workerFaults.length)
-      }
-
-      if (persistFaults.length > 0) {
-        expect(
-          lastPersistStatus,
-          `plan "${plan.name}": expected IndexedDB persistence fault status to be observed`,
-        ).toBeDefined()
-        expect(
-          lastPersistStatus!.fired.fail,
-          `plan "${plan.name}": expected ${expectedPersistFailCount} IndexedDB persistence failure(s), got ${lastPersistStatus!.fired.fail}`,
-        ).toBe(expectedPersistFailCount)
-        expect(
-          lastPersistStatus!.consumed,
-          `plan "${plan.name}": expected all ${persistFaults.length} IndexedDB persistence entries to be consumed, got ${lastPersistStatus!.consumed}`,
-        ).toBe(persistFaults.length)
       }
 
       results.push(result)
