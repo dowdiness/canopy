@@ -63,7 +63,7 @@ fn collect_token_spans(
           source_map.set_token_span(
             object_id,
             member_role(proj_idx),
-            @loomcore.Range::new(member_syn.start(), member_syn.end()),
+            @core.Range::new(member_syn.start(), member_syn.end()),
           )
           // Record the direct StringToken key span on the Object node
           source_map.set_span_from_token(

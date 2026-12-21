@@ -16,9 +16,16 @@ let json_lang : @lang_runtime.Language[
   Unit,
 ] = @lang_runtime.Language::Language(
   parse=(source_id, source, runtime) => {
-    @loom.new_parser(source_id, source, @json.json_grammar, runtime?)
+    let parser = @reactive.ReactiveParser(
+      source,
+      @json.json_language,
+      source_id~,
+      runtime?,
+    )
+    let ast = parser.derive_ast(@json.json_fold_node)
+    (parser, ast)
   },
-  project=(parser, _hints) => {
+  project=(parser, _ast, _hints) => {
     let memos = @json_proj.build_json_projection_memos(parser)
     (memos.0, memos.1, memos.2, ())
   },
@@ -38,7 +45,7 @@ let json_lang : @lang_runtime.Language[
         )
     }
   },
-  capabilities=_e => @editor.LanguageCapabilities(),
+  capabilities=_e => @editor.LanguageCapabilities(@json_proj.json_ops),
 )
 
 ///|

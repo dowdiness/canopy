@@ -103,7 +103,11 @@ fn lower_patch_tree(
       let lowered = children.map(child => lower_patch_tree(child, counter))
       let jsx_children = lowered.map(pair => pair.0)
       let proj_children = lowered.map(pair => pair.1)
-      let kind = @jsx.JsxNode::Element(tag~, attrs=[], children=jsx_children)
+      let kind = @jsx.JsxNode::Element(
+        tag~,
+        attrs=[],
+        children=ReadOnlyArray::from_array(jsx_children),
+      )
       let node = @core.ProjNode::ProjNode(
         kind,
         0,

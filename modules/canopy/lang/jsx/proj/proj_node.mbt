@@ -9,12 +9,15 @@
 ///|
 /// Convenience: parse source and project in one call (for tests and REPL).
 pub fn parse_to_proj_node(
-  source_id : @loomcore.SourceId,
+  source_id : @diagnostic.SourceId,
   text : String,
-) -> (@core.ProjNode[@jsx.JsxNode], Array[String]) raise {
+) -> (@core.ProjNode[@jsx.JsxNode], Array[String]) {
   let (cst, diagnostics) = @jsx.parse_cst(source_id, text)
-  let syntax_node = @seam.SyntaxNode::from_cst(cst)
-  let errors = diagnostics.map(diagnostic => diagnostic.message())
+  let syntax_node = @seam.SyntaxNode(cst)
+  let errors = diagnostics
+    .iter()
+    .map(diagnostic => diagnostic.message)
+    .collect()
   let root = syntax_to_proj_node(syntax_node, Ref(0))
   (root, errors)
 }
@@ -24,8 +27,8 @@ pub fn syntax_to_proj_node(
   node : @seam.SyntaxNode,
   counter : Ref[Int32],
 ) -> @core.ProjNode[@jsx.JsxNode] {
-  let fold = @loomcore.CstFold::new(@jsx.jsx_grammar.fold_node)
-  let ast = fold.fold(node)
+  let fold = @loom.CstFold(@jsx.jsx_fold_node)
+  let ast = fold.fold(node.cst_node())
   build_proj_tree(node, ast, counter)
 }
 
@@ -51,7 +54,12 @@ fn build_proj_tree(
 ) -> @core.ProjNode[@jsx.JsxNode] {
   match ast {
     Root(..) | Fragment(..) =>
-      build_container(syntax_node, ast, syntax_node.children(), counter)
+      build_container(
+        syntax_node,
+        ast,
+        syntax_node.children().collect(),
+        counter,
+      )
     Element(..) =>
       build_container(
         syntax_node,
@@ -78,7 +86,7 @@ fn build_proj_tree(
 /// so they must be excluded here to keep the parallel walk aligned.
 fn element_content_children(node : @seam.SyntaxNode) -> Array[@seam.SyntaxNode] {
   let attr_kind = @syntax.SyntaxKind::AttrNode.to_raw()
-  node.children().filter(c => c.kind() != attr_kind)
+  node.children().filter(c => c.kind() != attr_kind).collect()
 }
 
 ///|
@@ -88,7 +96,7 @@ fn build_container(
   syntax_children : Array[@seam.SyntaxNode],
   counter : Ref[Int32],
 ) -> @core.ProjNode[@jsx.JsxNode] {
-  let ast_children = ast.children()
+  let ast_children = jsx_children(ast)
   let len = syntax_children.length().min(ast_children.length())
   let children : Array[@core.ProjNode[@jsx.JsxNode]] = []
   for i in 0..<len {
@@ -135,10 +143,12 @@ fn jsx_exact_key(node : @jsx.JsxNode) -> String {
     Fragment(..) => "Fragment"
     Element(tag~, attrs~, ..) => {
       let attrs_key = attrs
+        .iter()
         .map(attr => {
           let key = jsx_attr_key(attr)
           key.length().to_string() + ":" + key
         })
+        .collect()
         .join("")
       "Element:" +
       tag.length().to_string() +
@@ -163,7 +173,14 @@ fn reconcile_jsx_projection(
   counter : Ref[Int32],
   trace_ref : Ref[Array[@core.ReconcileTraceEvent]]?,
 ) -> @core.ProjNode[@jsx.JsxNode] {
-  @core.reconcile_with_exact_key(old, new, counter, jsx_exact_key, trace_ref~)
+  @core.reconcile_with_exact_key(
+    jsx_ops,
+    old,
+    new,
+    counter,
+    jsx_exact_key,
+    trace_ref~,
+  )
 }
 
 ///|
@@ -171,7 +188,7 @@ fn reconcile_jsx_projection(
 /// projection. Delegates to @core.build_projection_memos exactly per
 /// ADDING_A_LANGUAGE.md Step 4, with JSX-specific exact-subtree matching.
 pub fn build_jsx_projection_memos(
-  parser : @loom.Parser[@jsx.JsxNode],
+  parser : @reactive.ReactiveParser,
 ) -> (
   @incr.Derived[@core.ProjNode[@jsx.JsxNode]?],
   @incr.Derived[Map[@core.NodeId, @core.ProjNode[@jsx.JsxNode]]],
@@ -191,7 +208,7 @@ pub fn build_jsx_projection_memos(
 /// Build only the `ProjNode[JsxNode]?` projection memo for callers (such as
 /// stateful DOM sessions) that do not need a registry or source-map memo.
 pub fn build_jsx_projection_memo(
-  parser : @loom.Parser[@jsx.JsxNode],
+  parser : @reactive.ReactiveParser,
 ) -> @incr.Derived[@core.ProjNode[@jsx.JsxNode]?] {
   @core.build_projection_memo(
     parser.runtime(),

@@ -1,4 +1,5 @@
 import {
+  "dowdiness/loom",
   "dowdiness/canopy/editor",
   "dowdiness/canopy/core",
   "dowdiness/canopy/ffi/host",
@@ -7,7 +8,6 @@ import {
   "dowdiness/canopy/workspace/coordinator" @workspace,
   "dowdiness/event-graph-walker/text",
   "dowdiness/json" @djson,
-  "dowdiness/loom/core" @loom,
   "dowdiness/seam",
   "moonbitlang/core/json" @core_json,
   "moonbitlang/core/queue",

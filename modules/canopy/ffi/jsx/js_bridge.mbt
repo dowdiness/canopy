@@ -110,8 +110,8 @@ fn js_tree_node_to_projection(
       }
       let ast = @jsx_ast.JsxNode::Element(
         tag~,
-        attrs=jsx_attrs,
-        children=child_asts,
+        attrs=ReadOnlyArray::from_array(jsx_attrs),
+        children=ReadOnlyArray::from_array(child_asts),
       )
       Ok(
         (ast, @canopy_core.ProjNode::ProjNode(ast, 0, 0, node_id, child_projs)),

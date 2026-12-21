@@ -38,7 +38,7 @@ fn JsonProtectedCells::JsonProtectedCells(
       editor
       .parser_syntax_tree()
       .map(
-        fn(st) { @djson.export_json_role_spans(@djson.project_json_roles(st)) },
+        fn(st) { @djson.export_roles(@djson.roles(st)[:]) },
         label="parser_role_spans",
       ),
     ),

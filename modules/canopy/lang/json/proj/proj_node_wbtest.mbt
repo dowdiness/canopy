@@ -1,7 +1,7 @@
 // Whitebox tests for JSON projection builder.
 
 ///|
-let json_projection_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let json_projection_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:json-projection",
 )
 
@@ -47,7 +47,10 @@ test "parse array [1, 2, 3] → Array with 3 children" {
     json_projection_test_source, "[1, 2, 3]",
   )
   inspect(errors.length(), content="0")
-  inspect(proj.kind, content="Array([Number(1), Number(2), Number(3)])")
+  inspect(
+    proj.kind,
+    content="Array(<ReadOnlyArray: [Number(1), Number(2), Number(3)]>)",
+  )
   inspect(proj.children.length(), content="3")
   inspect(proj.children[0].kind, content="Number(1)")
   inspect(proj.children[1].kind, content="Number(2)")
@@ -68,7 +71,7 @@ test "parse object {\"a\": 1, \"b\": true} → Object with 2 children" {
   // Object kind contains the full member list
   inspect(
     proj.kind,
-    content="Object([(\"a\", Number(1)), (\"b\", Bool(true))])",
+    content="Object(<ReadOnlyArray: [(\"a\", Number(1)), (\"b\", Bool(true))]>)",
   )
 }
 
@@ -81,7 +84,10 @@ test "parse nested {\"data\": [1, 2]} → correct nesting" {
   inspect(proj.children.length(), content="1")
   // The child is a member with Array value
   let data_child = proj.children[0]
-  inspect(data_child.kind, content="Array([Number(1), Number(2)])")
+  inspect(
+    data_child.kind,
+    content="Array(<ReadOnlyArray: [Number(1), Number(2)]>)",
+  )
   inspect(data_child.children.length(), content="2")
   inspect(data_child.children[0].kind, content="Number(1)")
   inspect(data_child.children[1].kind, content="Number(2)")
@@ -91,7 +97,7 @@ test "parse nested {\"data\": [1, 2]} → correct nesting" {
 test "parse empty object {} → 0 children" {
   let (proj, errors) = parse_to_proj_node(json_projection_test_source, "{}")
   inspect(errors.length(), content="0")
-  inspect(proj.kind, content="Object([])")
+  inspect(proj.kind, content="Object(<ReadOnlyArray: []>)")
   inspect(proj.children.length(), content="0")
 }
 
@@ -99,7 +105,7 @@ test "parse empty object {} → 0 children" {
 test "parse empty array [] → 0 children" {
   let (proj, errors) = parse_to_proj_node(json_projection_test_source, "[]")
   inspect(errors.length(), content="0")
-  inspect(proj.kind, content="Array([])")
+  inspect(proj.kind, content="Array(<ReadOnlyArray: []>)")
   inspect(proj.children.length(), content="0")
 }
 
@@ -124,8 +130,8 @@ test "parse error recovery {\"a\": } → Object with Error child" {
 
 ///|
 test "object child ProjNode uses value span (not member span)" {
-  // "{\"a\": 1}" — the NumberValue node includes leading trivia (space)
-  // so it spans [5, 7), not [1, 7) which would be the MemberNode span
+  // "{\"a\": 1}" — leading trivia stays on the parent MemberNode on Loom main,
+  // so the NumberValue node spans [6, 7), not [1, 7) (MemberNode) or [5, 7).
   let (proj, _errors) = parse_to_proj_node(
     json_projection_test_source, "{\"a\": 1}",
   )
@@ -133,9 +139,8 @@ test "object child ProjNode uses value span (not member span)" {
   // Object starts at 0, ends at 8
   inspect(proj.start, content="0")
   inspect(proj.end, content="8")
-  // Child span should cover only the value node, not the full member.
-  // The NumberValue node starts at 5 (leading trivia) and ends at 7.
-  inspect(child.start, content="5")
+  // Child span covers only the value token itself.
+  inspect(child.start, content="6")
   inspect(child.end, content="7")
 }
 
@@ -157,10 +162,8 @@ test "SourceMap from_ast produces correct ranges" {
 ///|
 test "token spans for object keys stored on Object node" {
   let text = "{\"a\": 1, \"b\": 2}"
-  let (cst, _) = @json.parse_cst(json_projection_test_source, text) catch {
-    _ => abort("parse failed")
-  }
-  let syntax_node = @seam.SyntaxNode::from_cst(cst)
+  let (cst, _) = @json.parse_cst(json_projection_test_source, text)
+  let syntax_node = @seam.SyntaxNode(cst)
   let counter = Ref(0)
   let proj = syntax_to_proj_node(syntax_node, counter)
   let sm = @core.SourceMap::from_ast(proj)
@@ -186,7 +189,7 @@ test "reconcile preserves IDs on value edit" {
     json_projection_test_source, "{\"a\": 99, \"b\": 2}",
   )
   let counter = Ref(100)
-  let reconciled = @core.reconcile(old_proj, new_proj, counter)
+  let reconciled = @core.reconcile(json_ops, old_proj, new_proj, counter)
   // Object kind matches → old root ID preserved
   inspect(reconciled.node_id, content=old_proj.node_id.to_string())
   // Second child (unchanged "b": 2) should preserve ID
@@ -217,6 +220,89 @@ test "parse string with unicode surrogate pair → decoded emoji" {
   )
   inspect(errors.length(), content="0")
   inspect(proj.kind, content="String(\"😀\")")
+}
+
+///|
+test "json_ops matches Loom 277544f projection traits" {
+  assert_true(
+    (json_ops.same_kind)(@json.JsonValue::Null, @json.JsonValue::Null),
+  )
+  assert_true(
+    (json_ops.same_kind)(
+      @json.JsonValue::Number(1.0),
+      @json.JsonValue::Number(2.0),
+    ),
+  )
+  assert_false(
+    (json_ops.same_kind)(@json.JsonValue::Null, @json.JsonValue::Bool(true)),
+  )
+  assert_false(
+    (json_ops.same_kind)(
+      @json.JsonValue::Array([]),
+      @json.JsonValue::Object([]),
+    ),
+  )
+  inspect((json_ops.kind_tag)(@json.JsonValue::Null), content="Null")
+  inspect((json_ops.kind_tag)(@json.JsonValue::Array([])), content="Array")
+  inspect((json_ops.kind_tag)(@json.JsonValue::Object([])), content="Object")
+  inspect((json_ops.label)(@json.JsonValue::Null), content="null")
+  inspect((json_ops.label)(@json.JsonValue::Bool(true)), content="true")
+  inspect((json_ops.label)(@json.JsonValue::Number(42.0)), content="42")
+  inspect(
+    (json_ops.label)(@json.JsonValue::String("a".repeat(25))),
+    content="\"aaaaaaaaaaaaaaaaaaaa...\"",
+  )
+  inspect(
+    (json_ops.label)(
+      @json.JsonValue::Array([
+        @json.JsonValue::Number(1.0),
+        @json.JsonValue::Number(2.0),
+      ]),
+    ),
+    content="[2 items]",
+  )
+  inspect(
+    (json_ops.label)(
+      @json.JsonValue::Object([
+        ("name", @json.JsonValue::String("Alice")),
+        ("age", @json.JsonValue::Number(30.0)),
+      ]),
+    ),
+    content="{name, age}",
+  )
+  inspect((json_ops.label)(@json.JsonValue::Error("bad")), content="Error: bad")
+  inspect((json_ops.placeholder)(@json.JsonValue::Null), content="null")
+  inspect((json_ops.placeholder)(@json.JsonValue::Bool(true)), content="false")
+  inspect((json_ops.placeholder)(@json.JsonValue::Number(42.0)), content="0")
+  inspect((json_ops.placeholder)(@json.JsonValue::String("hi")), content="\"\"")
+  inspect((json_ops.placeholder)(@json.JsonValue::Array([])), content="[]")
+  inspect((json_ops.placeholder)(@json.JsonValue::Object([])), content="{}")
+  inspect(
+    (json_ops.placeholder)(@json.JsonValue::Error("oops")),
+    content="null",
+  )
+  inspect((json_ops.unparse)(@json.JsonValue::Null), content="null")
+  inspect((json_ops.unparse)(@json.JsonValue::Bool(true)), content="true")
+  inspect((json_ops.unparse)(@json.JsonValue::Number(42.0)), content="42")
+  inspect(
+    (json_ops.unparse)(@json.JsonValue::String("a\"b\\c\n")),
+    content="\"a\\\"b\\\\c\\n\"",
+  )
+  inspect((json_ops.unparse)(@json.JsonValue::Error("oops")), content="null")
+  inspect(
+    (json_ops.unparse)(
+      @json.JsonValue::Object([
+        ("a", @json.JsonValue::Array([@json.JsonValue::Number(1.0)])),
+      ]),
+    ),
+    content=(
+      #|{
+      #|  "a": [
+      #|    1
+      #|  ]
+      #|}
+    ),
+  )
 }
 
 ///|

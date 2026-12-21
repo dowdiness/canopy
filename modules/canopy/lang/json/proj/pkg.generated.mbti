@@ -6,19 +6,21 @@ import {
   "dowdiness/diagnostic",
   "dowdiness/incr/cells",
   "dowdiness/json",
-  "dowdiness/loom/pipeline",
+  "dowdiness/loom/reactive",
   "dowdiness/seam",
   "moonbitlang/core/ref",
 }
 
 // Values
-pub fn build_json_projection_memos(@pipeline.Parser[@json.JsonValue]) -> (@cells.Derived[@core.ProjNode[@json.JsonValue]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@json.JsonValue]]], @cells.Derived[@core.SourceMap])
+pub fn build_json_projection_memos(@reactive.ReactiveParser) -> (@cells.Derived[@core.ProjNode[@json.JsonValue]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@json.JsonValue]]], @cells.Derived[@core.SourceMap])
+
+pub let json_ops : @core.ProjKindOps[@json.JsonValue]
 
 pub fn key_role(Int32) -> String
 
 pub fn member_role(Int32) -> String
 
-pub fn parse_to_proj_node(@diagnostic.SourceId, String) -> (@core.ProjNode[@json.JsonValue], Array[String]) raise
+pub fn parse_to_proj_node(@diagnostic.SourceId, String) -> (@core.ProjNode[@json.JsonValue], Array[String])
 
 pub fn populate_token_spans(@core.SourceMap, @seam.SyntaxNode, @core.ProjNode[@json.JsonValue]) -> Unit
 

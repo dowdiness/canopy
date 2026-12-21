@@ -1,6 +1,6 @@
 ///|
 /// Whitebox tests for reconcile — pure DomPatch generation.
-let jsx_reconcile_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let jsx_reconcile_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:jsx-reconcile",
 )
 

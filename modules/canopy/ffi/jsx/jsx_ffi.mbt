@@ -68,7 +68,7 @@ fn kind_to_js(kind : @jsx_ast.JsxNode) -> @js.Any {
 fn proj_node_to_js(node : @canopy_core.ProjNode[@jsx_ast.JsxNode]) -> @js.Any {
   let obj = @js.object()
   obj.set("nodeId", @js.any(node.node_id))
-  obj.set("kindTag", @js.any(node.kind.kind_tag()))
+  obj.set("kindTag", @js.any((@jsx_proj.jsx_ops.kind_tag)(node.kind)))
   obj.set("kind", kind_to_js(node.kind))
   obj.set(
     "children",
@@ -92,10 +92,7 @@ pub fn parse_jsx(source : @js.Any) -> @js.Any {
   let (proj, diagnostics) = @jsx_proj.parse_to_proj_node(
     allocate_jsx_source_id(),
     text,
-  ) catch {
-    @loomcore.LexError(message) => return api_error_js("LexError", message)
-    error => return api_error_js("ParseError", error.to_string())
-  }
+  )
   let res = @js.object()
   res.set("success", @js.any(true))
   res.set("root", proj_node_to_js(proj))

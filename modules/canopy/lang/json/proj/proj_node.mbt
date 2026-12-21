@@ -20,7 +20,10 @@ pub fn syntax_to_proj_node(
     ObjectNode => build_object_node(node, counter)
     ArrayNode => build_array_node(node, counter)
     StringValue => {
-      let text = node.token_text(@json.StringToken.to_raw())
+      let text = node
+        .token(@json.StringToken.to_raw())
+        .map(t => t.text().to_owned())
+        .unwrap_or("")
       let value = match decode_json_string(text) {
         Some(s) => @json.JsonValue::String(s)
         None => @json.JsonValue::Error("malformed string")
@@ -28,7 +31,10 @@ pub fn syntax_to_proj_node(
       ProjNode::leaf(value, node, counter)
     }
     NumberValue => {
-      let text = node.token_text(@json.NumberToken.to_raw())
+      let text = node
+        .token(@json.NumberToken.to_raw())
+        .map(t => t.text().to_owned())
+        .unwrap_or("")
       let n = @string.parse_double(text) catch {
         _ =>
           return ProjNode::leaf(
@@ -41,7 +47,7 @@ pub fn syntax_to_proj_node(
     }
     BoolValue => {
       let value = @json.JsonValue::Bool(
-        node.find_token(@json.TrueKeyword.to_raw()) is Some(_),
+        node.token(@json.TrueKeyword.to_raw()) is Some(_),
       )
       ProjNode::leaf(value, node, counter)
     }
@@ -87,7 +93,7 @@ fn build_object_node(
     }
   }
   ProjNode::branch(
-    @json.JsonValue::Object(members),
+    @json.JsonValue::Object(ReadOnlyArray::from_array(members)),
     node.start(),
     node.end(),
     children,
@@ -109,7 +115,7 @@ fn build_array_node(
     elements.push(child_proj.kind)
   }
   ProjNode::branch(
-    @json.JsonValue::Array(elements),
+    @json.JsonValue::Array(ReadOnlyArray::from_array(elements)),
     node.start(),
     node.end(),
     children,
@@ -134,10 +140,10 @@ fn extract_member(
   member_node : @seam.SyntaxNode,
   counter : Ref[Int32],
 ) -> (String, ProjNode[@json.JsonValue]) {
-  let key = for elem in member_node.all_children() {
+  let key = for elem in member_node.elements() {
     if elem is @seam.SyntaxElement::Token(t) &&
       t.kind() == @json.StringToken.to_raw() {
-      break decode_json_string(t.text())
+      break decode_json_string(t.text().to_owned())
     }
   } nobreak {
     None
@@ -168,12 +174,15 @@ fn extract_member(
 ///|
 /// Parse text and return a ProjNode tree with any diagnostic errors.
 pub fn parse_to_proj_node(
-  source_id : @loomcore.SourceId,
+  source_id : @diagnostic.SourceId,
   text : String,
-) -> (ProjNode[@json.JsonValue], Array[String]) raise {
+) -> (ProjNode[@json.JsonValue], Array[String]) {
   let (cst, diagnostics) = @json.parse_cst(source_id, text)
-  let syntax_node = @seam.SyntaxNode::from_cst(cst)
-  let errors = diagnostics.map(diagnostic => diagnostic.message())
+  let syntax_node = @seam.SyntaxNode(cst)
+  let errors = diagnostics
+    .iter()
+    .map(diagnostic => diagnostic.message)
+    .collect()
   let root = syntax_to_proj_node(syntax_node, Ref(0))
   (root, errors)
 }
@@ -182,7 +191,7 @@ pub fn parse_to_proj_node(
 /// Memo builder for JSON projection pipeline.
 /// Returns the 3-memo projection stack consumed by the JSON `Language`.
 pub fn build_json_projection_memos(
-  parser : @loom.Parser[@json.JsonValue],
+  parser : @reactive.ReactiveParser,
 ) -> (
   @incr.Derived[ProjNode[@json.JsonValue]?],
   @incr.Derived[Map[NodeId, ProjNode[@json.JsonValue]]],
@@ -193,6 +202,9 @@ pub fn build_json_projection_memos(
     parser.syntax_tree(),
     syntax_to_proj_node,
     populate_token_spans,
+    reconcile_node=(old, new, counter, trace_ref) => {
+      @core.reconcile(json_ops, old, new, counter, trace_ref~)
+    },
     label="json",
   )
 }

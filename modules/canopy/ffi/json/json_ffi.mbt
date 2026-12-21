@@ -276,7 +276,8 @@ pub fn json_compute_view_patches_json(handle : Int32) -> String raise Failure {
 pub fn json_get_role_spans_json(handle : Int32) -> String {
   guard json_registry.get(handle) is Some(h) else { return "[]" }
   match coordinator.read_protected(h.editor_id, h.cells.parser_role_spans) {
-    Ok(exports) => Json::array(exports.map(s => s.to_json())).stringify()
+    Ok(exports) =>
+      Json::array(exports.map(s => @core_json.ToJson::to_json(s))).stringify()
     Err(report) => {
       println("json_get_role_spans_json cell read: \{report}")
       "[]"
