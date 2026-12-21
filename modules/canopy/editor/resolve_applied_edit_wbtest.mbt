@@ -29,15 +29,15 @@ fn assert_resolved_edit_matches(
 
 ///|
 /// Exhaustively vary the supplied known edit over a small UTF-16 matrix. The
-/// resolver must return the same range as `compute_edit`, even when the hint is
+/// resolver must return the expected range, even when the hint is
 /// invalid, over-wide, shifted, or ambiguous around repeated characters.
 fn assert_resolve_matrix(
   old_source : String,
   new_source : String,
+  expected : @text_change.Edit,
 ) -> Unit raise Failure {
   let old_length = old_source.length()
   let new_length = new_source.length()
-  let expected = compute_edit(old_source, new_source)
   for known_start in 0..<=old_length {
     for known_old_len in 0..<=old_length {
       for known_new_len in 0..<=new_length {
@@ -52,38 +52,38 @@ fn assert_resolve_matrix(
 ///|
 test "resolve_applied_edit preserves the canonical ASCII edit matrix" {
   let cases = [
-    ("", ""),
-    ("abc", "abc"),
-    ("abc", "xabc"),
-    ("abc", "abcx"),
-    ("abc", "aXbc"),
-    ("abc", "ac"),
-    ("abc", "aXc"),
-    ("x", "xx"),
-    ("xx", "x"),
-    ("abcd", "aXcd"),
-    ("aab", "ab"),
-    ("aba", "aXba"),
+    ("", "", 0, 0, ""),
+    ("abc", "abc", 3, 3, ""),
+    ("abc", "xabc", 0, 0, "x"),
+    ("abc", "abcx", 3, 3, "x"),
+    ("abc", "aXbc", 1, 1, "X"),
+    ("abc", "ac", 1, 2, ""),
+    ("abc", "aXc", 1, 2, "X"),
+    ("x", "xx", 1, 1, "x"),
+    ("xx", "x", 1, 2, ""),
+    ("abcd", "aXcd", 1, 2, "X"),
+    ("aab", "ab", 1, 2, ""),
+    ("aba", "aXba", 1, 1, "X"),
   ]
   for case in cases {
-    let (old_source, new_source) = case
-    assert_resolve_matrix(old_source, new_source)
+    let (old_source, new_source, start, end, text) = case
+    assert_resolve_matrix(old_source, new_source, { start, end, text, })
   }
 }
 
 ///|
 test "resolve_applied_edit preserves Unicode and line-ending boundaries" {
   let cases = [
-    ("😀a", "😁a"),
-    ("e\u{0301}x", "ex"),
-    ("👩‍💻x", "👩‍💼x"),
-    ("🇺🇸x", "🇨🇦x"),
-    ("a\r\nb", "a\nb"),
-    ("a\rb", "a\nb"),
+    ("😀a", "😁a", 0, 2, "😁"),
+    ("e\u{0301}x", "ex", 0, 2, "e"),
+    ("👩‍💻x", "👩‍💼x", 0, 5, "👩‍💼"),
+    ("🇺🇸x", "🇨🇦x", 0, 4, "🇨🇦"),
+    ("a\r\nb", "a\nb", 1, 3, "\n"),
+    ("a\rb", "a\nb", 1, 2, "\n"),
   ]
   for case in cases {
-    let (old_source, new_source) = case
-    assert_resolve_matrix(old_source, new_source)
+    let (old_source, new_source, start, end, text) = case
+    assert_resolve_matrix(old_source, new_source, { start, end, text, })
   }
 }
 
@@ -91,40 +91,40 @@ test "resolve_applied_edit preserves Unicode and line-ending boundaries" {
 test "known edit fast path is conservative around boundaries" {
   let ascii_old = "abc"
   let ascii_new = "aXc"
-  let ascii_edit = compute_edit(ascii_old, ascii_new)
+  let ascii_edit : @text_change.Edit = { start: 1, end: 2, text: "X", }
   assert_true(
     known_edit_matches_source_change(ascii_old, ascii_new, ascii_edit),
   )
 
   let repeated_old = "x"
   let repeated_new = "xx"
-  let repeated_edit = compute_edit(repeated_old, repeated_new)
+  let repeated_edit : @text_change.Edit = { start: 1, end: 1, text: "x", }
   assert_false(
     known_edit_matches_source_change(repeated_old, repeated_new, repeated_edit),
   )
 
   let unicode_old = "e\u{0301}x"
   let unicode_new = "ex"
-  let unicode_edit = compute_edit(unicode_old, unicode_new)
+  let unicode_edit : @text_change.Edit = { start: 0, end: 2, text: "e", }
   assert_false(
     known_edit_matches_source_change(unicode_old, unicode_new, unicode_edit),
   )
 
   let crlf_old = "a\r\nb"
   let crlf_new = "a\nb"
-  let crlf_edit = compute_edit(crlf_old, crlf_new)
+  let crlf_edit : @text_change.Edit = { start: 1, end: 3, text: "\n", }
   assert_false(known_edit_matches_source_change(crlf_old, crlf_new, crlf_edit))
 
   let lone_cr_old = "a\rb"
   let lone_cr_new = "a\rXb"
-  let lone_cr_edit = compute_edit(lone_cr_old, lone_cr_new)
+  let lone_cr_edit : @text_change.Edit = { start: 2, end: 2, text: "X", }
   assert_true(
     known_edit_matches_source_change(lone_cr_old, lone_cr_new, lone_cr_edit),
   )
 
   let lone_lf_old = "a\nb"
   let lone_lf_new = "a\nXb"
-  let lone_lf_edit = compute_edit(lone_lf_old, lone_lf_new)
+  let lone_lf_edit : @text_change.Edit = { start: 2, end: 2, text: "X", }
   assert_true(
     known_edit_matches_source_change(lone_lf_old, lone_lf_new, lone_lf_edit),
   )

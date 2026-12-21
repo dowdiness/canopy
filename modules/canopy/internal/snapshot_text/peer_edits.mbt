@@ -1,73 +1,3 @@
-// Text diffing utilities for deriving exact `@text_change.Edit`s from a
-// before/after source pair when the actual edit is unknown.
-
-///|
-/// The single grapheme-aligned splice that turns `old_text` into `new_text`:
-/// the longest common prefix and suffix of whole grapheme clusters are kept
-/// and the middle is replaced. Equal texts yield an empty splice at the end of
-/// the text.
-///
-/// ASCII appends without a CR/LF join take a fast path; every other change
-/// uses the cluster scan so a splice never cuts a grapheme or surrogate pair.
-pub fn compute_edit(old_text : String, new_text : String) -> @text_change.Edit {
-  match fast_append_edit(old_text, new_text) {
-    Some(edit) => edit
-    None => {
-      let old_boundaries = @moji.grapheme_boundaries(old_text)
-      let new_boundaries = @moji.grapheme_boundaries(new_text)
-      let prefix_count = find_common_prefix_cluster_count(
-        old_text, old_boundaries, new_text, new_boundaries,
-      )
-      let suffix_count = find_common_suffix_cluster_count(
-        old_text, old_boundaries, new_text, new_boundaries, prefix_count,
-      )
-      let start = old_boundaries[prefix_count]
-      let old_end = old_boundaries[old_boundaries.length() - 1 - suffix_count]
-      let new_end = new_boundaries[new_boundaries.length() - 1 - suffix_count]
-      { start, end: old_end, text: new_text[start:new_end].to_owned(), }
-    }
-  }
-}
-
-///|
-/// Append fast path: `new_text` is `old_text` plus ASCII that starts a new
-/// grapheme cluster, so the end of `old_text` stays a cluster boundary.
-fn fast_append_edit(old_text : String, new_text : String) -> @text_change.Edit? {
-  let end = old_text.length()
-  if old_text == new_text {
-    return Some({ start: end, end, text: "", })
-  }
-  guard new_text.has_prefix(old_text) else { return None }
-  let suffix = new_text[end:]
-  for ch in suffix {
-    guard ch.is_ascii() else { return None }
-  }
-  guard !ascii_append_joins_last_cluster(old_text, suffix) else { return None }
-  Some({ start: end, end, text: suffix.to_owned(), })
-}
-
-///|
-/// Whether a non-empty ASCII `suffix` joins the last grapheme cluster of
-/// `text`. Under UAX #29 an ASCII code point is never Extend, ZWJ,
-/// SpacingMark, Extended_Pictographic, Regional_Indicator, Hangul or an InCB
-/// consonant, so only GB3 (CR × LF) and GB9b (Prepend ×) can hold across the
-/// seam.
-fn ascii_append_joins_last_cluster(text : String, suffix : StringView) -> Bool {
-  guard text.length() > 0 else { return false }
-  let last = text.length() - 1
-  let (code_point, _) = match
-    @moji.decode_codepoint_at(text, if last > 0 { last - 1 } else { last }) {
-    // A surrogate pair ending the text decodes as one code point.
-    (pair, next) if last > 0 && next == text.length() => (pair, next)
-    _ => @moji.decode_codepoint_at(text, last)
-  }
-  match @moji.gcb_of(code_point) {
-    Prepend => true
-    CR => suffix.has_prefix("\n")
-    _ => false
-  }
-}
-
 ///|
 priv enum DiffStep {
   Equal(Int32)
@@ -79,10 +9,10 @@ priv enum DiffStep {
 /// Sequential edits turning `old_text` into `new_text`: each edit is expressed
 /// against the text produced by the edits before it. Disjoint changes stay
 /// separate while the cluster LCS matrix stays bounded.
-fn compute_text_edits(
+pub fn peer_edits(
   old_text : String,
   new_text : String,
-) -> Array[@text_change.Edit] {
+) -> ReadOnlyArray[@text_change.Edit] {
   if old_text == new_text {
     return []
   }
@@ -121,7 +51,7 @@ fn compute_text_edits(
     old_text, old_boundaries, prefix_count, old_mid_count, new_text, new_boundaries,
     prefix_count, new_mid_count,
   )
-  diff_steps_to_edits(steps, start_offset, new_text)
+  ReadOnlyArray::from_array(diff_steps_to_edits(steps, start_offset, new_text))
 }
 
 ///|
@@ -260,63 +190,4 @@ fn diff_steps_to_edits(
     edits, new_text, pending_start, pending_delete_len, pending_insert_len, has_pending,
   )
   edits
-}
-
-///|
-fn cluster_equal_at(
-  s1 : String,
-  s1_boundaries : Array[Int32],
-  s1_idx : Int32,
-  s2 : String,
-  s2_boundaries : Array[Int32],
-  s2_idx : Int32,
-) -> Bool {
-  s1[s1_boundaries[s1_idx]:s1_boundaries[s1_idx + 1]] ==
-  s2[s2_boundaries[s2_idx]:s2_boundaries[s2_idx + 1]]
-}
-
-///|
-fn find_common_prefix_cluster_count(
-  s1 : String,
-  s1_boundaries : Array[Int32],
-  s2 : String,
-  s2_boundaries : Array[Int32],
-) -> Int32 {
-  let s1_count = s1_boundaries.length() - 1
-  let s2_count = s2_boundaries.length() - 1
-  let mut prefix_count = 0
-  while prefix_count < s1_count &&
-        prefix_count < s2_count &&
-        cluster_equal_at(
-          s1, s1_boundaries, prefix_count, s2, s2_boundaries, prefix_count,
-        ) {
-    prefix_count += 1
-  }
-  prefix_count
-}
-
-///|
-fn find_common_suffix_cluster_count(
-  s1 : String,
-  s1_boundaries : Array[Int32],
-  s2 : String,
-  s2_boundaries : Array[Int32],
-  prefix_count : Int32,
-) -> Int32 {
-  let s1_count = s1_boundaries.length() - 1
-  let s2_count = s2_boundaries.length() - 1
-  let mut suffix_count = 0
-  while suffix_count < s1_count - prefix_count &&
-        suffix_count < s2_count - prefix_count &&
-        cluster_equal_at(
-          s1,
-          s1_boundaries,
-          s1_count - suffix_count - 1,
-          s2,
-          s2_boundaries,
-          s2_count - suffix_count - 1,
-        ) {
-    suffix_count += 1
-  }
-  suffix_count
 }

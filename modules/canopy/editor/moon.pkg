@@ -1,4 +1,5 @@
 import {
+  "dowdiness/canopy/internal/snapshot_text",
   "dowdiness/canopy/protocol/wire",
   "dowdiness/diagnostic",
   "dowdiness/diagnostic_text_change",

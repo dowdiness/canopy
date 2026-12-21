@@ -1,0 +1,8 @@
+import {
+  "dowdiness/text_change",
+  "dowdiness/moji",
+}
+
+import {
+  "moonbitlang/core/bench",
+} for "wbtest"

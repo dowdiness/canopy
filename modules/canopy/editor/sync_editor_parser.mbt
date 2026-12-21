@@ -177,7 +177,7 @@ fn[T] SyncEditor::adjust_peer_cursors_after_text_change(
   old_source : String,
   new_source : String,
 ) -> Unit {
-  for edit in merge_to_edits(old_source, new_source) {
+  for edit in @snapshot_text.peer_edits(old_source, new_source) {
     self.interaction.adjust_cursor_view_for_edit(edit)
   }
 }
@@ -276,7 +276,7 @@ fn resolve_applied_edit(
     known_edit
   } else {
     editor_perf_measure("resolveAppliedEditDiff", () => {
-      compute_edit(old_source, new_source)
+      @snapshot_text.plan_splice(old_source, new_source)
     })
   }
 }
@@ -650,15 +650,4 @@ pub fn[T] SyncEditor::parser_diagnostics(
   self : SyncEditor[T],
 ) -> @incr.Derived[@loom.DiagnosticSet] raise Failure {
   self.projection.parser_diagnostics()
-}
-
-///|
-/// Sequential edits turning `old_text` into `new_text`, empty when the texts
-/// are equal. Disjoint regions stay separate so peer cursors outside them keep
-/// their place when no exact splice is known.
-fn merge_to_edits(
-  old_text : String,
-  new_text : String,
-) -> Array[@text_change.Edit] {
-  compute_text_edits(old_text, new_text)
 }

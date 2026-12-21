@@ -20,7 +20,7 @@ test "perf: shared text change append (250 blocks)" (b : @bench.T) {
   b.bench(() => {
     let suffix = if tick % 2 == 0 { "x" } else { "y" }
     tick += 1
-    b.keep(compute_edit(source, source + suffix))
+    b.keep(plan_splice(source, source + suffix))
   })
 }
 

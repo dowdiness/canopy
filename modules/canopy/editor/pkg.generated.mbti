@@ -24,8 +24,6 @@ import {
 // Values
 pub fn adjust_position(Int32, Int32, Int32, Int32) -> Int32
 
-pub fn compute_edit(String, String) -> @text_change.Edit
-
 pub fn project_diagnostics_for_source(@diagnostic.SourceId, @loom.DiagnosticSet) -> Array[@protocol.Diagnostic]
 
 // Errors

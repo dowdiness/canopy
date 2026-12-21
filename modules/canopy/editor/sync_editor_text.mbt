@@ -570,7 +570,7 @@ pub fn[T] SyncEditor::set_text_with_change(
   self.reject_projection_observer_reentry()
   errdefer self.settle_interrupted_mutation()
   let old_text = self.authority.get_text()
-  let splice = compute_edit(old_text, new_text)
+  let splice = @snapshot_text.plan_splice(old_text, new_text)
   if splice.is_noop() {
     return (splice, true)
   }
@@ -671,7 +671,7 @@ fn[T] SyncEditor::set_text_and_record_impl(
   }
   self.taint_pending_transforms()
   let splice = editor_perf_measure("setTextFullDiff", () => {
-    compute_edit(old_text, new_text)
+    @snapshot_text.plan_splice(old_text, new_text)
   })
   ignore(
     editor_perf_measure("setTextApply", () => {

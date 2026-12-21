@@ -118,14 +118,12 @@ mirror is not silently rebuilt. Reopen the exported history in a fresh editor.
   dropped as resilience policy; typed decode helpers exist when diagnostics are
   needed outside the hot path.
 
-## Text Diff (`@editor.text_diff`)
+## Bulk text input
 
-- `compute_edit(old_text : String, new_text : String) -> @loom_core.Edit`
-  Computes a parser `Edit` describing the splice that turns `old_text` into
-  `new_text`. The returned `start`, `delete_len`, and inserted-length fields
-  are all in **UTF-16 code units**. The prefix/suffix trimming is
-  grapheme-aware via `@moji.grapheme_boundaries`, so non-ASCII diffs do not
-  slice surrogate pairs or combining clusters.
+Use `SyncEditor::set_text` to supply a complete snapshot or
+`SyncEditor::set_text_with_change` to receive the splice and acceptance flag.
+The public `compute_edit` helper was removed because comparing snapshots
+cannot establish where a replicated edit landed.
 
 ## Position Units
 
@@ -142,7 +140,7 @@ The main position units are:
 |---|---|---|
 | Projection spans (`ProjNode.start` / `.end`, `SourceMap`, token spans, `@loomcore.Range`) | UTF-16 code-unit source offsets, half-open `[start, end)` | Source/CST positions from parser and projection code. These are not eg-walker item-space positions and not ProseMirror tree positions. |
 | Editor cursor and splice APIs (`SyncEditor::*`) | UTF-16 code-unit offset, snapped to a UAX #29 grapheme boundary | Non-BMP code points still occupy 2 code units; combining marks occupy 1 code unit but are not exposed as cursor stops inside a cluster. |
-| Text diff (`@editor.text_diff`, `dowdiness/text_change`) | UTF-16 code-unit offsets aligned to grapheme boundaries | The minimal splice fields still use code-unit lengths, but prefix/suffix comparison walks full grapheme clusters. |
+| Bulk text input (`SyncEditor::set_text_with_change`) | UTF-16 code-unit offsets aligned to grapheme boundaries | The minimal splice fields still use code-unit lengths, but prefix/suffix comparison walks full grapheme clusters. |
 | Protocol source spans (`ViewNode.text_range`, `TokenSpan`, `ViewPatch.TextChange`, `Decoration`, `Diagnostic`, `TextEdit`, `SetDocCursor`) | UTF-16 document code-unit offsets | JSON numbers at the wire boundary. See `protocol/README.md` for the field-by-field contract. |
 | ProseMirror cursor intent (`SetPmCursor.pm_tree_position`) | ProseMirror tree position | Position in the PM document tree. Convert before calling source-text APIs. |
 | eg-walker text facade (`@text.Pos`, `TextState::len` via `visible_count()`) | Item-space offset | One slot per atomic content `Op`. The editor converts UTF-16 offsets to item-space before calling `@text.Pos` / `@text.Range`. |

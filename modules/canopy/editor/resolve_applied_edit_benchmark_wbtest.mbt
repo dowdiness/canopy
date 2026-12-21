@@ -31,7 +31,7 @@ fn resolve_benchmark_middle_edit(
 test "perf: resolve known ASCII edit fast path (250 blocks)" (b : @bench.T) {
   let old_source = resolve_benchmark_source(250)
   let new_source = resolve_benchmark_middle_edit(old_source, 250)
-  let known_edit = compute_edit(old_source, new_source)
+  let known_edit = @snapshot_text.plan_splice(old_source, new_source)
   b.bench(() => {
     let resolved = try! resolve_applied_edit(old_source, new_source, known_edit)
     b.keep(resolved)
@@ -43,7 +43,7 @@ test "perf: resolve divergent edit fallback (250 blocks)" (b : @bench.T) {
   let old_source = resolve_benchmark_source(250)
   let new_source = resolve_benchmark_middle_edit(old_source, 250)
   let divergent_source = "Q" + new_source
-  let known_edit = compute_edit(old_source, new_source)
+  let known_edit = @snapshot_text.plan_splice(old_source, new_source)
   b.bench(() => {
     let resolved = try! resolve_applied_edit(
       old_source, divergent_source, known_edit,
