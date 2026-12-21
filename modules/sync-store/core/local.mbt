@@ -11,27 +11,38 @@ fn Workspace::stage_replica(self : Self, doc : Doc, ids~ : IdGen) -> Replica? {
       match doc.lifecycle {
         DeletingLocal | Tombstone =>
           match (rep.baseline, rep.phase) {
-            (Present(rev, _, _), Ready | RetryWait(None)) => {
-              let op : PendingOp = {
-                id: (ids.operation_id)(),
-                base_revision: BaseRevision::from_saved(rev),
-                content: Delete,
+            (Present(rev, _, _), Ready | RetryWait(None)) =>
+              match BaseRevision::from_saved(rev) {
+                Some(base_revision) => {
+                  let op : PendingOp = {
+                    id: (ids.operation_id)(),
+                    base_revision,
+                    content: Delete,
+                  }
+                  Some({ ..rep, phase: Staging(op), })
+                }
+                None => Some(rep)
               }
-              Some({ ..rep, phase: Staging(op), })
-            }
             _ => Some(rep)
           }
         Draft | Live =>
           match rep.phase {
             Ready if rep.baseline.text() != Some(doc.text) => {
-              let op : PendingOp = {
-                id: (ids.operation_id)(),
-                base_revision: rep.baseline
-                .revision()
-                .map_or(BaseRevision::zero(), BaseRevision::from_saved),
-                content: Save(doc.text, doc.changed_at),
+              let base_rev = match rep.baseline.revision() {
+                None => Some(BaseRevision::zero())
+                Some(rev) => BaseRevision::from_saved(rev)
               }
-              Some({ ..rep, phase: Staging(op), })
+              match base_rev {
+                Some(base_revision) => {
+                  let op : PendingOp = {
+                    id: (ids.operation_id)(),
+                    base_revision,
+                    content: Save(doc.text, doc.changed_at),
+                  }
+                  Some({ ..rep, phase: Staging(op), })
+                }
+                None => Some(rep)
+              }
             }
             _ => Some(rep)
           }

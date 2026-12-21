@@ -63,3 +63,35 @@ test "wire receipt, document, and discovery page round-trip" {
     Some("account_changed"),
   )
 }
+
+///|
+test "discovery enforces MAX_PREVIEW_CHARS and BaseRevision enforces upper bound" {
+  let id = DocumentId::parse("10000000-0000-4000-8000-000000000001")
+  let rev = SavedRevision::parse(1.0)
+  let t = ChangeTime::parse(1000.0)
+  let ok_preview = "a".repeat(MAX_PREVIEW_CHARS)
+  let bad_preview = "a".repeat(MAX_PREVIEW_CHARS + 1)
+  let ok_page : DiscoveryPage = {
+    documents: [Present(id, rev, ok_preview, t)],
+    next: None,
+  }
+  let bad_page : DiscoveryPage = {
+    documents: [Present(id, rev, bad_preview, t)],
+    next: None,
+  }
+  assert_eq(
+    decode_discovery_page(encode_discovery_page(ok_page).stringify(), None),
+    Some(ok_page),
+  )
+  assert_eq(
+    decode_discovery_page(encode_discovery_page(bad_page).stringify(), None),
+    None,
+  )
+  let max_saved = SavedRevision::parse(9007199254740991.0)
+  assert_eq(BaseRevision::from_saved(max_saved), None)
+  let max_base_saved = SavedRevision::parse(9007199254740990.0)
+  assert_eq(
+    BaseRevision::from_saved(max_base_saved).map(r => r.value()),
+    Some(9007199254740990.0),
+  )
+}

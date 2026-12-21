@@ -91,7 +91,7 @@ function encodeReplicaRecord({
   return { key, value: JSON.stringify(["Synced", body]) }
 }
 
-function evaluateScenario(planName, { ui, observedPuts, d1, records }) {
+function evaluateScenario(planName, { ui, observedPuts, d1, records, matchedPut }) {
   const plan = loadPlan(planName)
   const expectedNetworkPutCount = plan.schedule.filter(
     (step) => step.rule === "put" && (step.outcome === "pass" || step.outcome === "status"),
@@ -120,7 +120,7 @@ function evaluateScenario(planName, { ui, observedPuts, d1, records }) {
       probeError,
       unhandledRejection: false,
       fired: {},
-      matched: { account: 1, discover: 1, put: plan.expect.calls?.put ?? 0 },
+      matched: { account: 1, discover: 1, put: matchedPut ?? (plan.expect.calls?.put ?? 0) },
     },
     expectedInjections: new Map(),
     expectedObservations: new Map(),
@@ -181,6 +181,33 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
     )
     assert.deepEqual(
       evaluateScenario("put-reject-then-response-lost", {
+        ui: "synced",
+        observedPuts: [makePut(), makePut()],
+        d1: cleanSyncedD1,
+        records: [cleanReadyReplica],
+      }),
+      [],
+    )
+    assert.deepEqual(
+      evaluateScenario("put-ack-persist-failed", {
+        ui: "unsaved",
+        observedPuts: [makePut()],
+        d1: cleanSyncedD1,
+        records: [cleanSendingReplica],
+      }),
+      [],
+    )
+    assert.deepEqual(
+      evaluateScenario("put-ack-persist-failed-retry", {
+        ui: "synced",
+        observedPuts: [makePut()],
+        d1: cleanSyncedD1,
+        records: [cleanReadyReplica],
+      }),
+      [],
+    )
+    assert.deepEqual(
+      evaluateScenario("put-response-lost-then-persist-failed-retry", {
         ui: "synced",
         observedPuts: [makePut(), makePut()],
         d1: cleanSyncedD1,
@@ -478,5 +505,41 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
     assert.ok(
       mismatches.some((m) => m.field === "probeError" && m.detail.includes("does not match initial PUT changedAt")),
     )
+  })
+
+  it("rejects claiming synced when IndexedDB receipt persistence failed", () => {
+    const mismatches = evaluateScenario("put-ack-persist-failed", {
+      ui: "synced",
+      observedPuts: [makePut()],
+      d1: cleanSyncedD1,
+      records: [cleanSendingReplica],
+    })
+    assert.ok(mismatches.some((m) => m.field === "ui"))
+  })
+
+  it("rejects extra PUT call on IndexedDB persistence retry", () => {
+    const mismatches = evaluateScenario("put-ack-persist-failed-retry", {
+      ui: "synced",
+      observedPuts: [makePut(), makePut()],
+      matchedPut: 2,
+      d1: cleanSyncedD1,
+      records: [cleanReadyReplica],
+    })
+    assert.ok(mismatches.some((m) => m.field === "amplification" && m.detail.includes("put")))
+  })
+
+  it("rejects lost Sending replica after IndexedDB receipt persistence failure", () => {
+    const mismatches = evaluateScenario("put-ack-persist-failed", {
+      ui: "unsaved",
+      observedPuts: [makePut()],
+      d1: cleanSyncedD1,
+      records: [
+        encodeReplicaRecord({
+          baseline: { kind: "missing" },
+          phase: { kind: "ready" },
+        }),
+      ],
+    })
+    assert.ok(mismatches.some((m) => m.field === "state" && m.detail.includes("pendingOperation")))
   })
 })

@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub const MAX_PREVIEW_CHARS : Int32 = 80
+
 pub const MAX_REQUEST_BYTES : Int32 = 6292480
 
 pub const MAX_TEXT_BYTES : Int32 = 1048576
@@ -53,7 +55,7 @@ pub impl @json.ToJson for AccountId
 
 #derive(Compare, Eq, @debug.Debug)
 pub struct BaseRevision(Double)
-pub fn BaseRevision::from_saved(SavedRevision) -> Self
+pub fn BaseRevision::from_saved(SavedRevision) -> Self?
 pub fn BaseRevision::parse(Double) -> Self raise InvalidValue
 pub fn BaseRevision::value(Self) -> Double
 pub fn BaseRevision::zero() -> Self

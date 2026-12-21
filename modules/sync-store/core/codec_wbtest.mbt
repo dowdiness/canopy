@@ -29,7 +29,7 @@ test "local and replica documents round-trip through storage codec" {
 
   let pending : PendingOp = {
     id: op_id,
-    base_revision: BaseRevision::from_saved(rev),
+    base_revision: BaseRevision::from_saved(rev).unwrap(),
     content: Save("edited body", t),
   }
   let replica_doc : Doc = {
@@ -59,7 +59,7 @@ test "local and replica documents round-trip through storage codec" {
       baseline: Present(rev, "base body", t),
       phase: Staging({
         id: op_id,
-        base_revision: BaseRevision::from_saved(rev),
+        base_revision: BaseRevision::from_saved(rev).unwrap(),
         content: Delete,
       }),
     }),
@@ -72,7 +72,7 @@ test "local and replica documents round-trip through storage codec" {
       RetryWait(
         Some({
           id: op_id,
-          base_revision: BaseRevision::from_saved(rev),
+          base_revision: BaseRevision::from_saved(rev).unwrap(),
           content: Delete,
         }),
       ),

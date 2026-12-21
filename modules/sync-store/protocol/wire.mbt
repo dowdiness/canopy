@@ -209,7 +209,7 @@ pub fn decode_discovery_page(body : String, after : String?) -> DiscoveryPage? {
           "preview": String(preview),
           "changedAt": Number(t, ..),
           ..
-        } if e.length() == 5 =>
+        } if e.length() == 5 && preview.char_length() <= MAX_PREVIEW_CHARS =>
           RemoteEntry::Present(
             DocumentId::parse(id),
             SavedRevision::parse(rev),

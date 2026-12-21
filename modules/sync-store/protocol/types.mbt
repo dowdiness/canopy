@@ -5,6 +5,9 @@ pub const MAX_TEXT_BYTES : Int32 = 1048576
 pub const MAX_REQUEST_BYTES : Int32 = 6292480
 
 ///|
+pub const MAX_PREVIEW_CHARS : Int32 = 80
+
+///|
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) enum Baseline {
   Missing

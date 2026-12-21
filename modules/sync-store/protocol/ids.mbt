@@ -23,8 +23,12 @@ pub fn BaseRevision::zero() -> BaseRevision {
 }
 
 ///|
-pub fn BaseRevision::from_saved(rev : SavedRevision) -> BaseRevision {
-  BaseRevision(rev.value())
+pub fn BaseRevision::from_saved(rev : SavedRevision) -> BaseRevision? {
+  if rev.value() <= 9007199254740990.0 {
+    Some(BaseRevision(rev.value()))
+  } else {
+    None
+  }
 }
 
 ///|

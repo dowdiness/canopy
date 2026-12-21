@@ -134,7 +134,7 @@ fn decode_metadata(row : Json) -> Metadata raise StoreError {
   let (id, revision, changed_at) = decode_head(row)
   let summary = match (changed_at, row) {
     (Some(changed_at), { "preview": String(preview), .. }) if preview.char_length() <=
-      80 => Some({ preview, changed_at, })
+      @protocol.MAX_PREVIEW_CHARS => Some({ preview, changed_at, })
     (None, { "preview": Null, .. }) => None
     _ => raise InvalidStoredData
   }
