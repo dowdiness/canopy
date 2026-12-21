@@ -2,6 +2,10 @@ name = "dowdiness/sync_store"
 
 version = "0.1.0"
 
+import {
+  "moonbitlang/async@0.22.1",
+}
+
 repository = "https://github.com/dowdiness/canopy"
 
 license = "Apache-2.0"

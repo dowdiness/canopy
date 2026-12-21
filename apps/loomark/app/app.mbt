@@ -14,6 +14,20 @@ pub fn app() -> Val[Html] {
   }
   let font_faces = @browser.document_font_faces(@dom.document())
   let fonts = @browser.document_fonts(@dom.document())
+  let origin = @base_uri.origin_of_base_uri(window.current_url())
+  let store = @sync_store.Store(
+    storage=@sync_browser.IndexedDbStorage(
+      db_name="loomark",
+      db_version=3,
+      reset_before_version=3,
+    ),
+    transport=@sync_browser.FetchTransport(
+      origin~,
+      account_header="X-Loomark-Account",
+    ),
+    ids=@workspace.browser_ids(),
+    autosave_delay_ms=AUTOSAVE_IDLE_MS,
+  )
   // Loomark opens on the Document index, or on the document its URL names; a
   // page that embeds it opens the Editor.
   let screen = if embedded {
@@ -44,7 +58,10 @@ pub fn app() -> Val[Html] {
     build=toasts => {
       let (model, emit) = @rabbita.create_state_with_init(
         init=emit => {
-          initial_state(emit, initial_compact, first_document, screen)
+          let (model, cmd) = initial_state(
+            emit, initial_compact, first_document, screen,
+          )
+          (model, batch([cmd, store.open(emit.map(m => Sync(m)))]))
         },
         update=(model, msg, emit) => {
           match msg {
@@ -58,7 +75,10 @@ pub fn app() -> Val[Html] {
                   _ => none
                 },
               )
-            _ => update(model, msg, emit, editor)
+            _ => {
+              let (next, cmd, io) = update_with_io(model, msg, emit, editor)
+              (next, batch([cmd, store.run(io, emit.map(m => Sync(m)))]))
+            }
           }
         },
         subscriptions=(current, emit) => {

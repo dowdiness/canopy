@@ -111,16 +111,27 @@ fn replay_navigation(
     NewDocument,
     Browsing({ position: AtIndex, card_deletion: None, }),
   )
-  let (booted, _) = update(booted, Opened(Ok(stored)), emit, editor)
   let (booted, _) = update(
     booted,
-    AccountResolved(Resolved(acct, "Writer")),
+    Sync(@sync_store.Msg::from_response(Opened(Ok(stored)))),
+    emit,
+    editor,
+  )
+  let (booted, _) = update(
+    booted,
+    Sync(
+      @sync_store.Msg::from_response(AccountResolved(Resolved(acct, "Writer"))),
+    ),
     emit,
     editor,
   )
   let (initial, _) = update(
     booted,
-    DiscoveryCompleted(acct, Discovered([entry])),
+    Sync(
+      @sync_store.Msg::from_response(
+        DiscoveryCompleted(acct, Discovered([entry])),
+      ),
+    ),
     emit,
     editor,
   )
@@ -148,10 +159,11 @@ fn replay_navigation(
       _ => document_href(model.workspace, key)
     }
     let mut commands = ""
+    let log : Array[@workspace.IoEffect] = []
     let mut sent = false
     fn send(msg : Msg) -> Unit {
       sent = true
-      let (next, cmd) = update(
+      let (next, cmd, emitted_io) = update_with_io(
         model,
         msg,
         emit,
@@ -159,8 +171,9 @@ fn replay_navigation(
         fresh_id=() => Some(draft),
         now=() => test_time(5000.0 + drafts.to_double()),
       )
-      commands += @debug.to_string(cmd)
+      log.append(emitted_io)
       model = next
+      commands = commands + @debug.to_string(cmd)
     }
     match event {
       Start => ()
@@ -172,38 +185,80 @@ fn replay_navigation(
           startup_screen(Some(url(href))),
         )
         model = cold
-        send(Opened(Ok(stored)))
-        send(AccountResolved(Resolved(acct, "Writer")))
-        assert_false(commands.contains("DocumentGet"))
-        send(DiscoveryCompleted(acct, Discovered([entry])))
-        assert_eq(commands.split("DocumentGet").count() - 1, 1, msg=commands)
+        send(Sync(@sync_store.Msg::from_response(Opened(Ok(stored)))))
+        send(
+          Sync(
+            @sync_store.Msg::from_response(
+              AccountResolved(Resolved(acct, "Writer")),
+            ),
+          ),
+        )
+        assert_false(log.iter().any(e => e is FetchRemote(_, _, _)))
+        send(
+          Sync(
+            @sync_store.Msg::from_response(
+              DiscoveryCompleted(acct, Discovered([entry])),
+            ),
+          ),
+        )
+        assert_eq(log.filter(e => e is FetchRemote(_, _, _)).length(), 1)
       }
       Recheck => {
         let stale_gen = model.workspace.open_generation()
         send(VisibilityChanged(false))
-        send(AccountResolved(Resolved(acct, "Writer")))
+        send(
+          Sync(
+            @sync_store.Msg::from_response(
+              AccountResolved(Resolved(acct, "Writer")),
+            ),
+          ),
+        )
         assert_eq(
-          commands.split("DocumentGet").count() - 1,
+          log.filter(e => e is FetchRemote(_, _, _)).length(),
           if view is Loading {
             1
           } else {
             0
           },
         )
-        assert_false(commands.contains("WorkspacePut"))
+        assert_false(log.iter().any(e => e is SaveDoc(_, _)))
         if view is Loading {
           let resumed = model
-          send(RemoteFetched(acct, a, Found(remote_doc), Some(stale_gen)))
+          send(
+            Sync(
+              @sync_store.Msg::from_response(
+                RemoteFetched(acct, a, Found(remote_doc), Some(stale_gen)),
+              ),
+            ),
+          )
           assert_eq(model.workspace, resumed.workspace)
         }
       }
       OtherAccount => {
         send(VisibilityChanged(false))
-        send(AccountResolved(Resolved(other_acct, "Writer")))
-        send(DiscoveryCompleted(other_acct, Discovered([])))
+        send(
+          Sync(
+            @sync_store.Msg::from_response(
+              AccountResolved(Resolved(other_acct, "Writer")),
+            ),
+          ),
+        )
+        send(
+          Sync(
+            @sync_store.Msg::from_response(
+              DiscoveryCompleted(other_acct, Discovered([])),
+            ),
+          ),
+        )
       }
       Tombstone =>
-        send(RemoteFetched(acct, a, Found(Deleted(test_rev(2.0))), None))
+        send(
+          Sync(
+            @sync_store.Msg::from_response(
+              RemoteFetched(acct, a, Found(Deleted(test_rev(2.0))), None),
+            ),
+          ),
+        )
       DirectB => {
         model = {
           ..initial,
@@ -216,13 +271,26 @@ fn replay_navigation(
       New => send(UrlRequested(Internal(url("#/new"))))
       SidebarA => send(DocumentSelected(a))
       SidebarB => send(DocumentSelected(b))
-      Fail => send(RemoteFetched(acct, a, Unavailable, None))
+      Fail =>
+        send(
+          Sync(
+            @sync_store.Msg::from_response(
+              RemoteFetched(acct, a, Unavailable, None),
+            ),
+          ),
+        )
       Retry =>
         send(UrlRequested(Internal(url(document_href(model.workspace, a)))))
       Complete => {
-        send(RemoteFetched(acct, a, Found(remote_doc), None))
+        send(
+          Sync(
+            @sync_store.Msg::from_response(
+              RemoteFetched(acct, a, Found(remote_doc), None),
+            ),
+          ),
+        )
         if model.workspace.committing_open() is Some((cid, rid)) {
-          send(DocSaved(rid, cid, true))
+          send(Sync(@sync_store.Msg::from_response(DocSaved(rid, cid, true))))
         }
       }
       Delete => {
@@ -230,7 +298,7 @@ fn replay_navigation(
         let mounted = editing.activation.id
         send(IndexDeleteRequested(mounted))
         send(DeleteConfirmed(mounted))
-        send(DocDeleted(1, mounted, true))
+        send(Sync(@sync_store.Msg::from_response(DocDeleted(1, mounted, true))))
         assert_true(
           model.page is Editing(page) &&
           page.activation.id != mounted &&

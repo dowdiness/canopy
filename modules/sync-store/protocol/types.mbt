@@ -23,6 +23,14 @@ pub fn Baseline::revision(self : Self) -> SavedRevision? {
 }
 
 ///|
+pub fn Baseline::next_base_revision(self : Self) -> BaseRevision? {
+  match self {
+    Missing => Some(BaseRevision::zero())
+    Present(rev, _, _) => BaseRevision::from_saved(rev)
+  }
+}
+
+///|
 pub fn Baseline::text(self : Self) -> String? {
   match self {
     Missing => None

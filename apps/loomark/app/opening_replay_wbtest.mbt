@@ -41,18 +41,29 @@ fn opening_base_model() -> (
   let remote = test_id(99)
   let stored = navigation_stored(one, two)
   let (model, _) = initial_state(emit, false, NewDocument, Embedded)
-  let (model, _) = update(model, Opened(Ok(stored)), emit, editor)
   let (model, _) = update(
     model,
-    AccountResolved(Resolved(acct, "Writer")),
+    Sync(@sync_store.Msg::from_response(Opened(Ok(stored)))),
     emit,
     editor,
   )
   let (model, _) = update(
     model,
-    DiscoveryCompleted(
-      acct,
-      Discovered([Present(remote, test_rev(1.0), "first", test_time(0.0))]),
+    Sync(
+      @sync_store.Msg::from_response(AccountResolved(Resolved(acct, "Writer"))),
+    ),
+    emit,
+    editor,
+  )
+  let (model, _) = update(
+    model,
+    Sync(
+      @sync_store.Msg::from_response(
+        DiscoveryCompleted(
+          acct,
+          Discovered([Present(remote, test_rev(1.0), "first", test_time(0.0))]),
+        ),
+      ),
     ),
     emit,
     editor,
@@ -77,27 +88,40 @@ fn replay_opening(
       ChooseB => Some(DocumentSelected(two))
       Body1 =>
         Some(
-          RemoteFetched(
-            acct,
-            remote,
-            Found(Present(test_rev(1.0), "first", test_time(0.0))),
-            None,
+          Sync(
+            @sync_store.Msg::from_response(
+              RemoteFetched(
+                acct,
+                remote,
+                Found(Present(test_rev(1.0), "first", test_time(0.0))),
+                None,
+              ),
+            ),
           ),
         )
-      Unavailable => Some(RemoteFetched(acct, remote, Unavailable, None))
+      Unavailable =>
+        Some(
+          Sync(
+            @sync_store.Msg::from_response(
+              RemoteFetched(acct, remote, Unavailable, None),
+            ),
+          ),
+        )
       Retry | StaleRetry => Some(RetryOpen(remote))
-      SignOut => Some(AccountResolved(SignedOut))
+      SignOut =>
+        Some(Sync(@sync_store.Msg::from_response(AccountResolved(SignedOut))))
     }
     assert_eq(msg is None, event is Start)
     if msg is Some(message) {
-      let (next, cmd) = update(model, message, emit, editor)
-      let commands = @debug.to_string(cmd)
+      let (next, _cmd, log) = update_with_io(model, message, emit, editor)
+      let get_count = log.filter(e => e is FetchRemote(_, _, _)).length()
+      let put_count = log.filter(e => e is SaveDoc(_, _)).length()
       assert_eq(
-        (i, event, commands.split("DocumentGet").count() - 1),
+        (i, event, get_count),
         (i, event, if expected_effect is Get { 1 } else { 0 }),
       )
       assert_eq(
-        (i, event, commands.split("WorkspacePut").count() - 1),
+        (i, event, put_count),
         (i, event, if expected_effect is Store { 1 } else { 0 }),
       )
       if event is StaleRetry {
@@ -107,7 +131,7 @@ fn replay_opening(
         next.workspace.committing_open() is Some((cid, rid)) {
         let (committed, _) = update(
           next,
-          DocSaved(rid, cid, true),
+          Sync(@sync_store.Msg::from_response(DocSaved(rid, cid, true))),
           emit,
           editor,
         )

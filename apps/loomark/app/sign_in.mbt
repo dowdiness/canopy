@@ -34,7 +34,12 @@ fn interrupt_sign_in(model : Model, msg : Msg) -> Model {
 }
 
 ///|
-fn update_sign_in(model : Model, msg : Msg, emit : Emit[Msg]) -> (Model, Cmd) {
+fn update_sign_in(
+  model : Model,
+  msg : Msg,
+  emit : Emit[Msg],
+  io : Array[@workspace.IoEffect],
+) -> (Model, Cmd) {
   let event : @sign_in.Event = match msg {
     SignIn(event) => event
     AuthenticationReturned(true) => AuthenticationFailed
@@ -75,13 +80,14 @@ fn update_sign_in(model : Model, msg : Msg, emit : Emit[Msg]) -> (Model, Cmd) {
         let (saved, ws_cmd) = apply_ws(
           model,
           model.workspace.flush_all(ids=@workspace.browser_ids()),
-          emit,
+          io,
         )
         commands.push(ws_cmd)
         let (advanced, next) = update_sign_in(
           saved,
           SignIn(@sign_in.Refresh),
           emit,
+          io,
         )
         model = advanced
         commands.push(next)
@@ -102,7 +108,7 @@ fn update_sign_in(model : Model, msg : Msg, emit : Emit[Msg]) -> (Model, Cmd) {
         let (next, ws_cmd) = apply_ws(
           model,
           model.workspace.retry_account(),
-          emit,
+          io,
         )
         model = next
         commands.push(ws_cmd)

@@ -1,6 +1,5 @@
 import {
   "dowdiness/loomark/internal/base_uri",
-  "dowdiness/loomark/internal/workspace",
   "moonbit-community/rabbita/cmd",
   "moonbitlang/async/http" @async_http,
   "moonbitlang/core/encoding/utf8",

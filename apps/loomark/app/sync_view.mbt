@@ -164,7 +164,7 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
         RetrySync(id),
         emit,
       )
-    (Some(PausedTooLarge), _) => sync_status_label("Sync paused")
+    (Some(Paused(_)), _) => sync_status_label("Sync paused")
     _ => @html.nothing
   }
   let opening = match input.open_failed {

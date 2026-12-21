@@ -1,25 +1,4 @@
 ///|
-test "account response is parsed once into its domain identity" {
-  guard account_result(200, "{\"id\":\"account\",\"name\":\"Writer\"}")
-    is @workspace.AccountResult::Resolved(id, "Writer") else {
-    fail("resolved account")
-  }
-  assert_eq(id.value(), "account")
-}
-
-///|
-test "account response distinguishes signed out from unavailable" {
-  assert_true(account_result(401, "") is @workspace.AccountResult::SignedOut)
-  assert_true(
-    account_result(503, "") is @workspace.AccountResult::AccountUnavailable,
-  )
-  assert_true(
-    account_result(200, "{\"id\":\"\",\"name\":\"Writer\"}")
-    is @workspace.AccountResult::AccountUnavailable,
-  )
-}
-
-///|
 test "authorization response decoding returns validated URLs or unavailable" {
   assert_true(
     parse_authorization_url(

@@ -17,6 +17,8 @@ pub fn local_storage_key(@protocol.DocumentId) -> String
 
 pub fn replica_storage_key(@protocol.AccountId, @protocol.DocumentId) -> String
 
+pub fn superseded_storage_key(Doc) -> String?
+
 // Errors
 
 // Types and methods
@@ -81,19 +83,13 @@ pub(all) enum DocLifecycle {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) enum Effect {
-  SaveDoc(Int32, Doc)
-  DeleteDoc(Int32, @protocol.DocumentId)
-  SaveEditingHint(@protocol.DocumentId)
-  ResolveAccount
-  SignOut
-  Discover(@protocol.AccountId)
-  FetchRemote(@protocol.AccountId, @protocol.DocumentId)
-  Deliver(@protocol.AccountId, @protocol.DocumentId, @protocol.PendingOp)
-  ScheduleAutosave(@protocol.DocumentId)
+pub(all) enum Event {
+  Opened(Result[StoredWorkspace, OpenFailure])
   Forked(@protocol.DocumentId, @protocol.DocumentId)
   RemoteOpened(@protocol.DocumentId)
   DeleteSaveFailed(@protocol.DocumentId)
+  DeleteCompleted(@protocol.DocumentId, Bool)
+  LogoutCompleted(Bool)
 }
 
 pub(all) struct IdGen {
@@ -104,6 +100,20 @@ pub(all) struct IdGen {
 #derive(Eq, @debug.Debug)
 pub struct IndexKey(@protocol.ChangeTime, @protocol.DocumentId)
 pub impl Compare for IndexKey
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IoEffect {
+  SaveDoc(Int32, Doc)
+  CommitFork(Int32, Doc, Doc)
+  DeleteDoc(Int32, @protocol.DocumentId, @protocol.AccountId?)
+  SaveEditingHint(@protocol.DocumentId)
+  ResolveAccount
+  SignOut
+  Discover(@protocol.AccountId)
+  FetchRemote(@protocol.AccountId, @protocol.DocumentId, Int32?)
+  Deliver(@protocol.AccountId, @protocol.DocumentId, @protocol.PendingOp)
+  ScheduleAutosave(@protocol.DocumentId, Int32)
+}
 
 #derive(Eq, @debug.Debug)
 pub struct ListedDoc {
@@ -131,6 +141,12 @@ pub(all) enum OpenFailure {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum PauseReason {
+  DocumentTooLarge
+  RevisionLimitReached
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum RemoteOpen {
   Idle
   Fetching(@protocol.DocumentId)
@@ -150,6 +166,20 @@ pub(all) struct Replica {
   account : @protocol.AccountId
   baseline : @protocol.Baseline
   phase : SyncPhase
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Response {
+  Opened(Result[StoredWorkspace, OpenFailure])
+  DocSaved(Int32, @protocol.DocumentId, Bool)
+  ForkCommitted(Int32, @protocol.DocumentId, @protocol.DocumentId, Bool)
+  DocDeleted(Int32, @protocol.DocumentId, Bool)
+  AutosaveElapsed(@protocol.DocumentId, Int32)
+  AccountResolved(AccountResult)
+  LogoutCompleted(Bool)
+  DiscoveryCompleted(@protocol.AccountId, DiscoveryResult)
+  RemoteFetched(@protocol.AccountId, @protocol.DocumentId, RemoteResult, Int32?)
+  DeliveryCompleted(@protocol.AccountId, @protocol.DocumentId, @protocol.OperationId, DeliveryResult)
 }
 
 #derive(Eq, @debug.Debug)
@@ -182,10 +212,19 @@ pub(all) enum SyncPhase {
   Staging(@protocol.PendingOp)
   Sending(@protocol.PendingOp)
   RetryWait(@protocol.PendingOp?)
-  PausedTooLarge
+  Paused(PauseReason)
   UpdateAvailable(@protocol.RemoteDocument)
   Diverged(@protocol.RemoteDocument)
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Transition {
+  workspace : Workspace
+  io : Array[IoEffect]
+  events : Array[Event]
+}
+pub fn Transition::of(Workspace, io? : Array[IoEffect], events? : Array[Event]) -> Self
+pub fn Transition::pure(Workspace) -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct Workspace {
@@ -198,46 +237,48 @@ pub struct Workspace {
   editing_hint : @protocol.DocumentId?
   // private fields
 }
-pub fn Workspace::accept_remote(Self, @protocol.DocumentId) -> (Self, Array[Effect])
-pub fn Workspace::account_resolved(Self, AccountResult, ids~ : IdGen) -> (Self, Array[Effect])
-pub fn Workspace::autosave_elapsed(Self, @protocol.DocumentId, seq? : Int32, ids~ : IdGen) -> (Self, Array[Effect])
-pub fn Workspace::begin_logout(Self) -> (Self, Array[Effect])
+pub fn Workspace::accept_remote(Self, @protocol.DocumentId) -> Transition
+pub fn Workspace::account_resolved(Self, AccountResult, ids~ : IdGen) -> Transition
+pub fn Workspace::apply_response(Self, Response, ids~ : IdGen) -> Transition
+pub fn Workspace::autosave_elapsed(Self, @protocol.DocumentId, seq? : Int32, ids~ : IdGen) -> Transition
+pub fn Workspace::begin_logout(Self) -> Transition
 pub fn Workspace::cancel_open(Self) -> Self
 pub fn Workspace::committing_open(Self) -> (@protocol.DocumentId, Int32)?
 pub fn Workspace::create(Self, @protocol.DocumentId, @protocol.ChangeTime) -> Self
 pub fn Workspace::current_account(Self) -> @protocol.AccountId?
-pub fn Workspace::delete(Self, @protocol.DocumentId, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::delete(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::delete_completed(Self, Int32, @protocol.DocumentId, Bool) -> Self
-pub fn Workspace::delivery_completed(Self, @protocol.AccountId, @protocol.DocumentId, @protocol.OperationId, DeliveryResult, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::delivery_completed(Self, @protocol.AccountId, @protocol.DocumentId, @protocol.OperationId, DeliveryResult, ids~ : IdGen) -> Transition
 pub fn Workspace::discard_ephemeral(Self, @protocol.DocumentId) -> Self
-pub fn Workspace::discovery_completed(Self, @protocol.AccountId, DiscoveryResult) -> (Self, Array[Effect])
-pub fn Workspace::edit(Self, @protocol.DocumentId, String, @protocol.ChangeTime) -> (Self, Array[Effect])
+pub fn Workspace::discovery_completed(Self, @protocol.AccountId, DiscoveryResult) -> Transition
+pub fn Workspace::edit(Self, @protocol.DocumentId, String, @protocol.ChangeTime) -> Transition
 pub fn Workspace::empty() -> Self
 pub fn Workspace::failed_open_id(Self) -> @protocol.DocumentId?
 pub fn Workspace::find(Self, @protocol.DocumentId) -> Doc?
-pub fn Workspace::flush_all(Self, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::flush_all(Self, ids~ : IdGen) -> Transition
+pub fn Workspace::fork_committed(Self, Int32, @protocol.DocumentId, @protocol.DocumentId, Bool, ids~ : IdGen) -> Transition
 pub fn Workspace::has_any_docs(Self) -> Bool
-pub fn Workspace::import_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::import_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime, ids~ : IdGen) -> Transition
 pub fn Workspace::initial_doc(Self) -> @protocol.DocumentId?
 pub fn Workspace::is_committing(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_listed(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_opening(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_remote_only(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_visible(Self, Doc) -> Bool
-pub fn Workspace::link_to_account(Self, @protocol.DocumentId, ids~ : IdGen) -> (Self, Array[Effect])
-pub fn Workspace::load_storage(Self, StoredWorkspace, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::link_to_account(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
+pub fn Workspace::load_storage(Self, StoredWorkspace, ids~ : IdGen) -> Transition
 pub fn Workspace::local_durability(Self) -> LocalDurability
 pub fn Workspace::logout_completed(Self, Bool) -> Self
 pub fn Workspace::next_local_doc(Self, @protocol.DocumentId?) -> @protocol.DocumentId?
 pub fn Workspace::open_generation(Self) -> Int32
-pub fn Workspace::open_remote(Self, @protocol.DocumentId) -> (Self, Array[Effect])
+pub fn Workspace::open_remote(Self, @protocol.DocumentId) -> Transition
 pub fn Workspace::opening_id(Self) -> @protocol.DocumentId?
-pub fn Workspace::recheck_account(Self) -> (Self, Array[Effect])
-pub fn Workspace::remote_fetched(Self, @protocol.AccountId, @protocol.DocumentId, RemoteResult, ids~ : IdGen) -> (Self, Array[Effect])
-pub fn Workspace::retry_account(Self) -> (Self, Array[Effect])
-pub fn Workspace::retry_save(Self, @protocol.DocumentId, ids~ : IdGen) -> (Self, Array[Effect])
-pub fn Workspace::retry_sync(Self, @protocol.DocumentId, ids~ : IdGen) -> (Self, Array[Effect])
-pub fn Workspace::save_completed(Self, Int32, @protocol.DocumentId, Bool, ids~ : IdGen) -> (Self, Array[Effect])
+pub fn Workspace::recheck_account(Self) -> Transition
+pub fn Workspace::remote_fetched(Self, @protocol.AccountId, @protocol.DocumentId, RemoteResult, ids~ : IdGen) -> Transition
+pub fn Workspace::retry_account(Self) -> Transition
+pub fn Workspace::retry_save(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
+pub fn Workspace::retry_sync(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
+pub fn Workspace::save_completed(Self, Int32, @protocol.DocumentId, Bool, ids~ : IdGen) -> Transition
 pub fn Workspace::visible_docs(Self) -> Array[ListedDoc]
 
 // Type aliases
@@ -270,3 +311,18 @@ pub using @protocol {type RemoteEntry}
 pub using @protocol {type SavedRevision}
 
 // Traits
+pub(open) trait StorageDriver {
+  async fn open(Self) -> Result[StoredWorkspace, OpenFailure] noraise
+  async fn save_doc(Self, Doc) -> Bool noraise
+  async fn commit_fork(Self, Doc, Doc) -> Bool noraise
+  async fn delete_doc(Self, @protocol.DocumentId, @protocol.AccountId?) -> Bool noraise
+  async fn save_editing_hint(Self, @protocol.DocumentId) -> Unit noraise = _
+}
+
+pub(open) trait TransportDriver {
+  async fn resolve_account(Self) -> AccountResult noraise
+  async fn sign_out(Self) -> Bool noraise
+  async fn discover(Self, @protocol.AccountId) -> DiscoveryResult noraise
+  async fn fetch(Self, @protocol.AccountId, @protocol.DocumentId) -> RemoteResult noraise
+  async fn deliver(Self, @protocol.AccountId, @protocol.DocumentId, @protocol.PendingOp) -> DeliveryResult noraise
+}

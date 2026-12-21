@@ -28,6 +28,17 @@ pub fn doc_storage_key(doc : Doc) -> String {
 }
 
 ///|
+/// Previous storage key superseded when a local-only document is promoted
+/// to an account-scoped replica, so storage drivers can delete it in the
+/// same atomic write transaction.
+pub fn superseded_storage_key(doc : Doc) -> String? {
+  match doc.replica {
+    Some(_) => Some(local_storage_key(doc.id))
+    None => None
+  }
+}
+
+///|
 #derive(ToJson, FromJson)
 priv struct StoredReplica {
   account : AccountId
@@ -52,11 +63,8 @@ priv enum StoredDoc {
 fn durable_pending(phase : SyncPhase) -> PendingOp? {
   match phase {
     Staging(op) | Sending(op) | RetryWait(Some(op)) => Some(op)
-    Ready
-    | RetryWait(None)
-    | PausedTooLarge
-    | UpdateAvailable(_)
-    | Diverged(_) => None
+    Ready | RetryWait(None) | Paused(_) | UpdateAvailable(_) | Diverged(_) =>
+      None
   }
 }
 
@@ -99,7 +107,14 @@ pub fn decode_storage_entry(key : String, raw : String) -> Doc? {
       Synced(id~, text~, changed_at~, deleting~, replica~) => {
         let phase : SyncPhase = match replica.pending {
           Some(op) => RetryWait(Some(op))
-          None => Ready
+          None =>
+            if !deleting &&
+              replica.baseline.next_base_revision() is None &&
+              replica.baseline.text() != Some(text) {
+              Paused(RevisionLimitReached)
+            } else {
+              Ready
+            }
         }
         let lifecycle : DocLifecycle = if deleting { Tombstone } else { Live }
         {

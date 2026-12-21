@@ -11,6 +11,7 @@ import {
   "dowdiness/js_ffi@0.1.0",
   "dowdiness/worker_platform@0.1.0",
   "dowdiness/sync_store@0.1.0",
+  "dowdiness/rabbita-sync-store@0.1.0",
   "dowdiness/loom@0.1.0",
   "dowdiness/markdown@0.1.0",
   "dowdiness/rabbita_markdown@0.1.0",

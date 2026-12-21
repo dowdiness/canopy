@@ -67,6 +67,7 @@ pub(all) enum Baseline {
   Missing
   Present(SavedRevision, String, ChangeTime)
 }
+pub fn Baseline::next_base_revision(Self) -> BaseRevision?
 pub fn Baseline::revision(Self) -> SavedRevision?
 pub fn Baseline::text(Self) -> String?
 
