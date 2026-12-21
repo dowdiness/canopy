@@ -1147,11 +1147,7 @@ fn[T] SyncEditor::settle_snapshot_seed(
     self.observe_committed_transition_settled()
   }
   self.interaction.clamp_cursor_to_length(coherent_source.length())
-  self.adjust_peer_cursors_after_text_change(
-    parser_source,
-    coherent_source,
-    None,
-  )
+  self.adjust_peer_cursors_after_text_change(parser_source, coherent_source)
   self.taint_pending_transforms()
   self.sync_parser_from_supplied_seed(coherent_source)
 }

@@ -64,7 +64,7 @@ test "apply_span_edits with empty edits does not push hint (T4)" {
 ///|
 test "apply_span_edits with net-no-op edits does not push hint (T4)" {
   // A non-empty span batch that replaces text with itself produces no text
-  // change, so sync_parser_after_text_change returns early without triggering
+  // change, so the transition settles as SourceUnchanged without triggering
   // a reparse. The hint must not be queued — otherwise it becomes stale and
   // corrupts the next structural op's hint map.
   let editor = try! @probe.new_test_editor("test")

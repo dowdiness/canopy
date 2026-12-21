@@ -102,7 +102,7 @@ pub fn[T] SyncEditor::insert(self : SyncEditor[T], text : String) -> Unit raise 
   self.apply_local_text_change(
     old_source,
     self.authority.get_text(),
-    Some(@text_change.Edit::{ start: insert_start, end: insert_start, text, }),
+    @text_change.Edit::{ start: insert_start, end: insert_start, text, },
     before_version~,
   )
 }
@@ -151,7 +151,7 @@ pub fn[T] SyncEditor::delete(self : SyncEditor[T]) -> Bool raise Failure {
       self.apply_local_text_change(
         old_source,
         new_text,
-        Some(@text_change.Edit::{ start: delete_start, end: right, text: "", }),
+        @text_change.Edit::{ start: delete_start, end: right, text: "", },
         before_version~,
       )
       true
@@ -194,7 +194,7 @@ pub fn[T] SyncEditor::backspace(self : SyncEditor[T]) -> Bool raise Failure {
         self.apply_local_text_change(
           old_source,
           self.authority.get_text(),
-          Some(@text_change.Edit::{ start: left, end: delete_end, text: "", }),
+          @text_change.Edit::{ start: left, end: delete_end, text: "", },
           before_version~,
         )
         true
@@ -361,25 +361,14 @@ fn[T] SyncEditor::apply_diagnostic_fix_candidate(
     new_source,
     clamp_utf16_offset(new_source, self.interaction.cursor),
   )
-  if after_version == before_version {
-    self.adjust_peer_cursors_after_text_change(old_source, new_source, None)
-    self.sync_parser_after_text_change(old_source, new_source, None)
+  let continuation = if old_source == new_source {
+    ProjectionContinuation::SourceUnchanged
+  } else if applied && new_source == expected_source {
+    ProjectionContinuation::Replay(changes)
   } else {
-    let continuation = if old_source == new_source {
-      ProjectionContinuation::SourceUnchanged
-    } else if applied && new_source == expected_source {
-      ProjectionContinuation::ReplayChanges(changes)
-    } else {
-      ProjectionContinuation::NeedsSeed
-    }
-    self.settle_committed_text_change(
-      old_source,
-      new_source,
-      before_version,
-      continuation,
-      None,
-    )
+    ProjectionContinuation::NeedsSeed
   }
+  self.settle_text_change(old_source, new_source, before_version, continuation)
   applied && new_source == expected_source
 }
 
@@ -491,7 +480,7 @@ fn[T] SyncEditor::apply_text_edit_with_policy(
     self.apply_local_text_change(
       old_source,
       new_text,
-      Some(applied_edit),
+      applied_edit,
       before_version~,
     )
   })

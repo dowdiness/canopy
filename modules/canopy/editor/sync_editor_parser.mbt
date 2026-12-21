@@ -83,18 +83,12 @@ fn[T] ProjectionState::apply_parser_changes(
 }
 
 ///|
-/// The change set of one splice against `old_source`; `None` means the splice
-/// is computed from the two texts.
-fn[T] ProjectionState::single_edit_changes(
+/// The one-hunk change set of `edit` against `old_source`.
+fn[T] ProjectionState::edit_changes(
   self : ProjectionState[T],
   old_source : String,
-  new_source : String,
-  known_edit : @text_change.Edit?,
+  edit : @text_change.Edit,
 ) -> @text_change.ChangeSet raise Failure {
-  let edit = match known_edit {
-    Some(edit) => edit
-    None => compute_edit(old_source, new_source)
-  }
   @text_change.ChangeSet::replace(
     old_length=old_source.length(),
     start=edit.start,
@@ -111,35 +105,21 @@ fn[T] ProjectionState::single_edit_changes(
 }
 
 ///|
-fn[T] SyncEditor::sync_parser_after_text_change(
+/// Settle a transition that left the text unchanged: projection mirrors
+/// observe the causal document-version advance, and nothing is parsed.
+fn[T] SyncEditor::sync_parser_unchanged(
   self : SyncEditor[T],
-  old_source : String,
-  new_source : String,
-  known_edit : @text_change.Edit?,
 ) -> Unit raise Failure {
   self.projection.ensure_parser_healthy()
   editor_perf_measure("documentVersionUpdate", () => {
     self.projection.set_document_version(self.authority.doc.version())
   })
-  // Equal texts skip the parse; projection mirrors still observe the causal
-  // document-version advance.
-  guard old_source != new_source else {
-    self.observe_parser_synchronized()
-    return
-  }
-  editor_perf_measure("parserApply", () => {
-    let changes = self.projection.single_edit_changes(
-      old_source, new_source, known_edit,
-    )
-    self.projection.apply_parser_changes(changes, new_source)
-  })
-  self.projection.mark_projection_dirty()
   self.observe_parser_synchronized()
 }
 
 ///|
-/// Parse a committed transition that carries several hunks as one change set,
-/// so the batch costs one parse.
+/// Parse a committed transition as one change set, so a batch of hunks costs
+/// one parse.
 fn[T] SyncEditor::sync_parser_from_changes(
   self : SyncEditor[T],
   changes : @text_change.ChangeSet,
@@ -189,23 +169,16 @@ fn[T] SyncEditor::sync_parser_from_coherent_seed(
 }
 
 ///|
-/// Shift peer cursors across one local transition. `known_edit` is the splice
-/// that produced it; without one, the sequential diff of the two texts is used.
+/// Shift peer cursors across a transition whose change is unknown, using the
+/// sequential diff of the two texts so cursors outside the changed regions
+/// keep their place.
 fn[T] SyncEditor::adjust_peer_cursors_after_text_change(
   self : SyncEditor[T],
   old_source : String,
   new_source : String,
-  known_edit : @text_change.Edit?,
 ) -> Unit {
-  if old_source == new_source {
-    return
-  }
-  match known_edit {
-    Some(edit) => self.interaction.adjust_cursor_view_for_edit(edit)
-    None =>
-      for edit in merge_to_edits(old_source, new_source) {
-        self.interaction.adjust_cursor_view_for_edit(edit)
-      }
+  for edit in merge_to_edits(old_source, new_source) {
+    self.interaction.adjust_cursor_view_for_edit(edit)
   }
 }
 
@@ -297,19 +270,14 @@ fn known_edit_matches_source_change(
 fn resolve_applied_edit(
   old_source : String,
   new_source : String,
-  known_edit : @text_change.Edit?,
-) -> @text_change.Edit? raise Failure {
-  match known_edit {
-    None => None
-    Some(edit) =>
-      if known_edit_matches_source_change(old_source, new_source, edit) {
-        Some(edit)
-      } else {
-        let actual = editor_perf_measure("resolveAppliedEditDiff", () => {
-          compute_edit(old_source, new_source)
-        })
-        Some(actual)
-      }
+  known_edit : @text_change.Edit,
+) -> @text_change.Edit raise Failure {
+  if known_edit_matches_source_change(old_source, new_source, known_edit) {
+    known_edit
+  } else {
+    editor_perf_measure("resolveAppliedEditDiff", () => {
+      compute_edit(old_source, new_source)
+    })
   }
 }
 
@@ -371,27 +339,26 @@ fn[T] SyncEditor::settle_exact_text_admission(
 ///|
 #derive(Eq, Debug)
 priv enum ProjectionContinuation {
-  /// Parse the committed splice.
-  ReplayEdit(@text_change.Edit)
-  /// Parse the committed hunks as one change set.
-  ReplayChanges(@text_change.ChangeSet)
+  /// Parse the committed change set.
+  Replay(@text_change.ChangeSet)
+  /// The text did not change; nothing to parse.
   SourceUnchanged
+  /// The committed change is unknown; reseed the parser from authority text.
   NeedsSeed
 }
 
 ///|
-fn classify_projection_continuation(
+/// The continuation of a local transition produced by `edit`.
+fn[T] ProjectionState::local_continuation(
+  self : ProjectionState[T],
   old_source : String,
   new_source : String,
-  replay_edit : @text_change.Edit?,
-) -> ProjectionContinuation {
+  edit : @text_change.Edit,
+) -> ProjectionContinuation raise Failure {
   if old_source == new_source {
-    ProjectionContinuation::SourceUnchanged
+    SourceUnchanged
   } else {
-    match replay_edit {
-      Some(edit) => ProjectionContinuation::ReplayEdit(edit)
-      None => ProjectionContinuation::NeedsSeed
-    }
+    Replay(self.edit_changes(old_source, edit))
   }
 }
 
@@ -424,56 +391,62 @@ fn CommittedTransition::CommittedTransition(
 }
 
 ///|
-fn[T] SyncEditor::interpret_committed_transition(
+/// Bring the parser up to date with a settled transition.
+fn[T] SyncEditor::sync_parser_for(
+  self : SyncEditor[T],
+  continuation : ProjectionContinuation,
+  new_source : String,
+) -> Unit raise Failure {
+  match continuation {
+    Replay(changes) => self.sync_parser_from_changes(changes, new_source)
+    SourceUnchanged => self.sync_parser_unchanged()
+    NeedsSeed => self.sync_parser_from_coherent_seed()
+  }
+}
+
+///|
+/// Move peer cursors and the parser across one settled transition.
+fn[T] SyncEditor::continue_projection(
   self : SyncEditor[T],
   old_source : String,
   new_source : String,
-  transition : CommittedTransition,
-  interaction_edit : @text_change.Edit?,
+  continuation : ProjectionContinuation,
 ) -> Unit raise Failure {
   editor_perf_measure("peerCursorAdjust", () => {
-    match (interaction_edit, transition.continuation) {
-      (None, ReplayChanges(changes)) =>
+    match continuation {
+      Replay(changes) =>
         self.interaction.adjust_cursor_view_for_changes(changes)
-      _ =>
-        self.adjust_peer_cursors_after_text_change(
-          old_source, new_source, interaction_edit,
-        )
+      SourceUnchanged => ()
+      NeedsSeed =>
+        self.adjust_peer_cursors_after_text_change(old_source, new_source)
     }
   })
   editor_perf_measure("parserSync", () => {
-    match transition.continuation {
-      ReplayEdit(edit) =>
-        self.sync_parser_after_text_change(old_source, new_source, Some(edit))
-      ReplayChanges(changes) =>
-        self.sync_parser_from_changes(changes, new_source)
-      SourceUnchanged =>
-        self.sync_parser_after_text_change(old_source, new_source, None)
-      NeedsSeed => self.sync_parser_from_coherent_seed()
-    }
+    self.sync_parser_for(continuation, new_source)
   })
 }
 
 ///|
-fn[T] SyncEditor::settle_committed_text_change(
+/// Settle one local text transition. A causal advance is recorded as a
+/// committed transition first; a mutation the authority did not accept moves
+/// only cursors and the parser.
+fn[T] SyncEditor::settle_text_change(
   self : SyncEditor[T],
   old_source : String,
   new_source : String,
   before_version : @text.Version,
   continuation : ProjectionContinuation,
-  interaction_edit : @text_change.Edit?,
 ) -> Unit raise Failure {
-  let transition = editor_perf_measure("committedTransition", () => {
-    try! CommittedTransition(
-      before_version~,
-      after_version=self.authority.doc.version(),
-      continuation~,
-    )
-  })
-  self.observe_committed_transition_settled()
-  self.interpret_committed_transition(
-    old_source, new_source, transition, interaction_edit,
-  )
+  let after_version = self.authority.doc.version()
+  if after_version != before_version {
+    let transition = editor_perf_measure("committedTransition", () => {
+      try! CommittedTransition(before_version~, after_version~, continuation~)
+    })
+    self.observe_committed_transition_settled()
+    self.continue_projection(old_source, new_source, transition.continuation)
+  } else {
+    self.continue_projection(old_source, new_source, continuation)
+  }
 }
 
 ///|
@@ -481,44 +454,14 @@ fn[T] SyncEditor::apply_local_text_change(
   self : SyncEditor[T],
   old_source : String,
   new_source : String,
-  known_edit : @text_change.Edit?,
-  before_version? : @text.Version,
+  known_edit : @text_change.Edit,
+  before_version~ : @text.Version,
 ) -> Unit raise Failure {
   let applied_edit = resolve_applied_edit(old_source, new_source, known_edit)
-  match before_version {
-    Some(before_version) => {
-      let after_version = self.authority.doc.version()
-      if after_version == before_version {
-        editor_perf_measure("peerCursorAdjust", () => {
-          self.adjust_peer_cursors_after_text_change(
-            old_source, new_source, applied_edit,
-          )
-        })
-        editor_perf_measure("parserSync", () => {
-          self.sync_parser_after_text_change(
-            old_source, new_source, applied_edit,
-          )
-        })
-      } else {
-        let continuation = classify_projection_continuation(
-          old_source, new_source, applied_edit,
-        )
-        self.settle_committed_text_change(
-          old_source, new_source, before_version, continuation, applied_edit,
-        )
-      }
-    }
-    None => {
-      editor_perf_measure("peerCursorAdjust", () => {
-        self.adjust_peer_cursors_after_text_change(
-          old_source, new_source, applied_edit,
-        )
-      })
-      editor_perf_measure("parserSync", () => {
-        self.sync_parser_after_text_change(old_source, new_source, applied_edit)
-      })
-    }
-  }
+  let continuation = self.projection.local_continuation(
+    old_source, new_source, applied_edit,
+  )
+  self.settle_text_change(old_source, new_source, before_version, continuation)
 }
 
 ///|
@@ -541,7 +484,7 @@ fn[T] SyncEditor::settle_committed_span_change(
           Failure("applied span edits do not form a change set: \{error}"),
         )
     }
-    ProjectionContinuation::ReplayChanges(changes)
+    ProjectionContinuation::Replay(changes)
   }
   let transition = editor_perf_measure("committedTransition", () => {
     try! CommittedTransition(
@@ -557,13 +500,7 @@ fn[T] SyncEditor::settle_committed_span_change(
     }
   })
   editor_perf_measure("parserSync", () => {
-    match transition.continuation {
-      SourceUnchanged =>
-        self.sync_parser_after_text_change(old_source, new_source, None)
-      ReplayChanges(changes) =>
-        self.sync_parser_from_changes(changes, new_source)
-      ReplayEdit(_) | NeedsSeed => abort("invalid multi-span continuation")
-    }
+    self.sync_parser_for(transition.continuation, new_source)
   })
 }
 

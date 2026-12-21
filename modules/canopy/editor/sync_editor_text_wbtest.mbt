@@ -567,19 +567,18 @@ test "exact multi-op admission adjusts peer cursors after an astral prefix" {
 }
 
 ///|
-test "projection continuation classification preserves replay barriers" {
+test "local continuation replays the edit as one change set" {
+  let editor = @probe.new_test_editor("local-continuation")
   let edit : @text_change.Edit = { start: 0, end: 0, text: "x", }
   assert_eq(
-    classify_projection_continuation("", "", Some(edit)),
+    try! editor.projection.local_continuation("", "", edit),
     ProjectionContinuation::SourceUnchanged,
   )
   assert_eq(
-    classify_projection_continuation("", "x", Some(edit)),
-    ProjectionContinuation::ReplayEdit(edit),
-  )
-  assert_eq(
-    classify_projection_continuation("", "x", None),
-    ProjectionContinuation::NeedsSeed,
+    try! editor.projection.local_continuation("", "x", edit),
+    ProjectionContinuation::Replay(
+      try! @text_change.ChangeSet::insert(old_length=0, at=0, text="x"),
+    ),
   )
 }
 

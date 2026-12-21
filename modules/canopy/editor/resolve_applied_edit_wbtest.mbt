@@ -15,23 +15,15 @@ fn assert_resolved_edit_matches(
   } else {
     "?".repeat(known_new_len)
   }
-  let resolved = try! resolve_applied_edit(
-    old_source,
-    new_source,
-    Some({
-      start: known_start,
-      end: known_start + known_old_len,
-      text: known_text,
-    }),
-  )
-  match resolved {
-    Some(edit) =>
-      if edit != expected {
-        fail(
-          "resolved edit differs: \{old_source} -> \{new_source}, known=\{known_start}/\{known_old_len}/\{known_new_len}, actual=\{edit.start}/\{edit.end}/\{edit.text}, expected=\{expected.start}/\{expected.end}/\{expected.text}",
-        )
-      }
-    None => fail("known edit unexpectedly resolved to None")
+  let edit = try! resolve_applied_edit(old_source, new_source, {
+    start: known_start,
+    end: known_start + known_old_len,
+    text: known_text,
+  })
+  if edit != expected {
+    fail(
+      "resolved edit differs: \{old_source} -> \{new_source}, known=\{known_start}/\{known_old_len}/\{known_new_len}, actual=\{edit.start}/\{edit.end}/\{edit.text}, expected=\{expected.start}/\{expected.end}/\{expected.text}",
+    )
   }
 }
 
@@ -136,13 +128,4 @@ test "known edit fast path is conservative around boundaries" {
   assert_true(
     known_edit_matches_source_change(lone_lf_old, lone_lf_new, lone_lf_edit),
   )
-}
-
-///|
-test "resolve_applied_edit keeps absent hints absent" {
-  let resolved = try! resolve_applied_edit("abc", "aXbc", None)
-  match resolved {
-    None => ()
-    Some(_) => fail("an absent known edit must remain absent")
-  }
 }

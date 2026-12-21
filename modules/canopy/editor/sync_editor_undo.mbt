@@ -82,7 +82,7 @@ pub fn[T] SyncEditor::insert_and_record(
   self.apply_local_text_change(
     old_source,
     self.authority.get_text(),
-    Some(@text_change.Edit::{ start: insert_start, end: insert_start, text, }),
+    @text_change.Edit::{ start: insert_start, end: insert_start, text, },
     before_version~,
   )
 }
@@ -133,7 +133,7 @@ pub fn[T] SyncEditor::delete_and_record(
     self.apply_local_text_change(
       old_source,
       new_text,
-      Some(@text_change.Edit::{ start: delete_start, end: right, text: "", }),
+      @text_change.Edit::{ start: delete_start, end: right, text: "", },
       before_version~,
     )
     true
@@ -179,7 +179,7 @@ pub fn[T] SyncEditor::backspace_and_record(
       self.apply_local_text_change(
         old_source,
         self.authority.get_text(),
-        Some(@text_change.Edit::{ start: left, end: delete_end, text: "", }),
+        @text_change.Edit::{ start: left, end: delete_end, text: "", },
         before_version~,
       )
       true
@@ -204,7 +204,7 @@ pub fn[T] SyncEditor::undo(self : SyncEditor[T]) -> Bool raise Failure {
     }
     let new_source = self.authority.get_text()
     self.adjust_cursor()
-    self.adjust_peer_cursors_after_text_change(old_source, new_source, None)
+    self.adjust_peer_cursors_after_text_change(old_source, new_source)
     self.mark_dirty()
     true
   } catch {
@@ -225,7 +225,7 @@ pub fn[T] SyncEditor::redo(self : SyncEditor[T]) -> Bool raise Failure {
     }
     let new_source = self.authority.get_text()
     self.adjust_cursor()
-    self.adjust_peer_cursors_after_text_change(old_source, new_source, None)
+    self.adjust_peer_cursors_after_text_change(old_source, new_source)
     self.mark_dirty()
     true
   } catch {
@@ -251,7 +251,7 @@ pub fn[T] SyncEditor::undo_and_export(
     } else {
       let new_source = self.authority.get_text()
       self.adjust_cursor()
-      self.adjust_peer_cursors_after_text_change(old_source, new_source, None)
+      self.adjust_peer_cursors_after_text_change(old_source, new_source)
       self.mark_dirty()
       true
     }
@@ -284,7 +284,7 @@ pub fn[T] SyncEditor::redo_and_export(
     } else {
       let new_source = self.authority.get_text()
       self.adjust_cursor()
-      self.adjust_peer_cursors_after_text_change(old_source, new_source, None)
+      self.adjust_peer_cursors_after_text_change(old_source, new_source)
       self.mark_dirty()
       true
     }
