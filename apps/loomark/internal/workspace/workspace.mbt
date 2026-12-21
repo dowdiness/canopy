@@ -40,16 +40,14 @@ pub fn Workspace::load_storage(
   let effects : Array[Effect] = []
   if state.current_account() is Some(acc) {
     for doc in stored.docs {
-      if doc.account == Some(acc) {
+      if doc.replica is Some(rep) && rep.account == acc {
         let (next, eff) = state.maybe_deliver(doc)
         state = next
         effects.append(eff)
-        if !doc.deleting &&
+        if doc.lifecycle is Live &&
           state.remote_catalog.get(doc.id) is Some(entry) &&
-          !(doc.sync is Pending(_, _, _)) {
-          let local_rev = sync_base_revision(doc.sync).map_or(0.0, r => {
-            r.value()
-          })
+          !(rep.phase is (Staging(_) | Sending(_))) {
+          let local_rev = rep.baseline.revision().map_or(0.0, r => r.value())
           if entry.revision().value() > local_rev {
             effects.push(FetchRemote(acc, doc.id))
           }
@@ -114,27 +112,16 @@ pub fn Workspace::find(self : Self, id : DocumentId) -> Doc? {
 
 ///|
 pub fn Workspace::is_visible(self : Self, doc : Doc) -> Bool {
-  match doc.account {
+  match doc.replica {
     None => true
-    Some(acc) => self.current_account() == Some(acc)
+    Some(rep) => self.current_account() == Some(rep.account)
   }
-}
-
-///|
-fn Doc::is_deleted_locally(self : Self) -> Bool {
-  self.deleting &&
-  (
-    self.save is Saved ||
-    self.sync is Pending(_, _, _) ||
-    self.sync is Failed(_, _, _, _)
-  )
 }
 
 ///|
 pub fn Workspace::is_listed(self : Self, id : DocumentId) -> Bool {
   match self.docs.get(id) {
-    Some(doc) =>
-      self.is_visible(doc) && !doc.ephemeral && !doc.is_deleted_locally()
+    Some(doc) => self.is_visible(doc) && doc.lifecycle is (Live | DeletingLocal)
     None =>
       match self.remote_catalog.get(id) {
         Some(Present(_, _, _, _)) => self.current_account() is Some(_)
@@ -159,7 +146,7 @@ pub fn Workspace::is_remote_only(self : Self, id : DocumentId) -> Bool {
 pub fn Workspace::local_durability(self : Self) -> LocalDurability {
   let mut saving = false
   for _, doc in self.docs {
-    if doc.ephemeral {
+    if doc.lifecycle is Draft {
       continue
     }
     match doc.save {
@@ -180,11 +167,11 @@ pub fn Workspace::visible_docs(self : Self) -> Array[ListedDoc] {
   let rows : Array[(IndexKey, ListedDoc)] = []
   let seen : Map[DocumentId, Bool] = Map([])
   for id, doc in self.docs {
-    if !self.is_visible(doc) || doc.ephemeral || self.is_committing(id) {
+    if !self.is_visible(doc) || doc.lifecycle is Draft || self.is_committing(id) {
       continue
     }
     seen[id] = true
-    if doc.is_deleted_locally() {
+    if doc.lifecycle is Tombstone {
       continue
     }
     rows.push(
@@ -195,11 +182,11 @@ pub fn Workspace::visible_docs(self : Self) -> Array[ListedDoc] {
           text: doc.text,
           changed_at: doc.changed_at,
           remote_only: false,
-          deleting: doc.deleting,
+          deleting: doc.lifecycle is DeletingLocal,
           save_failed: doc.save is SaveFailed,
-          sync_failed: doc.sync is Failed(_, _, _, _),
-          update_available: doc.sync is UpdateAvailable(_, _),
-          diverged: doc.sync is Diverged(_, _),
+          sync_failed: doc.sync_phase() is Some(RetryWait(_) | PausedTooLarge),
+          update_available: doc.sync_phase() is Some(UpdateAvailable(_)),
+          diverged: doc.sync_phase() is Some(Diverged(_)),
         },
       ),
     )
@@ -237,7 +224,8 @@ pub fn Workspace::visible_docs(self : Self) -> Array[ListedDoc] {
 pub fn Workspace::initial_doc(self : Self) -> DocumentId? {
   if self.editing_hint is Some(id) &&
     self.docs.get(id) is Some(doc) &&
-    self.is_visible(doc) {
+    self.is_visible(doc) &&
+    !doc.is_deleting() {
     return Some(id)
   }
   self.next_local_doc(None)
@@ -250,7 +238,7 @@ pub fn Workspace::next_local_doc(
 ) -> DocumentId? {
   let candidates : Array[(IndexKey, DocumentId)] = []
   for id, doc in self.docs {
-    if excluding == Some(id) || !self.is_visible(doc) || doc.deleting {
+    if excluding == Some(id) || !self.is_visible(doc) || doc.is_deleting() {
       continue
     }
     candidates.push((IndexKey(doc.changed_at, id), id))

@@ -14,14 +14,14 @@ priv struct SyncStatusInput {
   doc_id : DocumentId?
   durability : LocalDurability?
   can_link : Bool
-  sync : @workspace.SyncState?
+  sync : @workspace.SyncPhase?
   open_failed : DocumentId?
 }
 
 ///|
 fn doc_durability(doc : Doc) -> LocalDurability {
   match doc.save {
-    Saved if doc.ephemeral && doc.text == "" => NotStarted
+    Saved if doc.is_draft() && doc.text == "" => NotStarted
     Saved => Stored
     Dirty | Saving(_) => Saving
     SaveFailed => NotStored
@@ -38,7 +38,7 @@ fn sync_status_input(model : Model) -> SyncStatusInput {
   let doc = model.active_doc()
   let can_link = match (doc, model.workspace.current_account()) {
     (Some(d), Some(_)) =>
-      d.account is None && !(d.ephemeral && d.text == "") && !d.deleting
+      d.replica is None && !(d.is_draft() && d.text == "") && !d.is_deleting()
     _ => false
   }
   {
@@ -47,7 +47,7 @@ fn sync_status_input(model : Model) -> SyncStatusInput {
     doc_id: doc.map(d => d.id),
     durability: doc.map(doc_durability),
     can_link,
-    sync: doc.map(d => d.sync),
+    sync: doc.bind(d => d.sync_phase()),
     open_failed: model.workspace.failed_open_id(),
   }
 }
@@ -131,29 +131,29 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
     _ => @html.nothing
   }
   let sync_view = match (input.sync, input.doc_id) {
-    (Some(UpdateAvailable(_, Present(_, _, _))), Some(id)) =>
+    (Some(UpdateAvailable(Present(_, _, _))), Some(id)) =>
       sync_status_button("Open update", Some(AcceptRemote(id)), emit)
-    (Some(UpdateAvailable(_, Deleted(_) | Missing)), Some(id)) =>
+    (Some(UpdateAvailable(Deleted(_) | Missing)), Some(id)) =>
       sync_status_button(
         "Remove deleted document",
         Some(AcceptRemote(id)),
         emit,
       )
-    (Some(Diverged(_, Present(_, _, _))), Some(id)) =>
+    (Some(Diverged(Present(_, _, _))), Some(id)) =>
       sync_status_block(
         "Conflicting changes",
         "Open remote version",
         AcceptRemote(id),
         emit,
       )
-    (Some(Diverged(_, Deleted(_) | Missing)), Some(id)) =>
+    (Some(Diverged(Deleted(_) | Missing)), Some(id)) =>
       sync_status_block(
         "Deletion pending",
         "Remove deleted document",
         AcceptRemote(id),
         emit,
       )
-    (Some(Failed(_, _, true, _)), Some(id)) =>
+    (Some(RetryWait(_)), Some(id)) =>
       sync_status_block(
         if input.durability is Some(Stored) {
           "Saved on this device. Sync failed."
@@ -164,7 +164,7 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
         RetrySync(id),
         emit,
       )
-    (Some(Failed(_, _, false, _)), _) => sync_status_label("Sync paused")
+    (Some(PausedTooLarge), _) => sync_status_label("Sync paused")
     _ => @html.nothing
   }
   let opening = match input.open_failed {
@@ -185,14 +185,13 @@ fn render_sync_attention(
 ) -> (Html, Bool) {
   let (notice, action) : (String, (String, Msg)?) = match
     (input.sync, input.doc_id) {
-    (Some(UpdateAvailable(_, Present(_, _, _))), Some(id)) =>
+    (Some(UpdateAvailable(Present(_, _, _))), Some(id)) =>
       ("", Some(("Open update", AcceptRemote(id))))
-    (Some(UpdateAvailable(_, Deleted(_) | Missing)), Some(id)) =>
+    (Some(UpdateAvailable(Deleted(_) | Missing)), Some(id)) =>
       ("", Some(("Remove deleted document", AcceptRemote(id))))
-    (Some(Diverged(_, Present(_, _, _))), _) => ("Conflicting changes", None)
-    (Some(Diverged(_, Deleted(_) | Missing)), _) => ("Deletion pending", None)
-    (Some(Failed(_, _, true, _)), Some(id)) =>
-      ("", Some(("Retry sync", RetrySync(id))))
+    (Some(Diverged(Present(_, _, _))), _) => ("Conflicting changes", None)
+    (Some(Diverged(Deleted(_) | Missing)), _) => ("Deletion pending", None)
+    (Some(RetryWait(_)), Some(id)) => ("", Some(("Retry sync", RetrySync(id))))
     _ => ("", None)
   }
   let (action_label, message) = match action {

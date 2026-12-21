@@ -22,7 +22,7 @@ fn run_workspace_effect(
       @workspace.delete_doc(
         id,
         emit.map(ok => DocDeleted(req_id, id, ok)),
-        account?=workspace.find(id).bind(doc => doc.account),
+        account?=workspace.find(id).bind(doc => doc.account()),
       )
     SaveEditingHint(id) => @workspace.save_editing_hint(id)
     ResolveAccount =>
@@ -140,7 +140,7 @@ fn EditingDocument::deletion_blocks_document_changes(
   workspace : Workspace,
 ) -> Bool {
   let id = self.activation.id
-  (workspace.find(id) is Some(doc) && doc.deleting) ||
+  (workspace.find(id) is Some(doc) && doc.is_deleting()) ||
   self.delete_target == Some(id)
 }
 
@@ -322,7 +322,7 @@ fn Model::reconcile_active(
   let active_id = editing.activation.id
   if self.workspace.find(active_id) is Some(doc) &&
     self.workspace.is_visible(doc) &&
-    !doc.deleting {
+    !doc.is_deleting() {
     return (self, none)
   }
   let model = self.navigated()
@@ -431,7 +431,7 @@ fn select_document(
   }
   guard model.workspace.find(id) is Some(doc) &&
     model.workspace.is_visible(doc) &&
-    !doc.deleting else {
+    !doc.is_deleting() else {
     return (model.cancel_selection(), none)
   }
   let (next, command) = activate_doc(model, editing, id, emit, editor)
@@ -658,7 +658,7 @@ fn reduce(
     DeleteRequested(id) if model.page is Editing(editing) &&
       editing.delete_target is None &&
       model.workspace.find(id) is Some(doc) &&
-      !doc.deleting =>
+      !doc.is_deleting() =>
       (
         {
           ..model,
@@ -698,7 +698,7 @@ fn reduce(
         model.workspace.remote_open == Committing(id, req_id)
       let was_deleting = !ok &&
         model.workspace.find(id) is Some(doc) &&
-        doc.deleting &&
+        doc.is_deleting() &&
         doc.save == Saving(req_id)
       let (model, ws_cmd) = apply_ws(
         model,
@@ -814,7 +814,7 @@ fn reduce(
         return (model, ws_cmd)
       }
       let (next, follow_cmd) = match model.workspace.find(id) {
-        Some(doc) if !doc.deleting =>
+        Some(doc) if !doc.is_deleting() =>
           activate_doc(model, editing, id, emit, editor)
         _ => model.reconcile_active(emit, editor, fresh_id~, now~)
       }

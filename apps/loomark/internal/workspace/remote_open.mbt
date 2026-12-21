@@ -62,15 +62,17 @@ pub fn Workspace::remote_fetched(
                 text,
                 saved_text: None,
                 changed_at,
-                account: Some(account),
-                sync: Synced(rev, text),
+                replica: Some({
+                  account,
+                  baseline: Present(rev, text, changed_at),
+                  phase: Ready,
+                }),
                 save: Dirty,
-                deleting: false,
-                ephemeral: false,
+                lifecycle: Live,
                 edit_seq: 0,
               }
               let req_id = state.next_req_id
-              let (persisted, eff) = state.persist_doc(doc)
+              let (persisted, eff) = state.persist_raw(doc)
               ({ ..persisted, remote_open: Committing(id, req_id), }, eff)
             }
             Deleted(_) | Missing => {
@@ -80,17 +82,23 @@ pub fn Workspace::remote_fetched(
             }
           }
         Some(doc) => {
-          let base_rev = sync_base_revision(doc.sync)
-          let synced_text = synced_text_of(doc.sync)
-          let local_clean = synced_text.map_or(false, t => t == doc.text)
+          guard doc.replica is Some(rep) else { return (state, []) }
+          let local_clean = rep.baseline.text() == Some(doc.text)
           match remote {
             Present(rev, rtext, rtime) =>
               if rtext == doc.text {
-                state.persist_doc({ ..doc, sync: Synced(rev, rtext), })
-              } else if local_clean {
-                state.persist_doc({
+                state.persist_raw({
                   ..doc,
-                  sync: UpdateAvailable(base_rev, remote),
+                  replica: Some({
+                    ..rep,
+                    baseline: Present(rev, rtext, rtime),
+                    phase: Ready,
+                  }),
+                })
+              } else if local_clean {
+                state.persist_raw({
+                  ..doc,
+                  replica: Some({ ..rep, phase: UpdateAvailable(remote), }),
                 })
               } else {
                 let recovery_id = DocumentId::generate()
@@ -99,11 +107,9 @@ pub fn Workspace::remote_fetched(
                   text: doc.text,
                   saved_text: None,
                   changed_at: doc.changed_at,
-                  account: None,
-                  sync: Local,
+                  replica: None,
                   save: Dirty,
-                  deleting: false,
-                  ephemeral: false,
+                  lifecycle: Live,
                   edit_seq: 0,
                 }
                 let remote_doc : Doc = {
@@ -111,12 +117,16 @@ pub fn Workspace::remote_fetched(
                   text: rtext,
                   saved_text: None,
                   changed_at: rtime,
-                  sync: Synced(rev, rtext),
+                  lifecycle: Live,
+                  replica: Some({
+                    ..rep,
+                    baseline: Present(rev, rtext, rtime),
+                    phase: Ready,
+                  }),
                   save: Dirty,
-                  deleting: false,
                 }
-                let (s1, eff1) = state.persist_doc(recovery_doc)
-                let (s2, eff2) = s1.persist_doc(remote_doc)
+                let (s1, eff1) = state.persist_raw(recovery_doc)
+                let (s2, eff2) = s1.persist_raw(remote_doc)
                 let effs : Array[Effect] = []
                 effs.append(eff1)
                 effs.append(eff2)
@@ -125,14 +135,21 @@ pub fn Workspace::remote_fetched(
               }
             Deleted(_) =>
               if local_clean {
-                state.persist_doc({
+                state.persist_raw({
                   ..doc,
-                  sync: UpdateAvailable(base_rev, remote),
+                  replica: Some({ ..rep, phase: UpdateAvailable(remote), }),
                 })
               } else {
-                state.persist_doc({ ..doc, sync: Diverged(base_rev, remote), })
+                state.persist_raw({
+                  ..doc,
+                  replica: Some({ ..rep, phase: Diverged(remote), }),
+                })
               }
-            Missing => state.persist_doc({ ..doc, sync: Local, })
+            Missing =>
+              state.persist_doc({
+                ..doc,
+                replica: Some({ ..rep, baseline: Missing, phase: Ready, }),
+              })
           }
         }
       }

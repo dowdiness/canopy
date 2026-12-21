@@ -416,7 +416,7 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
   )
   let (model, _) = update(model, StartSync(test_id(1)), emit, editor)
   let req_id = match model.active_doc() {
-    Some({ save: Saving(r), account: Some(_), .. }) => r
+    Some({ save: Saving(r), replica: Some(_), .. }) => r
     _ => abort("expected Saving + linked account")
   }
   let (model, _) = update(
@@ -426,7 +426,7 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     editor,
   )
   let op_id = match model.active_doc() {
-    Some({ sync: Pending(_, _, op), .. }) => op.id
+    Some({ replica: Some({ phase: Sending(op), .. }), .. }) => op.id
     _ => abort("expected Pending delivery after durable save")
   }
   let (model, _) = update(
@@ -435,7 +435,15 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     emit,
     editor,
   )
-  assert_true(model.active_doc() is Some({ sync: Synced(_, "Initial"), .. }))
+  assert_true(
+    model.active_doc()
+    is Some(
+      {
+        replica: Some({ baseline: Present(_, "Initial", _), phase: Ready, .. }),
+        ..
+      },
+    ),
+  )
   let (model, _) = update(
     model,
     RemoteFetched(
@@ -449,7 +457,9 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
   )
   assert_true(
     model.active_doc()
-    is Some({ sync: UpdateAvailable(_, Present(_, _, _)), .. }),
+    is Some(
+      { replica: Some({ phase: UpdateAvailable(Present(_, _, _)), .. }), .. },
+    ),
   )
   let (model, _) = update(model, AcceptRemote(test_id(1)), emit, editor)
   assert_eq(model.active_text(), "Updated remotely")

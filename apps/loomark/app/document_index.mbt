@@ -63,7 +63,7 @@ fn index_route(url : @url.Url) -> IndexRoute? {
 ///|
 fn document_href(workspace : Workspace, id : DocumentId) -> String {
   match workspace.find(id) {
-    Some(doc) if doc.account is Some(acc) =>
+    Some(doc) if doc.account() is Some(acc) =>
       "#/d/replica/\{acc.value().length()}/\{acc.value()}/36/\{id}"
     None if workspace.is_remote_only(id) &&
       workspace.current_account() is Some(acc) =>
@@ -291,7 +291,7 @@ fn open_from_index(
 ) -> Browse {
   if model.workspace.find(id) is Some(doc) &&
     model.workspace.is_visible(doc) &&
-    !doc.deleting &&
+    !doc.is_deleting() &&
     !model.workspace.is_committing(id) {
     return Forward(model.navigated().cancel_selection(), DocumentSelected(id))
   }

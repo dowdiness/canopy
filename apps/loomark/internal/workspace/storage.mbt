@@ -20,41 +20,6 @@ const REPLICA_FRAME_PREFIX : String = "loomark-replica\n"
 const EDITING_HINT_KEY : String = "editing-document"
 
 ///|
-#derive(ToJson, @json.FromJson)
-priv enum StoredSync {
-  SLocal
-  SSynced(SavedRevision, String)
-  SPending(SavedRevision?, String?, PendingOp)
-  SUpdateAvailable(SavedRevision?, RemoteDocument)
-  SDiverged(SavedRevision?, RemoteDocument)
-}
-
-///|
-fn StoredSync::from_sync(sync : SyncState) -> StoredSync {
-  match sync {
-    Local => SLocal
-    Synced(rev, text) => SSynced(rev, text)
-    Pending(rev, text, op) | Failed(rev, text, true, Some(op)) =>
-      SPending(rev, text, op)
-    Failed(Some(r), Some(t), _, _) => SSynced(r, t)
-    Failed(_, _, _, _) => SLocal
-    UpdateAvailable(rev, remote) => SUpdateAvailable(rev, remote)
-    Diverged(rev, remote) => SDiverged(rev, remote)
-  }
-}
-
-///|
-fn StoredSync::to_sync(self : StoredSync) -> SyncState {
-  match self {
-    SLocal => Local
-    SSynced(rev, text) => Synced(rev, text)
-    SPending(rev, text, op) => Failed(rev, text, true, Some(op))
-    SUpdateAvailable(rev, remote) => UpdateAvailable(rev, remote)
-    SDiverged(rev, remote) => Diverged(rev, remote)
-  }
-}
-
-///|
 pub fn source_storage_key(id : DocumentId) -> String {
   SOURCE_KEY_PREFIX + id.value()
 }
@@ -71,9 +36,9 @@ pub fn replica_storage_key(account : AccountId, id : DocumentId) -> String {
 
 ///|
 pub fn doc_storage_key(doc : Doc) -> String {
-  match doc.account {
+  match doc.replica {
     None => source_storage_key(doc.id)
-    Some(acc) => replica_storage_key(acc, doc.id)
+    Some(rep) => replica_storage_key(rep.account, doc.id)
   }
 }
 
@@ -98,26 +63,29 @@ fn intern_text(texts : Array[String], text : String) -> Int32 {
 }
 
 ///|
-fn encode_replica(account : AccountId, doc : Doc) -> String {
+fn encode_replica(rep : Replica, doc : Doc) -> String {
   let texts : Array[String] = [doc.text]
-  let baseline = match
-    (sync_base_revision(doc.sync), synced_text_of(doc.sync)) {
-    (Some(rev), Some(base_text)) => {
+  let baseline = match rep.baseline {
+    Present(rev, base_text, base_changed_at) => {
       let idx = intern_text(texts, base_text)
       Json::object({
         "kind": Json::string("present"),
         "revision": Json::number(rev.value()),
         "text": Json::number(idx.to_double()),
-        "changed_at": Json::number(doc.changed_at.value()),
+        "changed_at": Json::number(base_changed_at.value()),
       })
     }
-    _ => Json::object({ "kind": Json::string("missing") })
+    Missing => Json::object({ "kind": Json::string("missing") })
   }
-  let pending_op : PendingOp? = match doc.sync {
-    Pending(_, _, op) | Failed(_, _, true, Some(op)) => Some(op)
-    _ => None
+  let durable_op : PendingOp? = match rep.phase {
+    Staging(op) | Sending(op) | RetryWait(Some(op)) => Some(op)
+    Ready
+    | RetryWait(None)
+    | PausedTooLarge
+    | UpdateAvailable(_)
+    | Diverged(_) => None
   }
-  let phase = match pending_op {
+  let phase = match durable_op {
     Some(op) => {
       let op_json = match op.content {
         Save(op_text, op_changed_at) => {
@@ -142,7 +110,7 @@ fn encode_replica(account : AccountId, doc : Doc) -> String {
     None => Json::object({ "kind": Json::string("ready") })
   }
   let state = Json::object({
-    "kind": Json::string(if doc.deleting { "deleting" } else { "live" }),
+    "kind": Json::string(if doc.is_deleting() { "deleting" } else { "live" }),
     "current": Json::number(0.0),
     "changed_at": Json::number(doc.changed_at.value()),
     "baseline": baseline,
@@ -152,11 +120,10 @@ fn encode_replica(account : AccountId, doc : Doc) -> String {
     Json::number(t.length().to_double())
   })
   let header = Json::object({
-    "account_id": Json::string(account.value()),
+    "account_id": Json::string(rep.account.value()),
     "document_id": Json::string(doc.id.value()),
     "generation": Json::number(0.0),
     "state": state,
-    "workspace_sync": ToJson::to_json(StoredSync::from_sync(doc.sync)),
     "recovery_document_id": Json::null(),
     "text_lengths": Json::array(lengths),
   }).stringify()
@@ -173,9 +140,9 @@ fn encode_replica(account : AccountId, doc : Doc) -> String {
 
 ///|
 pub fn encode_doc(doc : Doc) -> String {
-  match doc.account {
+  match doc.replica {
     None => encode_source(doc)
-    Some(acc) => encode_replica(acc, doc)
+    Some(rep) => encode_replica(rep, doc)
   }
 }
 
@@ -208,11 +175,9 @@ fn decode_source(key : String, raw : String) -> Doc? {
     text,
     saved_text: Some(text),
     changed_at,
-    account: None,
-    sync: Local,
+    replica: None,
     save: Saved,
-    deleting: false,
-    ephemeral: false,
+    lifecycle: Live,
     edit_seq: 0,
   })
 }
@@ -247,6 +212,82 @@ fn json_non_negative_int(value : Json?) -> Int32? {
 }
 
 ///|
+fn decode_baseline(value : Json?, texts : Array[String]) -> Baseline? {
+  guard value is Some(Json::Object(obj)) else { return Some(Missing) }
+  match obj.get("kind") {
+    Some(Json::String("missing")) => Some(Missing)
+    Some(Json::String("present")) => {
+      let rev = match obj.get("revision") {
+        Some(Json::Number(n, ..)) =>
+          SavedRevision::parse(n) catch {
+            _ => return None
+          }
+        _ => return None
+      }
+      let idx = match json_non_negative_int(obj.get("text")) {
+        Some(i) if i < texts.length() => i
+        _ => return None
+      }
+      let changed_at = match obj.get("changed_at") {
+        Some(Json::Number(n, ..)) =>
+          ChangeTime::parse(n) catch {
+            _ => return None
+          }
+        _ => return None
+      }
+      Some(Present(rev, texts[idx], changed_at))
+    }
+    _ => None
+  }
+}
+
+///|
+fn decode_phase(value : Json?, texts : Array[String]) -> SyncPhase? {
+  guard value is Some(Json::Object(obj)) else { return Some(Ready) }
+  match obj.get("kind") {
+    Some(Json::String("sending")) => {
+      guard obj.get("operation") is Some(Json::Object(op_obj)) else {
+        return None
+      }
+      let op_id = match op_obj.get("operation_id") {
+        Some(Json::String(s)) =>
+          OperationId::parse(s) catch {
+            _ => return None
+          }
+        _ => return None
+      }
+      let base_revision = match op_obj.get("base_revision") {
+        Some(Json::Number(n, ..)) if n >= 0.0 &&
+          n <= 9007199254740991.0 &&
+          @double.floor(n) == n => n
+        _ => return None
+      }
+      let content : PendingContent = match op_obj.get("kind") {
+        Some(Json::String("save")) => {
+          let idx = match json_non_negative_int(op_obj.get("text")) {
+            Some(i) if i < texts.length() => i
+            _ => return None
+          }
+          let op_changed_at = match op_obj.get("changed_at") {
+            Some(Json::Number(n, ..)) =>
+              ChangeTime::parse(n) catch {
+                _ => return None
+              }
+            _ => return None
+          }
+          Save(texts[idx], op_changed_at)
+        }
+        Some(Json::String("delete")) => Delete
+        _ => return None
+      }
+      Some(RetryWait(Some({ id: op_id, base_revision, content, })))
+    }
+    Some(Json::String("ready")) => Some(Ready)
+    _ => Some(Ready)
+  }
+}
+
+///|
 fn decode_replica(key : String, raw : String) -> Doc? {
   guard key.has_prefix(REPLICA_KEY_PREFIX) &&
     raw.strip_prefix(REPLICA_FRAME_PREFIX) is Some(rest) &&
@@ -270,14 +311,10 @@ fn decode_replica(key : String, raw : String) -> Doc? {
   }
   guard key == replica_storage_key(account, id) else { return None }
   guard fields.get("state") is Some(Json::Object(state)) else { return None }
-  let deleting = match state.get("kind") {
-    Some(Json::String("live")) => false
-    Some(Json::String("deleting")) => true
+  let lifecycle : DocLifecycle = match state.get("kind") {
+    Some(Json::String("live")) => Live
+    Some(Json::String("deleting")) => Tombstone
     _ => return None
-  }
-  let current = match json_non_negative_int(state.get("current")) {
-    Some(i) => i
-    None => return None
   }
   let changed_at = match state.get("changed_at") {
     Some(Json::Number(n, ..)) => ChangeTime::parse(n) catch { _ => return None }
@@ -296,33 +333,43 @@ fn decode_replica(key : String, raw : String) -> Doc? {
     }
     _ => return None
   }
-  guard current < lengths.length() else { return None }
+  let texts : Array[String] = []
   let mut offset = 0
-  for i in 0..<current {
-    offset += lengths[i]
+  for len in lengths {
+    guard offset + len <= payload.length() else { return None }
+    texts.push(payload[offset:offset + len].to_owned())
+    offset += len
   }
-  let text_len = lengths[current]
-  guard offset + text_len <= payload.length() else { return None }
-  let text = payload[offset:offset + text_len].to_owned()
-  let sync : SyncState = match fields.get("workspace_sync") {
-    Some(ws_json) => {
-      let stored : StoredSync = @json.from_json(ws_json) catch {
+  guard offset == payload.length() else { return None }
+  let text = match lifecycle {
+    Live =>
+      match json_non_negative_int(state.get("current")) {
+        Some(i) if i < texts.length() => texts[i]
         _ => return None
       }
-      stored.to_sync()
-    }
-    None => Local
+    Tombstone =>
+      match json_non_negative_int(state.get("current")) {
+        Some(i) if i < texts.length() => texts[i]
+        _ => ""
+      }
+    Draft | DeletingLocal => return None
+  }
+  let baseline = match decode_baseline(state.get("baseline"), texts) {
+    Some(b) => b
+    None => return None
+  }
+  let phase = match decode_phase(state.get("phase"), texts) {
+    Some(p) => p
+    None => return None
   }
   Some({
     id,
     text,
     saved_text: Some(text),
     changed_at,
-    account: Some(account),
-    sync,
+    replica: Some({ account, baseline, phase, }),
     save: Saved,
-    deleting,
-    ephemeral: false,
+    lifecycle,
     edit_seq: 0,
   })
 }
@@ -587,7 +634,7 @@ let storage_op : @cmd.Op = @cmd.Op()
       PutDoc(doc, done) =>
         @cmd.Async(() => {
           let key = doc_storage_key(doc)
-          let (has_delete_also, delete_also) = match doc.account {
+          let (has_delete_also, delete_also) = match doc.replica {
             Some(_) => (true, source_storage_key(doc.id))
             None => (false, "")
           }

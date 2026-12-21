@@ -52,6 +52,14 @@ pub(all) enum AccountResult {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Baseline {
+  Missing
+  Present(SavedRevision, String, ChangeTime)
+}
+pub fn Baseline::revision(Self) -> SavedRevision?
+pub fn Baseline::text(Self) -> String?
+
+#derive(Eq, @debug.Debug)
 pub(all) enum CatalogStatus {
   Idle
   Loading
@@ -90,14 +98,26 @@ pub struct Doc {
   text : String
   saved_text : String?
   changed_at : ChangeTime
-  account : AccountId?
-  sync : SyncState
+  replica : Replica?
   save : SaveState
-  deleting : Bool
-  ephemeral : Bool
+  lifecycle : DocLifecycle
   edit_seq : Int32
 }
+pub fn Doc::account(Self) -> AccountId?
+pub fn Doc::baseline(Self) -> Baseline
+pub fn Doc::is_deleting(Self) -> Bool
+pub fn Doc::is_draft(Self) -> Bool
+pub fn Doc::is_tombstone(Self) -> Bool
 pub fn Doc::name(Self) -> String
+pub fn Doc::sync_phase(Self) -> SyncPhase?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DocLifecycle {
+  Draft
+  Live
+  DeletingLocal
+  Tombstone
+}
 
 #derive(Eq, Hash, @debug.Debug)
 pub struct DocumentId(String)
@@ -205,6 +225,13 @@ pub(all) enum RemoteResult {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Replica {
+  account : AccountId
+  baseline : Baseline
+  phase : SyncPhase
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum SaveState {
   Saved
   Dirty
@@ -236,13 +263,14 @@ pub(all) struct StoredWorkspace {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) enum SyncState {
-  Local
-  Synced(SavedRevision, String)
-  Pending(SavedRevision?, String?, PendingOp)
-  UpdateAvailable(SavedRevision?, RemoteDocument)
-  Diverged(SavedRevision?, RemoteDocument)
-  Failed(SavedRevision?, String?, Bool, PendingOp?)
+pub(all) enum SyncPhase {
+  Ready
+  Staging(PendingOp)
+  Sending(PendingOp)
+  RetryWait(PendingOp?)
+  PausedTooLarge
+  UpdateAvailable(RemoteDocument)
+  Diverged(RemoteDocument)
 }
 
 #derive(Eq, @debug.Debug)

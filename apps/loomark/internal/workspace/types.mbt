@@ -362,41 +362,121 @@ pub(all) enum SaveState {
 }
 
 ///|
+/// Last server-acknowledged document state.
 #derive(Eq, Debug)
-pub(all) enum SyncState {
-  /// Not linked to a server revision yet (or local-only).
-  Local
-  /// In sync with server at revision + synced text.
-  Synced(SavedRevision, String)
-  /// Delivery in flight for a PUT or DELETE.
-  Pending(SavedRevision?, String?, PendingOp)
-  /// Remote has a newer version while local text matches last synced text.
-  UpdateAvailable(SavedRevision?, RemoteDocument)
-  /// Both local text and remote revision changed independently.
-  Diverged(SavedRevision?, RemoteDocument)
-  /// Sync failed (retryable=true for network/transient, false for 413/422).
-  Failed(SavedRevision?, String?, Bool, PendingOp?)
+pub(all) enum Baseline {
+  Missing
+  Present(SavedRevision, String, ChangeTime)
 }
 
 ///|
-/// Unified document record: no Source vs Replica split.
+pub fn Baseline::revision(self : Self) -> SavedRevision? {
+  match self {
+    Missing => None
+    Present(rev, _, _) => Some(rev)
+  }
+}
+
+///|
+pub fn Baseline::text(self : Self) -> String? {
+  match self {
+    Missing => None
+    Present(_, text, _) => Some(text)
+  }
+}
+
+///|
+/// Current synchronization phase for an account-linked replica.
+#derive(Eq, Debug)
+pub(all) enum SyncPhase {
+  Ready
+  /// Operation being persisted to IndexedDB (WAL) before network delivery starts.
+  Staging(PendingOp)
+  /// Durable operation written to IndexedDB and currently in flight over the network.
+  Sending(PendingOp)
+  /// Retryable failure or recovered durable operation after browser restart.
+  RetryWait(PendingOp?)
+  /// Non-retryable failure (e.g. HTTP 413 DocumentTooLarge) until text changes.
+  PausedTooLarge
+  /// Remote has a newer version while local text matches baseline.
+  UpdateAvailable(RemoteDocument)
+  /// Both local text and remote revision changed independently.
+  Diverged(RemoteDocument)
+}
+
+///|
+/// Account-scoped synchronization state. Absent for local-only Source documents.
+#derive(Eq, Debug)
+pub(all) struct Replica {
+  account : AccountId
+  baseline : Baseline
+  phase : SyncPhase
+}
+
+///|
+/// Exclusive lifecycle state of a document in the local workspace.
+#derive(Eq, Debug)
+pub(all) enum DocLifecycle {
+  /// Newly created empty document not yet persisted to IndexedDB.
+  Draft
+  /// Normal persisted (or dirty) document visible to the user.
+  Live
+  /// Local deletion or replica tombstone write in flight; shown disabled until storage confirms.
+  DeletingLocal
+  /// Durable synchronized deletion awaiting server DELETE acknowledgement; hidden from lists.
+  Tombstone
+}
+
+///|
+/// Unified document record with illegal state combinations unrepresentable.
 #derive(Eq, Debug)
 pub struct Doc {
   id : DocumentId
   text : String
   saved_text : String?
   changed_at : ChangeTime
-  account : AccountId?
-  sync : SyncState
+  replica : Replica?
   save : SaveState
-  deleting : Bool
-  ephemeral : Bool
+  lifecycle : DocLifecycle
   edit_seq : Int32
 }
 
 ///|
 pub fn Doc::name(self : Self) -> String {
   @document_lead.derive_name(self.text)
+}
+
+///|
+pub fn Doc::account(self : Self) -> AccountId? {
+  self.replica.map(r => r.account)
+}
+
+///|
+pub fn Doc::sync_phase(self : Self) -> SyncPhase? {
+  self.replica.map(r => r.phase)
+}
+
+///|
+pub fn Doc::baseline(self : Self) -> Baseline {
+  match self.replica {
+    Some(r) => r.baseline
+    None => Missing
+  }
+}
+
+///|
+pub fn Doc::is_draft(self : Self) -> Bool {
+  self.lifecycle is Draft
+}
+
+///|
+pub fn Doc::is_deleting(self : Self) -> Bool {
+  self.lifecycle is (DeletingLocal | Tombstone)
+}
+
+///|
+pub fn Doc::is_tombstone(self : Self) -> Bool {
+  self.lifecycle is Tombstone
 }
 
 ///|

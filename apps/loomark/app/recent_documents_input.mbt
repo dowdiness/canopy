@@ -22,9 +22,9 @@ fn listed_rows(
       Pending
     } else {
       match doc {
-        Some(doc) if !(doc.ephemeral && doc.text == "") =>
+        Some(doc) if !(doc.is_draft() && doc.text == "") =>
           Available(
-            if doc.account is Some(_) {
+            if doc.account() is Some(_) {
               AllDevices
             } else {
               ThisBrowser
