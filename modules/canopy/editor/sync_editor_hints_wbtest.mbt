@@ -18,7 +18,7 @@ test "apply_span_edits with Wrap hint pushes hint" {
   let inner_id = @core.NodeId::from_int(42)
   let edits : Array[@core.SpanEdit] = [
     { start: 0, delete_len: 0, inserted: "x(", },
-    { start: 2, delete_len: 0, inserted: ")", },
+    { start: 1, delete_len: 0, inserted: ")", },
   ]
   editor.apply_span_edits(
     edits,
@@ -26,6 +26,7 @@ test "apply_span_edits with Wrap hint pushes hint" {
     0,
     hint=@core.IdentityTransform::Wrap(inner=inner_id),
   )
+  assert_eq(editor.get_text(), "x(a)")
   inspect(editor.projection.pending_transforms.val.length(), content="1")
   let stored = editor.projection.pending_transforms.val[0]
   inspect(stored is @core.IdentityTransform::Wrap(inner=_), content="true")
@@ -284,6 +285,13 @@ test "multi-span parser failure preserves accepted final causal version" {
   assert_eq(editor.get_text(), "xaby")
   assert_true(editor.get_version() != before_version)
   assert_false(editor.is_parser_healthy())
+  let projection_rejected = try {
+    ignore(editor.get_proj_node())
+    false
+  } catch {
+    Failure::Failure(_) => true
+  }
+  assert_true(projection_rejected)
   let replay = @probe.new_test_editor("multi-span-replay")
   replay.apply_sync(editor.export_all())
   assert_eq(replay.get_text(), "xaby")

@@ -1051,8 +1051,10 @@ fn[T] SyncEditor::taint_pending_transforms(self : SyncEditor[T]) -> Unit {
 
 ///|
 /// Apply a list of SpanEdits through the text CRDT, then adjust the cursor
-/// per the FocusHint. Edits are applied in reverse document order to avoid
-/// position shifts. All edits are recorded for undo.
+/// per the FocusHint. Check bounds before snapping on the original source.
+/// Invalid ranges, malformed text, overlaps and duplicate insertions fail
+/// before any write.
+/// At a shared start, inserted text precedes replacement text.
 ///
 /// `hint` carries the structural-edit identity hint for this batch of span
 /// edits. When provided, it is accumulated in `pending_transforms` for the
@@ -1073,31 +1075,33 @@ pub fn[T] SyncEditor::apply_span_edits(
   }
   let before_version = self.authority.doc.version()
   let old_source = self.get_text()
+  let changes = editor_perf_measure("applyEditPolicy", () => {
+    plan_span_changes(old_source, edits[:]) catch {
+      error => fail("invalid span batch: \{error}")
+    }
+  })
+  let descending = changes.iter().collect().rev()
   match hint {
     Some(h) => self.projection.push_identity_hint(h)
     None => ()
   }
   let old_cursor = self.get_cursor()
-  let sorted = edits.copy()
-  sorted.sort_by(fn(a, b) { b.start.compare(a.start) })
-  let applied : Array[@text_change.Edit] = []
   self.begin_projection_observation_batch()
   let _ = {
     errdefer self.end_projection_observation_batch(succeeded=false)
-    for edit in sorted {
-      let current_source = self.authority.get_text()
-      match
-        self.apply_text_edit_mutation_only(
-          current_source,
+    // Later hunks leave the prefix through each earlier endpoint intact.
+    for edit in descending {
+      guard editor_perf_measure("crdtReplace", () => {
+        self.apply_replace_span(
+          old_source,
           edit.start,
-          edit.delete_len,
-          edit.inserted,
+          edit.deleted_length(),
+          edit.text,
           timestamp_ms,
           true,
-          SnapToGrapheme,
-        ) {
-        Some(applied_edit) => applied.push(applied_edit)
-        None => ()
+        )
+      }) else {
+        fail("authority rejected a validated span")
       }
     }
     let after_version = self.authority.doc.version()
@@ -1105,7 +1109,7 @@ pub fn[T] SyncEditor::apply_span_edits(
       self.observe_authority_acceptance()
       let new_source = self.authority.get_text()
       self.settle_committed_span_change(
-        old_source, new_source, before_version, after_version, applied,
+        old_source, new_source, before_version, after_version, descending,
       )
       self.interaction.set_cursor_next_grapheme_boundary(
         new_source,

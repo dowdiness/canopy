@@ -794,37 +794,111 @@ test "snapshot seed reseeds a parser whose incremental publication fails" {
 }
 
 ///|
-test "partial span failure preserves accepted history and rejects stale projection" {
-  let editor = @probe.new_test_editor("partial-span-source-v011")
-  editor.set_text("abc")
+fn assert_rejected_span_batch(
+  source : String,
+  edits : Array[@core.SpanEdit],
+) -> Unit raise {
+  let editor = @probe.new_test_editor("rejected-spans")
+  editor.set_text(source)
+  editor.move_cursor(0)
+  let prior = @core.IdentityTransform::Wrap(inner=@core.NodeId::from_int(7))
+  editor.projection.push_identity_hint(prior)
   let before_version = editor.get_version()
-  let malformed = Bytes::from_array([0x00, 0xD8]).to_unchecked_string()
-  let edits : Array[@core.SpanEdit] = [
-    { start: 3, delete_len: 0, inserted: "!", },
-    { start: 0, delete_len: 0, inserted: malformed, },
-  ]
+  let before_revision = editor.parser_snapshot().read_or_abort().revision
+  let phases : Array[ProjectionObservationPhase] = []
   let failed = try {
-    editor.apply_span_edits(edits, @core.FocusHint::RestoreCursor, 0)
+    ignore(
+      editor.observe_projection_during(phase => phases.push(phase), () => {
+        editor.apply_span_edits(edits, MoveCursor(position=2), 0, hint=Opaque)
+      }),
+    )
     false
   } catch {
     Failure::Failure(_) => true
+    other => raise other
   }
   assert_true(failed)
-  assert_eq(editor.get_text(), "abc!")
-  assert_false(editor.is_parser_healthy())
-  let accepted_version = editor.get_version()
-  assert_true(accepted_version != before_version)
-  let projection_rejected = try {
-    ignore(editor.get_proj_node())
-    false
-  } catch {
-    Failure::Failure(_) => true
+  assert_eq(editor.get_text(), source)
+  assert_true(editor.is_parser_healthy())
+  assert_eq(editor.get_version(), before_version)
+  assert_eq(editor.parser_snapshot().read_or_abort().revision, before_revision)
+  assert_eq(editor.parser_source().read_or_abort(), source)
+  assert_eq(editor.get_cursor(), 0)
+  assert_false(editor.can_undo())
+  assert_false(editor.can_redo())
+  assert_eq(editor.projection.pending_transforms.val, [prior])
+  assert_eq(phases, [])
+}
+
+///|
+test "malformed span batch rejects before the valid suffix or hint can commit" {
+  let malformed = Bytes::from_array([0x00, 0xD8]).to_unchecked_string()
+  assert_rejected_span_batch("abc", [
+    { start: 3, delete_len: 0, inserted: "!", },
+    { start: 0, delete_len: 0, inserted: malformed, },
+  ])
+}
+
+///|
+test "span validation checks each surrogate half before merging adjacent edits" {
+  let high = Bytes::from_array([0x3D, 0xD8]).to_unchecked_string()
+  let low = Bytes::from_array([0x00, 0xDE]).to_unchecked_string()
+  assert_rejected_span_batch("ab", [
+    { start: 0, delete_len: 1, inserted: high, },
+    { start: 1, delete_len: 1, inserted: low, },
+  ])
+}
+
+///|
+test "span validation rejects overlap and insertions colliding after snapping" {
+  assert_rejected_span_batch("abc", [
+    { start: 1, delete_len: 2, inserted: "y", },
+    { start: 0, delete_len: 2, inserted: "x", },
+  ])
+  assert_rejected_span_batch("a\u{301}b", [
+    { start: 0, delete_len: 0, inserted: "x", },
+    { start: 1, delete_len: 0, inserted: "y", },
+  ])
+  assert_rejected_span_batch("a\u{301}b", [
+    { start: 0, delete_len: 1, inserted: "x", },
+    { start: 1, delete_len: 1, inserted: "y", },
+  ])
+}
+
+///|
+test "span boundaries are resolved before a neighboring combining insertion" {
+  let editor = @probe.new_test_editor("span-base")
+  editor.set_text("ab")
+  editor.apply_span_edits(
+    [
+      { start: 1, delete_len: 0, inserted: "\u{301}", },
+      { start: 0, delete_len: 1, inserted: "x", },
+    ],
+    MoveCursor(position=2),
+    1000,
+  )
+  assert_eq(editor.get_text(), "x\u{301}b")
+  assert_eq(editor.parser_source().read_or_abort(), "x\u{301}b")
+  assert_eq(editor.get_cursor(), 2)
+  assert_true(editor.undo())
+  assert_eq(editor.get_text(), "ab")
+  assert_true(editor.redo())
+  assert_eq(editor.get_text(), "x\u{301}b")
+}
+
+///|
+test "same-offset insertion precedes replacement in either input order" {
+  let insertion : @core.SpanEdit = { start: 1, delete_len: 0, inserted: "X", }
+  let replacement : @core.SpanEdit = { start: 1, delete_len: 1, inserted: "Y", }
+  for edits in [[insertion, replacement], [replacement, insertion]] {
+    let editor = @probe.new_test_editor("span-tie")
+    editor.set_text("abc")
+    editor.move_cursor(1)
+    editor.apply_span_edits(edits, RestoreCursor, 1000)
+    assert_eq(editor.get_text(), "aXYc")
+    assert_eq(editor.parser_source().read_or_abort(), "aXYc")
+    assert_eq(editor.get_cursor(), 1)
   }
-  assert_true(projection_rejected)
-  let replay = @probe.new_test_editor("partial-span-replay-v011")
-  replay.apply_sync(editor.export_all())
-  assert_eq(replay.get_text(), "abc!")
-  assert_eq(replay.get_version(), accepted_version)
 }
 
 ///|
@@ -944,4 +1018,38 @@ test "unavailable publication takes precedence and preserves export" {
   replay.apply_sync(target.export_all())
   assert_eq(replay.get_text(), "accepted")
   assert_eq(replay.get_version(), source.get_version())
+}
+
+///|
+test "span planning keeps disjoint base offsets and normalizes a shared start" {
+  let spans : Array[@core.SpanEdit] = [
+    { start: 3, delete_len: 1, inserted: "Z", },
+    { start: 0, delete_len: 2, inserted: "Y", },
+    { start: 1, delete_len: 0, inserted: "X", },
+  ]
+  let changes = plan_span_changes("a\u{301}bc", spans[:])
+  assert_eq(changes.iter().collect(), [
+    { start: 0, end: 2, text: "XY", },
+    { start: 3, end: 4, text: "Z", },
+  ])
+  assert_eq(spans[0].start, 3)
+  assert_eq(spans[2].start, 1)
+}
+
+///|
+test "span batches reject invalid coordinates before snapping" {
+  for
+    (start, delete_len) in [
+      (-1, 0),
+      (0, -1),
+      (4, 0),
+      (3, 1),
+      (1, 3),
+      (1, 2147483647),
+    ] {
+    assert_rejected_span_batch("abc", [
+      { start: 2, delete_len: 0, inserted: "!", },
+      { start, delete_len, inserted: "x", },
+    ])
+  }
 }

@@ -390,6 +390,14 @@ fn[T] SyncEditor::apply_diagnostic_fix_candidate(
 }
 
 ///|
+fn splice_in_bounds(length : Int32, start : Int32, deleted_len : Int32) -> Bool {
+  start >= 0 &&
+  start <= length &&
+  deleted_len >= 0 &&
+  deleted_len <= length - start
+}
+
+///|
 fn plan_splice(
   source : String,
   start : Int32,
@@ -397,13 +405,9 @@ fn plan_splice(
   inserted : String,
   policy : SplicePolicy,
 ) -> @text_change.Edit? {
-  let length = source.length()
   match policy {
     ExactBoundaries => {
-      guard start >= 0 &&
-        start <= length &&
-        deleted_len >= 0 &&
-        deleted_len <= length - start else {
+      guard splice_in_bounds(source.length(), start, deleted_len) else {
         return None
       }
       let end = start + deleted_len
@@ -415,18 +419,42 @@ fn plan_splice(
         Some({ start, end, text: inserted, })
       }
     }
-    SnapToGrapheme => {
-      let offset = clamp_utf16_offset(source, start)
-      let count = deleted_len.clamp(min=0, max=length - offset)
-      let left = @moji.prev_grapheme_boundary(source, offset)
-      let right = if count == 0 {
-        left
-      } else {
-        @moji.next_grapheme_boundary(source, offset + count)
-      }
-      Some({ start: left, end: right, text: inserted, })
-    }
+    SnapToGrapheme => Some(snap_splice(source, start, deleted_len, inserted))
   }
+}
+
+///|
+fn snap_splice(
+  source : String,
+  start : Int32,
+  deleted_len : Int32,
+  inserted : String,
+) -> @text_change.Edit {
+  let offset = clamp_utf16_offset(source, start)
+  let count = deleted_len.clamp(min=0, max=source.length() - offset)
+  let left = @moji.prev_grapheme_boundary(source, offset)
+  let right = if count == 0 {
+    left
+  } else {
+    @moji.next_grapheme_boundary(source, offset + count)
+  }
+  { start: left, end: right, text: inserted, }
+}
+
+///|
+/// Resolve every range on the same source. ChangeSet validates individual
+/// replacements before sorting or joining adjacent hunks.
+fn plan_span_changes(
+  source : String,
+  spans : ArrayView[@core.SpanEdit],
+) -> @text_change.ChangeSet raise @text_change.ChangeError {
+  let edits = spans.map(span => {
+    guard splice_in_bounds(source.length(), span.start, span.delete_len) else {
+      raise @text_change.ChangeError::InvalidLength
+    }
+    snap_splice(source, span.start, span.delete_len, span.inserted)
+  })
+  @text_change.ChangeSet(source=source[:], edits=edits[:])
 }
 
 ///|
