@@ -204,8 +204,8 @@ test "error parser rejects ambiguous response shapes" {
 }
 
 ///|
-fn test_change_time(value : Double) -> ChangeTime {
-  ChangeTime::parse(value) catch {
+fn test_change_time(value : Double) -> @workspace.ChangeTime {
+  @workspace.ChangeTime::parse(value) catch {
     _ => abort("change time")
   }
 }

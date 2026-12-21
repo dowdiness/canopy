@@ -249,8 +249,8 @@ fn create_document(
   intent : CreationIntent,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId? = DocumentId::try_generate,
-  now~ : () -> ChangeTime = ChangeTime::now,
+  fresh_id~ : () -> DocumentId? = @workspace.fresh_document_id,
+  now~ : () -> ChangeTime = @workspace.now_change_time,
 ) -> (Model, Cmd) {
   let (mode, next_gen, previous_id, was_editing) = match model.page {
     Editing(editing) if editing.can_activate(model.workspace) =>
@@ -315,8 +315,8 @@ fn Model::reconcile_active(
   self : Self,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId? = DocumentId::try_generate,
-  now~ : () -> ChangeTime = ChangeTime::now,
+  fresh_id~ : () -> DocumentId? = @workspace.fresh_document_id,
+  now~ : () -> ChangeTime = @workspace.now_change_time,
 ) -> (Self, Cmd) {
   guard self.page is Editing(editing) else { return (self, none) }
   let active_id = editing.activation.id
@@ -444,8 +444,9 @@ fn reduce(
   msg : Msg,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId? = DocumentId::try_generate,
-  now~ : () -> ChangeTime = ChangeTime::now,
+  fresh_id~ : () -> DocumentId? = @workspace.fresh_document_id,
+  now~ : () -> ChangeTime = @workspace.now_change_time,
+  ids~ : @workspace.IdGen = @workspace.browser_ids(),
 ) -> (Model, Cmd) {
   let model = interrupt_sign_in(model, msg)
   let msg = match msg {
@@ -458,7 +459,7 @@ fn reduce(
   }
   match msg {
     Opened(Ok(stored)) if model.page is Loading(first_document) => {
-      let (workspace, load_effects) = model.workspace.load_storage(stored)
+      let (workspace, load_effects) = model.workspace.load_storage(stored, ids~)
       let model = { ..model, workspace, }
       let load_cmd = run_workspace_effects(load_effects, workspace, emit)
       let (model, page_cmd) = match workspace.initial_doc() {
@@ -562,7 +563,7 @@ fn reduce(
       }
       let (model, save_cmd) = apply_ws(
         model,
-        model.workspace.import_doc(id, text, now()),
+        model.workspace.import_doc(id, text, now(), ids~),
         emit,
       )
       guard epoch == model.navigation_epoch &&
@@ -682,7 +683,11 @@ fn reduce(
         ..model,
         page: Editing({ ..editing, delete_target: None, }),
       }
-      let (model, ws_cmd) = apply_ws(model, model.workspace.delete(id), emit)
+      let (model, ws_cmd) = apply_ws(
+        model,
+        model.workspace.delete(id, ids~),
+        emit,
+      )
       let (model, rec_cmd) = model.reconcile_active(
         emit,
         editor,
@@ -692,9 +697,9 @@ fn reduce(
       (model, batch([ws_cmd, rec_cmd]))
     }
     AutosaveElapsed(id, seq) =>
-      apply_ws(model, model.workspace.autosave_elapsed(id, seq~), emit)
+      apply_ws(model, model.workspace.autosave_elapsed(id, seq~, ids~), emit)
     DocSaved(req_id, id, ok) => {
-      let (ws, effs) = model.workspace.save_completed(req_id, id, ok)
+      let (ws, effs) = model.workspace.save_completed(req_id, id, ok, ids~)
       let (model, ws_cmd) = apply_ws(model, (ws, effs), emit)
       if effs.iter().any(e => e is RemoteOpened(oid) && oid == id) &&
         model.workspace.find(id) is Some(_) &&
@@ -736,7 +741,7 @@ fn reduce(
       )
     }
     VisibilityChanged(true) =>
-      apply_ws(model, model.workspace.flush_all(), emit)
+      apply_ws(model, model.workspace.flush_all(ids~), emit)
     VisibilityChanged(false) =>
       apply_ws(model, model.workspace.recheck_account(), emit)
     RetryAccount => apply_ws(model, model.workspace.retry_account(), emit)
@@ -758,7 +763,7 @@ fn reduce(
       )
     }
     AccountResolved(result) =>
-      apply_ws(model, model.workspace.account_resolved(result), emit)
+      apply_ws(model, model.workspace.account_resolved(result, ids~), emit)
     DiscoveryCompleted(account, result) =>
       apply_ws(
         model,
@@ -769,18 +774,22 @@ fn reduce(
       if open_gen is Some(gen) && gen != model.workspace.open_generation() {
         return (model, none)
       }
-      apply_ws(model, model.workspace.remote_fetched(account, id, result), emit)
+      apply_ws(
+        model,
+        model.workspace.remote_fetched(account, id, result, ids~),
+        emit,
+      )
     }
     DeliveryCompleted(account, id, op_id, result) =>
       apply_ws(
         model,
-        model.workspace.delivery_completed(account, id, op_id, result),
+        model.workspace.delivery_completed(account, id, op_id, result, ids~),
         emit,
       )
     StartSync(id) => {
       let (model, cmd) = apply_ws(
         model,
-        model.workspace.link_to_account(id),
+        model.workspace.link_to_account(id, ids~),
         emit,
       )
       let url_cmd = if model.screen is Writing(AtDocument(active)) &&
@@ -807,8 +816,8 @@ fn reduce(
       }
       (next, batch([ws_cmd, follow_cmd]))
     }
-    RetrySync(id) => apply_ws(model, model.workspace.retry_sync(id), emit)
-    RetrySave(id) => apply_ws(model, model.workspace.retry_save(id), emit)
+    RetrySync(id) => apply_ws(model, model.workspace.retry_sync(id, ids~), emit)
+    RetrySave(id) => apply_ws(model, model.workspace.retry_save(id, ids~), emit)
     RetryOpen(id) if model.workspace.failed_open_id() == Some(id) =>
       apply_ws(model, model.workspace.open_remote(id), emit)
     DocumentSelected(id) => select_document(model, id, emit, editor)
@@ -839,8 +848,9 @@ fn update(
   msg : Msg,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId? = DocumentId::try_generate,
-  now~ : () -> ChangeTime = ChangeTime::now,
+  fresh_id~ : () -> DocumentId? = @workspace.fresh_document_id,
+  now~ : () -> ChangeTime = @workspace.now_change_time,
+  ids~ : @workspace.IdGen = @workspace.browser_ids(),
 ) -> (Model, Cmd) {
   if msg is IndexMsg(event) {
     let (index, command) = model.index.update(
@@ -856,7 +866,8 @@ fn update(
   let previous = model
   let (model, command) = match browse(model, msg) {
     Handled(model, command) => (model, command)
-    Forward(model, msg) => reduce(model, msg, emit, editor, fresh_id~, now~)
+    Forward(model, msg) =>
+      reduce(model, msg, emit, editor, fresh_id~, now~, ids~)
   }
   let (model, route) = settle_route(model, emit, editor)
   let model = release_anchor_on_text_change(previous, model)

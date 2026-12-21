@@ -13,7 +13,7 @@ pub fn document_request(
 
 ///|
 fn error_response(code : String, status : Int32) -> @http.Response raise {
-  @http.Response::json({ "error": Json(code) }, status~)
+  @http.Response::json(@protocol.encode_error_code(code), status~)
 }
 
 ///|
@@ -81,11 +81,7 @@ async fn handle_request(
   }
   match @store.commit(db, owner, id, mutation) {
     Saved(revision~) =>
-      @http.Response::json({
-        "id": Json(id),
-        "operationId": Json(mutation.operation_id),
-        "revision": Json(revision),
-      })
+      @http.Response::json(receipt_json(id, mutation.operation_id, revision))
     Conflict => error_response("revision_conflict", 409)
     OperationReused => error_response("operation_id_reused", 422)
   }

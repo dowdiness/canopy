@@ -1,9 +1,7 @@
 import {
+  "dowdiness/sync_store/core" @sync_core,
   "moonbitlang/async/js_async",
   "moonbitlang/core/debug",
-  "moonbitlang/core/double",
-  "moonbitlang/core/json",
-  "dowdiness/loomark/internal/document_lead",
   "moonbit-community/rabbita/cmd",
 }
 

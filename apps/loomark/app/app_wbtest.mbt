@@ -1,4 +1,35 @@
 ///|
+fn app_test_ids() -> @workspace.IdGen {
+  let doc_seq = Ref(100)
+  let op_seq = Ref(100)
+  fn pad12(n : Int32) -> String {
+    let raw = n.to_string()
+    let buf = StringBuilder()
+    for _ in 0..<(12 - raw.length()) {
+      buf.write_char('0')
+    }
+    buf.write_string(raw)
+    buf.to_string()
+  }
+  {
+    document_id: () => {
+      let n = doc_seq.val
+      doc_seq.val = n + 1
+      @workspace.DocumentId::parse("10000000-0000-4000-8000-" + pad12(n)) catch {
+        _ => abort("invalid test doc uuid")
+      }
+    },
+    operation_id: () => {
+      let n = op_seq.val
+      op_seq.val = n + 1
+      @workspace.OperationId::parse("20000000-0000-4000-8000-" + pad12(n)) catch {
+        _ => abort("invalid test op uuid")
+      }
+    },
+  }
+}
+
+///|
 fn test_id(n : Int32) -> DocumentId {
   let suffix = n.to_string().pad_start(12, '0')
   DocumentId::parse("11111111-1111-4111-8111-\{suffix}") catch {
@@ -414,7 +445,8 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     emit,
     editor,
   )
-  let (model, _) = update(model, StartSync(test_id(1)), emit, editor)
+  let ids = app_test_ids()
+  let (model, _) = update(model, StartSync(test_id(1)), emit, editor, ids~)
   let req_id = match model.active_doc() {
     Some({ save: Saving(r), replica: Some(_), .. }) => r
     _ => abort("expected Saving + linked account")
@@ -424,6 +456,7 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     DocSaved(req_id, test_id(1), true),
     emit,
     editor,
+    ids~,
   )
   let op_id = match model.active_doc() {
     Some({ replica: Some({ phase: Sending(op), .. }), .. }) => op.id
@@ -734,28 +767,12 @@ test "missing source link settles immediately on Opened without waiting for acco
   let replica_id = test_id(1)
   let acct = test_account(1)
   let rep_text = "# Synced\n"
-  let rep_key = @workspace.replica_storage_key(acct, replica_id)
-  let header = Json::object({
-    "account_id": Json::string(acct.value()),
-    "document_id": Json::string(replica_id.value()),
-    "state": Json::object({
-      "kind": Json::string("live"),
-      "current": Json::number(0.0),
-      "changed_at": Json::number(1000.0),
-      "baseline": Json::object({ "kind": Json::string("missing") }),
-      "phase": Json::object({ "kind": Json::string("ready") }),
-    }),
-    "recovery_document_id": Json::null(),
-    "text_lengths": Json::array([Json::number(rep_text.length().to_double())]),
-  }).stringify()
-  let raw_replica = "loomark-replica\n" +
-    header.length().to_string() +
-    "\n" +
-    header +
-    rep_text
-  guard @workspace.decode_storage_entry(rep_key, raw_replica) is Some(replica) else {
-    abort("expected replica to decode")
-  }
+  let replica = @workspace.Doc::stored_replica(
+    replica_id,
+    acct,
+    rep_text,
+    test_time(1000.0),
+  )
   let screen = Screen::Browsing({
     position: OpeningLink(missing_id, None),
     card_deletion: None,
@@ -777,6 +794,7 @@ test "missing source link settles immediately on Opened without waiting for acco
     AccountResolved(Resolved(acct, "Account A")),
     emit,
     editor,
+    ids=app_test_ids(),
   )
   let (model, _) = update(model, DocumentSelected(replica_id), emit, editor)
   assert_true(model.screen is Writing(AtDocument(id)) && id == replica_id)

@@ -53,12 +53,15 @@ fn account_result(status : Int32, body : String) -> @workspace.AccountResult {
     200 =>
       try {
         let a : AccountResponse = @json.from_json(@json.parse(body))
-        @workspace.Resolved(@workspace.AccountId::parse(a.id), a.name)
+        @workspace.AccountResult::Resolved(
+          @workspace.AccountId::parse(a.id),
+          a.name,
+        )
       } catch {
-        _ => @workspace.AccountUnavailable
+        _ => @workspace.AccountResult::AccountUnavailable
       }
-    401 => @workspace.SignedOut
-    _ => @workspace.AccountUnavailable
+    401 => @workspace.AccountResult::SignedOut
+    _ => @workspace.AccountResult::AccountUnavailable
   }
 }
 
@@ -91,7 +94,7 @@ let op : @cmd.Op = @cmd.Op()..on_invoke((ext, ctx) => {
             let (r, b) = @async_http.get(origin + "/api/account")
             account_result(r.code, @utf8.decode(b.binary()[:]))
           } catch {
-            _ => @workspace.AccountUnavailable
+            _ => @workspace.AccountResult::AccountUnavailable
           } noraise {
             x => x
           },

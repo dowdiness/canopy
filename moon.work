@@ -25,6 +25,7 @@ members = [
   "./deps/loom/egraph",
   "./deps/loom/incr/incr",
   "./modules/byte-codec",
+  "./modules/sync-store",
   "./modules/zipper",
   "./modules/btree",
   "./modules/rabbita_codemirror",

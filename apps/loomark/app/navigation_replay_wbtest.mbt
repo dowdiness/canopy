@@ -53,12 +53,13 @@ fn stored_source_doc(
   text : String,
   changed_at : Double,
 ) -> Doc {
-  let raw = Json::object({
-    "document_id": Json::string(id.value()),
-    "text": Json::string(text),
-    "changed_at": Json::number(changed_at),
-  }).stringify()
-  @workspace.decode_storage_entry(@workspace.source_storage_key(id), raw).unwrap()
+  @workspace.Doc::stored_local(
+    id,
+    text,
+    @workspace.ChangeTime::parse(changed_at) catch {
+      _ => abort("invalid test changed_at")
+    },
+  )
 }
 
 ///|

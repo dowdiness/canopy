@@ -1,4 +1,35 @@
 ///|
+fn test_ids() -> IdGen {
+  let doc_seq = Ref(1)
+  let op_seq = Ref(1)
+  fn pad12(n : Int32) -> String {
+    let raw = n.to_string()
+    let buf = StringBuilder()
+    for _ in 0..<(12 - raw.length()) {
+      buf.write_char('0')
+    }
+    buf.write_string(raw)
+    buf.to_string()
+  }
+  {
+    document_id: () => {
+      let n = doc_seq.val
+      doc_seq.val = n + 1
+      DocumentId::parse("10000000-0000-4000-8000-" + pad12(n)) catch {
+        _ => abort("invalid test doc uuid")
+      }
+    },
+    operation_id: () => {
+      let n = op_seq.val
+      op_seq.val = n + 1
+      OperationId::parse("20000000-0000-4000-8000-" + pad12(n)) catch {
+        _ => abort("invalid test op uuid")
+      }
+    },
+  }
+}
+
+///|
 fn test_id(suffix : String) -> DocumentId {
   DocumentId::parse("11111111-1111-4111-8111-11111111111" + suffix) catch {
     _ => abort("invalid test uuid")
@@ -33,27 +64,33 @@ fn setup_synced_doc(
   text : String,
   rev : Double,
 ) -> Workspace {
-  let (ws, _) = Workspace::empty().account_resolved(Resolved(acc, "Alice"))
-  let (ws, eff) = ws.import_doc(id, text, test_time(100.0))
+  let ids = test_ids()
+  let (ws, _) = Workspace::empty().account_resolved(
+    Resolved(acc, "Alice"),
+    ids~,
+  )
+  let (ws, eff) = ws.import_doc(id, text, test_time(100.0), ids~)
   guard eff is [SaveDoc(r1, _)] else { abort("expected SaveDoc") }
-  let (ws, _) = ws.save_completed(r1, id, true)
-  let (ws, eff) = ws.link_to_account(id)
+  let (ws, _) = ws.save_completed(r1, id, true, ids~)
+  let (ws, eff) = ws.link_to_account(id, ids~)
   guard eff is [SaveDoc(r2, _)] else { abort("expected WAL SaveDoc on link") }
-  let (ws, eff) = ws.save_completed(r2, id, true)
+  let (ws, eff) = ws.save_completed(r2, id, true, ids~)
   guard eff is [Deliver(_, _, op)] else { abort("expected Deliver after WAL") }
   let (ws, eff) = ws.delivery_completed(
     acc,
     id,
     op.id,
     Acknowledged(test_rev(rev)),
+    ids~,
   )
   guard eff is [SaveDoc(r3, _)] else { abort("expected SaveDoc after ack") }
-  let (ws, _) = ws.save_completed(r3, id, true)
+  let (ws, _) = ws.save_completed(r3, id, true, ids~)
   ws
 }
 
 ///|
 test "create, edit, autosave, link, and sync lifecycle" {
+  let ids = test_ids()
   let id = test_id("1")
   let acc = test_account("user-1")
   let ws = Workspace::empty().create(id, test_time(100.0))
@@ -64,21 +101,21 @@ test "create, edit, autosave, link, and sync lifecycle" {
   assert_eq(eff, [ScheduleAutosave(id)])
   assert_true(ws.is_listed(id))
 
-  let (ws, eff) = ws.autosave_elapsed(id)
+  let (ws, eff) = ws.autosave_elapsed(id, ids~)
   guard eff is [SaveDoc(req_id, doc)] else { fail("expected SaveDoc") }
   assert_eq(doc.text, "# Hello")
-  let (ws, eff) = ws.save_completed(req_id, id, true)
+  let (ws, eff) = ws.save_completed(req_id, id, true, ids~)
   assert_eq(eff, [])
   assert_eq(ws.local_durability(), Durable)
 
   // Sign in and link document to account (1 WAL SaveDoc stages op, then save_completed delivers)
-  let (ws, eff) = ws.account_resolved(Resolved(acc, "Alice"))
+  let (ws, eff) = ws.account_resolved(Resolved(acc, "Alice"), ids~)
   assert_eq(eff, [Discover(acc)])
-  let (ws, eff) = ws.link_to_account(id)
+  let (ws, eff) = ws.link_to_account(id, ids~)
   guard eff is [SaveDoc(req2, linked)] else { fail("expected SaveDoc on link") }
   assert_eq(linked.account(), Some(acc))
   assert_true(linked.sync_phase() is Some(Staging(_)))
-  let (ws, eff) = ws.save_completed(req2, id, true)
+  let (ws, eff) = ws.save_completed(req2, id, true, ids~)
   guard eff is [Deliver(d_acc, d_id, op)] else {
     fail("expected Deliver after WAL commit")
   }
@@ -92,6 +129,7 @@ test "create, edit, autosave, link, and sync lifecycle" {
     id,
     op.id,
     Acknowledged(test_rev(1.0)),
+    ids~,
   )
   guard eff is [SaveDoc(req3, synced)] else {
     fail("expected SaveDoc after ack")
@@ -101,7 +139,7 @@ test "create, edit, autosave, link, and sync lifecycle" {
     Present(test_rev(1.0), "# Hello", test_time(200.0)),
   )
   assert_eq(synced.sync_phase(), Some(Ready))
-  let (ws, _) = ws.save_completed(req3, id, true)
+  let (ws, _) = ws.save_completed(req3, id, true, ids~)
   assert_eq(
     ws.find(id).unwrap().baseline(),
     Present(test_rev(1.0), "# Hello", test_time(200.0)),
@@ -111,19 +149,23 @@ test "create, edit, autosave, link, and sync lifecycle" {
 
 ///|
 test "conflict detection forks local edits and adopts remote revision" {
+  let ids = test_ids()
   let id = test_id("2")
   let acc = test_account("user-1")
-  let (ws, _) = Workspace::empty().account_resolved(Resolved(acc, "Alice"))
-  let (ws, eff) = ws.import_doc(id, "v1", test_time(100.0))
+  let (ws, _) = Workspace::empty().account_resolved(
+    Resolved(acc, "Alice"),
+    ids~,
+  )
+  let (ws, eff) = ws.import_doc(id, "v1", test_time(100.0), ids~)
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
-  let (ws, _) = ws.save_completed(r1, id, true)
-  let (ws, eff) = ws.link_to_account(id)
+  let (ws, _) = ws.save_completed(r1, id, true, ids~)
+  let (ws, eff) = ws.link_to_account(id, ids~)
   guard eff is [SaveDoc(r2, _)] else { fail("expected SaveDoc") }
-  let (ws, eff) = ws.save_completed(r2, id, true)
+  let (ws, eff) = ws.save_completed(r2, id, true, ids~)
   guard eff is [Deliver(_, _, op)] else { fail("expected Deliver") }
 
   // Server responds with RevisionConflict -> triggers FetchRemote
-  let (ws, eff) = ws.delivery_completed(acc, id, op.id, RevisionConflict)
+  let (ws, eff) = ws.delivery_completed(acc, id, op.id, RevisionConflict, ids~)
   assert_eq(eff, [FetchRemote(acc, id)])
 
   // Remote has newer version -> forks local branch into recovery Source and adopts remote on replica
@@ -132,7 +174,7 @@ test "conflict detection forks local edits and adopts remote revision" {
     "server v2",
     test_time(300.0),
   )
-  let (ws, eff) = ws.remote_fetched(acc, id, Found(remote))
+  let (ws, eff) = ws.remote_fetched(acc, id, Found(remote), ids~)
   guard eff
     is [SaveDoc(_, recovery), SaveDoc(_, adopted), Forked(orig_id, rec_id)] else {
     fail("expected fork effects")
@@ -154,23 +196,24 @@ test "conflict detection forks local edits and adopts remote revision" {
 
 ///|
 test "transient Unavailable retry preserves exact OperationId without redundant WAL write" {
+  let ids = test_ids()
   let id = test_id("4")
   let acc = test_account("user-1")
   let ws = setup_synced_doc(id, acc, "v1", 1.0)
   let (ws, _) = ws.edit(id, "v2", test_time(200.0))
-  let (ws, eff) = ws.autosave_elapsed(id)
+  let (ws, eff) = ws.autosave_elapsed(id, ids~)
   guard eff is [SaveDoc(r1, staged)] else { fail("expected WAL SaveDoc") }
   assert_true(staged.sync_phase() is Some(Staging(_)))
-  let (ws, eff) = ws.save_completed(r1, id, true)
+  let (ws, eff) = ws.save_completed(r1, id, true, ids~)
   guard eff is [Deliver(_, _, op1)] else { fail("expected Deliver") }
 
   // Transient 503 / network abort keeps durable op in RetryWait (already written in WAL)
-  let (ws, eff) = ws.delivery_completed(acc, id, op1.id, Unavailable)
+  let (ws, eff) = ws.delivery_completed(acc, id, op1.id, Unavailable, ids~)
   assert_eq(eff, [])
   assert_true(ws.find(id).unwrap().sync_phase() is Some(RetryWait(Some(_))))
 
   // Manual retry must reuse exact same OperationId for server idempotency
-  let (ws, eff) = ws.retry_sync(id)
+  let (ws, eff) = ws.retry_sync(id, ids~)
   guard eff is [Deliver(_, _, op2)] else { fail("expected Deliver on retry") }
   assert_eq(op2.id, op1.id)
   assert_eq(op2.base_revision, 1.0)
@@ -181,6 +224,7 @@ test "transient Unavailable retry preserves exact OperationId without redundant 
     id,
     op2.id,
     Acknowledged(test_rev(2.0)),
+    ids~,
   )
   guard eff is [SaveDoc(_, synced)] else { fail("expected SaveDoc") }
   assert_eq(synced.baseline(), Present(test_rev(2.0), "v2", test_time(200.0)))
@@ -189,21 +233,28 @@ test "transient Unavailable retry preserves exact OperationId without redundant 
 
 ///|
 test "OperationRejected (422) stages a fresh rotated OperationId in WAL before redelivery" {
+  let ids = test_ids()
   let id = test_id("5")
   let acc = test_account("user-1")
   let ws = setup_synced_doc(id, acc, "v1", 1.0)
   let (ws, _) = ws.edit(id, "v2", test_time(200.0))
-  let (ws, eff) = ws.autosave_elapsed(id)
+  let (ws, eff) = ws.autosave_elapsed(id, ids~)
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
-  let (ws, eff) = ws.save_completed(r1, id, true)
+  let (ws, eff) = ws.save_completed(r1, id, true, ids~)
   guard eff is [Deliver(_, _, op1)] else { fail("expected Deliver") }
 
-  let (ws, eff) = ws.delivery_completed(acc, id, op1.id, OperationRejected)
+  let (ws, eff) = ws.delivery_completed(
+    acc,
+    id,
+    op1.id,
+    OperationRejected,
+    ids~,
+  )
   guard eff is [SaveDoc(r2, staged)] else {
     fail("expected WAL SaveDoc with rotated op on 422")
   }
   assert_true(staged.sync_phase() is Some(Staging(_)))
-  let (_, eff) = ws.save_completed(r2, id, true)
+  let (_, eff) = ws.save_completed(r2, id, true, ids~)
   guard eff is [Deliver(_, _, op2)] else {
     fail("expected rotated Deliver after WAL commit")
   }
@@ -213,29 +264,30 @@ test "OperationRejected (422) stages a fresh rotated OperationId in WAL before r
 
 ///|
 test "DocumentTooLarge (413) blocks manual retry until user edits document" {
+  let ids = test_ids()
   let id = test_id("6")
   let acc = test_account("user-1")
   let ws = setup_synced_doc(id, acc, "v1", 1.0)
   let (ws, _) = ws.edit(id, "huge payload", test_time(200.0))
-  let (ws, eff) = ws.autosave_elapsed(id)
+  let (ws, eff) = ws.autosave_elapsed(id, ids~)
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
-  let (ws, eff) = ws.save_completed(r1, id, true)
+  let (ws, eff) = ws.save_completed(r1, id, true, ids~)
   guard eff is [Deliver(_, _, op1)] else { fail("expected Deliver") }
 
-  let (ws, eff) = ws.delivery_completed(acc, id, op1.id, DocumentTooLarge)
+  let (ws, eff) = ws.delivery_completed(acc, id, op1.id, DocumentTooLarge, ids~)
   guard eff is [SaveDoc(r2, failed_doc)] else { fail("expected SaveDoc") }
   assert_eq(failed_doc.sync_phase(), Some(PausedTooLarge))
-  let (ws, _) = ws.save_completed(r2, id, true)
+  let (ws, _) = ws.save_completed(r2, id, true, ids~)
 
   // Manual retry_sync is a no-op while non-retryable
-  let (ws, eff) = ws.retry_sync(id)
+  let (ws, eff) = ws.retry_sync(id, ids~)
   assert_eq(eff, [])
 
   // Editing shorter text clears PausedTooLarge and auto-delivers with a fresh op
   let (ws, _) = ws.edit(id, "short", test_time(300.0))
-  let (ws, eff) = ws.autosave_elapsed(id)
+  let (ws, eff) = ws.autosave_elapsed(id, ids~)
   guard eff is [SaveDoc(r3, _)] else { fail("expected SaveDoc") }
-  let (_, eff) = ws.save_completed(r3, id, true)
+  let (_, eff) = ws.save_completed(r3, id, true, ids~)
   guard eff is [Deliver(_, _, op2)] else {
     fail("expected Deliver after editing shorter text")
   }
@@ -245,20 +297,21 @@ test "DocumentTooLarge (413) blocks manual retry until user edits document" {
 
 ///|
 test "in-flight edit during delivery pushes next revision after ack" {
+  let ids = test_ids()
   let id = test_id("7")
   let acc = test_account("user-1")
   let ws = setup_synced_doc(id, acc, "v1", 1.0)
   let (ws, _) = ws.edit(id, "v2", test_time(200.0))
-  let (ws, eff) = ws.autosave_elapsed(id)
+  let (ws, eff) = ws.autosave_elapsed(id, ids~)
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
-  let (ws, eff) = ws.save_completed(r1, id, true)
+  let (ws, eff) = ws.save_completed(r1, id, true, ids~)
   guard eff is [Deliver(_, _, op1)] else { fail("expected Deliver v2") }
 
   // User edits to v3 while v2 is still in flight
   let (ws, _) = ws.edit(id, "v3", test_time(300.0))
-  let (ws, eff) = ws.autosave_elapsed(id)
+  let (ws, eff) = ws.autosave_elapsed(id, ids~)
   guard eff is [SaveDoc(r2, _)] else { fail("expected SaveDoc v3") }
-  let (ws, eff) = ws.save_completed(r2, id, true)
+  let (ws, eff) = ws.save_completed(r2, id, true, ids~)
   assert_eq(eff, []) // still waiting for op1
 
   // Ack for v2 updates baseline to rev 2 and immediately stages v3 in the same SaveDoc
@@ -267,6 +320,7 @@ test "in-flight edit during delivery pushes next revision after ack" {
     id,
     op1.id,
     Acknowledged(test_rev(2.0)),
+    ids~,
   )
   guard eff is [SaveDoc(r3, doc_after_ack)] else { fail("expected SaveDoc") }
   assert_eq(doc_after_ack.text, "v3")
@@ -275,7 +329,7 @@ test "in-flight edit during delivery pushes next revision after ack" {
     Present(test_rev(2.0), "v2", test_time(200.0)),
   )
   assert_true(doc_after_ack.sync_phase() is Some(Staging(_)))
-  let (_, eff) = ws.save_completed(r3, id, true)
+  let (_, eff) = ws.save_completed(r3, id, true, ids~)
   guard eff is [Deliver(_, _, op2)] else {
     fail("expected follow-up Deliver for v3")
   }
@@ -285,12 +339,13 @@ test "in-flight edit during delivery pushes next revision after ack" {
 
 ///|
 test "synced document deletion stays visible-disabled during WAL save, then becomes hidden Tombstone" {
+  let ids = test_ids()
   let id = test_id("8")
   let acc = test_account("user-1")
   let ws = setup_synced_doc(id, acc, "to delete", 1.0)
 
   // Before WAL SaveDoc completes: DeletingLocal is still listed with deleting=true
-  let (ws, eff) = ws.delete(id)
+  let (ws, eff) = ws.delete(id, ids~)
   guard eff is [SaveDoc(r1, deleting_doc)] else {
     fail("expected SaveDoc for deleting synced doc")
   }
@@ -301,7 +356,7 @@ test "synced document deletion stays visible-disabled during WAL save, then beco
   assert_true(listed[0].deleting)
 
   // Once WAL SaveDoc completes: transitions to hidden Tombstone and delivers Delete
-  let (ws, eff) = ws.save_completed(r1, id, true)
+  let (ws, eff) = ws.save_completed(r1, id, true, ids~)
   guard eff is [Deliver(d_acc, d_id, op)] else {
     fail("expected Deliver(Delete) after saving tombstone")
   }
@@ -323,6 +378,7 @@ test "synced document deletion stays visible-disabled during WAL save, then beco
     id,
     op.id,
     Acknowledged(test_rev(2.0)),
+    ids~,
   )
   guard eff is [DeleteDoc(del_req, del_id)] else {
     fail("expected DeleteDoc after Delete ack")
@@ -334,12 +390,18 @@ test "synced document deletion stays visible-disabled during WAL save, then beco
 
 ///|
 test "local Source delete stays listed with deleting=true until DeleteDoc completes, and restores on failure" {
+  let ids = test_ids()
   let id = test_id("9")
-  let (ws, eff) = Workspace::empty().import_doc(id, "local", test_time(100.0))
+  let (ws, eff) = Workspace::empty().import_doc(
+    id,
+    "local",
+    test_time(100.0),
+    ids~,
+  )
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
-  let (ws, _) = ws.save_completed(r1, id, true)
+  let (ws, _) = ws.save_completed(r1, id, true, ids~)
 
-  let (ws, eff) = ws.delete(id)
+  let (ws, eff) = ws.delete(id, ids~)
   guard eff is [DeleteDoc(del_req, _)] else { fail("expected DeleteDoc") }
   assert_true(ws.is_listed(id))
   let rows = ws.visible_docs()
@@ -355,9 +417,13 @@ test "local Source delete stays listed with deleting=true until DeleteDoc comple
 
 ///|
 test "load_storage preserves SignedIn session and stages replica sync via WAL" {
+  let ids = test_ids()
   let acct = test_account("user-1")
   let id = test_id("9")
-  let (ws, _) = Workspace::empty().account_resolved(Resolved(acct, "Writer"))
+  let (ws, _) = Workspace::empty().account_resolved(
+    Resolved(acct, "Writer"),
+    ids~,
+  )
   let stored : StoredWorkspace = {
     docs: [
       {
@@ -373,44 +439,49 @@ test "load_storage preserves SignedIn session and stages replica sync via WAL" {
     ],
     editing_hint: Some(id),
   }
-  let (ws, eff) = ws.load_storage(stored)
+  let (ws, eff) = ws.load_storage(stored, ids~)
   assert_eq(ws.session, SignedIn(acct, "Writer"))
   assert_true(ws.find(id) is Some(_))
   guard eff is [SaveDoc(r1, staged)] else { fail("expected WAL SaveDoc") }
   assert_true(staged.sync_phase() is Some(Staging(_)))
-  let (_, eff2) = ws.save_completed(r1, id, true)
+  let (_, eff2) = ws.save_completed(r1, id, true, ids~)
   assert_true(eff2 is [Deliver(_, _, _)])
 }
 
 ///|
 test "exact revert to saved_text clears Dirty without extra save and stale seq is ignored" {
+  let ids = test_ids()
   let id = test_id("a")
   let ws = Workspace::empty().create(id, test_time(100.0))
   let (ws, _) = ws.edit(id, "Saved body", test_time(200.0))
   let seq1 = ws.find(id).unwrap().edit_seq
-  let (ws, eff) = ws.autosave_elapsed(id, seq=seq1)
+  let (ws, eff) = ws.autosave_elapsed(id, seq=seq1, ids~)
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
-  let (ws, _) = ws.save_completed(r1, id, true)
+  let (ws, _) = ws.save_completed(r1, id, true, ids~)
   assert_eq(ws.local_durability(), Durable)
   let (ws, eff2) = ws.edit(id, "Saved body!", test_time(300.0))
   assert_eq(eff2, [ScheduleAutosave(id)])
   let seq2 = ws.find(id).unwrap().edit_seq
-  let (ws_stale, eff_stale) = ws.autosave_elapsed(id, seq=seq1)
+  let (ws_stale, eff_stale) = ws.autosave_elapsed(id, seq=seq1, ids~)
   assert_eq(eff_stale, [])
   assert_eq(ws_stale, ws)
   let (ws, eff3) = ws.edit(id, "Saved body", test_time(400.0))
   assert_eq(eff3, [])
   assert_true(ws.find(id) is Some({ save: Saved, .. }))
   assert_eq(ws.local_durability(), Durable)
-  let (_, eff_stale2) = ws.autosave_elapsed(id, seq=seq2)
+  let (_, eff_stale2) = ws.autosave_elapsed(id, seq=seq2, ids~)
   assert_eq(eff_stale2, [])
 }
 
 ///|
 test "replica delete persistence failure restores Live lifecycle" {
+  let ids = test_ids()
   let acct = test_account("user-1")
   let id = test_id("b")
-  let (ws, _) = Workspace::empty().account_resolved(Resolved(acct, "Writer"))
+  let (ws, _) = Workspace::empty().account_resolved(
+    Resolved(acct, "Writer"),
+    ids~,
+  )
   let stored : StoredWorkspace = {
     docs: [
       {
@@ -430,39 +501,41 @@ test "replica delete persistence failure restores Live lifecycle" {
     ],
     editing_hint: None,
   }
-  let (ws, _) = ws.load_storage(stored)
-  let (ws, del_eff) = ws.delete(id)
+  let (ws, _) = ws.load_storage(stored, ids~)
+  let (ws, del_eff) = ws.delete(id, ids~)
   guard del_eff is [SaveDoc(r1, _)] else {
     fail("expected SaveDoc for replica delete")
   }
-  let (ws, fail_eff) = ws.save_completed(r1, id, false)
+  let (ws, fail_eff) = ws.save_completed(r1, id, false, ids~)
   assert_eq(fail_eff, [DeleteSaveFailed(id)])
   assert_true(ws.find(id) is Some({ lifecycle: Live, save: Saved, .. }))
 }
 
 ///|
 test "AccountChanged (401) resets session to Checking and preserves local edits" {
+  let ids = test_ids()
   let id = test_id("a")
   let acc = test_account("user-1")
   let ws = setup_synced_doc(id, acc, "v1", 1.0)
   let (ws, _) = ws.edit(id, "local draft", test_time(200.0))
-  let (ws, eff) = ws.autosave_elapsed(id)
+  let (ws, eff) = ws.autosave_elapsed(id, ids~)
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
-  let (ws, eff) = ws.save_completed(r1, id, true)
+  let (ws, eff) = ws.save_completed(r1, id, true, ids~)
   guard eff is [Deliver(_, _, op)] else { fail("expected Deliver") }
 
   // Stale op_id is ignored
   let (ws_ignored, eff_ignored) = ws.delivery_completed(
     acc,
     id,
-    OperationId::generate(),
+    (ids.operation_id)(),
     AccountChanged,
+    ids~,
   )
   assert_eq(eff_ignored, [])
   assert_eq(ws_ignored.session, SignedIn(acc, "Alice"))
 
   // Matching op_id triggers AccountChanged -> Checking + SaveDoc + ResolveAccount
-  let (ws, eff) = ws.delivery_completed(acc, id, op.id, AccountChanged)
+  let (ws, eff) = ws.delivery_completed(acc, id, op.id, AccountChanged, ids~)
   assert_true(eff is [SaveDoc(_, _), ResolveAccount])
   assert_eq(ws.session, Checking)
   assert_eq(ws.find(id).unwrap().text, "local draft")
@@ -470,16 +543,17 @@ test "AccountChanged (401) resets session to Checking and preserves local edits"
 
 ///|
 test "remote_fetched handles clean update, remote deletion, convergence, and edit-to-diverged" {
+  let ids = test_ids()
   let id = test_id("b")
   let acc = test_account("user-1")
   let ws = setup_synced_doc(id, acc, "v1", 1.0)
 
   // 1. Clean local + remote present -> UpdateAvailable
   let remote_v2 = RemoteDocument::Present(test_rev(2.0), "v2", test_time(200.0))
-  let (ws, eff) = ws.remote_fetched(acc, id, Found(remote_v2))
+  let (ws, eff) = ws.remote_fetched(acc, id, Found(remote_v2), ids~)
   guard eff is [SaveDoc(r1, d1)] else { fail("expected SaveDoc") }
   assert_eq(d1.sync_phase(), Some(UpdateAvailable(remote_v2)))
-  let (ws, _) = ws.save_completed(r1, id, true)
+  let (ws, _) = ws.save_completed(r1, id, true, ids~)
 
   // 2. Editing while UpdateAvailable promotes to Diverged
   let (ws, _) = ws.edit(id, "local v2", test_time(250.0))
@@ -491,17 +565,22 @@ test "remote_fetched handles clean update, remote deletion, convergence, and edi
     "local v2",
     test_time(300.0),
   )
-  let (ws, eff) = ws.remote_fetched(acc, id, Found(remote_same))
+  let (ws, eff) = ws.remote_fetched(acc, id, Found(remote_same), ids~)
   guard eff is [SaveDoc(r2, d2)] else { fail("expected SaveDoc") }
   assert_eq(d2.baseline(), Present(test_rev(3.0), "local v2", test_time(300.0)))
   assert_eq(d2.sync_phase(), Some(Ready))
-  let (ws, _) = ws.save_completed(r2, id, true)
+  let (ws, _) = ws.save_completed(r2, id, true, ids~)
 
   // 4. Remote Deleted while clean -> UpdateAvailable(Deleted) -> accept_remote deletes locally
-  let (ws, eff) = ws.remote_fetched(acc, id, Found(Deleted(test_rev(4.0))))
+  let (ws, eff) = ws.remote_fetched(
+    acc,
+    id,
+    Found(Deleted(test_rev(4.0))),
+    ids~,
+  )
   guard eff is [SaveDoc(r3, d3)] else { fail("expected SaveDoc") }
   assert_eq(d3.sync_phase(), Some(UpdateAvailable(Deleted(test_rev(4.0)))))
-  let (ws, _) = ws.save_completed(r3, id, true)
+  let (ws, _) = ws.save_completed(r3, id, true, ids~)
   let (_, eff) = ws.accept_remote(id)
   guard eff is [DeleteDoc(_, del_id)] else { fail("expected DeleteDoc") }
   assert_eq(del_id, id)
@@ -509,13 +588,14 @@ test "remote_fetched handles clean update, remote deletion, convergence, and edi
 
 ///|
 test "discovery fetches newer revisions, logout hides account docs, and sign-out failure is retryable" {
+  let ids = test_ids()
   let id_local = test_id("c")
   let id_synced = test_id("d")
   let acc = test_account("user-1")
   let ws = setup_synced_doc(id_synced, acc, "synced", 1.0)
-  let (ws, eff) = ws.import_doc(id_local, "local only", test_time(50.0))
+  let (ws, eff) = ws.import_doc(id_local, "local only", test_time(50.0), ids~)
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
-  let (ws, _) = ws.save_completed(r1, id_local, true)
+  let (ws, _) = ws.save_completed(r1, id_local, true, ids~)
 
   // Discovery reports rev 2 for id_synced -> emits FetchRemote
   let (ws, eff) = ws.discovery_completed(
@@ -542,42 +622,49 @@ test "discovery fetches newer revisions, logout hides account docs, and sign-out
 
 ///|
 test "save failure, stale save_completed, and dirty-during-saving re-persist" {
+  let ids = test_ids()
   let id = test_id("e")
-  let (ws, eff) = Workspace::empty().import_doc(id, "v1", test_time(100.0))
+  let (ws, eff) = Workspace::empty().import_doc(
+    id,
+    "v1",
+    test_time(100.0),
+    ids~,
+  )
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
 
   // Stale req_id is ignored
-  let (ws, eff) = ws.save_completed(r1 + 99, id, false)
+  let (ws, eff) = ws.save_completed(r1 + 99, id, false, ids~)
   assert_eq(eff, [])
   assert_eq(ws.find(id).unwrap().save, Saving(r1))
 
   // Real failure -> SaveFailed -> retry_save re-persists
-  let (ws, _) = ws.save_completed(r1, id, false)
+  let (ws, _) = ws.save_completed(r1, id, false, ids~)
   assert_eq(ws.find(id).unwrap().save, SaveFailed)
-  let (ws, eff) = ws.retry_save(id)
+  let (ws, eff) = ws.retry_save(id, ids~)
   guard eff is [SaveDoc(r2, _)] else { fail("expected SaveDoc on retry_save") }
 
   // Edit while Saving marks Dirty; when old SaveDoc completes ok, it immediately re-persists
   let (ws, _) = ws.edit(id, "v2", test_time(200.0))
   assert_eq(ws.find(id).unwrap().save, Dirty)
-  let (ws, eff) = ws.save_completed(r2, id, true)
+  let (ws, eff) = ws.save_completed(r2, id, true, ids~)
   guard eff is [SaveDoc(r3, doc)] else {
     fail("expected immediate SaveDoc for dirty edit during save")
   }
   assert_eq(doc.text, "v2")
-  let (ws, _) = ws.save_completed(r3, id, true)
+  let (ws, _) = ws.save_completed(r3, id, true, ids~)
   assert_eq(ws.local_durability(), Durable)
 }
 
 ///|
 test "canonical codec round-trips Source, Ready Replica, Sending Replica, and Tombstone" {
+  let ids = test_ids()
   let id = DocumentId::parse("11111111-1111-4111-8111-000000000042")
   let acct = AccountId::parse("user-1")
   let rev = SavedRevision::parse(3.0)
   let t1 = ChangeTime::parse(1700000000000.0)
   let t2 = ChangeTime::parse(1700000005000.0)
   let op : PendingOp = {
-    id: OperationId::generate(),
+    id: (ids.operation_id)(),
     base_revision: 3.0,
     content: Save("Edited body", t2),
   }
@@ -620,7 +707,7 @@ test "canonical codec round-trips Source, Ready Replica, Sending Replica, and To
     edit_seq: 0,
   }
   let del_op : PendingOp = {
-    id: OperationId::generate(),
+    id: (ids.operation_id)(),
     base_revision: 3.0,
     content: Delete,
   }
@@ -644,61 +731,45 @@ test "canonical codec round-trips Source, Ready Replica, Sending Replica, and To
       Some(doc),
     )
   }
-  // Baseline changed_at (t1) stays distinct from edited changed_at (t2) in encoded JSON
-  let sending_raw = encode_doc(sending_doc)
-  assert_true(sending_raw.contains("\"changed_at\":1700000000000"))
-  assert_true(sending_raw.contains("\"changed_at\":1700000005000"))
-  assert_eq(
-    decode_storage_entry(
-      "source/v1/bad", "{\"document_id\":\"bad\",\"text\":\"x\",\"changed_at\":0}",
-    ),
-    None,
-  )
-  // Legacy canonical replica fixture decodes cleanly without any extra metadata fields.
-  let legacy_header = "{\"account_id\":\"user-1\",\"document_id\":\"11111111-1111-4111-8111-000000000042\",\"generation\":0,\"state\":{\"kind\":\"live\",\"current\":0,\"changed_at\":0,\"baseline\":{\"kind\":\"missing\"},\"phase\":{\"kind\":\"ready\"}},\"recovery_document_id\":null,\"text_lengths\":[5]}"
-  let legacy_raw = "loomark-replica\n" +
-    legacy_header.length().to_string() +
-    "\n" +
-    legacy_header +
-    "hello"
-  let legacy_doc = decode_storage_entry(
-    replica_storage_key(acct, id),
-    legacy_raw,
-  )
-  assert_true(
-    legacy_doc
-    is Some(
-      {
-        text: "hello",
-        replica: Some({ baseline: Missing, phase: Ready, .. }),
-        lifecycle: Live,
-        ..
-      },
-    ),
-  )
+  // Baseline changed_at (t1) stays distinct from edited changed_at (t2) after round-trip
+  let decoded_sending = decode_storage_entry(
+    doc_storage_key(sending_doc),
+    encode_doc(sending_doc),
+  ).unwrap()
+  assert_eq(decoded_sending.changed_at, t2)
+  assert_eq(decoded_sending.baseline(), Present(rev, "Synced note", t1))
+  assert_eq(decode_storage_entry("doc/bad", "{}"), None)
 }
 
 ///|
 test "remote_fetched Tombstone removes remote-only document from catalog" {
+  let ids = test_ids()
   let acc = test_account("acct-1")
   let id = test_id("9")
-  let (ws, _) = Workspace::empty().account_resolved(Resolved(acc, "Alice"))
+  let (ws, _) = Workspace::empty().account_resolved(
+    Resolved(acc, "Alice"),
+    ids~,
+  )
   let (ws, _) = ws.discovery_completed(
     acc,
     Discovered([Present(id, test_rev(1.0), "Preview", test_time(100.0))]),
   )
   assert_true(ws.is_listed(id))
   let (ws, _) = ws.open_remote(id)
-  let (ws, _) = ws.remote_fetched(acc, id, Found(Deleted(test_rev(2.0))))
+  let (ws, _) = ws.remote_fetched(acc, id, Found(Deleted(test_rev(2.0))), ids~)
   assert_eq(ws.remote_open, Idle)
   assert_eq(ws.is_listed(id), false)
 }
 
 ///|
 test "discovery_completed with newer rev cancels in-flight opening_commit and refetches" {
+  let ids = test_ids()
   let acc = test_account("acct-1")
   let id = test_id("a")
-  let (ws, _) = Workspace::empty().account_resolved(Resolved(acc, "Alice"))
+  let (ws, _) = Workspace::empty().account_resolved(
+    Resolved(acc, "Alice"),
+    ids~,
+  )
   let (ws, _) = ws.discovery_completed(
     acc,
     Discovered([Present(id, test_rev(1.0), "Journal 1", test_time(100.0))]),
@@ -708,6 +779,7 @@ test "discovery_completed with newer rev cancels in-flight opening_commit and re
     acc,
     id,
     Found(Present(test_rev(1.0), "Journal 1", test_time(100.0))),
+    ids~,
   )
   assert_true(ws.is_committing(id))
   assert_true(effs.iter().any(e => e is SaveDoc(_, _)))
@@ -723,11 +795,15 @@ test "discovery_completed with newer rev cancels in-flight opening_commit and re
 
 ///|
 test "account transitions and open_remote clean up uncommitted Committing docs" {
+  let ids = test_ids()
   let acc1 = test_account("acct-1")
   let acc2 = test_account("acct-2")
   let id1 = test_id("c")
   let id2 = test_id("d")
-  let (ws, _) = Workspace::empty().account_resolved(Resolved(acc1, "Alice"))
+  let (ws, _) = Workspace::empty().account_resolved(
+    Resolved(acc1, "Alice"),
+    ids~,
+  )
   let (ws, _) = ws.discovery_completed(
     acc1,
     Discovered([
@@ -740,6 +816,7 @@ test "account transitions and open_remote clean up uncommitted Committing docs" 
     acc1,
     id1,
     Found(Present(test_rev(1.0), "One", test_time(100.0))),
+    ids~,
   )
   assert_true(committing.is_committing(id1))
   assert_true(committing.find(id1) is Some(_))
@@ -750,12 +827,12 @@ test "account transitions and open_remote clean up uncommitted Committing docs" 
   assert_eq(switched.find(id1), None)
 
   // SignedOut cleans up the uncommitted doc.
-  let (signed_out, _) = committing.account_resolved(SignedOut)
+  let (signed_out, _) = committing.account_resolved(SignedOut, ids~)
   assert_eq(signed_out.remote_open, Idle)
   assert_eq(signed_out.find(id1), None)
 
   // Resolving a different account cleans up the uncommitted doc.
-  let (other_acc, _) = committing.account_resolved(Resolved(acc2, "Bob"))
+  let (other_acc, _) = committing.account_resolved(Resolved(acc2, "Bob"), ids~)
   assert_eq(other_acc.remote_open, Idle)
   assert_eq(other_acc.find(id1), None)
 
@@ -768,42 +845,42 @@ test "account transitions and open_remote clean up uncommitted Committing docs" 
 
 ///|
 test "WAL durability preserves exact OperationId across browser restart for both Save and Delete" {
+  let ids = test_ids()
   let id = test_id("c")
   let acc = test_account("user-1")
   let ws = setup_synced_doc(id, acc, "v1", 1.0)
 
   // Edit -> autosave stages op1 in SaveDoc -> save_completed delivers op1
   let (ws, _) = ws.edit(id, "v2", test_time(200.0))
-  let (ws, eff) = ws.autosave_elapsed(id)
+  let (ws, eff) = ws.autosave_elapsed(id, ids~)
   guard eff is [SaveDoc(r1, staged_doc)] else { fail("expected WAL SaveDoc") }
   let key = doc_storage_key(staged_doc)
   let raw = encode_doc(staged_doc)
-  let (_, eff) = ws.save_completed(r1, id, true)
+  let (_, eff) = ws.save_completed(r1, id, true, ids~)
   guard eff is [Deliver(_, _, op1)] else { fail("expected Deliver") }
-  assert_true(raw.contains("\"kind\":\"sending\""))
   assert_true(raw.contains(op1.id.value()))
 
   // Simulated browser restart after lost response: reloads exact op1 and redelivers
   guard decode_storage_entry(key, raw) is Some(reloaded) else {
     fail("expected reloaded replica")
   }
-  let (booted, _) = Workspace::empty().load_storage({
-    docs: [reloaded],
-    editing_hint: Some(id),
-  })
-  let (_, boot_eff) = booted.account_resolved(Resolved(acc, "Alice"))
+  let (booted, _) = Workspace::empty().load_storage(
+    { docs: [reloaded], editing_hint: Some(id), },
+    ids~,
+  )
+  let (_, boot_eff) = booted.account_resolved(Resolved(acc, "Alice"), ids~)
   guard boot_eff is [Discover(_), Deliver(_, _, op2)] else {
     fail("expected Discover + Deliver with preserved op_id on reload")
   }
   assert_eq(op2.id, op1.id)
 
   // Delete -> WAL SaveDoc writes deleting + Delete op -> restart keeps hidden Tombstone and reuses Delete op_id
-  let (ws_del, del_eff) = setup_synced_doc(id, acc, "v1", 1.0).delete(id)
+  let (ws_del, del_eff) = setup_synced_doc(id, acc, "v1", 1.0).delete(id, ids~)
   guard del_eff is [SaveDoc(rd, del_staged)] else {
     fail("expected WAL SaveDoc for delete")
   }
   let del_raw = encode_doc(del_staged)
-  let (_, del_deliver) = ws_del.save_completed(rd, id, true)
+  let (_, del_deliver) = ws_del.save_completed(rd, id, true, ids~)
   guard del_deliver is [Deliver(_, _, del_op1)] else {
     fail("expected Deliver(Delete)")
   }
@@ -811,12 +888,15 @@ test "WAL durability preserves exact OperationId across browser restart for both
     fail("expected reloaded tombstone")
   }
   assert_true(del_reloaded.is_tombstone())
-  let (del_booted, _) = Workspace::empty().load_storage({
-    docs: [del_reloaded],
-    editing_hint: Some(id),
-  })
+  let (del_booted, _) = Workspace::empty().load_storage(
+    { docs: [del_reloaded], editing_hint: Some(id), },
+    ids~,
+  )
   assert_false(del_booted.is_listed(id))
-  let (_, del_boot_eff) = del_booted.account_resolved(Resolved(acc, "Alice"))
+  let (_, del_boot_eff) = del_booted.account_resolved(
+    Resolved(acc, "Alice"),
+    ids~,
+  )
   guard del_boot_eff is [Discover(_), Deliver(_, _, del_op2)] else {
     fail("expected Discover + Deliver(Delete) with preserved op_id on reload")
   }
@@ -826,6 +906,7 @@ test "WAL durability preserves exact OperationId across browser restart for both
 
 ///|
 test "acknowledged delete and accepted remote deletion remove stale remote_catalog entries" {
+  let ids = test_ids()
   let acc = test_account("acct-1")
   let id1 = test_id("e")
   let id2 = test_id("f")
@@ -836,15 +917,16 @@ test "acknowledged delete and accepted remote deletion remove stale remote_catal
     acc,
     Discovered([Present(id1, test_rev(1.0), "hello", test_time(100.0))]),
   )
-  let (ws, eff) = ws.delete(id1)
+  let (ws, eff) = ws.delete(id1, ids~)
   guard eff is [SaveDoc(req_save, _)] else { fail("expected WAL SaveDoc") }
-  let (ws, eff) = ws.save_completed(req_save, id1, true)
+  let (ws, eff) = ws.save_completed(req_save, id1, true, ids~)
   guard eff is [Deliver(_, _, op)] else { fail("expected Deliver(Delete)") }
   let (ws, eff) = ws.delivery_completed(
     acc,
     id1,
     op.id,
     Acknowledged(test_rev(2.0)),
+    ids~,
   )
   guard eff is [DeleteDoc(req_del, _)] else { fail("expected DeleteDoc") }
   let ws = ws.delete_completed(req_del, id1, true)
@@ -858,7 +940,12 @@ test "acknowledged delete and accepted remote deletion remove stale remote_catal
     acc,
     Discovered([Present(id2, test_rev(1.0), "world", test_time(100.0))]),
   )
-  let (ws2, _) = ws2.remote_fetched(acc, id2, Found(Deleted(test_rev(2.0))))
+  let (ws2, _) = ws2.remote_fetched(
+    acc,
+    id2,
+    Found(Deleted(test_rev(2.0))),
+    ids~,
+  )
   let (ws2, eff) = ws2.accept_remote(id2)
   guard eff is [DeleteDoc(req_del2, _)] else { fail("expected DeleteDoc") }
   let ws2 = ws2.delete_completed(req_del2, id2, true)

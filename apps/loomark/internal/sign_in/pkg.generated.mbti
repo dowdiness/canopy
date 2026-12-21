@@ -3,7 +3,7 @@ package "dowdiness/loomark/internal/sign_in"
 
 import {
   "dowdiness/loomark/internal/account_http",
-  "dowdiness/loomark/internal/workspace",
+  "dowdiness/sync_store/core",
 }
 
 // Values
@@ -54,7 +54,7 @@ pub enum Outcome {
 }
 
 pub(all) enum Readiness {
-  SignedOut(editor~ : Editor, durability~ : @workspace.LocalDurability)
+  SignedOut(editor~ : Editor, durability~ : @core.LocalDurability)
   EditorUnavailable
   CheckingAccount
   SignedIn

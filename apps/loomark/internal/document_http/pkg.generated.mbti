@@ -2,16 +2,17 @@
 package "dowdiness/loomark/internal/document_http"
 
 import {
-  "dowdiness/loomark/internal/workspace",
+  "dowdiness/sync_store/core",
+  "dowdiness/sync_store/protocol",
   "moonbit-community/rabbita/cmd",
 }
 
 // Values
-pub fn deliver(@workspace.AccountId, @workspace.DocumentId, @workspace.PendingOp, @cmd.Emit[@workspace.DeliveryResult]) -> @cmd.Cmd
+pub fn deliver(@protocol.AccountId, @protocol.DocumentId, @protocol.PendingOp, @cmd.Emit[@core.DeliveryResult]) -> @cmd.Cmd
 
-pub fn discover(@workspace.AccountId, @cmd.Emit[@workspace.DiscoveryResult]) -> @cmd.Cmd
+pub fn discover(@protocol.AccountId, @cmd.Emit[@core.DiscoveryResult]) -> @cmd.Cmd
 
-pub fn get(@workspace.AccountId, @workspace.DocumentId, @cmd.Emit[@workspace.RemoteResult]) -> @cmd.Cmd
+pub fn get(@protocol.AccountId, @protocol.DocumentId, @cmd.Emit[@core.RemoteResult]) -> @cmd.Cmd
 
 // Errors
 

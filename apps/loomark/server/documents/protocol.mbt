@@ -1,31 +1,24 @@
 ///|
-const MAX_TEXT_BYTES : Int32 = 1024 * 1024
+const MAX_TEXT_BYTES : Int32 = @protocol.MAX_TEXT_BYTES
 
 ///|
-const MAX_REQUEST_BYTES : Int32 = 6 * MAX_TEXT_BYTES + 1024
+const MAX_REQUEST_BYTES : Int32 = @protocol.MAX_REQUEST_BYTES
 
 ///|
 fn decode_mutation(value : Json, deleting~ : Bool) -> @store.Mutation? {
   try {
-    guard value is Object(f) else { return None }
-    match f {
-      { "operationId": String(op_id), "baseRevision": Number(base_rev, ..), .. } if deleting &&
-        f.length() == 2 => Some(@store.Mutation(op_id, base_rev, None))
-      {
-        "operationId": String(op_id),
-        "baseRevision": Number(base_rev, ..),
-        "text": String(text),
-        "changedAt": Number(changed_at, ..),
-        ..
-      } if !deleting && f.length() == 4 =>
+    match @protocol.decode_mutation(value, deleting~) {
+      Some({ id, base_revision, content: Delete, }) =>
+        Some(@store.Mutation(id.value(), base_revision, None))
+      Some({ id, base_revision, content: Save(text, changed_at), }) =>
         Some(
           @store.Mutation(
-            op_id,
-            base_rev,
-            Some(@store.Content(text, changed_at)),
+            id.value(),
+            base_revision,
+            Some(@store.Content(text, changed_at.value())),
           ),
         )
-      _ => None
+      None => None
     }
   } catch {
     _ => None
@@ -34,41 +27,54 @@ fn decode_mutation(value : Json, deleting~ : Bool) -> @store.Mutation? {
 
 ///|
 fn metadata_json(value : @store.Metadata) -> Json {
-  match value.summary {
-    Some({ preview, changed_at, }) =>
-      {
-        "id": Json(value.id),
-        "revision": Json(value.revision),
-        "deleted": false,
-        "preview": Json(preview),
-        "changedAt": Json(changed_at),
-      }
-    None =>
-      {
-        "id": Json(value.id),
-        "revision": Json(value.revision),
-        "deleted": true,
-      }
+  let id = @protocol.DocumentId::parse(value.id) catch {
+    _ => abort("invalid stored document id")
   }
+  let rev = @protocol.SavedRevision::parse(value.revision) catch {
+    _ => abort("invalid stored revision")
+  }
+  let entry : @protocol.RemoteEntry = match value.summary {
+    Some(s) => {
+      let t = @protocol.ChangeTime::parse(s.changed_at) catch {
+        _ => abort("invalid stored changed_at")
+      }
+      Present(id, rev, s.preview, t)
+    }
+    None => Deleted(id, rev)
+  }
+  @protocol.encode_remote_entry(entry)
 }
 
 ///|
 fn document_json(value : @store.Document) -> Json {
-  match value.content {
-    Some({ text, changed_at, }) =>
-      {
-        "id": Json(value.id),
-        "revision": Json(value.revision),
-        "deleted": false,
-        "text": Json(text),
-        "changedAt": Json(changed_at),
-      }
-    None =>
-      {
-        "id": Json(value.id),
-        "revision": Json(value.revision),
-        "deleted": true,
-        "text": Json::null(),
-      }
+  let id = @protocol.DocumentId::parse(value.id) catch {
+    _ => abort("invalid stored document id")
   }
+  let rev = @protocol.SavedRevision::parse(value.revision) catch {
+    _ => abort("invalid stored revision")
+  }
+  let doc : @protocol.RemoteDocument = match value.content {
+    Some(c) => {
+      let t = @protocol.ChangeTime::parse(c.changed_at) catch {
+        _ => abort("invalid stored changed_at")
+      }
+      Present(rev, c.text, t)
+    }
+    None => Deleted(rev)
+  }
+  @protocol.encode_remote_document(id, doc).unwrap()
+}
+
+///|
+fn receipt_json(id : String, op_id : String, revision : Double) -> Json {
+  let doc_id = @protocol.DocumentId::parse(id) catch {
+    _ => abort("invalid receipt document id")
+  }
+  let operation_id = @protocol.OperationId::parse(op_id) catch {
+    _ => abort("invalid receipt operation id")
+  }
+  let rev = @protocol.SavedRevision::parse(revision) catch {
+    _ => abort("invalid receipt revision")
+  }
+  @protocol.encode_receipt({ id: doc_id, operation_id, revision: rev, })
 }
