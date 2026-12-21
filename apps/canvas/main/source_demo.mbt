@@ -70,7 +70,10 @@ extern "js" fn source_editor_history_raw(cm : @js.Value) -> @js.Value =
 ///|
 #cfg(target="js")
 fn source_editor_extension(cm : @js.Value) -> @cm_js.Extension {
-  @cm_js.raw_extension(source_editor_history_raw(cm))
+  @cm_js.js_extension_combine([
+    @cm_js.raw_extension(source_editor_history_raw(cm)),
+    review_editor_capture(cm),
+  ])
 }
 
 ///|
@@ -86,6 +89,8 @@ struct SourceDemoModel {
   mounted : Bool
   status : String
   status_tone : @status.Tone
+  review_open : Bool
+  review : ReviewPanel
   on_change : () -> Unit
   on_terminal : () -> Unit
 }
@@ -101,7 +106,9 @@ impl Eq for SourceDemoModel with fn equal(self, other) {
   self.parser_failed == other.parser_failed &&
   self.mounted == other.mounted &&
   self.status == other.status &&
-  self.status_tone == other.status_tone
+  self.status_tone == other.status_tone &&
+  self.review_open == other.review_open &&
+  self.review == other.review
 }
 
 ///|
@@ -135,6 +142,12 @@ enum SourceDemoMsg {
   Mounted
   MountFailed(String)
   CanvasOperation(CanvasSourceMessage)
+  ToggleReview
+  PrepareReview(ProposalPurpose)
+  RefreshReview
+  AcceptReview
+  DiscardReview
+  ReviewAcceptFinished(AcceptOutcome)
 }
 
 ///|
@@ -274,7 +287,7 @@ fn source_demo_result_step(
 
 ///|
 fn source_demo_update_healthy(
-  _emit : Emit[SourceDemoMsg],
+  emit : Emit[SourceDemoMsg],
   msg : SourceDemoMsg,
   model : SourceDemoModel,
 ) -> (Cmd, SourceDemoModel) raise Failure {
@@ -401,6 +414,39 @@ fn source_demo_update_healthy(
         )
       }
     }
+    ToggleReview =>
+      (@rabbita.none, { ..model, review_open: !model.review_open, })
+    PrepareReview(purpose) =>
+      (
+        @rabbita.none,
+        { ..model, review: source_review_prepare(model.handle, purpose), },
+      )
+    RefreshReview =>
+      (
+        @rabbita.none,
+        { ..model, review: source_review_refresh(model.handle, model.review), },
+      )
+    DiscardReview =>
+      (
+        @rabbita.none,
+        { ..model, review: source_review_discard(model.handle, model.review), },
+      )
+    AcceptReview =>
+      match model.review.review_id {
+        Some(review_id) =>
+          (
+            source_review_accept_cmd(model.handle, review_id, outcome => {
+              emit(ReviewAcceptFinished(outcome))
+            }),
+            model,
+          )
+        None => (@rabbita.none, model)
+      }
+    ReviewAcceptFinished(outcome) =>
+      (
+        source_demo_notify(model),
+        { ..model, review: source_review_after_accept(model.review, outcome), },
+      )
     Mounted => (@rabbita.none, { ..model, mounted: true, })
     MountFailed(message) =>
       // `mounted` stays at its prior value (false): mount fires once via
@@ -678,6 +724,7 @@ fn source_demo_view(
           on_click=emit(InsertReverb),
           "Insert reverb",
         ),
+        source_review_toggle(emit, model.review_open),
       ]),
       p(
         id="source-status",
@@ -686,6 +733,7 @@ fn source_demo_view(
         style=["margin-top: 12px"],
         [text(model.status)],
       ),
+      source_review_view(emit, model.review_open, model.review),
     ],
   )
 }
@@ -714,6 +762,8 @@ fn mount_source_demo(
       mounted: false,
       status: "Source mode active: operations lower into graph-dsl text.",
       status_tone: @status.Info,
+      review_open: false,
+      review: ReviewPanel::empty(),
       on_change,
       on_terminal,
     }

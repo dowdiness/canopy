@@ -1230,3 +1230,75 @@ test('source editor Undo reverts a canvas graph operation as one step without to
   await expect(page.locator('.canvas-node')).toHaveCount(3);
   expect(runtimeErrors).toEqual([]);
 });
+
+const REVIEW_SOURCE =
+  'osc = sine(freq: 440Hz)\nsub = sine(freq: 440Hz)\nbus = lowpass(input: osc, cutoff: 1800Hz) -> audio';
+const HUMAN_LINE = 'lfo = sine(freq: 2Hz)\n';
+
+test('reviewed osc.freq proposal refuses stale approval, accepts a fresh review once, and undoes in one step', async ({
+  page,
+}) => {
+  const runtimeErrors = collectRuntimeErrors(page);
+  await page.goto('/?source=1');
+  await expectSource(page, SAMPLE_SOURCE);
+  await setSource(page, REVIEW_SOURCE);
+  await expectSource(page, REVIEW_SOURCE);
+
+  // Prepare and display the proposal for the oscillator feeding bus.
+  await page.locator('#review-toggle').click();
+  await page.locator('#review-prepare-audible').click();
+  await expect(page.locator('#review-target')).toHaveText(/^osc\.freq \(node#\d+:osc\): 440Hz → 880Hz$/);
+  await expect(page.locator('#review-diff')).toHaveText('@@ [17, 20) @@\n-440\n+880');
+  await expect(page.locator('#review-dependency')).toHaveText('bus.input references osc');
+  await expect(page.locator('#review-accept')).toBeEnabled();
+
+  // A human edits unrelated text after the review was shown.
+  await page.locator('#source-editor-cm .cm-content').click();
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.insertText(HUMAN_LINE);
+  const humanSource = HUMAN_LINE + REVIEW_SOURCE;
+  await expectSource(page, humanSource);
+
+  // The old approval cannot be reused for the moved token.
+  await page.locator('#review-accept').click();
+  await expect(page.locator('#review-status')).toHaveText(
+    'The source changed after this review; refresh the preview to review the current change.',
+  );
+  await expect(page.locator('#review-accept')).toBeDisabled();
+  await expectSource(page, humanSource);
+
+  // A fresh preview targets the same osc at its new offset.
+  await page.locator('#review-refresh').click();
+  const numberStart = HUMAN_LINE.length + 'osc = sine(freq: '.length;
+  await expect(page.locator('#review-diff')).toHaveText(
+    `@@ [${numberStart}, ${numberStart + 3}) @@\n-440\n+880`,
+  );
+  await page.locator('#review-accept').click();
+  await expect(page.locator('#review-status')).toHaveText(
+    'Accepted the reviewed change through graph-dsl source.',
+  );
+
+  // Only the intended numeric token changed.
+  const accepted = humanSource.slice(0, numberStart) + '880' + humanSource.slice(numberStart + 3);
+  await expectSource(page, accepted);
+  expect(accepted).toBe(
+    'lfo = sine(freq: 2Hz)\nosc = sine(freq: 880Hz)\nsub = sine(freq: 440Hz)\nbus = lowpass(input: osc, cutoff: 1800Hz) -> audio',
+  );
+  // Repeating acceptance cannot apply twice.
+  await expect(page.locator('#review-accept')).toBeDisabled();
+
+  // The adapter's graph follows the accepted editor change. Collapse the
+  // floating review section so it does not cover the canvas node.
+  await page.locator('#review-toggle').click();
+  await expect(page.locator('#review-panel')).toHaveCount(0);
+  await selectSourceNode(page, 'osc');
+  await expect(page.locator('#node-param-freq')).toHaveValue('880');
+
+  // One Undo restores the exact pre-accept source, including the human edit.
+  await page.locator('#source-editor-cm .cm-content').click();
+  await page.keyboard.press('ControlOrMeta+Z');
+  await expectSource(page, humanSource);
+  await selectSourceNode(page, 'osc');
+  await expect(page.locator('#node-param-freq')).toHaveValue('440');
+  expect(runtimeErrors).toEqual([]);
+});
