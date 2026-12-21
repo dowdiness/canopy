@@ -4,6 +4,8 @@ import {
   DOCUMENT_DATABASE_VERSION,
   DOCUMENT_STORE_NAME,
   SOURCE_KEY_PREFIX,
+  decodeLocalDocumentRecord,
+  decodeLocalDocumentText,
   encodeStoredDocument,
   readStoredDocumentRaw,
   replaceStoreRecords,
@@ -852,22 +854,10 @@ function isSourceSchema(record: unknown): boolean {
 }
 
 function decodeStoredDocument(key: IDBValidKey, value: unknown): StoredDocument | null {
-  if (typeof key !== "string" || !key.startsWith(SOURCE_KEY_PREFIX) || typeof value !== "string") {
-    return null
-  }
-  try {
-    const parsed: unknown = JSON.parse(value)
-    if (!isSourceSchema(parsed) || !Array.isArray(parsed)) return null
-    const body = parsed[1] as { id?: unknown; text?: unknown }
-    if (
-      typeof body.id !== "string"
-      || body.id !== key.slice(SOURCE_KEY_PREFIX.length)
-      || typeof body.text !== "string"
-    ) return null
-    return { document_id: body.id, text: body.text }
-  } catch (_) {
-    return null
-  }
+  if (typeof key !== "string" || !key.startsWith(SOURCE_KEY_PREFIX)) return null
+  const record = decodeLocalDocumentRecord(value)
+  if (!record || record.id !== key.slice(SOURCE_KEY_PREFIX.length)) return null
+  return { document_id: record.id, text: record.text }
 }
 
 async function readStoredDocuments(page: Page): Promise<StoredDocument[]> {
@@ -5140,7 +5130,7 @@ test("large input during an active save coalesces to the latest text", async ({ 
     }
   })
   expect(overlap.inputs).toBe(1)
-  expect(overlap.puts.map(put => (JSON.parse(put.value) as StoredDocument).text))
+  expect(overlap.puts.map(put => decodeLocalDocumentText(put.value)))
     .toEqual([`${largeText}a`, finalText])
 })
 
@@ -5240,7 +5230,7 @@ test("rapid Text input writes only the latest text", async ({ page }) => {
   const writtenTexts = await page.evaluate(() => (
     (globalThis as typeof globalThis & { __loomarkStoredValues?: string[] })
       .__loomarkStoredValues ?? []
-  )).then(values => values.map(value => (JSON.parse(value) as StoredDocument).text))
+  )).then(values => values.map(value => decodeLocalDocumentText(value)))
   expect(writtenTexts).toEqual(["A"])
 })
 
@@ -5481,10 +5471,10 @@ test("saving one Source preserves unrelated Sources and unknown metadata", async
   expect(await readStoredDocumentRaw(page, "metadata/v2/future")).toBe(futureMetadata)
   expect((await scanStoreRecords(page)).map(record => record.key)).toEqual([
     CATALOG_KEY,
-    "metadata/v2/future",
     sourceKey(documentA.document_id),
     sourceKey(documentB.document_id),
-  ])
+    "metadata/v2/future",
+  ].sort())
 })
 
 test("valid and corrupt Source records coexist without overwriting corruption", async ({ page }) => {

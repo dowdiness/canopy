@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 import {
+  decodeLocalDocumentText,
   encodeStoredDocument,
   readStoredDocumentRaw,
   replaceStoreRecords,
@@ -121,7 +122,7 @@ function focusedId(page: Page) {
 /** Text the repository committed for the `index`th seeded document. */
 async function savedText(page: Page, index: number) {
   const value = await readStoredDocumentRaw(page, sourceKey(documents[index].document_id))
-  return JSON.parse(value as string).text
+  return decodeLocalDocumentText(value)
 }
 
 /** Press `key` and return the card focus moves to after the next render. */
