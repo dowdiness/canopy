@@ -38,7 +38,7 @@ fn update_sign_in(
   model : Model,
   msg : Msg,
   emit : Emit[Msg],
-  store? : AppStore,
+  io : Array[@workspace.IoEffect],
 ) -> (Model, Cmd) {
   let event : @sign_in.Event = match msg {
     SignIn(event) => event
@@ -80,15 +80,14 @@ fn update_sign_in(
         let (saved, ws_cmd) = apply_ws(
           model,
           model.workspace.flush_all(ids=@workspace.browser_ids()),
-          emit,
-          store?,
+          io,
         )
         commands.push(ws_cmd)
         let (advanced, next) = update_sign_in(
           saved,
           SignIn(@sign_in.Refresh),
           emit,
-          store?,
+          io,
         )
         model = advanced
         commands.push(next)
@@ -109,8 +108,7 @@ fn update_sign_in(
         let (next, ws_cmd) = apply_ws(
           model,
           model.workspace.retry_account(),
-          emit,
-          store?,
+          io,
         )
         model = next
         commands.push(ws_cmd)

@@ -319,9 +319,9 @@ pub(open) trait StorageDriver {
 }
 
 pub(open) trait TransportDriver {
-  async fn resolve_account(Self) -> AccountResult noraise = _
-  async fn sign_out(Self) -> Bool noraise = _
-  async fn discover(Self, @protocol.AccountId) -> DiscoveryResult noraise = _
-  async fn fetch(Self, @protocol.AccountId, @protocol.DocumentId) -> RemoteResult noraise = _
-  async fn deliver(Self, @protocol.AccountId, @protocol.DocumentId, @protocol.PendingOp) -> DeliveryResult noraise = _
+  async fn resolve_account(Self) -> AccountResult noraise
+  async fn sign_out(Self) -> Bool noraise
+  async fn discover(Self, @protocol.AccountId) -> DiscoveryResult noraise
+  async fn fetch(Self, @protocol.AccountId, @protocol.DocumentId) -> RemoteResult noraise
+  async fn deliver(Self, @protocol.AccountId, @protocol.DocumentId, @protocol.PendingOp) -> DeliveryResult noraise
 }

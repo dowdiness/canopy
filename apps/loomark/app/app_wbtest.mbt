@@ -891,3 +891,25 @@ test "missing source link settles immediately on Opened without waiting for acco
   assert_true(model.screen is Writing(AtDocument(id)) && id == replica_id)
   assert_eq(model.active_text(), "# Synced\n")
 }
+
+///|
+fn update(
+  model : Model,
+  msg : Msg,
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+  fresh_id~ : () -> DocumentId? = @workspace.fresh_document_id,
+  now~ : () -> ChangeTime = @workspace.now_change_time,
+  ids~ : @workspace.IdGen = @workspace.browser_ids(),
+) -> (Model, Cmd) {
+  let (next, cmd, _io) = update_with_io(
+    model,
+    msg,
+    emit,
+    editor,
+    fresh_id~,
+    now~,
+    ids~,
+  )
+  (next, cmd)
+}

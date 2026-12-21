@@ -51,13 +51,10 @@ pub fn app() -> Val[Html] {
     build=toasts => {
       let (model, emit) = @rabbita.create_state_with_init(
         init=emit => {
-          initial_state(
-            emit,
-            initial_compact,
-            first_document,
-            screen,
-            store=AppStore::Live(store),
+          let (model, cmd) = initial_state(
+            emit, initial_compact, first_document, screen,
           )
+          (model, batch([cmd, store.open(emit.map(m => Sync(m)))]))
         },
         update=(model, msg, emit) => {
           match msg {
@@ -71,7 +68,10 @@ pub fn app() -> Val[Html] {
                   _ => none
                 },
               )
-            _ => update(model, msg, emit, editor, store=AppStore::Live(store))
+            _ => {
+              let (next, cmd, io) = update_with_io(model, msg, emit, editor)
+              (next, batch([cmd, store.run(io, emit.map(m => Sync(m)))]))
+            }
           }
         },
         subscriptions=(current, emit) => {

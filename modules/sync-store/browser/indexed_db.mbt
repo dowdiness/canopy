@@ -24,28 +24,33 @@ extern "js" fn ffi_idb_load_all(
   on_entry : (String, String) -> Unit,
 ) -> @js_async.Promise[Bool] =
   #| (dbName, dbVersion, storeName, onEntry) => new Promise(resolve => {
-  #|   let settled = false;
-  #|   const finish = ok => { if (!settled) { settled = true; resolve(ok); } };
-  #|   let req;
-  #|   try { req = indexedDB.open(dbName, dbVersion); } catch { finish(false); return; }
-  #|   req.onupgradeneeded = event => {
-  #|     const db = req.result;
-  #|     if (event.oldVersion > 0 && event.oldVersion < 3 && db.objectStoreNames.contains(storeName)) {
-  #|       db.deleteObjectStore(storeName);
-  #|     }
-  #|     if (!db.objectStoreNames.contains(storeName)) {
-  #|       db.createObjectStore(storeName);
-  #|     }
+  #|   const withDb = (onOpen) => {
+  #|     let req;
+  #|     try { req = indexedDB.open(dbName, dbVersion); } catch { resolve(false); return; }
+  #|     req.onupgradeneeded = event => {
+  #|       const db = req.result;
+  #|       if (event.oldVersion > 0 && event.oldVersion < 3 && db.objectStoreNames.contains(storeName)) {
+  #|         db.deleteObjectStore(storeName);
+  #|       }
+  #|       if (!db.objectStoreNames.contains(storeName)) {
+  #|         db.createObjectStore(storeName);
+  #|       }
+  #|     };
+  #|     req.onerror = () => resolve(false);
+  #|     req.onsuccess = () => {
+  #|       const db = req.result;
+  #|       db.onversionchange = () => db.close();
+  #|       onOpen(db);
+  #|     };
   #|   };
-  #|   req.onerror = () => finish(false);
-  #|   req.onsuccess = () => {
-  #|     const db = req.result;
-  #|     db.onversionchange = () => db.close();
+  #|   withDb(db => {
+  #|     let settled = false;
+  #|     const finish = ok => { if (!settled) { settled = true; try { db.close(); } catch {} resolve(ok); } };
   #|     try {
   #|       const tx = db.transaction(storeName, "readonly");
-  #|       tx.oncomplete = () => { db.close(); finish(true); };
-  #|       tx.onerror = () => { db.close(); finish(false); };
-  #|       tx.onabort = () => { db.close(); finish(false); };
+  #|       tx.oncomplete = () => finish(true);
+  #|       tx.onerror = () => finish(false);
+  #|       tx.onabort = () => finish(false);
   #|       const cur = tx.objectStore(storeName).openCursor();
   #|       cur.onsuccess = () => {
   #|         const c = cur.result;
@@ -55,12 +60,11 @@ extern "js" fn ffi_idb_load_all(
   #|         }
   #|         c.continue();
   #|       };
-  #|       cur.onerror = () => { try { db.close(); } catch {} finish(false); };
+  #|       cur.onerror = () => finish(false);
   #|     } catch {
-  #|       try { db.close(); } catch {}
   #|       finish(false);
   #|     }
-  #|   };
+  #|   });
   #| })
 
 ///|
@@ -75,10 +79,8 @@ extern "js" fn ffi_idb_write(
   delete_also : String,
 ) -> @js_async.Promise[Bool] =
   #| (dbName, dbVersion, storeName, key, hasValue, value, hasDeleteAlso, deleteAlso) => new Promise(resolve => {
-  #|   let settled = false;
-  #|   const finish = ok => { if (!settled) { settled = true; resolve(ok); } };
   #|   let req;
-  #|   try { req = indexedDB.open(dbName, dbVersion); } catch { finish(false); return; }
+  #|   try { req = indexedDB.open(dbName, dbVersion); } catch { resolve(false); return; }
   #|   req.onupgradeneeded = event => {
   #|     const db = req.result;
   #|     if (event.oldVersion > 0 && event.oldVersion < 3 && db.objectStoreNames.contains(storeName)) {
@@ -86,20 +88,21 @@ extern "js" fn ffi_idb_write(
   #|     }
   #|     if (!db.objectStoreNames.contains(storeName)) db.createObjectStore(storeName);
   #|   };
-  #|   req.onerror = () => finish(false);
+  #|   req.onerror = () => resolve(false);
   #|   req.onsuccess = () => {
   #|     const db = req.result;
   #|     db.onversionchange = () => db.close();
+  #|     let settled = false;
+  #|     const finish = ok => { if (!settled) { settled = true; try { db.close(); } catch {} resolve(ok); } };
   #|     try {
   #|       const tx = db.transaction(storeName, "readwrite");
-  #|       tx.oncomplete = () => { db.close(); finish(true); };
-  #|       tx.onerror = () => { db.close(); finish(false); };
-  #|       tx.onabort = () => { db.close(); finish(false); };
+  #|       tx.oncomplete = () => finish(true);
+  #|       tx.onerror = () => finish(false);
+  #|       tx.onabort = () => finish(false);
   #|       const store = tx.objectStore(storeName);
   #|       if (!hasValue) store.delete(key); else store.put(value, key);
   #|       if (hasDeleteAlso) store.delete(deleteAlso);
   #|     } catch {
-  #|       try { db.close(); } catch {}
   #|       finish(false);
   #|     }
   #|   };

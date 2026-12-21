@@ -340,7 +340,7 @@ fn settle_route(
   model : Model,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  store? : AppStore,
+  io : Array[@workspace.IoEffect],
 ) -> (Model, Cmd) {
   let (id, url_account) = match model.screen {
     Browsing({ position: OpeningLink(id, acc), .. })
@@ -374,7 +374,7 @@ fn settle_route(
       if id == editing.activation.id {
         enter_editor(model, none)
       } else {
-        select_document(model, id, emit, editor, store?)
+        select_document(model, id, emit, editor, io)
       }
   }
 }

@@ -163,15 +163,15 @@ fn replay_navigation(
     let mut sent = false
     fn send(msg : Msg) -> Unit {
       sent = true
-      let (next, cmd) = update(
+      let (next, cmd, emitted_io) = update_with_io(
         model,
         msg,
         emit,
         editor,
         fresh_id=() => Some(draft),
         now=() => test_time(5000.0 + drafts.to_double()),
-        store=Trace(log),
       )
+      log.append(emitted_io)
       model = next
       commands = commands + @debug.to_string(cmd)
     }

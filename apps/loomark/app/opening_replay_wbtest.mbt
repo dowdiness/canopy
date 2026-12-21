@@ -113,8 +113,7 @@ fn replay_opening(
     }
     assert_eq(msg is None, event is Start)
     if msg is Some(message) {
-      let log : Array[@workspace.IoEffect] = []
-      let (next, _cmd) = update(model, message, emit, editor, store=Trace(log))
+      let (next, _cmd, log) = update_with_io(model, message, emit, editor)
       let get_count = log.filter(e => e is FetchRemote(_, _, _)).length()
       let put_count = log.filter(e => e is SaveDoc(_, _)).length()
       assert_eq(
