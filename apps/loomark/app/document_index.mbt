@@ -176,7 +176,7 @@ fn enter_editor(model : Model, command : Cmd) -> (Model, Cmd) {
     Browsing({ position, .. }) | Writing(position) => position
     Embedded => return (model, command)
   }
-  let named = editing.activation.id
+  let named = editing.id()
   let history = match position {
     AtDocument(current) | OpeningLink(current, _) if current == named => none
     _ => position.navigate(document_href(model.workspace, named))
@@ -216,7 +216,7 @@ fn return_to_index(model : Model, editing : EditingDocument) -> Model {
   {
     ..model,
     screen: Browsing({ position: AtIndex, card_deletion: None, }),
-    index: model.index.returned_from(seeds[:], key=editing.activation.id),
+    index: model.index.returned_from(seeds[:], key=editing.id()),
   }
 }
 
@@ -234,7 +234,7 @@ fn browse(model : Model, msg : Msg) -> Browse {
       Handled(
         {
           ..model.navigated().cancel_selection(),
-          screen: Writing(AtDocument(editing.activation.id)),
+          screen: Writing(AtDocument(editing.id())),
         },
         if back {
           @nav.back()
@@ -378,7 +378,7 @@ fn settle_route(
       )
     Found if !(model.workspace.remote_open() is Idle) => (model, none)
     Found =>
-      if id == editing.activation.id {
+      if id == editing.id() {
         enter_editor(model, none)
       } else {
         select_document(model, id, emit, editor, io, remember_hint)
@@ -411,10 +411,9 @@ fn settle_screen(model : Model) -> (Model, Cmd) {
     }
     (Writing(AtIndex), Editing(editing)) if !editing.composing =>
       (return_to_index(model, editing), none)
-    (Writing(AtDocument(writing)), Editing(editing)) if writing !=
-      editing.activation.id &&
+    (Writing(AtDocument(writing)), Editing(editing)) if writing != editing.id() &&
       !(model.workspace.remote_open() is (Fetching(_) | Committing(_, _))) => {
-      let named = editing.activation.id
+      let named = editing.id()
       (
         { ..model, screen: Writing(AtDocument(named)), },
         @browser.replace_document(document_href(model.workspace, named)),

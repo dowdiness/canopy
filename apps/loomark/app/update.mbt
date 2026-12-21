@@ -48,12 +48,9 @@ fn apply_ws(
   for event in events {
     if event is Forked(original_id, recovery_id) &&
       next.page is Editing(editing) &&
-      editing.activation.id == original_id {
-      let repointed = {
-        ..editing,
-        is_draft: false,
-        activation: { ..editing.activation, id: recovery_id, },
-      }
+      editing.target is Registered(id) &&
+      id == original_id {
+      let repointed = { ..editing, target: Registered(recovery_id), }
       let next_screen = match next.screen {
         Writing(AtDocument(wid)) if wid == original_id => {
           extra_cmds.push(
@@ -94,9 +91,12 @@ fn EditingDocument::deletion_blocks_document_changes(
   self : Self,
   workspace : Workspace,
 ) -> Bool {
-  let id = self.activation.id
-  (workspace.find(id) is Some(doc) && doc.is_deleting()) ||
-  self.delete_target == Some(id)
+  match self.target {
+    Draft(_) => false
+    Registered(id) =>
+      (workspace.find(id) is Some(doc) && doc.is_deleting()) ||
+      self.delete_target == Some(id)
+  }
 }
 
 ///|
@@ -112,16 +112,14 @@ fn Model::navigated(self : Self) -> Self {
 ///|
 fn mount_doc(
   model : Model,
-  id : DocumentId,
+  target : EditingTarget,
   text : String,
   mode : EditorMode,
   generation : Int32,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  is_draft~ : Bool = false,
   delete_target~ : DocumentId? = None,
 ) -> (Model, Cmd) {
-  let activation = { id, generation, }
   let (preview, surface) = editor.activate(
     generation,
     text,
@@ -129,8 +127,8 @@ fn mount_doc(
     emit.map(event => PreviewEvent(event)),
   )
   let editing : EditingDocument = {
-    activation,
-    is_draft,
+    target,
+    generation,
     delete_target,
     composing: false,
     mode,
@@ -153,10 +151,10 @@ fn activate_doc(
   guard model.workspace.find(id) is Some(doc) else { return (model, none) }
   let (next, surface) = mount_doc(
     model,
-    id,
+    Registered(id),
     doc.text,
     editing.mode,
-    editing.activation.generation + 1,
+    editing.generation + 1,
     emit,
     editor,
     delete_target=editing.delete_target,
@@ -208,7 +206,7 @@ fn create_document(
 ) -> (Model, Cmd) {
   let (mode, next_gen, was_editing) = match model.page {
     Editing(editing) if editing.can_activate(model.workspace) =>
-      (editing.mode, editing.activation.generation + 1, true)
+      (editing.mode, editing.generation + 1, true)
     Loading(_, _) => (EditorMode::Text, 0, false)
     OpeningNew(mode, gen) => (mode, gen, false)
     _ => return (model, none)
@@ -222,22 +220,21 @@ fn create_document(
       Recovery(_) => (model, none)
     }
   }
-  let (workspace, ws_effects, text, is_draft) = match intent {
-    NewDocument => (model.workspace, [], "", true)
+  let (workspace, ws_effects, text, target) = match intent {
+    NewDocument => (model.workspace, [], "", EditingTarget::Draft(id))
     Example(content) => {
       let t = model.workspace.create_doc(id, content, now())
-      (t.workspace, t.io, content, false)
+      (t.workspace, t.io, content, EditingTarget::Registered(id))
     }
   }
   let (next, surface) = mount_doc(
     { ..model, workspace, },
-    id,
+    target,
     text,
     mode,
     next_gen,
     emit,
     editor,
-    is_draft~,
   )
   let command = batch([
     surface,
@@ -266,11 +263,9 @@ fn Model::reconcile_active(
   remember_hint : (DocumentId) -> Cmd,
   fresh_id~ : () -> DocumentId? = @sync_browser.fresh_document_id,
 ) -> (Self, Cmd) {
-  guard self.page is Editing(editing) else { return (self, none) }
-  if editing.is_draft {
+  guard self.page is Editing(editing) && editing.target is Registered(active_id) else {
     return (self, none)
   }
-  let active_id = editing.activation.id
   if self.workspace.find(active_id) is Some(doc) &&
     self.workspace.is_visible(doc) &&
     !doc.is_deleting() {
@@ -285,20 +280,16 @@ fn Model::reconcile_active(
         Some(id) =>
           mount_doc(
             model,
-            id,
+            Draft(id),
             "",
             editing.mode,
-            editing.activation.generation + 1,
+            editing.generation + 1,
             emit,
             editor,
-            is_draft=true,
           )
         None =>
           (
-            {
-              ..model,
-              page: OpeningNew(editing.mode, editing.activation.generation + 1),
-            },
+            { ..model, page: OpeningNew(editing.mode, editing.generation + 1), },
             none,
           )
       }
@@ -319,7 +310,7 @@ fn Model::change_editor_mode(
   let capture = match editing.reading_anchor {
     Some(_) => none
     None => {
-      let generation = editing.activation.generation
+      let generation = editing.generation
       capture_reading_anchor(
         previous.reading_pane(),
         emit.map(anchor => ReadingAnchored(generation, anchor)),
@@ -328,7 +319,7 @@ fn Model::change_editor_mode(
   }
   let (preview, command) = editor.mode_changed(
     editing.preview,
-    editing.activation.generation,
+    editing.generation,
     self.active_text(),
     previous.kind(),
     mode.kind(),
@@ -376,7 +367,7 @@ fn select_document(
   if model.workspace.is_remote_only(id) {
     return apply_ws(model, model.workspace.open_remote(id), io, remember_hint)
   }
-  if id == editing.activation.id {
+  if id == editing.id() {
     return match model.screen {
       Browsing(_) => enter_editor(model.cancel_selection(), none)
       _ => (model.cancel_selection(), none)
@@ -428,7 +419,7 @@ fn reduce(
               Some(id) =>
                 mount_doc(
                   model,
-                  id,
+                  Registered(id),
                   workspace.find(id).map_or("", doc => doc.text),
                   Text,
                   0,
@@ -510,9 +501,7 @@ fn reduce(
       (model, ws_cmd)
     }
     TextChanged(generation, change, time) if model.page is Editing(editing) => {
-      guard generation == editing.activation.generation else {
-        return (model, none)
-      }
+      guard generation == editing.generation else { return (model, none) }
       let before = model.active_text()
       guard !editing.deletion_blocks_document_changes(model.workspace) &&
         change.apply(before) is Some(text) else {
@@ -521,10 +510,15 @@ fn reduce(
       if text == before {
         return (model, none)
       }
-      let { workspace, io: ws_effects, .. } = if editing.is_draft {
-        model.workspace.create_doc(editing.activation.id, text, time)
-      } else {
-        model.workspace.edit(editing.activation.id, text, time)
+      let ({ workspace, io: ws_effects, .. }, next_target) = match
+        editing.target {
+        Draft(id) =>
+          (
+            model.workspace.create_doc(id, text, time),
+            EditingTarget::Registered(id),
+          )
+        Registered(id) =>
+          (model.workspace.edit(id, text, time), EditingTarget::Registered(id))
       }
       let (preview, render) = editor.accepted(
         editing.preview,
@@ -537,7 +531,7 @@ fn reduce(
         {
           ..model,
           workspace,
-          page: Editing({ ..editing, is_draft: false, preview, }),
+          page: Editing({ ..editing, target: next_target, preview, }),
         },
         batch([
           render,
@@ -549,21 +543,21 @@ fn reduce(
       )
     }
     CompositionStarted(generation) if model.page is Editing(editing) &&
-      generation == editing.activation.generation &&
+      generation == editing.generation &&
       !editing.deletion_blocks_document_changes(model.workspace) =>
       (
         { ..model.navigated(), page: Editing({ ..editing, composing: true, }), },
         none,
       )
     CompositionEnded(generation) if model.page is Editing(editing) &&
-      generation == editing.activation.generation =>
+      generation == editing.generation =>
       ({ ..model, page: Editing({ ..editing, composing: false, }), }, none)
     CreateRequested if model.page is Editing(_) =>
       create_document(model, NewDocument, emit, editor, fresh_id~, now~, io)
     RetryOpeningNewCreation if model.page is OpeningNew(_, _) =>
       create_document(model, NewDocument, emit, editor, fresh_id~, now~, io)
-    ExampleSelected(owner, text) if model.page is Editing(editing) &&
-      editing.activation == owner =>
+    ExampleSelected(generation, text) if model.page is Editing(editing) &&
+      generation == editing.generation =>
       create_document(model, Example(text), emit, editor, fresh_id~, now~, io)
     ImportFilesSelected(files) if model.page is Editing(_) &&
       files.get(0) is Some(file) => {
@@ -656,7 +650,7 @@ fn reduce(
         none,
       )
     ReadingAnchored(generation, anchor) if model.page is Editing(editing) &&
-      generation == editing.activation.generation =>
+      generation == editing.generation =>
       (
         {
           ..model,
@@ -667,7 +661,7 @@ fn reduce(
     PreviewEvent(event) if model.page is Editing(editing) => {
       let (preview, command) = editor.update(
         editing.preview,
-        editing.activation.generation,
+        editing.generation,
         model.active_text(),
         event,
         emit.map(event => PreviewEvent(event)),
@@ -758,7 +752,7 @@ fn reduce(
         io,
         remember_hint,
       )
-      guard model.page is Editing(editing) && editing.activation.id == id else {
+      guard model.page is Editing(editing) && editing.id() == id else {
         return (model, ws_cmd)
       }
       let (next, follow_cmd) = match model.workspace.find(id) {
@@ -785,7 +779,7 @@ fn release_anchor_on_text_change(previous : Model, model : Model) -> Model {
   guard model.page is Editing(editing) &&
     editing.reading_anchor is Some(_) &&
     previous.page is Editing(before) &&
-    before.activation == editing.activation else {
+    before.generation == editing.generation else {
     return model
   }
   let text_before = previous.active_text()
@@ -850,7 +844,7 @@ fn update_with_io(
     (Browsing(_), _) => none
     (_, Editing(editing)) if previous.screen is Browsing(_) ||
       !(previous.page is Editing(before) &&
-      before.activation.generation == editing.activation.generation) =>
+      before.generation == editing.generation) =>
       focus_editor_after_render(editing.mode)
     _ => none
   }

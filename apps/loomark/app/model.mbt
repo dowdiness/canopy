@@ -134,8 +134,11 @@ fn EditorMode::engaged(self : Self, pane : ScrollPane) -> EditorMode {
 ///|
 fn Model::active_doc(self : Self) -> Doc? {
   match self.page {
-    Editing(editing) => self.workspace.find(editing.activation.id)
-    Loading(_, _) | OpeningNew(_, _) | Recovery(_) => None
+    Editing({ target: Registered(id), .. }) => self.workspace.find(id)
+    Editing({ target: Draft(_), .. })
+    | Loading(_, _)
+    | OpeningNew(_, _)
+    | Recovery(_) => None
   }
 }
 
@@ -146,18 +149,25 @@ fn Model::active_text(self : Self) -> String {
 
 ///|
 #derive(Eq)
-priv struct Activation {
-  id : DocumentId
-  generation : Int32
+priv enum EditingTarget {
+  /// An untouched blank document not yet registered in `Workspace`.
+  Draft(DocumentId)
+  /// A document registered in `Workspace`.
+  Registered(DocumentId)
+}
+
+///|
+fn EditingTarget::id(self : Self) -> DocumentId {
+  match self {
+    Draft(id) | Registered(id) => id
+  }
 }
 
 ///|
 #derive(Eq)
 priv struct EditingDocument {
-  activation : Activation
-  /// True while the active editor holds an untouched blank document not yet
-  /// registered in `Workspace`.
-  is_draft : Bool
+  target : EditingTarget
+  generation : Int32
   delete_target : DocumentId?
   composing : Bool
   mode : EditorMode
@@ -166,6 +176,11 @@ priv struct EditingDocument {
   /// The reading position held in the pane being read since the latest
   /// Editor-mode change, until the user engages a pane or the text changes.
   reading_anchor : @viewport.ReadingAnchor?
+}
+
+///|
+fn EditingDocument::id(self : Self) -> DocumentId {
+  self.target.id()
 }
 
 ///|
@@ -181,7 +196,7 @@ priv enum Msg {
   Sync(@sync_store.Msg)
   NotificationFocusReturn
   AuthenticationReturned(Bool)
-  ExampleSelected(Activation, String)
+  ExampleSelected(Int32, String)
   /// Editor input, stamped with the device clock when it happened.
   InputChanged(Int32, @editor.InputEdit, ChangeTime)
   TextChanged(Int32, @text_change.TextChange, ChangeTime)

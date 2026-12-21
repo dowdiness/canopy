@@ -8,8 +8,7 @@ fn listed_rows(
   .visible_docs()
   .map(item => {
     let doc = model.workspace.find(item.id)
-    let selection : @recent_documents.Selection = if item.id ==
-      editing.activation.id {
+    let selection : @recent_documents.Selection = if item.id == editing.id() {
       Editing
     } else if can_activate && !item.deleting {
       Selectable

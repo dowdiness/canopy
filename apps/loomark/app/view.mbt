@@ -15,7 +15,7 @@ fn view(
     match m.page {
       Editing(editing) =>
         Some({
-          activation: editing.activation,
+          generation: editing.generation,
           show_new_document_hint: document_durability(m) is Some(NotStarted),
           disabled: m.sign_in.blocks_editing(),
           read_only: editing.deletion_blocks_document_changes(m.workspace),
@@ -210,7 +210,7 @@ fn view(
 fn document_tools_input(model : Model) -> DocumentToolsInput? {
   guard model.page is Editing(editing) else { return None }
   Some({
-    activation: editing.activation,
+    generation: editing.generation,
     disabled: model.sign_in.blocks_editing(),
   })
 }

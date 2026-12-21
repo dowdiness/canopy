@@ -161,7 +161,7 @@ fn replay_opening(
     assert_eq(
       (
         (i, event),
-        page.activation.id,
+        page.id(),
         model.workspace.find(remote) is Some(_),
         count,
         model.workspace.is_listed(remote),

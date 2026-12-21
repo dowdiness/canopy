@@ -1,7 +1,7 @@
 ///|
 #derive(Eq)
 priv struct EditorInput {
-  activation : Activation
+  generation : Int32
   show_new_document_hint : Bool
   disabled : Bool
   read_only : Bool
@@ -68,7 +68,7 @@ fn build_editor_view(
                 text_area_view(
                   emit,
                   editor,
-                  input.activation,
+                  input.generation,
                   japanese=input.japanese,
                   show_new_document_hint=input.show_new_document_hint,
                   disabled=input.disabled,
@@ -177,7 +177,7 @@ fn mode_content(mode : @editor.Mode, content : Html) -> Html {
 fn text_area_view(
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  activation : Activation,
+  generation : Int32,
   show_new_document_hint~ : Bool,
   japanese~ : Bool,
   disabled? : Bool,
@@ -197,24 +197,20 @@ fn text_area_view(
       ),
     Map([
       (
-        "activation-\{activation.generation}",
+        "activation-\{generation}",
         editor.input_view(
           "Text",
           input => {
             emit(
-              InputChanged(
-                activation.generation,
-                input,
-                @sync_browser.now_change_time(),
-              ),
+              InputChanged(generation, input, @sync_browser.now_change_time()),
             )
           },
           composing => {
             emit(
               if composing {
-                CompositionStarted(activation.generation)
+                CompositionStarted(generation)
               } else {
-                CompositionEnded(activation.generation)
+                CompositionEnded(generation)
               },
             )
           },
