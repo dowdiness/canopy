@@ -8,6 +8,10 @@ import {
   callOllamaSlot,
   sha256Hex,
 } from '../genui/feasibility-provider.js';
+import {
+  createVerissProofCache,
+  synthesizeVerifiedCandidate,
+} from '../genui/veriss-cegis.js';
 import { GENUI_FEASIBILITY_FIXTURES } from '../../src/features/genui/core/genui-feasibility-fixtures.js';
 import { getRecordedFeasibilityCandidate } from '../../src/features/genui/core/genui-recorded-candidates.js';
 
@@ -114,9 +118,24 @@ export function genUiFeasibilityPlugin(): Plugin | false {
     manifest,
     runCapability,
     fixtures: GENUI_FEASIBILITY_FIXTURES,
-    callSlot: process.env.GENUI_FEASIBILITY_FAKE === '1'
-      ? (input) => callFakeFeasibilitySlot(input)
-      : (input) => callOllamaSlot(input),
+    callSlot: (() => {
+      const baseCallSlot = process.env.GENUI_FEASIBILITY_FAKE === '1'
+        ? (input: { fixture: (typeof GENUI_FEASIBILITY_FIXTURES)[number]; slotId: number; frozenIdentity: FrozenIdentity }) => callFakeFeasibilitySlot(input)
+        : (input: { fixture: (typeof GENUI_FEASIBILITY_FIXTURES)[number]; slotId: number; frozenIdentity: FrozenIdentity }) => callOllamaSlot(input);
+      if (process.env.GENUI_FEASIBILITY_VERISS !== '1') {
+        return baseCallSlot;
+      }
+      const proofCache = createVerissProofCache();
+      return (input: { fixture: (typeof GENUI_FEASIBILITY_FIXTURES)[number]; slotId: number; frozenIdentity: FrozenIdentity }) =>
+        synthesizeVerifiedCandidate({
+          fixture: input.fixture as unknown as Record<string, unknown>,
+          proofCache,
+          maxAttempts: 3,
+          allowDeterministicRepair: true,
+          verissOptions: { verifyWithZ3: true },
+          generateCandidate: () => baseCallSlot(input),
+        });
+    })(),
   });
 
   return {

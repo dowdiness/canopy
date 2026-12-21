@@ -23,7 +23,8 @@
     "test:waku:e2e": "playwright test --config=playwright.waku.config.ts",
     "test:waku:preview": "playwright test --config=playwright.waku-preview.config.ts && playwright test --config=playwright.waku-preload.config.ts",
     "test:waku:workerd": "bash scripts/smoke-waku-worker.sh",
-    "test:genui:veriss": "node --test server/genui/veriss-gate.test.mjs"
+    "test:genui:veriss": "node --test server/genui/veriss-gate.test.mjs server/genui/veriss-cegis.test.mjs",
+    "demo:genui:cegis": "node scripts/demo-genui-cegis.mjs"
   },
   "dependencies": {
     "@ai-sdk/deepseek": "^3.0.12",

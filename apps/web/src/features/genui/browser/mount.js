@@ -110,6 +110,7 @@ const feasibilityRevision = root.querySelector('#feasibility-revision')
 const feasibilityKeys = root.querySelector('#feasibility-keys')
 const feasibilitySummary = root.querySelector('#feasibility-summary')
 const feasibilityRubric = root.querySelector('#feasibility-rubric')
+const feasibilityLayoutProof = root.querySelector('#feasibility-layout-proof')
 const feasibilityHash = root.querySelector('#feasibility-hash')
 
 let isStreaming = false
@@ -330,6 +331,7 @@ function resetFeasibilityEvidence() {
   feasibilityKeys.textContent = '—'
   feasibilitySummary.textContent = '—'
   feasibilityRubric.textContent = '—'
+  if (feasibilityLayoutProof) feasibilityLayoutProof.textContent = '—'
   feasibilityHash.textContent = '—'
 }
 
@@ -455,6 +457,27 @@ function renderFeasibilityEvidence(result) {
     ? '—'
     : result.rubric.passed ? 'passed' : `failed: ${result.rubric.reasons.join('; ')}`
   feasibilityHash.textContent = result.safeOutputSha256 || '—'
+  if (feasibilityLayoutProof) {
+    const proof = result.layoutProof ?? result.layout
+    if (!proof) {
+      feasibilityLayoutProof.textContent = '—'
+      feasibilityLayoutProof.className = 'mt-0.5 text-canopy-text'
+    } else if (proof.status === 'verified') {
+      const solver = proof.solver || 'veriss'
+      const vp = proof.viewport || '320px–1280px'
+      const repaired = proof.repairedViolations > 0
+        ? ` · repaired ${proof.repairedViolations} (${proof.attempts} attempts)`
+        : ''
+      const cached = proof.cacheHit ? ' · cached' : ''
+      feasibilityLayoutProof.textContent = `${solver} verified · ${vp}${repaired}${cached}`
+      feasibilityLayoutProof.className = 'mt-0.5 text-canopy-green'
+    } else {
+      const firstWitness = proof.witnesses?.[0]
+      const detail = firstWitness ? ` (${firstWitness.code})` : ''
+      feasibilityLayoutProof.textContent = `${proof.status || 'unverified'}${detail}`
+      feasibilityLayoutProof.className = 'mt-0.5 text-[#f48771]'
+    }
+  }
 }
 
 async function runFeasibilityAction(candidateJson, input, button, pendingLabel) {
@@ -526,10 +549,14 @@ if (import.meta.env.DEV) {
           return provider
         }
         const result = await commitFeasibilityCandidate(provider.candidateJson, input)
+        const enriched = provider.layoutProof ? { ...result, layoutProof: provider.layoutProof } : result
+        if (provider.layoutProof) {
+          renderFeasibilityEvidence(enriched)
+        }
         return {
           candidateJson: provider.candidateJson,
-          ...result,
-          revision: result.session?.revision ?? null,
+          ...enriched,
+          revision: enriched.session?.revision ?? null,
           provider,
         }
       } finally {

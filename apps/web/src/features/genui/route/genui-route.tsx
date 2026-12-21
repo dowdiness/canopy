@@ -125,6 +125,7 @@ export function GenuiRoute() {
                     <div className="col-span-2"><dt>Matched stable keys</dt><dd id="feasibility-keys" className="mt-0.5 break-words text-canopy-text">—</dd></div>
                     <div><dt>Summary</dt><dd id="feasibility-summary" className="mt-0.5 text-canopy-text">—</dd></div>
                     <div><dt>Rubric</dt><dd id="feasibility-rubric" className="mt-0.5 text-canopy-text">—</dd></div>
+                    <div className="col-span-2"><dt>Layout proof (veriss + Z3)</dt><dd id="feasibility-layout-proof" className="mt-0.5 text-canopy-text">—</dd></div>
                     <div className="col-span-2"><dt>Safe-output SHA-256</dt><dd id="feasibility-hash" className="mt-0.5 break-all font-mono text-[9px] text-canopy-text">—</dd></div>
                   </dl>
                 </aside>
