@@ -53,10 +53,10 @@ fn stored_source_doc(
   text : String,
   changed_at : Double,
 ) -> Doc {
-  @workspace.Doc::stored_local(
+  @sync_core.Doc::stored_local(
     id,
     text,
-    @workspace.ChangeTime::parse(changed_at) catch {
+    @sync_core.ChangeTime::parse(changed_at) catch {
       _ => abort("invalid test changed_at")
     },
   )
@@ -66,14 +66,14 @@ fn stored_source_doc(
 fn navigation_stored(
   one : DocumentId,
   two : DocumentId,
-) -> @workspace.StoredWorkspace {
-  {
-    docs: [
+) -> (Array[Doc], DocumentId?) {
+  (
+    [
       stored_source_doc(one, "one", 2000.0),
       stored_source_doc(two, "two", 1000.0),
     ],
-    editing_hint: Some(one),
-  }
+    Some(one),
+  )
 }
 
 ///|
@@ -94,13 +94,13 @@ fn replay_navigation(
   let a = test_id(99)
   let b = two
   let stored = navigation_stored(one, two)
-  let entry = @workspace.RemoteEntry::Present(
+  let entry = @sync_core.RemoteEntry::Present(
     a,
     test_rev(1.0),
     "remote",
     test_time(0.0),
   )
-  let remote_doc = @workspace.RemoteDocument::Present(
+  let remote_doc = @sync_core.RemoteDocument::Present(
     test_rev(1.0),
     "remote",
     test_time(0.0),
@@ -113,7 +113,7 @@ fn replay_navigation(
   )
   let (booted, _) = update(
     booted,
-    Sync(@sync_store.Msg::from_response(Opened(Ok(stored)))),
+    StorageOpened(Ok(stored.0), stored.1),
     emit,
     editor,
   )
@@ -159,7 +159,7 @@ fn replay_navigation(
       _ => document_href(model.workspace, key)
     }
     let mut commands = ""
-    let log : Array[@workspace.IoEffect] = []
+    let log : Array[@sync_core.IoEffect] = []
     let mut sent = false
     fn send(msg : Msg) -> Unit {
       sent = true
@@ -185,7 +185,7 @@ fn replay_navigation(
           startup_screen(Some(url(href))),
         )
         model = cold
-        send(Sync(@sync_store.Msg::from_response(Opened(Ok(stored)))))
+        send(StorageOpened(Ok(stored.0), stored.1))
         send(
           Sync(
             @sync_store.Msg::from_response(
@@ -344,7 +344,7 @@ fn replay_navigation(
       Index =>
         assert_true(
           model.screen is Browsing({ position: AtIndex, .. }) &&
-          model.workspace.remote_open is Idle,
+          model.workspace.remote_open() is Idle,
         )
       Loading | Failed => {
         assert_true(
@@ -355,7 +355,7 @@ fn replay_navigation(
           assert_eq(model.workspace.opening_id(), Some(a))
           assert_eq(model.workspace.failed_open_id(), None)
         } else {
-          assert_eq(model.workspace.remote_open, Failed(a))
+          assert_true(model.workspace.remote_open() is Failed(id) && id == a)
         }
       }
       Editor => {

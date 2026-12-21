@@ -140,6 +140,14 @@ extern "js" fn install_test_idb(fail_key : String) -> Unit =
   #|                     staged.set(key, val);
   #|                   },
   #|                   delete(key) { staged.delete(key); },
+  #|                   get(key) {
+  #|                     const getReq = {};
+  #|                     queueMicrotask(() => {
+  #|                       getReq.result = live.get(key);
+  #|                       getReq.onsuccess?.();
+  #|                     });
+  #|                     return getReq;
+  #|                   },
   #|                   openCursor() {
   #|                     const entries = Array.from(live.entries());
   #|                     let idx = 0;
@@ -156,12 +164,12 @@ extern "js" fn install_test_idb(fail_key : String) -> Unit =
   #|                 };
   #|               },
   #|             };
-  #|             queueMicrotask(() => {
+  #|             queueMicrotask(() => queueMicrotask(() => {
   #|               if (aborted) return;
   #|               live.clear();
   #|               for (const [k, v] of staged.entries()) live.set(k, v);
   #|               tx.oncomplete?.();
-  #|             });
+  #|             }));
   #|             return tx;
   #|           },
   #|         };
@@ -225,10 +233,19 @@ async test "IndexedDbStorage mutates atomically, rolls back failed commit_fork, 
 
   // Upgrading from v1 -> v2 with default reset_before_version=0 preserves orig_local intact
   let storage_v2 = IndexedDbStorage(db_name="test-db", db_version=2)
-  guard @core.StorageDriver::open(storage_v2) is Ok(ws) else {
+  guard @core.StorageDriver::open(storage_v2) is Ok(docs) else {
     fail("expected open ok")
   }
-  assert_eq(ws.docs.length(), 1)
-  assert_eq(ws.docs[0].id, id1)
-  assert_eq(ws.docs[0].text, "local edit")
+  assert_eq(docs.length(), 1)
+  assert_eq(docs[0].id, id1)
+  assert_eq(docs[0].text, "local edit")
+
+  // Generic get_entry / put_entry coexist cleanly with document records
+  assert_eq(storage_v2.get_entry("editing-document"), None)
+  assert_true(storage_v2.put_entry("editing-document", id1.value()))
+  assert_eq(storage_v2.get_entry("editing-document"), Some(id1.value()))
+  guard @core.StorageDriver::open(storage_v2) is Ok(docs_after) else {
+    fail("expected open ok after put_entry")
+  }
+  assert_eq(docs_after.length(), 1)
 }

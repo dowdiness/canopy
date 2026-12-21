@@ -14,14 +14,13 @@ priv struct SyncStatusInput {
   doc_id : DocumentId?
   durability : LocalDurability?
   can_link : Bool
-  sync : @workspace.SyncPhase?
+  sync : @sync_core.SyncPhase?
   open_failed : DocumentId?
 }
 
 ///|
 fn doc_durability(doc : Doc) -> LocalDurability {
   match doc.save {
-    Saved if doc.is_draft() && doc.text == "" => NotStarted
     Saved => Stored
     Dirty | Saving(_) => Saving
     SaveFailed => NotStored
@@ -30,22 +29,24 @@ fn doc_durability(doc : Doc) -> LocalDurability {
 
 ///|
 fn document_durability(model : Model) -> LocalDurability? {
-  model.active_doc().map(doc_durability)
+  match model.page {
+    Editing(editing) if editing.is_draft => Some(NotStarted)
+    _ => model.active_doc().map(doc_durability)
+  }
 }
 
 ///|
 fn sync_status_input(model : Model) -> SyncStatusInput {
   let doc = model.active_doc()
   let can_link = match (doc, model.workspace.current_account()) {
-    (Some(d), Some(_)) =>
-      d.replica is None && !(d.is_draft() && d.text == "") && !d.is_deleting()
+    (Some(d), Some(_)) => d.replica is None && !d.is_deleting()
     _ => false
   }
   {
-    catalog_unavailable: model.workspace.session is SignedIn(_, _) &&
-    model.workspace.catalog_status is Unavailable,
+    catalog_unavailable: model.workspace.session() is SignedIn(_, _) &&
+    model.workspace.catalog_status() is Unavailable,
     doc_id: doc.map(d => d.id),
-    durability: doc.map(doc_durability),
+    durability: document_durability(model),
     can_link,
     sync: doc.bind(d => d.sync_phase()),
     open_failed: model.workspace.failed_open_id(),

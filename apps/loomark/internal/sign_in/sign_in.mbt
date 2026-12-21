@@ -7,7 +7,7 @@ pub(all) enum Editor {
 
 ///|
 pub(all) enum Readiness {
-  SignedOut(editor~ : Editor, durability~ : @workspace.LocalDurability)
+  SignedOut(editor~ : Editor, durability~ : @sync_core.LocalDurability)
   EditorUnavailable
   CheckingAccount
   SignedIn
@@ -211,10 +211,10 @@ fn SignIn::advance(self : Self, readiness : Readiness) -> Transition {
     return self.transition()
   }
   match durability {
-    @workspace.LocalDurability::Saving => self.transition()
-    @workspace.LocalDurability::Failed =>
+    @sync_core.LocalDurability::Saving => self.transition()
+    @sync_core.LocalDurability::Failed =>
       { ..self, phase: SaveFailed, }.transition()
-    @workspace.LocalDurability::Durable =>
+    @sync_core.LocalDurability::Durable =>
       match self.phase {
         SavingChanges =>
           match self.pending {

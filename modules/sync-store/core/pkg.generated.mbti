@@ -30,7 +30,7 @@ pub(all) enum AccountResult {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) enum CatalogStatus {
+pub enum CatalogStatus {
   Idle
   Loading
   Ready
@@ -68,23 +68,21 @@ pub struct Doc {
 pub fn Doc::account(Self) -> @protocol.AccountId?
 pub fn Doc::baseline(Self) -> @protocol.Baseline
 pub fn Doc::is_deleting(Self) -> Bool
-pub fn Doc::is_draft(Self) -> Bool
 pub fn Doc::is_tombstone(Self) -> Bool
 pub fn Doc::stored_local(@protocol.DocumentId, String, @protocol.ChangeTime) -> Self
 pub fn Doc::stored_replica(@protocol.DocumentId, @protocol.AccountId, String, @protocol.ChangeTime, baseline? : @protocol.Baseline, phase? : SyncPhase) -> Self
 pub fn Doc::sync_phase(Self) -> SyncPhase?
 
 #derive(Eq, @debug.Debug)
-pub(all) enum DocLifecycle {
-  Draft
+pub enum DocLifecycle {
   Live
   DeletingLocal
   Tombstone
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) enum Event {
-  Opened(Result[StoredWorkspace, OpenFailure])
+pub enum Event {
+  Opened(Result[Array[Doc], OpenFailure])
   Forked(@protocol.DocumentId, @protocol.DocumentId)
   RemoteOpened(@protocol.DocumentId)
   DeleteSaveFailed(@protocol.DocumentId)
@@ -106,7 +104,6 @@ pub(all) enum IoEffect {
   SaveDoc(Int32, Doc)
   CommitFork(Int32, Doc, Doc)
   DeleteDoc(Int32, @protocol.DocumentId, @protocol.AccountId?)
-  SaveEditingHint(@protocol.DocumentId)
   ResolveAccount
   SignOut
   Discover(@protocol.AccountId)
@@ -141,13 +138,13 @@ pub(all) enum OpenFailure {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) enum PauseReason {
+pub enum PauseReason {
   DocumentTooLarge
   RevisionLimitReached
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) enum RemoteOpen {
+pub enum RemoteOpen {
   Idle
   Fetching(@protocol.DocumentId)
   Committing(@protocol.DocumentId, Int32)
@@ -162,7 +159,7 @@ pub(all) enum RemoteResult {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) struct Replica {
+pub struct Replica {
   account : @protocol.AccountId
   baseline : @protocol.Baseline
   phase : SyncPhase
@@ -170,7 +167,7 @@ pub(all) struct Replica {
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Response {
-  Opened(Result[StoredWorkspace, OpenFailure])
+  Opened(Result[Array[Doc], OpenFailure])
   DocSaved(Int32, @protocol.DocumentId, Bool)
   ForkCommitted(Int32, @protocol.DocumentId, @protocol.DocumentId, Bool)
   DocDeleted(Int32, @protocol.DocumentId, Bool)
@@ -183,7 +180,7 @@ pub(all) enum Response {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) enum SaveState {
+pub enum SaveState {
   Saved
   Dirty
   Saving(Int32)
@@ -191,7 +188,7 @@ pub(all) enum SaveState {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) enum Session {
+pub enum Session {
   Checking
   SignedOut
   SignedIn(@protocol.AccountId, String)
@@ -201,13 +198,7 @@ pub(all) enum Session {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) struct StoredWorkspace {
-  docs : Array[Doc]
-  editing_hint : @protocol.DocumentId?
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) enum SyncPhase {
+pub enum SyncPhase {
   Ready
   Staging(@protocol.PendingOp)
   Sending(@protocol.PendingOp)
@@ -228,13 +219,6 @@ pub fn Transition::pure(Workspace) -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct Workspace {
-  session : Session
-  rechecking : Bool
-  docs : Map[@protocol.DocumentId, Doc]
-  remote_catalog : Map[@protocol.DocumentId, @protocol.RemoteEntry]
-  catalog_status : CatalogStatus
-  remote_open : RemoteOpen
-  editing_hint : @protocol.DocumentId?
   // private fields
 }
 pub fn Workspace::accept_remote(Self, @protocol.DocumentId) -> Transition
@@ -243,13 +227,13 @@ pub fn Workspace::apply_response(Self, Response, ids~ : IdGen) -> Transition
 pub fn Workspace::autosave_elapsed(Self, @protocol.DocumentId, seq? : Int32, ids~ : IdGen) -> Transition
 pub fn Workspace::begin_logout(Self) -> Transition
 pub fn Workspace::cancel_open(Self) -> Self
+pub fn Workspace::catalog_status(Self) -> CatalogStatus
 pub fn Workspace::committing_open(Self) -> (@protocol.DocumentId, Int32)?
-pub fn Workspace::create(Self, @protocol.DocumentId, @protocol.ChangeTime) -> Self
+pub fn Workspace::create_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime) -> Transition
 pub fn Workspace::current_account(Self) -> @protocol.AccountId?
 pub fn Workspace::delete(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::delete_completed(Self, Int32, @protocol.DocumentId, Bool) -> Self
 pub fn Workspace::delivery_completed(Self, @protocol.AccountId, @protocol.DocumentId, @protocol.OperationId, DeliveryResult, ids~ : IdGen) -> Transition
-pub fn Workspace::discard_ephemeral(Self, @protocol.DocumentId) -> Self
 pub fn Workspace::discovery_completed(Self, @protocol.AccountId, DiscoveryResult) -> Transition
 pub fn Workspace::edit(Self, @protocol.DocumentId, String, @protocol.ChangeTime) -> Transition
 pub fn Workspace::empty() -> Self
@@ -259,26 +243,27 @@ pub fn Workspace::flush_all(Self, ids~ : IdGen) -> Transition
 pub fn Workspace::fork_committed(Self, Int32, @protocol.DocumentId, @protocol.DocumentId, Bool, ids~ : IdGen) -> Transition
 pub fn Workspace::has_any_docs(Self) -> Bool
 pub fn Workspace::import_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime, ids~ : IdGen) -> Transition
-pub fn Workspace::initial_doc(Self) -> @protocol.DocumentId?
 pub fn Workspace::is_committing(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_listed(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_opening(Self, @protocol.DocumentId) -> Bool
+pub fn Workspace::is_rechecking(Self) -> Bool
 pub fn Workspace::is_remote_only(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_visible(Self, Doc) -> Bool
 pub fn Workspace::link_to_account(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
-pub fn Workspace::load_storage(Self, StoredWorkspace, ids~ : IdGen) -> Transition
+pub fn Workspace::load_storage(Self, Array[Doc], ids~ : IdGen) -> Transition
 pub fn Workspace::local_durability(Self) -> LocalDurability
 pub fn Workspace::logout_completed(Self, Bool) -> Self
-pub fn Workspace::next_local_doc(Self, @protocol.DocumentId?) -> @protocol.DocumentId?
 pub fn Workspace::open_generation(Self) -> Int32
 pub fn Workspace::open_remote(Self, @protocol.DocumentId) -> Transition
 pub fn Workspace::opening_id(Self) -> @protocol.DocumentId?
 pub fn Workspace::recheck_account(Self) -> Transition
 pub fn Workspace::remote_fetched(Self, @protocol.AccountId, @protocol.DocumentId, RemoteResult, ids~ : IdGen) -> Transition
+pub fn Workspace::remote_open(Self) -> RemoteOpen
 pub fn Workspace::retry_account(Self) -> Transition
 pub fn Workspace::retry_save(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::retry_sync(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::save_completed(Self, Int32, @protocol.DocumentId, Bool, ids~ : IdGen) -> Transition
+pub fn Workspace::session(Self) -> Session
 pub fn Workspace::visible_docs(Self) -> Array[ListedDoc]
 
 // Type aliases
@@ -312,11 +297,10 @@ pub using @protocol {type SavedRevision}
 
 // Traits
 pub(open) trait StorageDriver {
-  async fn open(Self) -> Result[StoredWorkspace, OpenFailure] noraise
+  async fn open(Self) -> Result[Array[Doc], OpenFailure] noraise
   async fn save_doc(Self, Doc) -> Bool noraise
   async fn commit_fork(Self, Doc, Doc) -> Bool noraise
   async fn delete_doc(Self, @protocol.DocumentId, @protocol.AccountId?) -> Bool noraise
-  async fn save_editing_hint(Self, @protocol.DocumentId) -> Unit noraise = _
 }
 
 pub(open) trait TransportDriver {

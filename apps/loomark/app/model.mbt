@@ -8,7 +8,7 @@ using @html {type Attrs}
 using @editor {type MarkdownEditor}
 
 ///|
-using @workspace {
+using @sync_core {
   type AccountId,
   type ChangeTime,
   type Doc,
@@ -155,6 +155,9 @@ priv struct Activation {
 #derive(Eq)
 priv struct EditingDocument {
   activation : Activation
+  /// True while the active editor holds an untouched blank document not yet
+  /// registered in `Workspace`.
+  is_draft : Bool
   delete_target : DocumentId?
   composing : Bool
   mode : EditorMode
@@ -175,6 +178,7 @@ priv enum CreationIntent {
 ///|
 priv enum Msg {
   Notify(String)
+  StorageOpened(Result[Array[Doc], OpenFailure], DocumentId?)
   Sync(@sync_store.Msg)
   NotificationFocusReturn
   AuthenticationReturned(Bool)

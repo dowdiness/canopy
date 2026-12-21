@@ -25,7 +25,7 @@ fn Workspace::stage_replica(self : Self, doc : Doc, ids~ : IdGen) -> Replica? {
               }
             _ => Some(rep)
           }
-        Draft | Live =>
+        Live =>
           match rep.phase {
             Ready if rep.baseline.text() != Some(doc.text) =>
               match rep.baseline.next_base_revision() {
@@ -70,27 +70,13 @@ fn Workspace::commit_fork_pair(
     return Transition::pure(self)
   }
   let req_id = self.next_req_id
-  let next_recovery : Doc = {
-    ..recovery_doc,
-    lifecycle: match recovery_doc.lifecycle {
-      Draft => Live
-      other => other
-    },
-    save: Saving(req_id),
-  }
-  let orig_candidate : Doc = {
-    ..original_doc,
-    lifecycle: match original_doc.lifecycle {
-      Draft => Live
-      other => other
-    },
-  }
+  let next_recovery : Doc = { ..recovery_doc, save: Saving(req_id), }
   let orig_replica = match ids {
-    Some(id_gen) => self.stage_replica(orig_candidate, ids=id_gen)
-    None => orig_candidate.replica
+    Some(id_gen) => self.stage_replica(original_doc, ids=id_gen)
+    None => original_doc.replica
   }
   let next_original : Doc = {
-    ..orig_candidate,
+    ..original_doc,
     replica: orig_replica,
     save: Saving(req_id),
   }
@@ -116,13 +102,8 @@ fn Workspace::persist_doc(self : Self, doc : Doc, ids~ : IdGen) -> Transition {
       .commit_fork_pair(fork.original_id, fork.recovery_id, ids~)
   }
   let req_id = self.next_req_id
-  let lifecycle : DocLifecycle = match doc.lifecycle {
-    Draft => Live
-    other => other
-  }
-  let candidate = { ..doc, lifecycle, }
-  let replica = self.stage_replica(candidate, ids~)
-  let next_doc = { ..candidate, replica, save: Saving(req_id), }
+  let replica = self.stage_replica(doc, ids~)
+  let next_doc = { ..doc, replica, save: Saving(req_id), }
   let next = { ..self.with_doc(next_doc), next_req_id: req_id + 1, }
   Transition::of(next, io=[SaveDoc(req_id, next_doc)])
 }
@@ -138,35 +119,34 @@ fn Workspace::persist_raw(self : Self, doc : Doc) -> Transition {
       .commit_fork_pair(fork.original_id, fork.recovery_id)
   }
   let req_id = self.next_req_id
-  let lifecycle : DocLifecycle = match doc.lifecycle {
-    Draft => Live
-    other => other
-  }
-  let next_doc = { ..doc, lifecycle, save: Saving(req_id), }
+  let next_doc = { ..doc, save: Saving(req_id), }
   let next = { ..self.with_doc(next_doc), next_req_id: req_id + 1, }
   Transition::of(next, io=[SaveDoc(req_id, next_doc)])
 }
 
 ///|
-pub fn Workspace::create(
+/// Create a new live local document with initial text and schedule an autosave.
+pub fn Workspace::create_doc(
   self : Self,
   id : DocumentId,
+  text : String,
   now : ChangeTime,
-) -> Workspace {
+) -> Transition {
   let doc : Doc = {
     id,
-    text: "",
+    text,
     saved_text: None,
     changed_at: now,
     replica: None,
-    save: Saved,
-    lifecycle: Draft,
-    edit_seq: 0,
+    save: Dirty,
+    lifecycle: Live,
+    edit_seq: 1,
   }
-  self.with_doc(doc)
+  Transition::of(self.with_doc(doc), io=[ScheduleAutosave(id, 1)])
 }
 
 ///|
+/// Create a new live local document and persist it to local storage immediately.
 pub fn Workspace::import_doc(
   self : Self,
   id : DocumentId,
@@ -194,7 +174,7 @@ pub fn Workspace::edit(
   text : String,
   now : ChangeTime,
 ) -> Transition {
-  guard self.docs.get(id) is Some(doc) && doc.lifecycle is (Draft | Live) else {
+  guard self.docs.get(id) is Some(doc) && doc.lifecycle is Live else {
     return Transition::pure(self)
   }
   if doc.text == text {
@@ -227,7 +207,6 @@ pub fn Workspace::edit(
       changed_at: now,
       replica,
       save: Saved,
-      lifecycle: Live,
       edit_seq: doc.edit_seq + 1,
     }
     return Transition::pure(self.with_doc(next_doc))
@@ -239,7 +218,6 @@ pub fn Workspace::edit(
     changed_at: now,
     replica,
     save: Dirty,
-    lifecycle: Live,
     edit_seq: next_seq,
   }
   Transition::of(self.with_doc(next_doc), io=[ScheduleAutosave(id, next_seq)])
@@ -361,8 +339,7 @@ pub fn Workspace::save_completed(
             Some({ phase: Staging({ content: Delete, .. } as op), .. } as rep),
           )
           | (
-            Draft
-            | Live,
+            Live,
             Some(
               { phase: Staging({ content: Save(_, _), .. } as op), .. } as rep,
             ),
@@ -433,11 +410,8 @@ pub fn Workspace::delete(
   id : DocumentId,
   ids~ : IdGen,
 ) -> Transition {
-  guard self.docs.get(id) is Some(doc) && doc.lifecycle is (Draft | Live) else {
+  guard self.docs.get(id) is Some(doc) && doc.lifecycle is Live else {
     return Transition::pure(self)
-  }
-  if doc.lifecycle is Draft {
-    return Transition::pure(self.without_doc(id))
   }
   match doc.replica {
     Some(rep) => {
@@ -476,14 +450,5 @@ pub fn Workspace::delete_completed(
     self.with_doc({ ..doc, lifecycle: Live, save: restored_save, })
   } else {
     self
-  }
-}
-
-///|
-pub fn Workspace::discard_ephemeral(self : Self, id : DocumentId) -> Workspace {
-  match self.docs.get(id) {
-    Some(doc) if doc.lifecycle is Draft && doc.text == "" =>
-      self.without_doc(id)
-    _ => self
   }
 }

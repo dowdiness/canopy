@@ -43,7 +43,7 @@ fn opening_base_model() -> (
   let (model, _) = initial_state(emit, false, NewDocument, Embedded)
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(Opened(Ok(stored)))),
+    StorageOpened(Ok(stored.0), stored.1),
     emit,
     editor,
   )

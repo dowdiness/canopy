@@ -1,6 +1,6 @@
 ///|
 fn sign_in_readiness(model : Model) -> @sign_in.Readiness {
-  match model.workspace.session {
+  match model.workspace.session() {
     Checking => CheckingAccount
     SignedIn(_, _) | SigningOut(_, _) | SignOutFailed(_, _) => SignedIn
     SessionUnavailable => AccountUnavailable
@@ -38,7 +38,8 @@ fn update_sign_in(
   model : Model,
   msg : Msg,
   emit : Emit[Msg],
-  io : Array[@workspace.IoEffect],
+  io : Array[@sync_core.IoEffect],
+  remember_hint : (DocumentId) -> Cmd,
 ) -> (Model, Cmd) {
   let event : @sign_in.Event = match msg {
     SignIn(event) => event
@@ -79,8 +80,9 @@ fn update_sign_in(
       @sign_in.SaveChanges => {
         let (saved, ws_cmd) = apply_ws(
           model,
-          model.workspace.flush_all(ids=@workspace.browser_ids()),
+          model.workspace.flush_all(ids=@sync_browser.browser_ids()),
           io,
+          remember_hint,
         )
         commands.push(ws_cmd)
         let (advanced, next) = update_sign_in(
@@ -88,6 +90,7 @@ fn update_sign_in(
           SignIn(@sign_in.Refresh),
           emit,
           io,
+          remember_hint,
         )
         model = advanced
         commands.push(next)
@@ -109,6 +112,7 @@ fn update_sign_in(
           model,
           model.workspace.retry_account(),
           io,
+          remember_hint,
         )
         model = next
         commands.push(ws_cmd)

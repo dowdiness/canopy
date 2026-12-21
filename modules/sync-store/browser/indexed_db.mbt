@@ -1,10 +1,9 @@
 ///|
 pub struct IndexedDbStorage {
-  db_name : String
-  db_version : Int32
-  reset_before_version : Int32
-  store_name : String
-  editing_hint_key : String
+  priv db_name : String
+  priv db_version : Int32
+  priv reset_before_version : Int32
+  priv store_name : String
 }
 
 ///|
@@ -17,9 +16,8 @@ pub fn IndexedDbStorage::IndexedDbStorage(
   db_version~ : Int32 = 1,
   reset_before_version~ : Int32 = 0,
   store_name~ : String = "documents",
-  editing_hint_key~ : String = "editing-document",
 ) -> IndexedDbStorage {
-  { db_name, db_version, reset_before_version, store_name, editing_hint_key, }
+  { db_name, db_version, reset_before_version, store_name, }
 }
 
 ///|
@@ -63,6 +61,51 @@ extern "js" fn ffi_idb_load_all(
   #|         c.continue();
   #|       };
   #|       cur.onerror = () => finish(false);
+  #|     } catch {
+  #|       finish(false);
+  #|     }
+  #|   };
+  #| })
+
+///|
+extern "js" fn ffi_idb_get_entry(
+  db_name : String,
+  db_version : Int32,
+  reset_before_version : Int32,
+  store_name : String,
+  key : String,
+  on_value : (String) -> Unit,
+) -> @js_async.Promise[Bool] =
+  #| (dbName, dbVersion, resetBeforeVersion, storeName, key, onValue) => new Promise(resolve => {
+  #|   let req;
+  #|   try { req = indexedDB.open(dbName, dbVersion); } catch { resolve(false); return; }
+  #|   req.onupgradeneeded = event => {
+  #|     const db = req.result;
+  #|     if (resetBeforeVersion > 0 && event.oldVersion > 0 && event.oldVersion < resetBeforeVersion && db.objectStoreNames.contains(storeName)) {
+  #|       db.deleteObjectStore(storeName);
+  #|     }
+  #|     if (!db.objectStoreNames.contains(storeName)) {
+  #|       db.createObjectStore(storeName);
+  #|     }
+  #|   };
+  #|   req.onerror = () => resolve(false);
+  #|   req.onsuccess = () => {
+  #|     const db = req.result;
+  #|     db.onversionchange = () => db.close();
+  #|     let settled = false;
+  #|     const finish = ok => { if (!settled) { settled = true; try { db.close(); } catch {} resolve(ok); } };
+  #|     try {
+  #|       const tx = db.transaction(storeName, "readonly");
+  #|       tx.oncomplete = () => finish(true);
+  #|       tx.onerror = () => finish(false);
+  #|       tx.onabort = () => finish(false);
+  #|       const getReq = tx.objectStore(storeName).get(key);
+  #|       getReq.onsuccess = () => {
+  #|         if (typeof getReq.result === "string") {
+  #|           onValue(getReq.result);
+  #|         }
+  #|       };
+  #|       getReq.onerror = () => finish(false);
   #|     } catch {
   #|       finish(false);
   #|     }
@@ -140,6 +183,41 @@ async fn IndexedDbStorage::mutate(
 }
 
 ///|
+/// Read an arbitrary string entry from the underlying object store.
+/// Returns `None` if the key is missing, non-string, or storage is unavailable.
+pub async fn IndexedDbStorage::get_entry(
+  self : Self,
+  key : String,
+) -> String? noraise {
+  let mut result : String? = None
+  let ok = ffi_idb_get_entry(
+    self.db_name,
+    self.db_version,
+    self.reset_before_version,
+    self.store_name,
+    key,
+    v => result = Some(v),
+  ).wait() catch {
+    _ => return None
+  }
+  if ok {
+    result
+  } else {
+    None
+  }
+}
+
+///|
+/// Write an arbitrary string entry to the underlying object store.
+pub async fn IndexedDbStorage::put_entry(
+  self : Self,
+  key : String,
+  value : String,
+) -> Bool noraise {
+  self.mutate([key], [value], [])
+}
+
+///|
 pub impl @core.StorageDriver for IndexedDbStorage with fn open(self) {
   let entries : Array[(String, String)] = []
   let ok = ffi_idb_load_all(
@@ -153,16 +231,13 @@ pub impl @core.StorageDriver for IndexedDbStorage with fn open(self) {
   }
   guard ok else { return Err(@core.OpenFailure::StorageUnavailable) }
   let docs : Array[@core.Doc] = []
-  let mut editing_hint : @protocol.DocumentId? = None
   for entry in entries {
     let (k, v) = entry
-    if k == self.editing_hint_key {
-      editing_hint = Some(@protocol.DocumentId::parse(v)) catch { _ => None }
-    } else if @core.decode_storage_entry(k, v) is Some(doc) {
+    if @core.decode_storage_entry(k, v) is Some(doc) {
       docs.push(doc)
     }
   }
-  Ok({ docs, editing_hint, })
+  Ok(docs)
 }
 
 ///|
@@ -203,12 +278,4 @@ pub impl @core.StorageDriver for IndexedDbStorage with fn delete_doc(
     None => @core.local_storage_key(id)
   }
   self.mutate([], [], [key])
-}
-
-///|
-pub impl @core.StorageDriver for IndexedDbStorage with fn save_editing_hint(
-  self,
-  id,
-) {
-  let _ = self.mutate([self.editing_hint_key], [id.value()], [])
 }

@@ -1,4 +1,7 @@
 ///|
+const EDITING_HINT_KEY : String = "editing-document"
+
+///|
 pub fn app() -> Val[Html] {
   let editor = MarkdownEditor::MarkdownEditor(EDITOR_TEXT_ID)
   // Resolve stable browser handles once at the composition boundary.
@@ -15,19 +18,25 @@ pub fn app() -> Val[Html] {
   let font_faces = @browser.document_font_faces(@dom.document())
   let fonts = @browser.document_fonts(@dom.document())
   let origin = @base_uri.origin_of_base_uri(window.current_url())
+  let storage = @sync_browser.IndexedDbStorage(
+    db_name="loomark",
+    db_version=3,
+    reset_before_version=3,
+  )
   let store = @sync_store.Store(
-    storage=@sync_browser.IndexedDbStorage(
-      db_name="loomark",
-      db_version=3,
-      reset_before_version=3,
-    ),
+    storage~,
     transport=@sync_browser.FetchTransport(
       origin~,
       account_header="X-Loomark-Account",
     ),
-    ids=@workspace.browser_ids(),
+    ids=@sync_browser.browser_ids(),
     autosave_delay_ms=AUTOSAVE_IDLE_MS,
   )
+  let remember_hint : (DocumentId) -> Cmd = id => {
+    @cmd.effect(async fn() noraise {
+      let _ = storage.put_entry(EDITING_HINT_KEY, id.value())
+    })
+  }
   // Loomark opens on the Document index, or on the document its URL names; a
   // page that embeds it opens the Editor.
   let screen = if embedded {
@@ -61,7 +70,27 @@ pub fn app() -> Val[Html] {
           let (model, cmd) = initial_state(
             emit, initial_compact, first_document, screen,
           )
-          (model, batch([cmd, store.open(emit.map(m => Sync(m)))]))
+          let open_cmd = @cmd.perform(
+            (pair : (Result[Array[Doc], OpenFailure], DocumentId?)) => {
+              emit(StorageOpened(pair.0, pair.1))
+            },
+            async fn() noraise {
+              let docs = @sync_core.StorageDriver::open(storage)
+              let hint = match docs {
+                Ok(_) =>
+                  match storage.get_entry(EDITING_HINT_KEY) {
+                    Some(raw) =>
+                      Some(@sync_core.DocumentId::parse(raw)) catch {
+                        _ => None
+                      }
+                    None => None
+                  }
+                Err(_) => None
+              }
+              (docs, hint)
+            },
+          )
+          (model, batch([cmd, open_cmd]))
         },
         update=(model, msg, emit) => {
           match msg {
@@ -76,7 +105,13 @@ pub fn app() -> Val[Html] {
                 },
               )
             _ => {
-              let (next, cmd, io) = update_with_io(model, msg, emit, editor)
+              let (next, cmd, io) = update_with_io(
+                model,
+                msg,
+                emit,
+                editor,
+                remember_hint~,
+              )
               (next, batch([cmd, store.run(io, emit.map(m => Sync(m)))]))
             }
           }

@@ -131,10 +131,10 @@ fn resolve_route(
   guard url_account is Some(expected) else {
     return if model.workspace.is_listed(id) { Found } else { Missing }
   }
-  if model.workspace.rechecking {
+  if model.workspace.is_rechecking() {
     return Pending
   }
-  match model.workspace.session {
+  match model.workspace.session() {
     Checking => return Pending
     SessionUnavailable => return Unavailable
     SignedIn(acc, _) if acc != expected => return Missing
@@ -144,7 +144,7 @@ fn resolve_route(
   if model.workspace.is_listed(id) {
     return Found
   }
-  match model.workspace.catalog_status {
+  match model.workspace.catalog_status() {
     Idle | Loading => Pending
     Ready => Missing
     Unavailable => Unavailable
@@ -340,7 +340,8 @@ fn settle_route(
   model : Model,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  io : Array[@workspace.IoEffect],
+  io : Array[@sync_core.IoEffect],
+  remember_hint : (DocumentId) -> Cmd,
 ) -> (Model, Cmd) {
   let (id, url_account) = match model.screen {
     Browsing({ position: OpeningLink(id, acc), .. })
@@ -369,12 +370,12 @@ fn settle_route(
         }),
         @nav.replace_url("#/"),
       )
-    Found if !(model.workspace.remote_open is Idle) => (model, none)
+    Found if !(model.workspace.remote_open() is Idle) => (model, none)
     Found =>
       if id == editing.activation.id {
         enter_editor(model, none)
       } else {
-        select_document(model, id, emit, editor, io)
+        select_document(model, id, emit, editor, io, remember_hint)
       }
   }
 }

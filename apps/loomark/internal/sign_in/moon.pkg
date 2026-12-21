@@ -1,5 +1,5 @@
 import {
-  "dowdiness/loomark/internal/workspace",
+  "dowdiness/sync_store/core" @sync_core,
   "dowdiness/loomark/internal/account_http",
 }
 

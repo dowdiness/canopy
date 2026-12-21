@@ -10,10 +10,36 @@ fn compact_viewport(width : Double) -> Bool {
 }
 
 ///|
+fn initial_doc(workspace : Workspace, hint : DocumentId?) -> DocumentId? {
+  if hint is Some(id) &&
+    workspace.find(id) is Some(doc) &&
+    workspace.is_visible(doc) &&
+    !doc.is_deleting() {
+    return Some(id)
+  }
+  next_local_doc(workspace, None)
+}
+
+///|
+fn next_local_doc(
+  workspace : Workspace,
+  excluding : DocumentId?,
+) -> DocumentId? {
+  for item in workspace.visible_docs() {
+    if item.remote_only || item.deleting || excluding == Some(item.id) {
+      continue
+    }
+    return Some(item.id)
+  }
+  None
+}
+
+///|
 fn apply_ws(
   model : Model,
-  transition : @workspace.Transition,
-  io : Array[@workspace.IoEffect],
+  transition : @sync_core.Transition,
+  io : Array[@sync_core.IoEffect],
+  remember_hint : (DocumentId) -> Cmd,
 ) -> (Model, Cmd) {
   let { workspace, io: next_io, events, } = transition
   io.append(next_io)
@@ -25,6 +51,7 @@ fn apply_ws(
       editing.activation.id == original_id {
       let repointed = {
         ..editing,
+        is_draft: false,
         activation: { ..editing.activation, id: recovery_id, },
       }
       let next_screen = match next.screen {
@@ -36,7 +63,7 @@ fn apply_ws(
         }
         other => other
       }
-      io.push(SaveEditingHint(recovery_id))
+      extra_cmds.push(remember_hint(recovery_id))
       next = { ..next, page: Editing(repointed), screen: next_screen, }
     }
   }
@@ -91,6 +118,7 @@ fn mount_doc(
   generation : Int32,
   emit : Emit[Msg],
   editor : MarkdownEditor,
+  is_draft~ : Bool = false,
   delete_target~ : DocumentId? = None,
 ) -> (Model, Cmd) {
   let activation = { id, generation, }
@@ -102,6 +130,7 @@ fn mount_doc(
   )
   let editing : EditingDocument = {
     activation,
+    is_draft,
     delete_target,
     composing: false,
     mode,
@@ -119,16 +148,11 @@ fn activate_doc(
   id : DocumentId,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  io : Array[@workspace.IoEffect],
+  remember_hint : (DocumentId) -> Cmd,
 ) -> (Model, Cmd) {
   guard model.workspace.find(id) is Some(doc) else { return (model, none) }
-  let workspace = if editing.activation.id != id {
-    model.workspace.discard_ephemeral(editing.activation.id)
-  } else {
-    model.workspace
-  }
   let (next, surface) = mount_doc(
-    { ..model, workspace, },
+    model,
     id,
     doc.text,
     editing.mode,
@@ -137,8 +161,7 @@ fn activate_doc(
     editor,
     delete_target=editing.delete_target,
   )
-  io.push(SaveEditingHint(id))
-  (next, surface)
+  (next, batch([surface, remember_hint(id)]))
 }
 
 ///|
@@ -178,20 +201,15 @@ fn create_document(
   intent : CreationIntent,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId? = @workspace.fresh_document_id,
-  now~ : () -> ChangeTime = @workspace.now_change_time,
-  io : Array[@workspace.IoEffect],
+  fresh_id~ : () -> DocumentId? = @sync_browser.fresh_document_id,
+  now~ : () -> ChangeTime = @sync_browser.now_change_time,
+  io : Array[@sync_core.IoEffect],
 ) -> (Model, Cmd) {
-  let (mode, next_gen, previous_id, was_editing) = match model.page {
+  let (mode, next_gen, was_editing) = match model.page {
     Editing(editing) if editing.can_activate(model.workspace) =>
-      (
-        editing.mode,
-        editing.activation.generation + 1,
-        Some(editing.activation.id),
-        true,
-      )
-    Loading(_) => (EditorMode::Text, 0, None, false)
-    OpeningNew(mode, gen) => (mode, gen, None, false)
+      (editing.mode, editing.activation.generation + 1, true)
+    Loading(_) => (EditorMode::Text, 0, false)
+    OpeningNew(mode, gen) => (mode, gen, false)
     _ => return (model, none)
   }
   guard fresh_id() is Some(id) else {
@@ -203,16 +221,11 @@ fn create_document(
       Recovery(_) => (model, none)
     }
   }
-  let time = now()
-  let workspace = match previous_id {
-    Some(prev) => model.workspace.discard_ephemeral(prev)
-    None => model.workspace
-  }
-  let (workspace, ws_effects, text) = match intent {
-    NewDocument => (workspace.create(id, time), [], "")
+  let (workspace, ws_effects, text, is_draft) = match intent {
+    NewDocument => (model.workspace, [], "", true)
     Example(content) => {
-      let t = workspace.create(id, time).edit(id, content, time)
-      (t.workspace, t.io, content)
+      let t = model.workspace.create_doc(id, content, now())
+      (t.workspace, t.io, content, false)
     }
   }
   let (next, surface) = mount_doc(
@@ -223,6 +236,7 @@ fn create_document(
     next_gen,
     emit,
     editor,
+    is_draft~,
   )
   let command = batch([
     surface,
@@ -248,11 +262,13 @@ fn Model::reconcile_active(
   self : Self,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  io : Array[@workspace.IoEffect],
-  fresh_id~ : () -> DocumentId? = @workspace.fresh_document_id,
-  now~ : () -> ChangeTime = @workspace.now_change_time,
+  remember_hint : (DocumentId) -> Cmd,
+  fresh_id~ : () -> DocumentId? = @sync_browser.fresh_document_id,
 ) -> (Self, Cmd) {
   guard self.page is Editing(editing) else { return (self, none) }
+  if editing.is_draft {
+    return (self, none)
+  }
   let active_id = editing.activation.id
   if self.workspace.find(active_id) is Some(doc) &&
     self.workspace.is_visible(doc) &&
@@ -260,22 +276,22 @@ fn Model::reconcile_active(
     return (self, none)
   }
   let model = self.navigated()
-  match model.workspace.next_local_doc(Some(active_id)) {
-    Some(next_id) => activate_doc(model, editing, next_id, emit, editor, io)
+  match next_local_doc(model.workspace, Some(active_id)) {
+    Some(next_id) =>
+      activate_doc(model, editing, next_id, emit, editor, remember_hint)
     None =>
       match fresh_id() {
-        Some(id) => {
-          let workspace = model.workspace.create(id, now())
+        Some(id) =>
           mount_doc(
-            { ..model, workspace, },
+            model,
             id,
             "",
             editing.mode,
             editing.activation.generation + 1,
             emit,
             editor,
+            is_draft=true,
           )
-        }
         None =>
           (
             {
@@ -350,13 +366,14 @@ fn select_document(
   id : DocumentId,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  io : Array[@workspace.IoEffect],
+  io : Array[@sync_core.IoEffect],
+  remember_hint : (DocumentId) -> Cmd,
 ) -> (Model, Cmd) {
   guard model.page is Editing(editing) && editing.can_activate(model.workspace) else {
     return (model.cancel_selection(), none)
   }
   if model.workspace.is_remote_only(id) {
-    return apply_ws(model, model.workspace.open_remote(id), io)
+    return apply_ws(model, model.workspace.open_remote(id), io, remember_hint)
   }
   if id == editing.activation.id {
     return match model.screen {
@@ -369,7 +386,9 @@ fn select_document(
     !doc.is_deleting() else {
     return (model.cancel_selection(), none)
   }
-  let (next, command) = activate_doc(model, editing, id, emit, editor, io)
+  let (next, command) = activate_doc(
+    model, editing, id, emit, editor, remember_hint,
+  )
   enter_editor(next, command)
 }
 
@@ -379,10 +398,11 @@ fn reduce(
   msg : Msg,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId? = @workspace.fresh_document_id,
-  now~ : () -> ChangeTime = @workspace.now_change_time,
-  ids~ : @workspace.IdGen = @workspace.browser_ids(),
-  io : Array[@workspace.IoEffect],
+  fresh_id~ : () -> DocumentId? = @sync_browser.fresh_document_id,
+  now~ : () -> ChangeTime = @sync_browser.now_change_time,
+  ids~ : @sync_core.IdGen = @sync_browser.browser_ids(),
+  remember_hint~ : (DocumentId) -> Cmd = _ => none,
+  io : Array[@sync_core.IoEffect],
 ) -> (Model, Cmd) {
   let model = interrupt_sign_in(model, msg)
   let msg = match msg {
@@ -394,112 +414,106 @@ fn reduce(
     _ => msg
   }
   match msg {
-    Sync(sync_msg) => {
-      let resp = sync_msg.response()
-      match resp {
-        Opened(Ok(_)) if model.page is Loading(first_document) => {
-          let (model, load_cmd) = apply_ws(
+    StorageOpened(Ok(docs), hint) if model.page is Loading(first_document) => {
+      let (model, load_cmd) = apply_ws(
+        model,
+        model.workspace.apply_response(Opened(Ok(docs)), ids~),
+        io,
+        remember_hint,
+      )
+      let workspace = model.workspace
+      let (model, page_cmd) = match initial_doc(workspace, hint) {
+        Some(id) =>
+          mount_doc(
             model,
-            model.workspace.apply_response(resp, ids~),
-            io,
+            id,
+            workspace.find(id).map_or("", doc => doc.text),
+            Text,
+            0,
+            emit,
+            editor,
           )
-          let workspace = model.workspace
-          let (model, page_cmd) = match workspace.initial_doc() {
-            Some(id) =>
-              mount_doc(
-                model,
-                id,
-                workspace.find(id).map_or("", doc => doc.text),
-                Text,
-                0,
-                emit,
-                editor,
-              )
-            None => {
-              let intent = if workspace.has_any_docs() {
-                NewDocument
-              } else {
-                first_document
-              }
-              create_document(model, intent, emit, editor, fresh_id~, now~, io)
-            }
+        None => {
+          let intent = if workspace.has_any_docs() {
+            NewDocument
+          } else {
+            first_document
           }
-          (
-            model,
-            batch([
-              page_cmd,
-              load_cmd,
-              {
-                io.push(ResolveAccount)
-                none
-              },
-            ]),
-          )
-        }
-        Opened(Err(failure)) if model.page is Loading(_) =>
-          ({ ..model, page: Recovery(failure), }, none)
-        _ => {
-          let transition = model.workspace.apply_response(resp, ids~)
-          let events = transition.events
-          let (model, ws_cmd) = apply_ws(model, transition, io)
-          for event in events {
-            match event {
-              RemoteOpened(id) =>
-                if model.workspace.find(id) is Some(_) &&
-                  model.page is Editing(editing) &&
-                  !model.sign_in.blocks_editing() &&
-                  editing.can_activate(model.workspace) {
-                  let (next, act_cmd) = activate_doc(
-                    model, editing, id, emit, editor, io,
-                  )
-                  return enter_editor(next, batch([ws_cmd, act_cmd]))
-                }
-              DeleteSaveFailed(_) =>
-                return (
-                  model,
-                  batch([ws_cmd, emit(Notify("The deletion was not saved."))]),
-                )
-              DeleteCompleted(_, ok) => {
-                let (model, rec_cmd) = model.reconcile_active(
-                  emit,
-                  editor,
-                  io,
-                  fresh_id~,
-                  now~,
-                )
-                return (
-                  model,
-                  batch([
-                    ws_cmd,
-                    rec_cmd,
-                    if ok {
-                      none
-                    } else {
-                      emit(Notify("The document was not deleted."))
-                    },
-                  ]),
-                )
-              }
-              LogoutCompleted(confirmed) =>
-                return (
-                  model,
-                  batch([
-                    ws_cmd,
-                    if confirmed {
-                      none
-                    } else {
-                      emit(
-                        Notify("Couldn’t confirm sign-out. Retry sign-out."),
-                      )
-                    },
-                  ]),
-                )
-              _ => ()
-            }
-          }
-          (model, ws_cmd)
+          create_document(model, intent, emit, editor, fresh_id~, now~, io)
         }
       }
+      (
+        model,
+        batch([
+          page_cmd,
+          load_cmd,
+          {
+            io.push(ResolveAccount)
+            none
+          },
+        ]),
+      )
+    }
+    StorageOpened(Err(failure), _) if model.page is Loading(_) =>
+      ({ ..model, page: Recovery(failure), }, none)
+    Sync(sync_msg) => {
+      let resp = sync_msg.response()
+      let transition = model.workspace.apply_response(resp, ids~)
+      let events = transition.events
+      let (model, ws_cmd) = apply_ws(model, transition, io, remember_hint)
+      for event in events {
+        match event {
+          RemoteOpened(id) =>
+            if model.workspace.find(id) is Some(_) &&
+              model.page is Editing(editing) &&
+              !model.sign_in.blocks_editing() &&
+              editing.can_activate(model.workspace) {
+              let (next, act_cmd) = activate_doc(
+                model, editing, id, emit, editor, remember_hint,
+              )
+              return enter_editor(next, batch([ws_cmd, act_cmd]))
+            }
+          DeleteSaveFailed(_) =>
+            return (
+              model,
+              batch([ws_cmd, emit(Notify("The deletion was not saved."))]),
+            )
+          DeleteCompleted(_, ok) => {
+            let (model, rec_cmd) = model.reconcile_active(
+              emit,
+              editor,
+              remember_hint,
+              fresh_id~,
+            )
+            return (
+              model,
+              batch([
+                ws_cmd,
+                rec_cmd,
+                if ok {
+                  none
+                } else {
+                  emit(Notify("The document was not deleted."))
+                },
+              ]),
+            )
+          }
+          LogoutCompleted(confirmed) =>
+            return (
+              model,
+              batch([
+                ws_cmd,
+                if confirmed {
+                  none
+                } else {
+                  emit(Notify("Couldn’t confirm sign-out. Retry sign-out."))
+                },
+              ]),
+            )
+          _ => ()
+        }
+      }
+      (model, ws_cmd)
     }
     TextChanged(generation, change, time) if model.page is Editing(editing) => {
       guard generation == editing.activation.generation else {
@@ -513,11 +527,11 @@ fn reduce(
       if text == before {
         return (model, none)
       }
-      let { workspace, io: ws_effects, .. } = model.workspace.edit(
-        editing.activation.id,
-        text,
-        time,
-      )
+      let { workspace, io: ws_effects, .. } = if editing.is_draft {
+        model.workspace.create_doc(editing.activation.id, text, time)
+      } else {
+        model.workspace.edit(editing.activation.id, text, time)
+      }
       let (preview, render) = editor.accepted(
         editing.preview,
         generation,
@@ -526,7 +540,11 @@ fn reduce(
         emit.map(event => PreviewEvent(event)),
       )
       (
-        { ..model, workspace, page: Editing({ ..editing, preview, }), },
+        {
+          ..model,
+          workspace,
+          page: Editing({ ..editing, is_draft: false, preview, }),
+        },
         batch([
           render,
           {
@@ -579,6 +597,7 @@ fn reduce(
         model,
         model.workspace.import_doc(id, text, now(), ids~),
         io,
+        remember_hint,
       )
       guard epoch == model.navigation_epoch &&
         model.page is Editing(editing) &&
@@ -586,7 +605,9 @@ fn reduce(
         editing.can_activate(model.workspace) else {
         return (model, save_cmd)
       }
-      let (next, surface) = activate_doc(model, editing, id, emit, editor, io)
+      let (next, surface) = activate_doc(
+        model, editing, id, emit, editor, remember_hint,
+      )
       enter_editor(next, batch([save_cmd, surface]))
     }
     ExportRequested if model.page is Editing(_) => {
@@ -701,29 +722,32 @@ fn reduce(
         model,
         model.workspace.delete(id, ids~),
         io,
+        remember_hint,
       )
       let (model, rec_cmd) = model.reconcile_active(
         emit,
         editor,
-        io,
+        remember_hint,
         fresh_id~,
-        now~,
       )
       (model, batch([ws_cmd, rec_cmd]))
     }
     VisibilityChanged(true) =>
-      apply_ws(model, model.workspace.flush_all(ids~), io)
+      apply_ws(model, model.workspace.flush_all(ids~), io, remember_hint)
     VisibilityChanged(false) =>
-      apply_ws(model, model.workspace.recheck_account(), io)
-    RetryAccount => apply_ws(model, model.workspace.retry_account(), io)
+      apply_ws(model, model.workspace.recheck_account(), io, remember_hint)
+    RetryAccount =>
+      apply_ws(model, model.workspace.retry_account(), io, remember_hint)
     AuthenticationReturned(_) | PageRestored | SignIn(_) =>
-      update_sign_in(model, msg, emit, io)
-    LogoutRequested => apply_ws(model, model.workspace.begin_logout(), io)
+      update_sign_in(model, msg, emit, io, remember_hint)
+    LogoutRequested =>
+      apply_ws(model, model.workspace.begin_logout(), io, remember_hint)
     StartSync(id) => {
       let (model, cmd) = apply_ws(
         model,
         model.workspace.link_to_account(id, ids~),
         io,
+        remember_hint,
       )
       let url_cmd = if model.screen is Writing(AtDocument(active)) &&
         active == id {
@@ -738,22 +762,26 @@ fn reduce(
         model,
         model.workspace.accept_remote(id),
         io,
+        remember_hint,
       )
       guard model.page is Editing(editing) && editing.activation.id == id else {
         return (model, ws_cmd)
       }
       let (next, follow_cmd) = match model.workspace.find(id) {
         Some(doc) if !doc.is_deleting() =>
-          activate_doc(model, editing, id, emit, editor, io)
-        _ => model.reconcile_active(emit, editor, io, fresh_id~, now~)
+          activate_doc(model, editing, id, emit, editor, remember_hint)
+        _ => model.reconcile_active(emit, editor, remember_hint, fresh_id~)
       }
       (next, batch([ws_cmd, follow_cmd]))
     }
-    RetrySync(id) => apply_ws(model, model.workspace.retry_sync(id, ids~), io)
-    RetrySave(id) => apply_ws(model, model.workspace.retry_save(id, ids~), io)
+    RetrySync(id) =>
+      apply_ws(model, model.workspace.retry_sync(id, ids~), io, remember_hint)
+    RetrySave(id) =>
+      apply_ws(model, model.workspace.retry_save(id, ids~), io, remember_hint)
     RetryOpen(id) if model.workspace.failed_open_id() == Some(id) =>
-      apply_ws(model, model.workspace.open_remote(id), io)
-    DocumentSelected(id) => select_document(model, id, emit, editor, io)
+      apply_ws(model, model.workspace.open_remote(id), io, remember_hint)
+    DocumentSelected(id) =>
+      select_document(model, id, emit, editor, io, remember_hint)
     _ => (model, none)
   }
 }
@@ -781,11 +809,12 @@ fn update_with_io(
   msg : Msg,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId? = @workspace.fresh_document_id,
-  now~ : () -> ChangeTime = @workspace.now_change_time,
-  ids~ : @workspace.IdGen = @workspace.browser_ids(),
-) -> (Model, Cmd, Array[@workspace.IoEffect]) {
-  let io : Array[@workspace.IoEffect] = []
+  fresh_id~ : () -> DocumentId? = @sync_browser.fresh_document_id,
+  now~ : () -> ChangeTime = @sync_browser.now_change_time,
+  ids~ : @sync_core.IdGen = @sync_browser.browser_ids(),
+  remember_hint~ : (DocumentId) -> Cmd = _ => none,
+) -> (Model, Cmd, Array[@sync_core.IoEffect]) {
+  let io : Array[@sync_core.IoEffect] = []
   if msg is IndexMsg(event) {
     let (index, command) = model.index.update(
       event,
@@ -801,15 +830,26 @@ fn update_with_io(
   let (model, command) = match browse(model, msg) {
     Handled(model, command) => (model, command)
     Forward(model, msg) =>
-      reduce(model, msg, emit, editor, fresh_id~, now~, ids~, io)
+      reduce(
+        model,
+        msg,
+        emit,
+        editor,
+        fresh_id~,
+        now~,
+        ids~,
+        remember_hint~,
+        io,
+      )
   }
-  let (model, route) = settle_route(model, emit, editor, io)
+  let (model, route) = settle_route(model, emit, editor, io, remember_hint)
   let model = release_anchor_on_text_change(previous, model)
   let (model, sign_in_command) = update_sign_in(
     model,
     SignIn(@sign_in.Refresh),
     emit,
     io,
+    remember_hint,
   )
   let (model, screen_command) = settle_screen(model)
   let focus = match (model.screen, model.page) {

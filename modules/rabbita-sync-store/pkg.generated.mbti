@@ -13,15 +13,14 @@ import {
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub struct Msg(@core.Response)
+pub struct Msg {
+  // private fields
+}
 pub fn Msg::from_response(@core.Response) -> Self
 pub fn Msg::response(Self) -> @core.Response
 
 pub struct Store[S, T] {
-  storage : S
-  transport : T
-  ids : @core.IdGen
-  autosave_delay_ms : Int32
+  // private fields
 }
 pub fn[S, T] Store::Store(storage~ : S, transport~ : T, ids~ : @core.IdGen, autosave_delay_ms? : Int32) -> Self[S, T]
 pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::apply(Self[S, T], @core.Workspace, Msg, @cmd.Emit[Msg]) -> (@core.Workspace, Array[@core.Event], @cmd.Cmd)

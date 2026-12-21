@@ -205,7 +205,7 @@ fn text_area_view(
               InputChanged(
                 activation.generation,
                 input,
-                @workspace.now_change_time(),
+                @sync_browser.now_change_time(),
               ),
             )
           },

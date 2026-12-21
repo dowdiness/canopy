@@ -98,11 +98,11 @@ test "create, edit, autosave, link, and sync lifecycle" {
   let ids = test_ids()
   let id = test_id("1")
   let acc = test_account("user-1")
-  let ws = Workspace::empty().create(id, test_time(100.0))
-  assert_true(ws.find(id).unwrap().is_draft())
-  assert_false(ws.is_listed(id))
-
-  let { workspace: ws, io: eff, .. } = ws.edit(id, "# Hello", test_time(200.0))
+  let { workspace: ws, io: eff, .. } = Workspace::empty().create_doc(
+    id,
+    "# Hello",
+    test_time(200.0),
+  )
   assert_true(eff is [ScheduleAutosave(did, _)] && did == id)
   assert_true(ws.is_listed(id))
 
@@ -466,21 +466,18 @@ test "load_storage preserves SignedIn session and stages replica sync via WAL" {
     Resolved(acct, "Writer"),
     ids~,
   )
-  let stored : StoredWorkspace = {
-    docs: [
-      {
-        id,
-        text: "Offline draft",
-        saved_text: Some("Offline draft"),
-        changed_at: test_time(100.0),
-        replica: Some({ account: acct, baseline: Missing, phase: Ready, }),
-        save: Saved,
-        lifecycle: Live,
-        edit_seq: 0,
-      },
-    ],
-    editing_hint: Some(id),
-  }
+  let stored : Array[Doc] = [
+    {
+      id,
+      text: "Offline draft",
+      saved_text: Some("Offline draft"),
+      changed_at: test_time(100.0),
+      replica: Some({ account: acct, baseline: Missing, phase: Ready, }),
+      save: Saved,
+      lifecycle: Live,
+      edit_seq: 0,
+    },
+  ]
   let { workspace: ws, io: eff, .. } = ws.load_storage(stored, ids~)
   assert_eq(ws.session, SignedIn(acct, "Writer"))
   assert_true(ws.find(id) is Some(_))
@@ -494,8 +491,11 @@ test "load_storage preserves SignedIn session and stages replica sync via WAL" {
 test "exact revert to saved_text clears Dirty without extra save and stale seq is ignored" {
   let ids = test_ids()
   let id = test_id("a")
-  let ws = Workspace::empty().create(id, test_time(100.0))
-  let { workspace: ws, .. } = ws.edit(id, "Saved body", test_time(200.0))
+  let { workspace: ws, .. } = Workspace::empty().create_doc(
+    id,
+    "Saved body",
+    test_time(200.0),
+  )
   let seq1 = ws.find(id).unwrap().edit_seq
   let { workspace: ws, io: eff, .. } = ws.autosave_elapsed(id, seq=seq1, ids~)
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
@@ -540,25 +540,22 @@ test "replica delete persistence failure restores Live lifecycle" {
     Resolved(acct, "Writer"),
     ids~,
   )
-  let stored : StoredWorkspace = {
-    docs: [
-      {
-        id,
-        text: "Synced body",
-        saved_text: Some("Synced body"),
-        changed_at: test_time(100.0),
-        replica: Some({
-          account: acct,
-          baseline: Present(test_rev(1.0), "Synced body", test_time(100.0)),
-          phase: Ready,
-        }),
-        save: Saved,
-        lifecycle: Live,
-        edit_seq: 0,
-      },
-    ],
-    editing_hint: None,
-  }
+  let stored : Array[Doc] = [
+    {
+      id,
+      text: "Synced body",
+      saved_text: Some("Synced body"),
+      changed_at: test_time(100.0),
+      replica: Some({
+        account: acct,
+        baseline: Present(test_rev(1.0), "Synced body", test_time(100.0)),
+        phase: Ready,
+      }),
+      save: Saved,
+      lifecycle: Live,
+      edit_seq: 0,
+    },
+  ]
   let { workspace: ws, .. } = ws.load_storage(stored, ids~)
   let { workspace: ws, io: del_eff, .. } = ws.delete(id, ids~)
   guard del_eff is [SaveDoc(r1, _)] else {
@@ -965,7 +962,7 @@ test "WAL durability preserves exact OperationId across browser restart for both
     fail("expected reloaded replica")
   }
   let { workspace: booted, .. } = Workspace::empty().load_storage(
-    { docs: [reloaded], editing_hint: Some(id), },
+    [reloaded],
     ids~,
   )
   let { workspace: _, io: boot_eff, .. } = booted.account_resolved(
@@ -999,7 +996,7 @@ test "WAL durability preserves exact OperationId across browser restart for both
   }
   assert_true(del_reloaded.is_tombstone())
   let { workspace: del_booted, .. } = Workspace::empty().load_storage(
-    { docs: [del_reloaded], editing_hint: Some(id), },
+    [del_reloaded],
     ids~,
   )
   assert_false(del_booted.is_listed(id))
