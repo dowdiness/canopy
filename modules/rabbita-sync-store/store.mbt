@@ -64,6 +64,13 @@ pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::run(
             storage.save_doc(doc)
           }),
         )
+      CommitFork(req_id, recovery, adopted) =>
+        cmds.push(
+          @cmd.perform(
+            ok => emit(Msg(ForkCommitted(req_id, adopted.id, recovery.id, ok))),
+            async fn() noraise { storage.commit_fork(recovery, adopted) },
+          ),
+        )
       DeleteDoc(req_id, id, account) =>
         cmds.push(
           @cmd.perform(ok => emit(Msg(DocDeleted(req_id, id, ok))), async fn() noraise {

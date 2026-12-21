@@ -199,7 +199,7 @@ test "conflict detection forks local edits and adopts remote revision" {
     Found(remote),
     ids~,
   )
-  guard eff is [SaveDoc(_, recovery), SaveDoc(_, adopted)] else {
+  guard eff is [CommitFork(_, recovery, adopted)] else {
     fail("expected fork effects")
   }
   guard events is [Forked(orig_id, rec_id)] else {
@@ -1121,4 +1121,90 @@ test "editing at MAX_SAFE_INTEGER pauses sync once without save loop" {
   guard io2 is [SaveDoc(req2, _)] else { abort("expected single SaveDoc") }
   let { io: after_save2, .. } = ws.save_completed(req2, id, true, ids~)
   assert_eq(after_save2, [])
+}
+
+///|
+test "atomic CommitFork completion and failure rollback" {
+  let ids = test_ids()
+  let id = test_id("c")
+  let acc = test_account("user-1")
+  let ws = setup_synced_doc(id, acc, "v1", 1.0)
+  let { workspace: ws, .. } = ws.edit(id, "local edit", test_time(200.0))
+  let { workspace: ws, io, .. } = ws.autosave_elapsed(id, ids~)
+  guard io is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
+  let { workspace: ws, io, .. } = ws.save_completed(r1, id, true, ids~)
+  guard io is [Deliver(_, _, op)] else { fail("expected Deliver") }
+  let { workspace: ws, .. } = ws.delivery_completed(
+    acc,
+    id,
+    op.id,
+    RevisionConflict,
+    ids~,
+  )
+  let remote = RemoteDocument::Present(
+    test_rev(2.0),
+    "server v2",
+    test_time(300.0),
+  )
+  let { workspace: ws_forked, io, events, } = ws.remote_fetched(
+    acc,
+    id,
+    Found(remote),
+    ids~,
+  )
+  guard io is [CommitFork(fork_req, recovery, adopted)] else {
+    fail("expected single CommitFork")
+  }
+  guard events is [Forked(orig_id, rec_id)] &&
+    orig_id == id &&
+    rec_id == recovery.id else {
+    fail("expected Forked event")
+  }
+  assert_eq(adopted.id, id)
+  // On atomic failure, both docs become SaveFailed so neither is claimed Saved
+  let { workspace: ws_failed, io: fail_io, .. } = ws_forked.fork_committed(
+    fork_req,
+    id,
+    rec_id,
+    false,
+    ids~,
+  )
+  assert_eq(fail_io, [])
+  assert_eq(ws_failed.find(rec_id).unwrap().save, SaveFailed)
+  assert_eq(ws_failed.find(id).unwrap().save, SaveFailed)
+  // On atomic success, both docs become Saved
+  let { workspace: ws_ok, io: ok_io, .. } = ws_forked.fork_committed(
+    fork_req,
+    id,
+    rec_id,
+    true,
+    ids~,
+  )
+  assert_eq(ok_io, [])
+  assert_eq(ws_ok.find(rec_id).unwrap().save, Saved)
+  assert_eq(ws_ok.find(id).unwrap().save, Saved)
+}
+
+///|
+test "decoding unsynced doc at MAX_SAFE_INTEGER reconstructs Paused(RevisionLimitReached)" {
+  let id = test_id("d")
+  let acc = test_account("user-1")
+  let ids = test_ids()
+  let ws = setup_synced_doc(id, acc, "v1", 9007199254740991.0)
+  let { workspace: ws, .. } = ws.edit(id, "v2", test_time(200.0))
+  let { workspace: ws, io, .. } = ws.autosave_elapsed(id, ids~)
+  guard io is [SaveDoc(req_id, saved_doc)] else { fail("expected SaveDoc") }
+  let { workspace: _, io: after_save, .. } = ws.save_completed(
+    req_id,
+    id,
+    true,
+    ids~,
+  )
+  assert_eq(after_save, [])
+  let key = doc_storage_key(saved_doc)
+  let raw = encode_doc(saved_doc)
+  guard decode_storage_entry(key, raw) is Some(reloaded) else {
+    fail("expected decoded doc")
+  }
+  assert_eq(reloaded.sync_phase(), Some(Paused(RevisionLimitReached)))
 }

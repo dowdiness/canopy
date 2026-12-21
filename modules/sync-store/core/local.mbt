@@ -336,6 +336,26 @@ pub fn Workspace::save_completed(
 }
 
 ///|
+pub fn Workspace::fork_committed(
+  self : Self,
+  req_id : Int32,
+  original_id : DocumentId,
+  recovery_id : DocumentId,
+  ok : Bool,
+  ids~ : IdGen,
+) -> Transition {
+  let tr1 = self.save_completed(req_id, recovery_id, ok, ids~)
+  let tr2 = tr1.workspace.save_completed(req_id, original_id, ok, ids~)
+  let io : Array[IoEffect] = []
+  io.append(tr1.io)
+  io.append(tr2.io)
+  let events : Array[Event] = []
+  events.append(tr1.events)
+  events.append(tr2.events)
+  { workspace: tr2.workspace, io, events, }
+}
+
+///|
 pub fn Workspace::delete(
   self : Self,
   id : DocumentId,

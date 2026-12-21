@@ -96,7 +96,14 @@ pub fn decode_storage_entry(key : String, raw : String) -> Doc? {
       Synced(id~, text~, changed_at~, deleting~, replica~) => {
         let phase : SyncPhase = match replica.pending {
           Some(op) => RetryWait(Some(op))
-          None => Ready
+          None =>
+            if !deleting &&
+              replica.baseline.next_base_revision() is None &&
+              replica.baseline.text() != Some(text) {
+              Paused(RevisionLimitReached)
+            } else {
+              Ready
+            }
         }
         let lifecycle : DocLifecycle = if deleting { Tombstone } else { Live }
         {

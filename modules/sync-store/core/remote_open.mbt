@@ -111,13 +111,14 @@ pub fn Workspace::remote_fetched(
                 })
               } else {
                 let recovery_id = (ids.document_id)()
+                let req_id = state.next_req_id
                 let recovery_doc : Doc = {
                   id: recovery_id,
                   text: doc.text,
                   saved_text: None,
                   changed_at: doc.changed_at,
                   replica: None,
-                  save: Dirty,
+                  save: Saving(req_id),
                   lifecycle: Live,
                   edit_seq: 0,
                 }
@@ -132,18 +133,17 @@ pub fn Workspace::remote_fetched(
                     baseline: Present(rev, rtext, rtime),
                     phase: Ready,
                   }),
-                  save: Dirty,
+                  save: Saving(req_id),
                 }
-                let tr1 = state.persist_raw(recovery_doc)
-                let tr2 = tr1.workspace.persist_raw(remote_doc)
-                let io : Array[IoEffect] = []
-                io.append(tr1.io)
-                io.append(tr2.io)
-                let events : Array[Event] = []
-                events.append(tr1.events)
-                events.append(tr2.events)
-                events.push(Forked(id, recovery_id))
-                { workspace: tr2.workspace, io, events, }
+                let next = {
+                  ..state.with_doc(recovery_doc).with_doc(remote_doc),
+                  next_req_id: req_id + 1,
+                }
+                Transition::of(
+                  next,
+                  io=[CommitFork(req_id, recovery_doc, remote_doc)],
+                  events=[Forked(id, recovery_id)],
+                )
               }
             Deleted(_) =>
               if local_clean {

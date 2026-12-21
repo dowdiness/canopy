@@ -16,7 +16,11 @@ pub fn app() -> Val[Html] {
   let fonts = @browser.document_fonts(@dom.document())
   let origin = @base_uri.origin_of_base_uri(window.current_url())
   let store = @sync_store.Store::new(
-    storage=@sync_browser.IndexedDbStorage::new(db_name="loomark"),
+    storage=@sync_browser.IndexedDbStorage::new(
+      db_name="loomark",
+      db_version=3,
+      reset_before_version=3,
+    ),
     transport=@sync_browser.FetchTransport::new(origin~),
     ids=@workspace.browser_ids(),
     autosave_delay_ms=AUTOSAVE_IDLE_MS,

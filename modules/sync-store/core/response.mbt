@@ -15,6 +15,8 @@ pub fn Workspace::apply_response(
     }
     Opened(Err(failure)) => Transition::of(self, events=[Opened(Err(failure))])
     DocSaved(req_id, id, ok) => self.save_completed(req_id, id, ok, ids~)
+    ForkCommitted(req_id, original_id, recovery_id, ok) =>
+      self.fork_committed(req_id, original_id, recovery_id, ok, ids~)
     DocDeleted(req_id, id, ok) => {
       let next = self.delete_completed(req_id, id, ok)
       Transition::of(next, events=[DeleteCompleted(id, ok)])

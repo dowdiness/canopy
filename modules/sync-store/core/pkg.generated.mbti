@@ -102,6 +102,7 @@ pub impl Compare for IndexKey
 #derive(Eq, @debug.Debug)
 pub(all) enum IoEffect {
   SaveDoc(Int32, Doc)
+  CommitFork(Int32, Doc, Doc)
   DeleteDoc(Int32, @protocol.DocumentId, @protocol.AccountId?)
   SaveEditingHint(@protocol.DocumentId)
   ResolveAccount
@@ -169,6 +170,7 @@ pub(all) struct Replica {
 pub(all) enum Response {
   Opened(Result[StoredWorkspace, OpenFailure])
   DocSaved(Int32, @protocol.DocumentId, Bool)
+  ForkCommitted(Int32, @protocol.DocumentId, @protocol.DocumentId, Bool)
   DocDeleted(Int32, @protocol.DocumentId, Bool)
   AutosaveElapsed(@protocol.DocumentId, Int32)
   AccountResolved(AccountResult)
@@ -252,6 +254,7 @@ pub fn Workspace::empty() -> Self
 pub fn Workspace::failed_open_id(Self) -> @protocol.DocumentId?
 pub fn Workspace::find(Self, @protocol.DocumentId) -> Doc?
 pub fn Workspace::flush_all(Self, ids~ : IdGen) -> Transition
+pub fn Workspace::fork_committed(Self, Int32, @protocol.DocumentId, @protocol.DocumentId, Bool, ids~ : IdGen) -> Transition
 pub fn Workspace::has_any_docs(Self) -> Bool
 pub fn Workspace::import_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime, ids~ : IdGen) -> Transition
 pub fn Workspace::initial_doc(Self) -> @protocol.DocumentId?
@@ -309,6 +312,7 @@ pub using @protocol {type SavedRevision}
 pub(open) trait StorageDriver {
   async fn open(Self) -> Result[StoredWorkspace, OpenFailure] noraise
   async fn save_doc(Self, Doc) -> Bool noraise
+  async fn commit_fork(Self, Doc, Doc) -> Bool noraise
   async fn delete_doc(Self, @protocol.DocumentId, @protocol.AccountId?) -> Bool noraise
   async fn save_editing_hint(Self, @protocol.DocumentId) -> Unit noraise = _
 }

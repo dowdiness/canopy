@@ -219,6 +219,7 @@ pub(all) struct StoredWorkspace {
 #derive(Eq, Debug)
 pub(all) enum IoEffect {
   SaveDoc(Int32, Doc)
+  CommitFork(Int32, Doc, Doc)
   DeleteDoc(Int32, DocumentId, AccountId?)
   SaveEditingHint(DocumentId)
   ResolveAccount
@@ -247,6 +248,7 @@ pub(all) enum Event {
 pub(all) enum Response {
   Opened(Result[StoredWorkspace, OpenFailure])
   DocSaved(Int32, DocumentId, Bool)
+  ForkCommitted(Int32, DocumentId, DocumentId, Bool)
   DocDeleted(Int32, DocumentId, Bool)
   AutosaveElapsed(DocumentId, Int32)
   AccountResolved(AccountResult)
