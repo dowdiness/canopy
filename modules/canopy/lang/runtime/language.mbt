@@ -171,6 +171,7 @@ pub fn[T, Op, E] Language::apply_edit(
   guard projection is Some(proj) else {
     return Err(@core.EditError::ProjectionUnavailable)
   }
+  let expected = editor.get_version()
   let source_text = editor.get_text()
   let computed : Result[EditResult, @core.EditError] = Ok(
     {
@@ -191,10 +192,16 @@ pub fn[T, Op, E] Language::apply_edit(
       Err(@core.EditError::InvalidTarget(detail~))
     }
     Err(error) => Err(error)
-    Ok(Edits(edits, focus_hint, hint)) => {
-      editor.apply_span_edits(edits, focus_hint, timestamp_ms, hint?)
-      Ok(edits)
-    }
+    Ok(Edits(edits, focus_hint, hint)) =>
+      Ok(
+        editor.apply_span_edits_with_trace(
+          expected,
+          edits,
+          focus_hint,
+          timestamp_ms,
+          hint?,
+        ),
+      )
     Ok(NoEdit) => Ok([])
   }
 }

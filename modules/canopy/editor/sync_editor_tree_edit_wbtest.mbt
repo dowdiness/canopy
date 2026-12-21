@@ -252,3 +252,23 @@ test "move_node exchange: nested siblings" {
   inspect(result is Ok(_), content="true")
   inspect(editor.get_text(), content="h(q p)")
 }
+
+///|
+test "transform cannot overwrite a later edit made by its callback" {
+  let editor = @probe.new_test_editor("stale-transform")
+  editor.set_text("a")
+  let root = editor.get_proj_node().unwrap()
+  let result = editor.apply_text_transform(
+    root.id(),
+    (_, _, _) => {
+      try! editor.insert_and_record("b", 100)
+      Ok("stale")
+    },
+    101,
+  )
+  assert_true(result is Err(ProjectionEdit(..)))
+  assert_eq(editor.get_text(), "ab")
+  assert_true(editor.is_parser_healthy())
+  assert_true(editor.undo())
+  assert_eq(editor.get_text(), "a")
+}

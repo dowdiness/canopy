@@ -259,6 +259,28 @@ test "multi-span authority batch replays once and matches fresh parse" {
     ProjectionObservationPhase::CommittedTransitionSettled,
     ProjectionObservationPhase::ProjectionMirrorSynchronized,
   ])
+  assert_true(editor.undo())
+  let undone = parser.current_snapshot()
+  assert_eq(undone.source, "ab")
+  assert_eq(undone.revision, after.revision + 1)
+  guard parser.edits_between(from=after, to=undone) is Recorded([inverse]) else {
+    fail("missing undo replay")
+  }
+  assert_eq(inverse.iter().collect(), [
+    { start: 0, end: 1, text: "", },
+    { start: 3, end: 4, text: "", },
+  ])
+  assert_true(editor.redo())
+  let redone = parser.current_snapshot()
+  assert_eq(redone.source, "xaby")
+  assert_eq(redone.revision, undone.revision + 1)
+  guard parser.edits_between(from=undone, to=redone) is Recorded([forward]) else {
+    fail("missing redo replay")
+  }
+  assert_eq(forward.iter().collect(), [
+    { start: 0, end: 0, text: "x", },
+    { start: 2, end: 2, text: "y", },
+  ])
 }
 
 ///|

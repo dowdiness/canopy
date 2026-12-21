@@ -9,7 +9,6 @@ import {
   "dowdiness/moji",
   "dowdiness/event-graph-walker/text",
   "dowdiness/event-graph-walker/sync",
-  "dowdiness/event-graph-walker/undo",
   "dowdiness/event-graph-walker/history",
   "dowdiness/incr",
   "dowdiness/loom",

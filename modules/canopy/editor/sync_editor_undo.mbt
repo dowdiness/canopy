@@ -1,54 +1,3 @@
-// Undo integration for SyncEditor.
-
-///|
-fn AuthorityCore::can_undo(self : AuthorityCore) -> Bool {
-  self.undo.can_undo()
-}
-
-///|
-fn AuthorityCore::can_redo(self : AuthorityCore) -> Bool {
-  self.undo.can_redo()
-}
-
-///|
-fn AuthorityCore::set_tracking(self : AuthorityCore, enabled : Bool) -> Unit {
-  self.undo.set_tracking(enabled)
-}
-
-///|
-fn AuthorityCore::clear_undo(self : AuthorityCore) -> Unit {
-  self.undo.clear()
-}
-
-///|
-fn AuthorityCore::insert_and_record(
-  self : AuthorityCore,
-  pos : @text.Pos,
-  text : String,
-  timestamp_ms : Int32,
-) -> Unit raise {
-  self.doc.insert_and_record(pos, text, self.undo, timestamp_ms~)
-}
-
-///|
-fn AuthorityCore::delete_range_and_record(
-  self : AuthorityCore,
-  range : @text.Range,
-  timestamp_ms : Int32,
-) -> Unit raise {
-  self.doc.delete_range_and_record(range, self.undo, timestamp_ms~)
-}
-
-///|
-fn AuthorityCore::undo_history(self : AuthorityCore) -> Bool raise {
-  self.undo.undo(self.doc)
-}
-
-///|
-fn AuthorityCore::redo_history(self : AuthorityCore) -> Bool raise {
-  self.undo.redo(self.doc)
-}
-
 ///|
 pub fn[T] SyncEditor::insert_and_record(
   self : SyncEditor[T],
@@ -86,29 +35,24 @@ fn[T] SyncEditor::apply_history(
   self : SyncEditor[T],
   action : HistoryAction,
 ) -> @text.Version? raise Failure {
-  self.ensure_parser_healthy()
-  self.reject_projection_observer_reentry()
-  errdefer self.settle_interrupted_mutation()
-  self.taint_pending_transforms()
-  let before_version = self.authority.doc.version()
-  let old_source = self.authority.get_text()
-  let success = try {
-    let changed = match action {
-      Undo => self.authority.undo_history()
-      Redo => self.authority.redo_history()
-    }
-    guard changed else { return None }
-    let new_source = self.authority.get_text()
-    self.adjust_cursor()
-    self.adjust_peer_cursors_after_text_change(old_source, new_source)
-    self.mark_dirty()
-    true
-  } catch {
-    error => self.reject_mutation(error)
+  let base = self.begin_edit()
+  self.authority.last_recorded = None
+  let outcome = match action {
+    Undo => self.authority.session.undo()
+    Redo => self.authority.session.redo()
   }
-  guard success else { return None }
-  Some(before_version)
+  guard self.settle_applied_update(base, outcome, Preserve, Taint, Unrecorded)
+    is Some(update) else {
+    fail("authority rejected history operation")
+  }
+  if update.before == update.after {
+    None
+  } else {
+    Some(update.before)
+  }
 }
+
+///|
 
 ///|
 fn[T] SyncEditor::apply_history_and_export(
@@ -117,7 +61,7 @@ fn[T] SyncEditor::apply_history_and_export(
 ) -> @text.SyncMessage? raise Failure {
   guard self.apply_history(action) is Some(base) else { return None }
   // The history operation has committed even if its optional export fails.
-  Some(self.authority.export_since(base)) catch {
+  Some(self.authority.session.export_since(base)) catch {
     _ => None
   }
 }
@@ -150,12 +94,12 @@ pub fn[T] SyncEditor::redo_and_export(
 
 ///|
 pub fn[T] SyncEditor::can_undo(self : SyncEditor[T]) -> Bool {
-  self.authority.can_undo()
+  self.authority.session.can_undo()
 }
 
 ///|
 pub fn[T] SyncEditor::can_redo(self : SyncEditor[T]) -> Bool {
-  self.authority.can_redo()
+  self.authority.session.can_redo()
 }
 
 ///|
@@ -164,11 +108,14 @@ pub fn[T] SyncEditor::set_tracking(
   enabled : Bool,
 ) -> Unit raise Failure {
   self.ensure_parser_healthy()
-  self.authority.set_tracking(enabled)
+  self.reject_projection_observer_reentry()
+  self.authority.tracking = enabled
 }
 
 ///|
 pub fn[T] SyncEditor::clear_undo(self : SyncEditor[T]) -> Unit raise Failure {
   self.ensure_parser_healthy()
-  self.authority.clear_undo()
+  self.reject_projection_observer_reentry()
+  self.authority.last_recorded = None
+  self.authority.session.clear_undo()
 }

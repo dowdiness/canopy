@@ -225,7 +225,12 @@ test "multi-edit diagnostic fix is one isolated undo group" {
     @loom.DiagnosticSet([test_diagnostic(source_id, [fix])]),
   )
   guard rows is [row] else { fail("expected one diagnostic row") }
-  let before_revision = (try! editor.parser_snapshot()).read_or_abort().revision
+  let parser = editor.projection.parser
+  let watch : @reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
+    Accept(())
+  })
+  defer watch.detach()
+  let before = parser.current_snapshot()
   inspect(
     state.apply_diagnostic_fix(
       editor,
@@ -236,18 +241,56 @@ test "multi-edit diagnostic fix is one isolated undo group" {
     ),
     content="true",
   )
+  let after = parser.current_snapshot()
+  assert_eq(after.revision, before.revision + 1)
+  assert_eq(after.source, "XbcZ")
+  guard parser.edits_between(from=before, to=after) is Recorded([applied]) else {
+    fail("missing fix replay")
+  }
+  assert_eq(applied.iter().collect(), [
+    { start: 0, end: 1, text: "X", },
+    { start: 3, end: 4, text: "Z", },
+  ])
+  let fresh = @probe.new_test_editor("diagnostic-fresh")
+  fresh.set_text("XbcZ")
+  assert_eq(@probe.get_test_ast(editor), @probe.get_test_ast(fresh))
   assert_eq(
-    (try! editor.parser_snapshot()).read_or_abort().revision,
-    before_revision + 1,
+    editor.parser_syntax_tree().read_or_abort(),
+    fresh.parser_syntax_tree().read_or_abort(),
   )
-  inspect(editor.get_text(), content="XbcZ")
+  assert_eq(
+    editor.parser_diagnostics().read_or_abort(),
+    fresh.parser_diagnostics().read_or_abort(),
+  )
   editor.insert_at(4, "!", 102)
   inspect(editor.get_text(), content="XbcZ!")
   inspect(editor.undo(), content="true")
   inspect(editor.get_text(), content="XbcZ")
-  inspect(editor.undo(), content="true")
-  inspect(editor.get_text(), content="abcd")
-  inspect(editor.undo(), content="true")
+  let restored = parser.current_snapshot()
+  assert_true(editor.undo())
+  let undone = parser.current_snapshot()
+  assert_eq(undone.revision, restored.revision + 1)
+  assert_eq(undone.source, "abcd")
+  guard parser.edits_between(from=restored, to=undone) is Recorded([inverse]) else {
+    fail("missing fix undo replay")
+  }
+  assert_eq(inverse.iter().collect(), [
+    { start: 0, end: 1, text: "a", },
+    { start: 3, end: 4, text: "d", },
+  ])
+  assert_true(editor.redo())
+  let redone = parser.current_snapshot()
+  assert_eq(redone.revision, undone.revision + 1)
+  assert_eq(redone.source, "XbcZ")
+  guard parser.edits_between(from=undone, to=redone) is Recorded([forward]) else {
+    fail("missing fix redo replay")
+  }
+  assert_eq(forward.iter().collect(), [
+    { start: 0, end: 1, text: "X", },
+    { start: 3, end: 4, text: "Z", },
+  ])
+  assert_true(editor.undo())
+  assert_true(editor.undo())
   inspect(editor.get_text(), content="")
 }
 

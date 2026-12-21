@@ -18,63 +18,93 @@ fn clamp_utf16_offset(text : String, position : Int32) -> Int32 {
 }
 
 ///|
-fn utf16_offset_to_item_pos(text : String, offset : Int32) -> Int32 {
-  let target = clamp_utf16_offset(text, offset)
-  let mut utf16_pos = 0
-  let mut item_pos = 0
-  for ch in text {
-    let next_utf16_pos = utf16_pos + ch.to_string().length()
-    if next_utf16_pos > target {
-      return item_pos
-    }
-    item_pos += 1
-    if next_utf16_pos == target {
-      return item_pos
-    }
-    utf16_pos = next_utf16_pos
+priv enum Capture {
+  Unrecorded
+  Typing(Int32)
+  Isolated
+}
+
+///|
+fn capture_policy(
+  tracking : Bool,
+  timeout : Int32,
+  previous : Int32?,
+  command : Capture,
+) -> @text.UndoPolicy {
+  if !tracking || command is Unrecorded {
+    return NoHistory
   }
-  item_pos
+  if command is Typing(time) && previous is Some(last) && time - last < timeout {
+    JoinPrevious
+  } else {
+    NewGroup
+  }
 }
 
 ///|
-fn AuthorityCore::insert_text(
+fn AuthorityCore::policy(
   self : AuthorityCore,
-  pos : @text.Pos,
-  text : String,
-) -> Unit raise {
-  self.doc.insert(pos, text)
+  command : Capture,
+) -> @text.UndoPolicy {
+  capture_policy(
+    self.tracking,
+    self.capture_timeout_ms,
+    self.last_recorded,
+    command,
+  )
 }
 
 ///|
-fn AuthorityCore::delete_range(
-  self : AuthorityCore,
-  range : @text.Range,
-) -> Unit raise {
-  self.doc.delete_range(range)
+fn[T] SyncEditor::begin_edit(
+  self : SyncEditor[T],
+) -> @text.TextSnapshot raise Failure {
+  self.ensure_parser_healthy()
+  self.reject_projection_observer_reentry()
+  editor_perf_measure("applyEditOldSnapshot", () => self.authority.snapshot())
 }
 
 ///|
-fn AuthorityCore::replace_range(
-  self : AuthorityCore,
-  range : @text.Range,
-  inserted : String,
-) -> Unit raise {
-  self.doc.replace_range(range, inserted)
+fn[T] SyncEditor::submit_splice(
+  self : SyncEditor[T],
+  base : @text.TextSnapshot,
+  edit : @text_change.Edit,
+  capture : Capture,
+  cursor : CursorIntent,
+  hint~ : HintIntent = Taint,
+) -> @text.TextUpdate? raise Failure {
+  let outcome = editor_perf_measure("crdtReplace", () => {
+    self.authority.session.edit(
+      base.version,
+      edit,
+      undo=self.authority.policy(capture),
+    )
+  })
+  self.settle_applied_update(base, outcome, cursor, hint, capture)
 }
 
 ///|
-fn AuthorityCore::replace_range_and_record(
-  self : AuthorityCore,
-  range : @text.Range,
-  inserted : String,
-  timestamp_ms : Int32,
-) -> Unit raise {
-  self.doc.replace_range_and_record(range, inserted, self.undo, timestamp_ms~)
-}
-
-///|
-fn AuthorityCore::stop_capturing(self : AuthorityCore) -> Unit {
-  self.undo.stop_capturing()
+fn[T] SyncEditor::submit_batch(
+  self : SyncEditor[T],
+  base : @text.TextSnapshot,
+  changes : @text_change.ChangeSet,
+  cursor : CursorIntent,
+  hint : HintIntent,
+) -> @text.TextUpdate? raise Failure {
+  let outcome = editor_perf_measure("crdtReplace", () => {
+    self.authority.session.edit_many(
+      base.version,
+      changes,
+      undo=self.authority.policy(Isolated),
+    )
+  })
+  guard self.settle_applied_update(base, outcome, cursor, hint, Isolated)
+    is Some(update) else {
+    return None
+  }
+  guard changes == update.change_set() else {
+    fail("committed spans differ from the planned trace")
+  }
+  Some(update)
 }
 
 ///|
@@ -117,35 +147,30 @@ fn[T] SyncEditor::insert_at_cursor(
   text : String,
   timestamp_ms : Int32?,
 ) -> Unit raise {
-  self.ensure_parser_healthy()
-  self.reject_projection_observer_reentry()
-  errdefer self.settle_interrupted_mutation()
-  self.taint_pending_transforms()
-  let before_version = self.authority.doc.version()
-  let old_source = self.authority.get_text()
-  let start = @moji.prev_grapheme_boundary(old_source, self.interaction.cursor)
-  self.interaction.set_cursor(start)
-  let pos = @text.Pos::at(utf16_offset_to_item_pos(old_source, start))
-  match timestamp_ms {
-    Some(time) => self.authority.insert_and_record(pos, text, time)
-    None => self.authority.insert_text(pos, text)
+  let base = self.begin_edit()
+  let start = @moji.prev_grapheme_boundary(base.text, self.get_cursor())
+  let capture : Capture = match timestamp_ms {
+    Some(time) => Typing(time)
+    None => Unrecorded
   }
-  let after_version = self.authority.doc.version()
-  if after_version != before_version {
-    self.observe_authority_acceptance()
-  }
-  let new_source = self.authority.get_text()
-  self.interaction.set_cursor_next_grapheme_boundary(
-    new_source,
-    start + text.length(),
-  )
-  self.apply_local_text_change(
-    old_source,
-    new_source,
+  let outcome = self.authority.session.edit(
+    base.version,
     { start, end: start, text, },
-    before_version~,
-    after_version~,
+    undo=self.authority.policy(capture),
   )
+  if outcome is Rejected(InvalidChange(InvalidText)) {
+    raise @text.TextError::InvalidText(detail="malformed UTF-16")
+  }
+  guard self.settle_applied_update(
+      base,
+      outcome,
+      EditEnd(start),
+      Taint,
+      capture,
+    )
+    is Some(_) else {
+    fail("authority rejected insertion")
+  }
 }
 
 ///|
@@ -154,55 +179,20 @@ fn[T] SyncEditor::delete_at_cursor(
   direction : DeleteDirection,
   timestamp_ms : Int32?,
 ) -> Bool raise Failure {
-  self.ensure_parser_healthy()
-  self.reject_projection_observer_reentry()
-  errdefer self.settle_interrupted_mutation()
-  self.taint_pending_transforms()
-  let before_version = self.authority.doc.version()
-  let old_source = self.authority.get_text()
-  guard plan_cursor_delete(old_source, self.interaction.cursor, direction)
-    is Some(edit) else {
+  let base = self.begin_edit()
+  let cursor = self.get_cursor()
+  guard plan_cursor_delete(base.text, cursor, direction) is Some(edit) else {
     return false
   }
-  self.interaction.set_cursor(
-    match direction {
-      Forward => edit.start
-      Backward => edit.end
-    },
-  )
-  try {
-    let range = @text.Range::from_ints(
-      utf16_offset_to_item_pos(old_source, edit.start),
-      utf16_offset_to_item_pos(old_source, edit.end),
-    )
-    match timestamp_ms {
-      Some(time) => self.authority.delete_range_and_record(range, time)
-      None => self.authority.delete_range(range)
-    }
-  } catch {
-    error => return self.reject_mutation(error)
+  let intent : CursorIntent = match direction {
+    Forward => ForwardDelete(cursor)
+    Backward => EditEnd(edit.start)
   }
-  let after_version = self.authority.doc.version()
-  if after_version != before_version {
-    self.observe_authority_acceptance()
+  let capture : Capture = match timestamp_ms {
+    Some(time) => Typing(time)
+    None => Unrecorded
   }
-  let new_source = self.authority.get_text()
-  match direction {
-    Forward =>
-      self.interaction.set_cursor_next_grapheme_boundary(
-        new_source,
-        clamp_utf16_offset(new_source, self.interaction.cursor),
-      )
-    Backward => self.interaction.set_cursor(edit.start)
-  }
-  self.apply_local_text_change(
-    old_source,
-    new_source,
-    edit,
-    before_version~,
-    after_version~,
-  )
-  true
+  self.submit_splice(base, edit, capture, intent) is Some(_)
 }
 
 ///|
@@ -291,102 +281,28 @@ pub fn[T] SyncEditor::get_cursor(self : SyncEditor[T]) -> Int32 {
 }
 
 ///|
-fn[T] SyncEditor::apply_replace_span(
-  self : SyncEditor[T],
-  old_source : String,
-  start : Int32,
-  deleted_len : Int32,
-  inserted : String,
-  timestamp_ms : Int32,
-  record_undo : Bool,
-) -> Bool raise Failure {
-  // The Raw append path already validated an end insertion. TextState.len()
-  // is the exact item position and avoids scanning the whole UTF-16 source
-  // twice just to convert the same endpoint.
-  let (item_start, item_end) = if start == old_source.length() &&
-    deleted_len == 0 {
-    let end = self.authority.len()
-    (end, end)
-  } else {
-    (
-      utf16_offset_to_item_pos(old_source, start),
-      utf16_offset_to_item_pos(old_source, start + deleted_len),
-    )
-  }
-  let range = @text.Range::from_ints(item_start, item_end) catch {
-    _ => return false
-  }
-  if record_undo {
-    self.authority.replace_range_and_record(range, inserted, timestamp_ms) catch {
-      error => return self.reject_mutation(error)
-    }
-  } else {
-    self.authority.replace_range(range, inserted) catch {
-      error => return self.reject_mutation(error)
-    }
-  }
-  true
-}
-
-///|
-/// Commit one prevalidated Loom fix as a single externally observable source
-/// transition. The fix owns source/range validation; this shell records its
-/// replacements end-to-start, then reconciles cursors and the parser once.
 fn[T] SyncEditor::apply_diagnostic_fix_candidate(
   self : SyncEditor[T],
   source_id : @diagnostic.SourceId,
   fix : @diagnostic.DiagnosticFix,
-  timestamp_ms : Int32,
+  _timestamp_ms : Int32,
 ) -> Bool raise Failure {
-  self.ensure_parser_healthy()
-  self.reject_projection_observer_reentry()
-  errdefer self.settle_interrupted_mutation()
-  let before_version = self.authority.doc.version()
-  let old_source = self.authority.get_text()
+  let base = self.begin_edit()
   let changes = @diagnostic_text_change.to_change_set(
     fix,
     source_id~,
-    source=old_source[:],
+    source=base.text[:],
   ) catch {
     _ => return false
   }
-  let expected_source = changes.apply(old_source[:]) catch { _ => return false }
-  self.taint_pending_transforms()
-  self.authority.stop_capturing()
-  let mut applied = true
-  for edit in fix.edits.iter().collect().rev() {
-    if applied {
-      applied = self.apply_replace_span(
-        self.authority.get_text(),
-        edit.range.start.value,
-        edit.range.length(),
-        edit.replacement,
-        timestamp_ms,
-        true,
-      )
-    }
+  let expected = changes.apply(base.text) catch { _ => return false }
+  guard self.submit_batch(base, changes, Preserve, Taint) is Some(_) else {
+    return false
   }
-  self.authority.stop_capturing()
-  let after_version = self.authority.doc.version()
-  if after_version != before_version {
-    self.observe_authority_acceptance()
+  guard self.projection.parser.current_snapshot().source == expected else {
+    fail("committed diagnostic fix does not match its expected result")
   }
-  let new_source = self.authority.get_text()
-  self.interaction.set_cursor_next_grapheme_boundary(
-    new_source,
-    clamp_utf16_offset(new_source, self.interaction.cursor),
-  )
-  let continuation = if old_source == new_source {
-    ProjectionContinuation::SourceUnchanged
-  } else if applied && new_source == expected_source {
-    ProjectionContinuation::Replay(changes)
-  } else {
-    ProjectionContinuation::NeedsSeed
-  }
-  self.settle_text_change(
-    old_source, new_source, before_version, after_version, continuation,
-  )
-  applied && new_source == expected_source
+  true
 }
 
 ///|
@@ -447,125 +363,20 @@ fn snap_splice(
 fn plan_span_changes(
   source : String,
   spans : ArrayView[@core.SpanEdit],
-) -> @text_change.ChangeSet raise @text_change.ChangeError {
+) -> (@text_change.ChangeSet, ReadOnlyArray[@core.SpanEdit]) raise @text_change.ChangeError {
   let edits = spans.map(span => {
     guard splice_in_bounds(source.length(), span.start, span.delete_len) else {
       raise @text_change.ChangeError::InvalidLength
     }
     snap_splice(source, span.start, span.delete_len, span.inserted)
   })
-  @text_change.ChangeSet(source=source[:], edits=edits[:])
-}
-
-///|
-fn[T] SyncEditor::apply_text_edit_mutation_only(
-  self : SyncEditor[T],
-  old_source : String,
-  start : Int32,
-  deleted_len : Int32,
-  inserted : String,
-  timestamp_ms : Int32,
-  record_undo : Bool,
-  policy : SplicePolicy,
-) -> @text_change.Edit? raise Failure {
-  let resolved = editor_perf_measure("applyEditPolicy", () => {
-    plan_splice(old_source, start, deleted_len, inserted, policy)
+  let changes = @text_change.ChangeSet(source=source[:], edits=edits[:])
+  let trace : Array[@core.SpanEdit] = edits.map(e => {
+    start: e.start,
+    delete_len: e.deleted_length(),
+    inserted: e.text,
   })
-  guard resolved is Some(edit) else { return None }
-  guard editor_perf_measure("crdtReplace", () => {
-    self.apply_replace_span(
-      old_source,
-      edit.start,
-      edit.deleted_length(),
-      edit.text,
-      timestamp_ms,
-      record_undo,
-    )
-  }) else {
-    return None
-  }
-  Some(edit)
-}
-
-///|
-fn[T] SyncEditor::apply_text_edit_with_policy(
-  self : SyncEditor[T],
-  start : Int32,
-  deleted_len : Int32,
-  inserted : String,
-  timestamp_ms : Int32,
-  record_undo : Bool,
-  move_cursor_to_edit_end : Bool,
-  policy : SplicePolicy,
-) -> Bool raise Failure {
-  self.ensure_parser_healthy()
-  self.reject_projection_observer_reentry()
-  errdefer self.settle_interrupted_mutation()
-  let before_version = self.authority.doc.version()
-  let old_source = editor_perf_measure("applyEditOldSnapshot", () => {
-    self.authority.get_text()
-  })
-  guard self.apply_text_edit_mutation_only(
-      old_source, start, deleted_len, inserted, timestamp_ms, record_undo, policy,
-    )
-    is Some(applied_edit) else {
-    return false
-  }
-  let after_version = self.authority.doc.version()
-  if after_version != before_version {
-    self.observe_authority_acceptance()
-  }
-  let new_text = editor_perf_measure("applyEditNewSnapshot", () => {
-    self.authority.get_text()
-  })
-  if move_cursor_to_edit_end {
-    self.interaction.set_cursor_next_grapheme_boundary(
-      new_text,
-      applied_edit.start + applied_edit.text.length(),
-    )
-  } else {
-    self.interaction.set_cursor_next_grapheme_boundary(
-      new_text,
-      clamp_utf16_offset(new_text, self.interaction.cursor),
-    )
-  }
-  editor_perf_measure("localTextChange", () => {
-    self.apply_local_text_change(
-      old_source,
-      new_text,
-      applied_edit,
-      before_version~,
-      after_version~,
-    )
-  })
-  true
-}
-
-///|
-/// Implementation-detail funnel for all text-changing paths (insert, delete,
-/// backspace, apply_text_edit_with_policy, structural edits). The `_internal`
-/// suffix marks it as private API per the Canopy library API boundary decision
-/// (`docs/decisions/2026-06-11-library-api-boundary.md`). External library
-/// consumers should call the higher-level `apply_text_edit_*` / `insert` /
-/// `delete` methods instead.
-fn[T] SyncEditor::apply_text_edit_internal(
-  self : SyncEditor[T],
-  start : Int32,
-  deleted_len : Int32,
-  inserted : String,
-  timestamp_ms : Int32,
-  record_undo : Bool,
-  move_cursor_to_edit_end : Bool,
-) -> Bool raise Failure {
-  self.apply_text_edit_with_policy(
-    start,
-    deleted_len,
-    inserted,
-    timestamp_ms,
-    record_undo,
-    move_cursor_to_edit_end,
-    SnapToGrapheme,
-  )
+  (changes, ReadOnlyArray::from_array(trace))
 }
 
 ///|
@@ -576,13 +387,20 @@ pub fn[T] SyncEditor::apply_text_edit(
   inserted : String,
   timestamp_ms : Int32,
 ) -> Unit raise Failure {
-  self.ensure_parser_healthy()
-  self.taint_pending_transforms()
-  ignore(
-    self.apply_text_edit_internal(
-      start, deleted_len, inserted, timestamp_ms, true, true,
-    ),
-  )
+  let base = self.begin_edit()
+  guard plan_splice(base.text, start, deleted_len, inserted, SnapToGrapheme)
+    is Some(edit) else {
+    fail("invalid splice")
+  }
+  guard self.submit_splice(
+      base,
+      edit,
+      Typing(timestamp_ms),
+      EditEnd(edit.start),
+    )
+    is Some(_) else {
+    fail("authority rejected text edit")
+  }
 }
 
 ///|
@@ -594,111 +412,87 @@ pub fn[T] SyncEditor::apply_text_edit_exact(
   timestamp_ms : Int32,
 ) -> Bool raise Failure {
   editor_perf_scope(() => {
-    self.ensure_parser_healthy()
-    self.taint_pending_transforms()
-    self.apply_text_edit_with_policy(
-      start,
-      deleted_len,
-      inserted,
-      timestamp_ms,
-      true,
-      true,
-      ExactBoundaries,
-    )
+    let base = self.begin_edit()
+    guard editor_perf_measure("applyEditPolicy", () => {
+        plan_splice(base.text, start, deleted_len, inserted, ExactBoundaries)
+      })
+      is Some(edit) else {
+      return false
+    }
+    guard self.submit_splice(base, edit, Typing(timestamp_ms), EditEnd(start))
+      is Some(update) else {
+      return false
+    }
+    let applied = update.change_set()
+    guard (edit.is_noop() && applied.is_empty()) ||
+      applied.iter().collect() == [edit] else {
+      fail("committed edit differs from the exact request")
+    }
+    true
   })
 }
 
 ///|
-/// Replace the document text with `new_text` and return the exact splice used
-/// together with whether the edit was accepted.
-///
-/// Like `set_text`, this is a bulk synchronization operation: it does not
-/// record undo history and moves the cursor to the end of the replacement.
-/// Returning the splice lets façade callers reuse the text-diff result when
-/// they need to publish a transform alongside the edit.
+/// Bulk synchronization reports the applied splice for Markdown receipts.
+/// An equal snapshot has an empty receipt at the end of the source.
 pub fn[T] SyncEditor::set_text_with_change(
   self : SyncEditor[T],
   new_text : String,
 ) -> (@text_change.Edit, Bool) raise Failure {
-  self.ensure_parser_healthy()
-  self.reject_projection_observer_reentry()
-  errdefer self.settle_interrupted_mutation()
-  let old_text = self.authority.get_text()
-  let splice = @snapshot_text.plan_splice(old_text, new_text)
+  let base = self.begin_edit()
+  let splice = @snapshot_text.plan_splice(base.text, new_text)
   if splice.is_noop() {
     return (splice, true)
   }
-  self.taint_pending_transforms()
-  let accepted = self.apply_text_edit_internal(
-    splice.start,
-    splice.deleted_length(),
-    splice.text,
-    0,
-    false,
-    true,
-  )
-  (splice, accepted)
+  guard self.submit_splice(base, splice, Unrecorded, EditEnd(splice.start))
+    is Some(update) else {
+    return (splice, false)
+  }
+  guard update.change_set().iter().collect() is [applied] else {
+    fail("committed bulk edit cannot be represented by a single splice")
+  }
+  (applied, true)
 }
 
 ///|
-/// Replace the document text with `new_text` via a single range edit.
-///
-/// **CRDT position caveat:** `replace_range` inserts all characters as a
-/// contiguous batch, so the internal FugueMax tree has no interleaving
-/// points between them. A subsequent `insert` / `insert_and_record` at
-/// position 0 may resolve to the *end* of the batch rather than prepending,
-/// because FugueMax's tie-breaking places the new character after the
-/// batch's root. Use `set_text` only for bulk initialization or
-/// synchronization; for interactive typing, prefer the per-character
-/// `insert` / `insert_and_record` methods which create proper interleaving
-/// points. See `resolve_applied_edit` in `sync_editor_parser.mbt` for how
-/// the cursor adjustment layer compensates for this divergence.
+/// Synchronize a snapshot without recording undo history.
 pub fn[T] SyncEditor::set_text(
   self : SyncEditor[T],
   new_text : String,
 ) -> Unit raise Failure {
-  ignore(self.set_text_with_change(new_text))
+  guard self.set_text_with_change(new_text) is (_, true) else {
+    fail("authority rejected bulk edit")
+  }
 }
 
 ///|
-/// Insert text at a specific position without moving the cursor.
-/// Records the operation for undo. Used by ProseMirror bridge.
+/// Insert at a UTF-16 position, preserving the numeric caret.
 pub fn[T] SyncEditor::insert_at(
   self : SyncEditor[T],
   position : Int32,
   text : String,
   timestamp_ms : Int32,
 ) -> Unit raise Failure {
-  self.ensure_parser_healthy()
-  let text_len = self.authority.len()
-  if position < 0 || position > text_len {
-    return
+  let base = self.begin_edit()
+  guard splice_in_bounds(base.text.length(), position, 0) else { return }
+  let edit = snap_splice(base.text, position, 0, text)
+  guard self.submit_splice(base, edit, Typing(timestamp_ms), Preserve)
+    is Some(_) else {
+    fail("authority rejected positional insertion")
   }
-  self.taint_pending_transforms()
-  ignore(
-    self.apply_text_edit_internal(position, 0, text, timestamp_ms, true, false),
-  )
 }
 
 ///|
-/// Delete the character at a specific position without moving the cursor.
-/// Records the operation for undo. Returns false if position is out of bounds.
-/// Used by ProseMirror bridge.
+/// Delete the grapheme at a UTF-16 position, preserving the numeric caret.
 pub fn[T] SyncEditor::delete_at(
   self : SyncEditor[T],
   position : Int32,
   timestamp_ms : Int32,
 ) -> Bool raise Failure {
-  self.ensure_parser_healthy()
-  let text_len = self.authority.len()
-  if position < 0 || position >= text_len {
-    return false
-  }
-  self.taint_pending_transforms()
-  ignore(
-    self.apply_text_edit_internal(position, 1, "", timestamp_ms, true, false),
-  )
-  true
+  let base = self.begin_edit()
+  guard splice_in_bounds(base.text.length(), position, 1) else { return false }
+  let edit = snap_splice(base.text, position, 1, "")
+  self.submit_splice(base, edit, Typing(timestamp_ms), Preserve) is Some(_)
 }
 
 ///|
@@ -707,36 +501,19 @@ pub fn[T] SyncEditor::set_text_and_record(
   new_text : String,
   timestamp_ms : Int32,
 ) -> Unit raise Failure {
-  editor_perf_scope(() => self.set_text_and_record_impl(new_text, timestamp_ms))
-}
-
-///|
-fn[T] SyncEditor::set_text_and_record_impl(
-  self : SyncEditor[T],
-  new_text : String,
-  timestamp_ms : Int32,
-) -> Unit raise Failure {
-  self.ensure_parser_healthy()
-  let old_text = editor_perf_measure("setTextOldSnapshot", () => {
-    self.authority.get_text()
+  editor_perf_scope(() => {
+    let base = editor_perf_measure("setTextOldSnapshot", () => self.begin_edit())
+    if base.text == new_text {
+      return
+    }
+    let splice = editor_perf_measure("setTextFullDiff", () => {
+      @snapshot_text.plan_splice(base.text, new_text)
+    })
+    guard editor_perf_measure("setTextApply", () => {
+        self.submit_splice(base, splice, Typing(timestamp_ms), Preserve)
+      })
+      is Some(_) else {
+      fail("authority rejected recorded bulk edit")
+    }
   })
-  if old_text == new_text {
-    return
-  }
-  self.taint_pending_transforms()
-  let splice = editor_perf_measure("setTextFullDiff", () => {
-    @snapshot_text.plan_splice(old_text, new_text)
-  })
-  ignore(
-    editor_perf_measure("setTextApply", () => {
-      self.apply_text_edit_internal(
-        splice.start,
-        splice.deleted_length(),
-        splice.text,
-        timestamp_ms,
-        true,
-        false,
-      )
-    }),
-  )
 }

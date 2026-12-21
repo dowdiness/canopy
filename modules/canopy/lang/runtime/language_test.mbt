@@ -224,3 +224,25 @@ test "apply_edit Edits path: applies spans, returns the patch trace, moves curso
     Err(e) => fail("expected Ok from Edits, got: " + e.message())
   }
 }
+
+///|
+test "apply_edit returns snapped spans in planner order" {
+  let lang = stub_lang((_op, _ctx) => {
+    @runtime.EditResult::Edits(
+      [
+        { start: 3, delete_len: 0, inserted: "y", },
+        { start: 1, delete_len: 0, inserted: "x", },
+      ],
+      RestoreCursor,
+      None,
+    )
+  })
+  let (editor, _) = lang.build("snapped-trace")
+  editor.set_text("a\u{301}b")
+  guard lang.apply_edit(editor, "insert", 0) is Ok([last, first]) else {
+    fail("missing trace")
+  }
+  assert_eq((last.start, last.delete_len, last.inserted), (3, 0, "y"))
+  assert_eq((first.start, first.delete_len, first.inserted), (0, 0, "x"))
+  assert_eq(editor.get_text(), "xa\u{301}by")
+}

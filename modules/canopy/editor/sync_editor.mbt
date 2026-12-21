@@ -1,4 +1,4 @@
-// SyncEditor: TextState + UndoManager + reactive Parser.
+// SyncEditor owns one EGW Editor and a reactive parser mirror.
 // Projection views subscribe to the parser's reactive memos.
 
 ///|
@@ -15,72 +15,30 @@ priv struct ProjectionObservationScope {
   observer : (ProjectionObservationPhase) -> Unit
   mut accepted : Bool
   mut transition_settled : Bool
-  mut parser_batch_depth : Int32
-  mut parser_sync_pending : Bool
   mut emitting : Bool
 }
 
 ///|
 priv struct AuthorityCore {
-  doc : @text.TextState
-  undo : @undo.UndoManager
+  session : @text.Editor
   identity : Int32
+  capture_timeout_ms : Int32
+  mut tracking : Bool
+  mut last_recorded : Int32?
+}
+
+///|
+fn AuthorityCore::snapshot(
+  self : AuthorityCore,
+) -> @text.TextSnapshot raise Failure {
+  self.session.snapshot() catch {
+    error => raise Failure((error : Error).to_string())
+  }
 }
 
 ///|
 fn AuthorityCore::get_text(self : AuthorityCore) -> String raise Failure {
-  self.doc.text() catch {
-    error => raise Failure::Failure(error.message())
-  }
-}
-
-///|
-fn AuthorityCore::len(self : AuthorityCore) -> Int32 raise Failure {
-  self.doc.len() catch {
-    error => raise Failure::Failure(error.message())
-  }
-}
-
-///|
-fn AuthorityCore::export_all(self : AuthorityCore) -> @text.SyncMessage raise {
-  self.doc.sync().export_all()
-}
-
-///|
-fn AuthorityCore::export_since(
-  self : AuthorityCore,
-  peer_version : @text.Version,
-) -> @text.SyncMessage raise {
-  self.doc.sync().export_since(peer_version)
-}
-
-///|
-// Result is ordinary data here; preserve the existing caller contract.
-#warnings("-result_error_return")
-fn AuthorityCore::admit_transition(
-  self : AuthorityCore,
-  msg : @text.SyncMessage,
-  limits : @sync.Limits?,
-) -> Result[@text.TextSyncTransition, @text.TextError] {
-  let transition_result : Result[@text.TextSyncTransition, @text.TextError] = Ok(
-    match limits {
-      None => self.doc.sync().apply_transition(msg)
-      Some(limits) => self.doc.sync().apply_transition_with_limits(msg, limits)
-    },
-  ) catch {
-    error => Err(error)
-  }
-  transition_result
-}
-
-///|
-fn AuthorityCore::causal_view(self : AuthorityCore) -> @history.CausalView {
-  self.doc.causal_view()
-}
-
-///|
-fn AuthorityCore::identity(self : AuthorityCore) -> Int32 {
-  self.identity
+  self.snapshot().text
 }
 
 ///|
@@ -88,9 +46,10 @@ priv struct ProjectionState[T] {
   parser : @reactive.ReactiveParser
   // The language's AST, derived from `parser`'s syntax tree.
   ast : @incr.Derived[T]
-  // Reactive causal authority for host-owned snapshots. This is separate
-  // from parser source because CRDT history can advance without changing the
-  // rendered text.
+  // Commands settle immediately, while the reactive input remains at the
+  // previous cut until the enclosing runtime batch commits.
+  mut settled_version : @text.Version
+  mut settled_parser_revision : Int32
   document_version : @incr.Input[@text.Version]
   cached_proj_node : @incr.Derived[@core.ProjNode[T]?]
   registry_memo : @incr.Derived[Map[@core.NodeId, @core.ProjNode[T]]]
@@ -251,9 +210,10 @@ pub fn[T, E] SyncEditor::new_with_builder(
     "canopy-sync-editor:" + free.authority.identity.to_string(),
   )
   let (parser, ast) = make_parser(source_id, "", parent_runtime)
+  let settled_version = free.authority.session.version()
   let document_version = @incr.Input(
     parser.runtime(),
-    free.authority.doc.version(),
+    settled_version,
     label="sync_editor_document_version",
   )
   let (cached_proj_node, registry_memo, source_map_memo, capabilities, extras) = build_parts(
@@ -271,6 +231,8 @@ pub fn[T, E] SyncEditor::new_with_builder(
   let projection : ProjectionState[T] = {
     parser,
     ast,
+    settled_version,
+    settled_parser_revision: parser.current_snapshot().revision,
     document_version,
     cached_proj_node,
     registry_memo,
@@ -294,8 +256,10 @@ fn new_projection_free_editor(
   let identity = next_editor_identity()
   {
     authority: {
-      doc: @text.TextState::new(agent_id),
-      undo: @undo.UndoManager::new(agent_id, capture_timeout_ms~),
+      session: @text.Editor(agent_id),
+      tracking: true,
+      last_recorded: None,
+      capture_timeout_ms,
       identity,
     },
     interaction: {
@@ -344,8 +308,6 @@ fn[R] InteractionState::observe_projection_during(
     observer,
     accepted: false,
     transition_settled: false,
-    parser_batch_depth: 0,
-    parser_sync_pending: false,
     emitting: false,
   }
   self.projection_observation_scope = Some(scope)
@@ -403,72 +365,12 @@ fn InteractionState::observe_committed_transition_settled(
 }
 
 ///|
-fn[T] SyncEditor::begin_projection_observation_batch(
-  self : SyncEditor[T],
-) -> Unit {
-  self.interaction.begin_projection_observation_batch()
-}
-
-///|
-fn InteractionState::begin_projection_observation_batch(
-  self : InteractionState,
-) -> Unit {
-  match self.projection_observation_scope {
-    None => ()
-    Some(scope) => scope.parser_batch_depth += 1
-  }
-}
-
-///|
-fn[T] SyncEditor::end_projection_observation_batch(
-  self : SyncEditor[T],
-  succeeded~ : Bool,
-) -> Unit {
-  self.interaction.end_projection_observation_batch(succeeded~)
-}
-
-///|
-fn InteractionState::end_projection_observation_batch(
-  self : InteractionState,
-  succeeded~ : Bool,
-) -> Unit {
-  match self.projection_observation_scope {
-    None => ()
-    Some(scope) => {
-      scope.parser_batch_depth -= 1
-      if !succeeded {
-        scope.parser_sync_pending = false
-      } else if scope.parser_batch_depth == 0 && scope.parser_sync_pending {
-        scope.parser_sync_pending = false
-        self.emit_projection_observation_phase(
-          ProjectionObservationPhase::ProjectionMirrorSynchronized,
-        )
-      }
-    }
-  }
-}
-
-///|
 fn[T] SyncEditor::observe_parser_synchronized(self : SyncEditor[T]) -> Unit {
-  self.interaction.observe_parser_synchronized()
-}
-
-///|
-fn InteractionState::observe_parser_synchronized(
-  self : InteractionState,
-) -> Unit {
-  match self.projection_observation_scope {
-    None => ()
-    Some(scope) =>
-      if scope.accepted {
-        if scope.parser_batch_depth > 0 {
-          scope.parser_sync_pending = true
-        } else {
-          self.emit_projection_observation_phase(
-            ProjectionObservationPhase::ProjectionMirrorSynchronized,
-          )
-        }
-      }
+  if self.interaction.projection_observation_scope is Some(scope) &&
+    scope.accepted {
+    self.interaction.emit_projection_observation_phase(
+      ProjectionMirrorSynchronized,
+    )
   }
 }
 
@@ -938,8 +840,8 @@ pub fn[T] SyncEditor::get_node_range(
 fn[T] SyncEditor::quarantine_projection_failure(
   self : SyncEditor[T],
   error : Error,
-  version : @text.Version,
 ) -> Failure {
+  let version = self.authority.session.history_version()
   let failure = match self.projection.parser_failure {
     Some(failure) => failure
     None =>
@@ -948,7 +850,8 @@ fn[T] SyncEditor::quarantine_projection_failure(
         error => Failure::Failure(error.to_string())
       }
   }
-  let authority_advanced = version != self.projection.document_version.get()
+  let authority_advanced = version != self.projection.settled_version
+  self.authority.last_recorded = None
   self.projection.parser_failure = Some(failure)
   self.projection.set_document_version(version)
   if authority_advanced {
@@ -956,48 +859,6 @@ fn[T] SyncEditor::quarantine_projection_failure(
     self.observe_committed_transition_settled()
   }
   failure
-}
-
-///|
-/// An escaping error must not leave accepted history behind a healthy mirror.
-/// When history was already published, only probe readability; never rebuild
-/// or substitute authority text as an error-recovery fallback.
-fn[T] SyncEditor::settle_interrupted_mutation(self : SyncEditor[T]) -> Unit {
-  let version = self.authority.doc.version()
-  if version != self.projection.document_version.get() {
-    let failure = match self.projection.parser_failure {
-      Some(failure) => failure
-      None =>
-        Failure::Failure("editor mutation failed after accepting CRDT history")
-    }
-    ignore(self.quarantine_projection_failure(failure, version))
-  } else if self.projection.parser_failure is None {
-    ignore(self.authority.len()) catch {
-      failure => ignore(self.quarantine_projection_failure(failure, version))
-    }
-  }
-}
-
-///|
-/// Only input validation can reject an edit without invalidating the mirror.
-fn[T] SyncEditor::reject_mutation(
-  self : SyncEditor[T],
-  error : Error,
-) -> Bool raise Failure {
-  match error {
-    @text.TextError::InvalidPosition(..)
-    | @text.TextError::InvalidRange(..)
-    | @text.TextError::InvalidText(..) => {
-      self.settle_interrupted_mutation()
-      self.ensure_parser_healthy()
-      false
-    }
-    error =>
-      raise self.quarantine_projection_failure(
-        error,
-        self.authority.doc.version(),
-      )
-  }
 }
 
 // ── Span-edit application ────────────────────────────────────────────────
@@ -1011,6 +872,7 @@ pub fn[T] SyncEditor::invalidate_pending_identity_hints(
   self : SyncEditor[T],
 ) -> Unit raise Failure {
   self.ensure_parser_healthy()
+  self.reject_projection_observer_reentry()
   self.taint_pending_transforms()
 }
 
@@ -1029,13 +891,6 @@ fn[T] ProjectionState::push_identity_hint(
   hint : @core.IdentityTransform,
 ) -> Unit {
   self.pending_transforms.val.push(hint)
-}
-
-///|
-fn[T] ProjectionState::rollback_identity_hint(
-  self : ProjectionState[T],
-) -> Unit {
-  let _ = self.pending_transforms.val.pop()
 }
 
 ///|
@@ -1065,77 +920,50 @@ pub fn[T] SyncEditor::apply_span_edits(
   timestamp_ms : Int32,
   hint? : @core.IdentityTransform,
 ) -> Unit raise Failure {
-  self.ensure_parser_healthy()
-  self.reject_projection_observer_reentry()
-  errdefer self.settle_interrupted_mutation()
+  ignore(
+    self.apply_span_edits_with_trace(
+      self.get_version(),
+      edits,
+      focus_hint,
+      timestamp_ms,
+      hint?,
+    ),
+  )
+}
+
+///|
+/// Resolve spans on the planner's base and return them in input order only
+/// after the normalized ranges and replacements match the applied change.
+pub fn[T] SyncEditor::apply_span_edits_with_trace(
+  self : SyncEditor[T],
+  expected : @text.Version,
+  edits : Array[@core.SpanEdit],
+  focus_hint : @core.FocusHint,
+  _timestamp_ms : Int32,
+  hint? : @core.IdentityTransform,
+) -> Array[@core.SpanEdit] raise Failure {
+  let base = self.begin_edit()
+  guard expected == base.version else { fail("stale structural edit") }
   if edits.is_empty() {
-    return
+    return []
   }
-  let before_version = self.authority.doc.version()
-  let old_source = self.get_text()
-  let changes = editor_perf_measure("applyEditPolicy", () => {
-    plan_span_changes(old_source, edits[:]) catch {
+  let (changes, trace) = editor_perf_measure("applyEditPolicy", () => {
+    plan_span_changes(base.text, edits[:]) catch {
       error => fail("invalid span batch: \{error}")
     }
   })
-  let descending = changes.iter().collect().rev()
-  match hint {
-    Some(h) => self.projection.push_identity_hint(h)
-    None => ()
+  let cursor = match focus_hint {
+    RestoreCursor => self.get_cursor()
+    MoveCursor(position~) => position
   }
-  let old_cursor = self.get_cursor()
-  self.begin_projection_observation_batch()
-  let _ = {
-    errdefer self.end_projection_observation_batch(succeeded=false)
-    // Later hunks leave the prefix through each earlier endpoint intact.
-    for edit in descending {
-      guard editor_perf_measure("crdtReplace", () => {
-        self.apply_replace_span(
-          old_source,
-          edit.start,
-          edit.deleted_length(),
-          edit.text,
-          timestamp_ms,
-          true,
-        )
-      }) else {
-        fail("authority rejected a validated span")
-      }
-    }
-    let after_version = self.authority.doc.version()
-    if after_version != before_version {
-      self.observe_authority_acceptance()
-      let new_source = self.authority.get_text()
-      self.settle_committed_span_change(
-        old_source, new_source, before_version, after_version, descending,
-      )
-      self.interaction.set_cursor_next_grapheme_boundary(
-        new_source,
-        clamp_utf16_offset(new_source, self.interaction.cursor),
-      )
-    }
+  guard self.submit_batch(base, changes, Focus(cursor), Structural(hint))
+    is Some(_) else {
+    fail("authority rejected a validated span batch")
   }
-  self.end_projection_observation_batch(succeeded=true)
-  // Drop a pre-pushed hint when the batch produced no text change (T4).
-  match hint {
-    Some(_) =>
-      if old_source == self.get_text() {
-        self.projection.rollback_identity_hint()
-      }
-    None => ()
-  }
-  match focus_hint {
-    @core.FocusHint::RestoreCursor => self.move_cursor(old_cursor)
-    @core.FocusHint::MoveCursor(position~) => self.move_cursor(position)
-  }
+  trace.iter().collect()
 }
 
 // ── Sync / export ────────────────────────────────────────────────────────
-
-///|
-fn[T] SyncEditor::adjust_cursor(self : SyncEditor[T]) -> Unit raise Failure {
-  self.interaction.clamp_cursor_to_length(self.authority.len())
-}
 
 ///|
 /// Reseed the parser from a coherent snapshot when the transition carries no
@@ -1165,21 +993,12 @@ fn[T] SyncEditor::admit_with_policy_using_snapshot_reader(
 ) -> @text.SyncReport raise {
   self.ensure_parser_healthy()
   self.reject_projection_observer_reentry()
-  let transition = match self.authority.admit_transition(msg, limits) {
-    Ok(transition) => transition
-    Err(error) => {
-      if error is @text.TextError::ProjectionRecoveryRequired {
-        ignore(
-          self.quarantine_projection_failure(
-            error,
-            self.authority.doc.version(),
-          ),
-        )
-      } else {
-        self.settle_interrupted_mutation()
-      }
+  let transition = self.authority.session.apply_transition(msg, limits?) catch {
+    @text.TextError::ProjectionRecoveryRequired as error => {
+      ignore(self.quarantine_projection_failure(error))
       raise error
     }
+    error => raise error
   }
   self.settle_admission(
     transition.version_before(),
@@ -1201,17 +1020,26 @@ fn[T] SyncEditor::settle_admission(
   read_snapshot : () -> String raise,
   read_report : () -> @text.SyncReport raise,
 ) -> @text.SyncReport raise {
+  // Capture the live base before observers run. The derived source can lag
+  // behind the last publication inside a shared runtime batch.
+  let parser_source = self.projection.parser.current_snapshot().source
   let authority_advanced = after_version != before_version
   if authority_advanced {
     self.observe_authority_acceptance()
   }
-  let parser_source = self.projection.parser.source().read_or_abort()
   match publication {
     @text.TextPublication::Exact(changes) =>
-      self.settle_exact_text_admission(
-        parser_source, changes, after_version, authority_advanced,
+      self.settle_exact(
+        before_version,
+        after_version,
+        Remote,
+        changes,
+        parser_source,
+        None,
+        Preserve,
+        Taint,
       ) catch {
-        error => raise self.quarantine_projection_failure(error, after_version)
+        error => raise self.quarantine_projection_failure(error)
       }
     @text.TextPublication::SnapshotRequired =>
       self.settle_snapshot_seed(
@@ -1220,11 +1048,11 @@ fn[T] SyncEditor::settle_admission(
         after_version,
         authority_advanced,
       ) catch {
-        error => raise self.quarantine_projection_failure(error, after_version)
+        error => raise self.quarantine_projection_failure(error)
       }
     @text.TextPublication::Unavailable(error) => {
       // Preserve the publication error even when admission also failed.
-      ignore(self.quarantine_projection_failure(error, after_version))
+      ignore(self.quarantine_projection_failure(error))
       raise error
     }
   }
@@ -1293,16 +1121,17 @@ pub fn[T] SyncEditor::apply_sync(
 
 ///|
 pub fn[T] SyncEditor::get_version(self : SyncEditor[T]) -> @text.Version {
-  // The reactive version is refreshed alongside every accepted text/CRDT
-  // transition. Reuse it instead of expanding the entire operation log again.
-  self.projection.document_version.get()
+  // Keep reactive callers subscribed while commands in a shared batch
+  // can already see the version of the last settled publication.
+  ignore(self.projection.document_version.get())
+  self.projection.settled_version
 }
 
 ///|
 pub fn[T] SyncEditor::export_all(
   self : SyncEditor[T],
 ) -> @text.SyncMessage raise {
-  self.authority.export_all()
+  self.authority.session.export_all()
 }
 
 ///|
@@ -1310,7 +1139,7 @@ pub fn[T] SyncEditor::export_since(
   self : SyncEditor[T],
   peer_version : @text.Version,
 ) -> @text.SyncMessage raise {
-  self.authority.export_since(peer_version)
+  self.authority.session.export_since(peer_version)
 }
 
 // ── Pretty-print integration ─────────────────────────────────────────────
@@ -1366,7 +1195,7 @@ fn next_editor_identity() -> Int32 {
 /// edits made through this `SyncEditor`; separate reads across mutations
 /// do not form a frozen snapshot. See `@history.CausalView`.
 pub fn[T] SyncEditor::causal_view(self : SyncEditor[T]) -> @history.CausalView {
-  self.authority.causal_view()
+  self.authority.session.causal_view()
 }
 
 ///|
@@ -1376,5 +1205,5 @@ pub fn[T] SyncEditor::causal_view(self : SyncEditor[T]) -> @history.CausalView {
 /// `(editor.identity(), snapshot.op_count())` for an append-only history
 /// memo).
 pub fn[T] SyncEditor::identity(self : SyncEditor[T]) -> Int32 {
-  self.authority.identity()
+  self.authority.identity
 }
