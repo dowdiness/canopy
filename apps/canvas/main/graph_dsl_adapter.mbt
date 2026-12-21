@@ -17,19 +17,28 @@ struct SourceNodePosition {
 }
 
 ///|
+/// Whether the live graph's parser still follows the source.
+priv enum ParserState {
+  /// The parser holds this text: what `live` was last brought to. The
+  /// session's `source` can run ahead of it, because the editor's text is
+  /// saved before a fallible parser publication.
+  Live(String)
+  /// The parser stopped for good with this Failure; nothing it holds is
+  /// trusted, and every later mutation is refused.
+  Stopped(Failure)
+}
+
+///|
 struct SourceBackedGraph {
   source_id : @diagnostic.SourceId
   live : @graph_dsl.LiveGraph
-  /// The text `live` was last brought to. `source` can run ahead of it: the
-  /// editor's text is saved before a fallible parser publication.
-  mut live_source : String
+  mut parser : ParserState
   mut listeners : Array[SourceGraphListener]
   mut next_listener_id : Int32
   /// Ordered source transitions; the continuity witness for reviewed edits.
   journal : SourceJournal
   /// Session-owned review state for reviewed numeric edits.
   review : ReviewSession
-  mut parser_failure : Failure?
   mut source : String
   mut viewport : Viewport
   mut interaction : InteractionState
@@ -52,12 +61,11 @@ fn SourceBackedGraph::SourceBackedGraph(
   {
     source_id,
     live: @graph_dsl.LiveGraph(source, source_id~),
-    live_source: source,
+    parser: Live(source),
     listeners: [],
     next_listener_id: 0,
     journal: SourceJournal::new(),
     review: ReviewSession::new(),
-    parser_failure: None,
     source,
     viewport: default_source_graph_viewport(),
     interaction: Default::default(),
@@ -161,14 +169,28 @@ fn SourceBackedGraph::diagnostics(self : SourceBackedGraph) -> Array[String] {
 }
 
 ///|
+/// The text the live parser holds; re-raises the original parser Failure once
+/// the parser has stopped.
+fn SourceBackedGraph::live_source(
+  self : SourceBackedGraph,
+) -> String raise Failure {
+  match self.parser {
+    Live(source) => source
+    Stopped(failure) => raise failure
+  }
+}
+
+///|
 /// Re-raise the original parser Failure once the parser has stopped.
 fn SourceBackedGraph::raise_if_stopped(
   self : SourceBackedGraph,
 ) -> Unit raise Failure {
-  match self.parser_failure {
-    Some(failure) => raise failure
-    None => ()
-  }
+  ignore(self.live_source())
+}
+
+///|
+fn SourceBackedGraph::is_stopped(self : SourceBackedGraph) -> Bool {
+  self.parser is Stopped(_)
 }
 
 ///|
@@ -180,7 +202,7 @@ fn[T] SourceBackedGraph::stop_parser(
   detail : String,
 ) -> T raise Failure {
   let failure = Failure::Failure("graph parser stopped: " + detail)
-  self.parser_failure = Some(failure)
+  self.parser = Stopped(failure)
   raise failure
 }
 
@@ -195,9 +217,9 @@ fn SourceBackedGraph::attachment_apply_changes(
   changes : @text_change.ChangeSet,
   new_source : String,
 ) -> Unit raise Failure {
-  self.raise_if_stopped()
+  let live_source = self.live_source()
   self.journal.record(Edited(changes))
-  let applied = changes.apply(self.live_source) catch {
+  let applied = changes.apply(live_source) catch {
     error => self.stop_parser("changes do not fit the live source: \{error}")
   }
   guard applied == new_source else {
@@ -206,7 +228,7 @@ fn SourceBackedGraph::attachment_apply_changes(
   self.live.apply_changes(changes) catch {
     @loom.SourceMismatch => self.stop_parser("live source diverged")
   }
-  self.live_source = new_source
+  self.parser = Live(new_source)
   self.observe_settled_identity()
   self.notify_listeners()
 }
@@ -245,7 +267,7 @@ fn SourceBackedGraph::attachment_reset(
   self.raise_if_stopped()
   self.journal.record(Reset)
   self.live.replace_source(new_source)
-  self.live_source = new_source
+  self.parser = Live(new_source)
   self.observe_settled_identity()
   self.notify_listeners()
 }

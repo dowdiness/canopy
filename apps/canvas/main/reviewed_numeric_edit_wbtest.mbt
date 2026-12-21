@@ -832,7 +832,7 @@ test "reviewed edit: proposing the current value is refused, so accept adds no e
 test "reviewed edit: a stopped parser refuses graph operations before any write" {
   let (handle, graph) = review_fixture(REVIEW_SOURCE)
   let revision = graph.journal.revision
-  graph.parser_failure = Some(Failure("test parser failure"))
+  graph.parser = Stopped(Failure("test parser failure"))
   let refused = try {
     ignore(graph.insert_unique_result("reverb", "plate"))
     false
@@ -909,7 +909,7 @@ test "a queued editor delta after backing failure keeps editable text without mu
   let revision = graph.journal.revision
   let typed = "x" + REVIEW_SOURCE
   // The backing has failed, but the source host has not processed ParserStopped yet.
-  graph.parser_failure = Some(Failure("test parser failure"))
+  graph.parser = Stopped(Failure("test parser failure"))
   let (_, synced) = source_demo_update(emit, EditorSynced(typed), initial)
   let (_, stopped) = source_demo_update(
     emit,

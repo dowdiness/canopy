@@ -25,7 +25,7 @@ pub fn mount_canvas_ui(
   let send_inspector = fn(message) { inspector_receiver.unwrap()(message) }
   let observe_parser = fn() {
     match backing {
-      Source(graph) if graph.parser_failure is Some(_) && !stopped =>
+      Source(graph) if graph.is_stopped() && !stopped =>
         send_source(CanvasSourceMessage::ParserStopped)
       _ => ()
     }
@@ -37,7 +37,7 @@ pub fn mount_canvas_ui(
   let can_mutate = fn() {
     !stopped &&
     (match backing {
-      Source(graph) => graph.parser_failure is None
+      Source(graph) => !graph.is_stopped()
       Runtime(_) => true
     })
   }

@@ -638,7 +638,7 @@ fn SourceBackedGraph::evaluate_proposal(
   if proposal.source_id != self.source_id {
     return Blocked(WrongSession)
   }
-  if self.parser_failure is Some(_) {
+  if self.is_stopped() {
     return Blocked(GraphInvalid("the graph parser stopped"))
   }
   // Last-good data may render, but only the current valid graph authorizes.
