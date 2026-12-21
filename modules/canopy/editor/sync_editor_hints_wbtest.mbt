@@ -211,7 +211,12 @@ test "move_node taints only on resolved ids (Finding 3: Move is not identity-pre
 test "multi-span authority batch replays once and matches fresh parse" {
   let editor = try! @probe.new_test_editor("multi-span-target")
   editor.set_text("ab")
-  let before_revision = (try! editor.parser_snapshot()).read_or_abort().revision
+  let parser = editor.projection.parser
+  let watch : @reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
+    Accept(())
+  })
+  defer watch.detach()
+  let before = parser.current_snapshot()
   let phases : Array[ProjectionObservationPhase] = []
   let (_, accepted) = editor.observe_projection_during(
     phase => phases.push(phase),
@@ -228,10 +233,15 @@ test "multi-span authority batch replays once and matches fresh parse" {
   )
   assert_true(accepted)
   assert_eq(editor.get_text(), "xaby")
-  assert_eq(
-    (try! editor.parser_snapshot()).read_or_abort().revision,
-    before_revision + 1,
-  )
+  let after = parser.current_snapshot()
+  assert_eq(after.revision, before.revision + 1)
+  guard parser.edits_between(from=before, to=after) is Recorded([changes]) else {
+    fail("expected one recorded batch")
+  }
+  assert_eq(changes.iter().collect(), [
+    { start: 0, end: 0, text: "x", },
+    { start: 2, end: 2, text: "y", },
+  ])
   let fresh = try! @probe.new_test_editor("multi-span-fresh")
   fresh.set_text("xaby")
   assert_eq(try! @probe.get_test_ast(editor), try! @probe.get_test_ast(fresh))
@@ -253,8 +263,7 @@ test "multi-span authority batch replays once and matches fresh parse" {
 ///|
 test "multi-span parser failure preserves accepted final causal version" {
   let editor = @probe.new_test_editor("multi-span-failure")
-  try! editor.authority.doc.insert(@text.Pos::at(0), "ab")
-  editor.sync_parser_from_supplied_seed("ab")
+  editor.set_text("ab")
   // Diverge the parser mirror from the authority text so the batch's
   // committed change set cannot apply to it.
   editor.projection.parser.replace_source("abc")
@@ -275,4 +284,8 @@ test "multi-span parser failure preserves accepted final causal version" {
   assert_eq(editor.get_text(), "xaby")
   assert_true(editor.get_version() != before_version)
   assert_false(editor.is_parser_healthy())
+  let replay = @probe.new_test_editor("multi-span-replay")
+  replay.apply_sync(editor.export_all())
+  assert_eq(replay.get_text(), "xaby")
+  assert_eq(replay.get_version(), editor.get_version())
 }

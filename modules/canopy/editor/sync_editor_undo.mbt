@@ -75,16 +75,29 @@ pub fn[T] SyncEditor::backspace_and_record(
 }
 
 ///|
-pub fn[T] SyncEditor::undo(self : SyncEditor[T]) -> Bool raise Failure {
+priv enum HistoryAction {
+  Undo
+  Redo
+}
+
+///|
+/// Return the export base only after history and the projection have settled.
+fn[T] SyncEditor::apply_history(
+  self : SyncEditor[T],
+  action : HistoryAction,
+) -> @text.Version? raise Failure {
   self.ensure_parser_healthy()
   self.reject_projection_observer_reentry()
   errdefer self.settle_interrupted_mutation()
   self.taint_pending_transforms()
+  let before_version = self.authority.doc.version()
   let old_source = self.authority.get_text()
-  try {
-    if !self.authority.undo_history() {
-      return false
+  let success = try {
+    let changed = match action {
+      Undo => self.authority.undo_history()
+      Redo => self.authority.redo_history()
     }
+    guard changed else { return None }
     let new_source = self.authority.get_text()
     self.adjust_cursor()
     self.adjust_peer_cursors_after_text_change(old_source, new_source)
@@ -93,93 +106,46 @@ pub fn[T] SyncEditor::undo(self : SyncEditor[T]) -> Bool raise Failure {
   } catch {
     error => self.reject_mutation(error)
   }
+  guard success else { return None }
+  Some(before_version)
+}
+
+///|
+fn[T] SyncEditor::apply_history_and_export(
+  self : SyncEditor[T],
+  action : HistoryAction,
+) -> @text.SyncMessage? raise Failure {
+  guard self.apply_history(action) is Some(base) else { return None }
+  // The history operation has committed even if its optional export fails.
+  Some(self.authority.export_since(base)) catch {
+    _ => None
+  }
+}
+
+///|
+pub fn[T] SyncEditor::undo(self : SyncEditor[T]) -> Bool raise Failure {
+  self.apply_history(Undo) is Some(_)
 }
 
 ///|
 pub fn[T] SyncEditor::redo(self : SyncEditor[T]) -> Bool raise Failure {
-  self.ensure_parser_healthy()
-  self.reject_projection_observer_reentry()
-  errdefer self.settle_interrupted_mutation()
-  self.taint_pending_transforms()
-  let old_source = self.authority.get_text()
-  try {
-    if !self.authority.redo_history() {
-      return false
-    }
-    let new_source = self.authority.get_text()
-    self.adjust_cursor()
-    self.adjust_peer_cursors_after_text_change(old_source, new_source)
-    self.mark_dirty()
-    true
-  } catch {
-    error => self.reject_mutation(error)
-  }
+  self.apply_history(Redo) is Some(_)
 }
 
 ///|
-/// Undo and return a SyncMessage containing the inverse ops for peer broadcast.
-/// Returns None if undo stack is empty or undo fails.
+/// Undo and return the inverse operations for peer broadcast when available.
 pub fn[T] SyncEditor::undo_and_export(
   self : SyncEditor[T],
 ) -> @text.SyncMessage? raise Failure {
-  self.ensure_parser_healthy()
-  self.reject_projection_observer_reentry()
-  errdefer self.settle_interrupted_mutation()
-  self.taint_pending_transforms()
-  let ver_before = self.authority.doc.version()
-  let old_source = self.authority.get_text()
-  let success = try {
-    if !self.authority.undo_history() {
-      false
-    } else {
-      let new_source = self.authority.get_text()
-      self.adjust_cursor()
-      self.adjust_peer_cursors_after_text_change(old_source, new_source)
-      self.mark_dirty()
-      true
-    }
-  } catch {
-    error => self.reject_mutation(error)
-  }
-  if !success {
-    return None
-  }
-  Some(self.authority.export_since(ver_before)) catch {
-    _ => None
-  }
+  self.apply_history_and_export(Undo)
 }
 
 ///|
-/// Redo and return a SyncMessage containing the ops for peer broadcast.
-/// Returns None if redo stack is empty or redo fails.
+/// Redo and return the operations for peer broadcast when available.
 pub fn[T] SyncEditor::redo_and_export(
   self : SyncEditor[T],
 ) -> @text.SyncMessage? raise Failure {
-  self.ensure_parser_healthy()
-  self.reject_projection_observer_reentry()
-  errdefer self.settle_interrupted_mutation()
-  self.taint_pending_transforms()
-  let ver_before = self.authority.doc.version()
-  let old_source = self.authority.get_text()
-  let success = try {
-    if !self.authority.redo_history() {
-      false
-    } else {
-      let new_source = self.authority.get_text()
-      self.adjust_cursor()
-      self.adjust_peer_cursors_after_text_change(old_source, new_source)
-      self.mark_dirty()
-      true
-    }
-  } catch {
-    error => self.reject_mutation(error)
-  }
-  if !success {
-    return None
-  }
-  Some(self.authority.export_since(ver_before)) catch {
-    _ => None
-  }
+  self.apply_history_and_export(Redo)
 }
 
 ///|

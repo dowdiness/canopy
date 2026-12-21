@@ -109,3 +109,26 @@ test "undo: clear stacks" {
   // Text remains intact after clearing undo stacks
   inspect(se.get_text(), content="hello")
 }
+
+///|
+test "history exports only the settled command and is empty at either limit" {
+  let writer = @probe.new_test_editor("history-writer")
+  let peer = @probe.new_test_editor("history-peer")
+  writer.set_text("base")
+  assert_true(writer.undo_and_export() is None)
+  assert_true(writer.redo_and_export() is None)
+  writer.insert_and_record("!", 1000)
+  peer.apply_sync(writer.export_all())
+  guard writer.undo_and_export() is Some(inverse) else { fail("missing undo") }
+  assert_eq(inverse.op_count(), 1)
+  peer.apply_sync(inverse)
+  assert_eq(peer.get_text(), "base")
+  assert_eq(peer.get_version(), writer.get_version())
+  assert_true(writer.undo_and_export() is None)
+  guard writer.redo_and_export() is Some(forward) else { fail("missing redo") }
+  assert_eq(forward.op_count(), 1)
+  peer.apply_sync(forward)
+  assert_eq(peer.get_text(), "base!")
+  assert_eq(peer.get_version(), writer.get_version())
+  assert_true(writer.redo_and_export() is None)
+}

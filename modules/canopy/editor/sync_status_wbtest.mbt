@@ -212,3 +212,49 @@ test "SyncStatus: watchdog scheduler receives request_id and timeout on send" {
   inspect(scheduled[1].0, content="2")
   inspect(scheduled[1].1, content="777")
 }
+
+///|
+test "a failed report keeps Error until a complete snapshot settles" {
+  let source = @probe.new_test_editor("alice")
+  let target = @probe.new_test_editor("bob")
+  target.ws_on_open(make_test_ws())
+  force_error_exhausted(target, source)
+  let prior = target.get_sync_status()
+  assert_true(prior is Error(..))
+  let transition = admit_unsettled(target, source)
+  let failed = try {
+    ignore(
+      target.settle_admission(
+        transition.version_before(),
+        transition.version_after(),
+        transition.publication(),
+        () => fail("exact publication read a snapshot"),
+        () => raise @text.TextError::VersionNotFound,
+      ),
+    )
+    false
+  } catch {
+    @text.TextError::VersionNotFound => true
+    other => raise other
+  }
+  assert_true(failed)
+  assert_true(target.get_sync_status() == prior)
+  source.set_text("recovered")
+  let next = admit_unsettled(target, source)
+  let mut reads = 0
+  let report = target.settle_admission(
+    next.version_before(),
+    next.version_after(),
+    SnapshotRequired,
+    () => {
+      reads += 1
+      target.get_text()
+    },
+    () => next.report(),
+  )
+  assert_eq(reads, 1)
+  assert_eq(report.pending_operations(), 0)
+  assert_eq(target.get_version(), source.get_version())
+  assert_eq(target.parser_source().read_or_abort(), "recovered")
+  inspect(target.get_sync_status(), content="Idle")
+}

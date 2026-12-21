@@ -1,6 +1,5 @@
-// Integration tests for the resolved edit passed to cursor and parser sync.
-// The direct TextState mutations model a CRDT placement that differs from the
-// caller's trusted position hint, while keeping the test deterministic.
+// Real commands exercise peer and parser settlement. Shifted hints also
+// check the resolver against independently specified coordinates.
 
 ///|
 test "apply_local_text_change uses actual CRDT insertion for peer cursors" {
@@ -10,30 +9,28 @@ test "apply_local_text_change uses actual CRDT insertion for peer cursors" {
   editor.interaction.cursor_view.set_cursor("after", 2, "After", "#000000")
   editor.interaction.cursor_view.set_cursor("end", 4, "End", "#000000")
 
-  let old_source = editor.authority.doc.text()
-  let item_start = utf16_offset_to_item_pos(old_source, 0)
-  editor.authority.doc.insert(@text.Pos::at(item_start), "X")
-  let new_source = editor.authority.doc.text()
-  inspect(new_source, content="Xabcd")
-
-  // The caller believed the insertion landed at the end. The resolver must
-  // reject that hint and use the actual CRDT transition at position 0.
-  editor.apply_local_text_change(
-    old_source,
-    new_source,
-    { start: 4, end: 4, text: "X", },
-    before_version=editor.authority.doc.version(),
+  let old_source = editor.get_text()
+  assert_true(editor.apply_text_edit_exact(0, 0, "X", 0))
+  let new_source = editor.get_text()
+  assert_eq(new_source, "Xabcd")
+  assert_eq(
+    resolve_applied_edit(old_source, new_source, {
+      start: 4,
+      end: 4,
+      text: "X",
+    }),
+    { start: 0, end: 0, text: "X", },
   )
   inspect(
-    editor.interaction.cursor_view.get_cursor("before").unwrap().adjusted_cursor,
+    editor.get_peer_cursors().get("before").unwrap().adjusted_cursor,
     content="0",
   )
   inspect(
-    editor.interaction.cursor_view.get_cursor("after").unwrap().adjusted_cursor,
+    editor.get_peer_cursors().get("after").unwrap().adjusted_cursor,
     content="3",
   )
   inspect(
-    editor.interaction.cursor_view.get_cursor("end").unwrap().adjusted_cursor,
+    editor.get_peer_cursors().get("end").unwrap().adjusted_cursor,
     content="5",
   )
   inspect(
@@ -45,38 +42,50 @@ test "apply_local_text_change uses actual CRDT insertion for peer cursors" {
 }
 
 ///|
-test "apply_local_text_change adjusts cursors inside a displaced replacement" {
+test "displaced hint settles peers and parser at the actual replacement" {
   let editor = try! @probe.new_test_editor("crdt-replace-integration")
   editor.set_text("abcd")
   editor.interaction.cursor_view.set_cursor("before", 0, "Before", "#000000")
   editor.interaction.cursor_view.set_cursor("inside", 2, "Inside", "#000000")
   editor.interaction.cursor_view.set_cursor("after", 4, "After", "#000000")
 
-  let old_source = editor.authority.doc.text()
-  editor.authority.doc.replace_range(@text.Range::from_ints(1, 3), "X") catch {
-    _ => fail("test CRDT replacement failed")
-  }
-  let new_source = editor.authority.doc.text()
-  inspect(new_source, content="aXd")
-
-  // Actual transition: old range 1..3 becomes one code unit. The supplied
-  // hint is intentionally shifted to exercise the full-diff fallback.
+  // Separate the actual write from settlement so the supplied hint can
+  // describe a different range than the one accepted by the authority.
+  let old_source = editor.get_text()
+  let before_version = editor.get_version()
+  let parser = editor.projection.parser
+  let watch : @reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
+    Accept(())
+  })
+  defer watch.detach()
+  let before = parser.current_snapshot()
+  editor.authority.replace_range(@text.Range::from_ints(1, 3), "X")
+  let after_version = editor.authority.doc.version()
+  assert_true(after_version != before_version)
   editor.apply_local_text_change(
     old_source,
-    new_source,
-    { start: 0, end: 1, text: "X", },
-    before_version=editor.authority.doc.version(),
+    editor.get_text(),
+    { start: 0, end: 2, text: "X", },
+    before_version~,
+    after_version~,
   )
+  assert_eq(editor.get_version(), after_version)
+  let after = parser.current_snapshot()
+  assert_eq(after.source, "aXd")
+  guard parser.edits_between(from=before, to=after) is Recorded([changes]) else {
+    fail("expected one replay for the displaced replacement")
+  }
+  assert_eq(changes.iter().collect(), [{ start: 1, end: 3, text: "X", }])
   inspect(
-    editor.interaction.cursor_view.get_cursor("before").unwrap().adjusted_cursor,
+    editor.get_peer_cursors().get("before").unwrap().adjusted_cursor,
     content="0",
   )
   inspect(
-    editor.interaction.cursor_view.get_cursor("inside").unwrap().adjusted_cursor,
+    editor.get_peer_cursors().get("inside").unwrap().adjusted_cursor,
     content="2",
   )
   inspect(
-    editor.interaction.cursor_view.get_cursor("after").unwrap().adjusted_cursor,
+    editor.get_peer_cursors().get("after").unwrap().adjusted_cursor,
     content="3",
   )
   inspect(
@@ -93,22 +102,19 @@ test "apply_local_text_change reuses a valid ASCII insertion hint" {
   editor.set_text("abcd")
   editor.interaction.cursor_view.set_cursor("after", 4, "After", "#000000")
 
-  let old_source = editor.authority.doc.text()
-  let item_start = utf16_offset_to_item_pos(old_source, 2)
-  editor.authority.doc.insert(@text.Pos::at(item_start), "X")
-  let new_source = editor.authority.doc.text()
-  inspect(new_source, content="abXcd")
-  let hint : @text_change.Edit = { start: 2, end: 2, text: "X", }
-  assert_true(known_edit_matches_source_change(old_source, new_source, hint))
-
-  editor.apply_local_text_change(
-    old_source,
-    new_source,
-    hint,
-    before_version=editor.authority.doc.version(),
+  let old_source = editor.get_text()
+  assert_true(editor.apply_text_edit_exact(2, 0, "X", 0))
+  let new_source = editor.get_text()
+  assert_eq(new_source, "abXcd")
+  assert_true(
+    known_edit_matches_source_change(old_source, new_source, {
+      start: 2,
+      end: 2,
+      text: "X",
+    }),
   )
   inspect(
-    editor.interaction.cursor_view.get_cursor("after").unwrap().adjusted_cursor,
+    editor.get_peer_cursors().get("after").unwrap().adjusted_cursor,
     content="5",
   )
   inspect(
@@ -125,23 +131,11 @@ test "apply_local_text_change keeps same-character insertion ambiguity conservat
   editor.set_text("x")
   editor.interaction.cursor_view.set_cursor("peer", 1, "Peer", "#000000")
 
-  let old_source = editor.authority.doc.text()
-  let item_start = utf16_offset_to_item_pos(old_source, 0)
-  editor.authority.doc.insert(@text.Pos::at(item_start), "x")
-  let new_source = editor.authority.doc.text()
-  inspect(new_source, content="xx")
-
-  // The trusted hint is physically plausible at offset 0, but the canonical
-  // grapheme diff intentionally resolves the repeated-character ambiguity at
-  // offset 1, preserving the existing cursor semantics.
-  editor.apply_local_text_change(
-    old_source,
-    new_source,
-    { start: 0, end: 0, text: "x", },
-    before_version=editor.authority.doc.version(),
-  )
+  assert_true(editor.apply_text_edit_exact(0, 0, "x", 0))
+  assert_eq(editor.get_text(), "xx")
+  // The snapshot resolver places this ambiguous insertion at the end.
   inspect(
-    editor.interaction.cursor_view.get_cursor("peer").unwrap().adjusted_cursor,
+    editor.get_peer_cursors().get("peer").unwrap().adjusted_cursor,
     content="1",
   )
 }
@@ -154,29 +148,24 @@ test "apply_local_text_change uses actual CRDT deletion" {
   editor.interaction.cursor_view.set_cursor("inside", 2, "Inside", "#000000")
   editor.interaction.cursor_view.set_cursor("after", 4, "After", "#000000")
 
-  let old_source = editor.authority.doc.text()
-  editor.authority.doc.delete_range(@text.Range::from_ints(1, 3)) catch {
-    _ => fail("test CRDT deletion failed")
-  }
-  let new_source = editor.authority.doc.text()
-  inspect(new_source, content="ad")
-
-  editor.apply_local_text_change(
-    old_source,
-    new_source,
-    { start: 0, end: 1, text: "", },
-    before_version=editor.authority.doc.version(),
+  let old_source = editor.get_text()
+  assert_true(editor.apply_text_edit_exact(1, 2, "", 0))
+  let new_source = editor.get_text()
+  assert_eq(new_source, "ad")
+  assert_eq(
+    resolve_applied_edit(old_source, new_source, { start: 0, end: 1, text: "", }),
+    { start: 1, end: 3, text: "", },
   )
   inspect(
-    editor.interaction.cursor_view.get_cursor("before").unwrap().adjusted_cursor,
+    editor.get_peer_cursors().get("before").unwrap().adjusted_cursor,
     content="0",
   )
   inspect(
-    editor.interaction.cursor_view.get_cursor("inside").unwrap().adjusted_cursor,
+    editor.get_peer_cursors().get("inside").unwrap().adjusted_cursor,
     content="1",
   )
   inspect(
-    editor.interaction.cursor_view.get_cursor("after").unwrap().adjusted_cursor,
+    editor.get_peer_cursors().get("after").unwrap().adjusted_cursor,
     content="2",
   )
   inspect(
@@ -193,22 +182,16 @@ test "apply_local_text_change falls back for a combining grapheme" {
   editor.set_text("e\u{0301}x")
   editor.interaction.cursor_view.set_cursor("after", 3, "After", "#000000")
 
-  let old_source = editor.authority.doc.text()
-  editor.authority.doc.replace_range(@text.Range::from_ints(0, 2), "e") catch {
-    _ => fail("test combining replacement failed")
-  }
-  let new_source = editor.authority.doc.text()
-  inspect(new_source, content="ex")
-
-  // Removing the combining mark alone is not the canonical grapheme edit.
-  editor.apply_local_text_change(
-    old_source,
-    new_source,
-    { start: 1, end: 2, text: "", },
-    before_version=editor.authority.doc.version(),
+  let old_source = editor.get_text()
+  assert_true(editor.apply_text_edit_exact(0, 2, "e", 0))
+  let new_source = editor.get_text()
+  assert_eq(new_source, "ex")
+  assert_eq(
+    resolve_applied_edit(old_source, new_source, { start: 1, end: 2, text: "", }),
+    { start: 0, end: 2, text: "e", },
   )
   inspect(
-    editor.interaction.cursor_view.get_cursor("after").unwrap().adjusted_cursor,
+    editor.get_peer_cursors().get("after").unwrap().adjusted_cursor,
     content="2",
   )
   inspect(
@@ -225,21 +208,20 @@ test "apply_local_text_change falls back for a CRLF transition" {
   editor.set_text("a\r\nb")
   editor.interaction.cursor_view.set_cursor("after", 4, "After", "#000000")
 
-  let old_source = editor.authority.doc.text()
-  editor.authority.doc.replace_range(@text.Range::from_ints(1, 3), "\n") catch {
-    _ => fail("test CRLF replacement failed")
-  }
-  let new_source = editor.authority.doc.text()
-  inspect(new_source, content="a\nb")
-
-  editor.apply_local_text_change(
-    old_source,
-    new_source,
-    { start: 0, end: 1, text: "X", },
-    before_version=editor.authority.doc.version(),
+  let old_source = editor.get_text()
+  assert_true(editor.apply_text_edit_exact(1, 2, "\n", 0))
+  let new_source = editor.get_text()
+  assert_eq(new_source, "a\nb")
+  assert_eq(
+    resolve_applied_edit(old_source, new_source, {
+      start: 0,
+      end: 1,
+      text: "X",
+    }),
+    { start: 1, end: 3, text: "\n", },
   )
   inspect(
-    editor.interaction.cursor_view.get_cursor("after").unwrap().adjusted_cursor,
+    editor.get_peer_cursors().get("after").unwrap().adjusted_cursor,
     content="3",
   )
 }

@@ -31,13 +31,13 @@ fn remote_admission_benchmark_fixture(
     max_encoded_bytes=256 * 1024 * 1024,
     max_decoded_operations=history_operations,
   )
-  let initial = try! target.authority.doc
-    .sync()
-    .apply_with_limits(try! source.sync().export_all(), setup_limits)
+  let initial = try! target.admit_with_limits(
+    try! source.sync().export_all(),
+    setup_limits,
+  )
   guard initial.applied_operations() == history_operations else {
     fail("benchmark fixture produced the wrong resident history size")
   }
-  try! target.sync_parser_from_coherent_seed()
   let target_version = target.get_version()
   try! source.insert(@text.Pos::at(visible_utf16_units), "q")
   { source, target, incoming: try! source.sync().export_since(target_version), }

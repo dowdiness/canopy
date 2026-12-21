@@ -60,48 +60,26 @@ fn[T] ProjectionState::record_parser_failure(
 }
 
 ///|
-/// Parse one committed transition. `changes` must turn the parser-held source
-/// into `new_source`; a change set that does not means the parser mirror has
-/// diverged from the text authority, which quarantines the projection rather
-/// than parsing a different text.
-fn[T] ProjectionState::apply_parser_changes(
-  self : ProjectionState[T],
+/// Verify the live mirror against the expected result captured for this
+/// transition. A settlement observer can change the parser before replay.
+fn replay_matches_source(
+  parser_source : String,
   changes : @text_change.ChangeSet,
   new_source : String,
-) -> Unit raise Failure {
-  let diverged = () => {
-    self.record_parser_failure(
-      Failure("parser source diverged from the committed source"),
-    )
-  }
-  let parser_source = self.parser.current_snapshot().source
-  let rebuilt = changes.apply(parser_source) catch { _ => raise diverged() }
-  guard rebuilt == new_source else { raise diverged() }
-  self.parser.apply_changes(changes) catch {
-    @loom.SourceMismatch => raise diverged()
-  }
+) -> Bool {
+  let rebuilt = changes.apply(parser_source) catch { _ => return false }
+  rebuilt == new_source
 }
 
 ///|
-/// The one-hunk change set of `edit` against `old_source`.
-fn[T] ProjectionState::edit_changes(
+fn[T] ProjectionState::publish_document_version(
   self : ProjectionState[T],
-  old_source : String,
-  edit : @text_change.Edit,
-) -> @text_change.ChangeSet raise Failure {
-  @text_change.ChangeSet::replace(
-    old_length=old_source.length(),
-    start=edit.start,
-    end=edit.end,
-    text=edit.text,
-  ) catch {
-    error =>
-      raise self.record_parser_failure(
-        Failure(
-          "applied edit is not a change of the committed source: \{error}",
-        ),
-      )
-  }
+  after_version : @text.Version,
+) -> Unit raise Failure {
+  self.ensure_parser_healthy()
+  editor_perf_measure("documentVersionUpdate", () => {
+    self.set_document_version(after_version)
+  })
 }
 
 ///|
@@ -109,11 +87,9 @@ fn[T] ProjectionState::edit_changes(
 /// observe the causal document-version advance, and nothing is parsed.
 fn[T] SyncEditor::sync_parser_unchanged(
   self : SyncEditor[T],
+  after_version : @text.Version,
 ) -> Unit raise Failure {
-  self.projection.ensure_parser_healthy()
-  editor_perf_measure("documentVersionUpdate", () => {
-    self.projection.set_document_version(self.authority.doc.version())
-  })
+  self.projection.publish_document_version(after_version)
   self.observe_parser_synchronized()
 }
 
@@ -123,14 +99,26 @@ fn[T] SyncEditor::sync_parser_unchanged(
 fn[T] SyncEditor::sync_parser_from_changes(
   self : SyncEditor[T],
   changes : @text_change.ChangeSet,
-  new_source : String,
+  after_version : @text.Version,
+  expected_source~ : String,
 ) -> Unit raise Failure {
-  self.projection.ensure_parser_healthy()
-  editor_perf_measure("documentVersionUpdate", () => {
-    self.projection.set_document_version(self.authority.doc.version())
-  })
+  self.projection.publish_document_version(after_version)
   editor_perf_measure("parserApply", () => {
-    self.projection.apply_parser_changes(changes, new_source)
+    let diverged = () => {
+      self.projection.record_parser_failure(
+        Failure("parser source diverged from the committed source"),
+      )
+    }
+    guard replay_matches_source(
+      self.projection.parser.current_snapshot().source,
+      changes,
+      expected_source,
+    ) else {
+      raise diverged()
+    }
+    self.projection.parser.apply_changes(changes) catch {
+      @loom.SourceMismatch => raise diverged()
+    }
   })
   self.projection.mark_projection_dirty()
   self.observe_parser_synchronized()
@@ -148,11 +136,9 @@ fn[T] ProjectionState::set_parser_source(
 fn[T] SyncEditor::sync_parser_from_supplied_seed(
   self : SyncEditor[T],
   seed : String,
+  after_version : @text.Version,
 ) -> Unit raise Failure {
-  self.projection.ensure_parser_healthy()
-  editor_perf_measure("documentVersionUpdate", () => {
-    self.projection.set_document_version(self.authority.doc.version())
-  })
+  self.projection.publish_document_version(after_version)
   editor_perf_measure("parserSeed", () => {
     self.projection.set_parser_source(seed)
   })
@@ -163,9 +149,10 @@ fn[T] SyncEditor::sync_parser_from_supplied_seed(
 ///|
 fn[T] SyncEditor::sync_parser_from_coherent_seed(
   self : SyncEditor[T],
+  after_version : @text.Version,
 ) -> Unit raise Failure {
   let seed = self.authority.get_text()
-  self.sync_parser_from_supplied_seed(seed)
+  self.sync_parser_from_supplied_seed(seed, after_version)
 }
 
 ///|
@@ -325,15 +312,18 @@ fn[T] SyncEditor::settle_exact_text_admission(
   }
   if new_source == parser_source {
     if authority_advanced {
-      self.projection.set_document_version(after_version)
-      self.observe_parser_synchronized()
+      self.sync_parser_unchanged(after_version)
     }
     return
   }
   self.interaction.clamp_cursor_to_length(new_source.length())
   self.interaction.adjust_cursor_view_for_changes(changes)
   self.taint_pending_transforms()
-  self.sync_parser_from_changes(changes, new_source)
+  self.sync_parser_from_changes(
+    changes,
+    after_version,
+    expected_source=new_source,
+  )
 }
 
 ///|
@@ -349,16 +339,22 @@ priv enum ProjectionContinuation {
 
 ///|
 /// The continuation of a local transition produced by `edit`.
-fn[T] ProjectionState::local_continuation(
-  self : ProjectionState[T],
+fn local_continuation(
   old_source : String,
   new_source : String,
   edit : @text_change.Edit,
-) -> ProjectionContinuation raise Failure {
+) -> ProjectionContinuation raise @text_change.ChangeError {
   if old_source == new_source {
     SourceUnchanged
   } else {
-    Replay(self.edit_changes(old_source, edit))
+    Replay(
+      @text_change.ChangeSet::replace(
+        old_length=old_source.length(),
+        start=edit.start,
+        end=edit.end,
+        text=edit.text,
+      ),
+    )
   }
 }
 
@@ -396,11 +392,17 @@ fn[T] SyncEditor::sync_parser_for(
   self : SyncEditor[T],
   continuation : ProjectionContinuation,
   new_source : String,
+  after_version : @text.Version,
 ) -> Unit raise Failure {
   match continuation {
-    Replay(changes) => self.sync_parser_from_changes(changes, new_source)
-    SourceUnchanged => self.sync_parser_unchanged()
-    NeedsSeed => self.sync_parser_from_coherent_seed()
+    Replay(changes) =>
+      self.sync_parser_from_changes(
+        changes,
+        after_version,
+        expected_source=new_source,
+      )
+    SourceUnchanged => self.sync_parser_unchanged(after_version)
+    NeedsSeed => self.sync_parser_from_coherent_seed(after_version)
   }
 }
 
@@ -411,6 +413,7 @@ fn[T] SyncEditor::continue_projection(
   old_source : String,
   new_source : String,
   continuation : ProjectionContinuation,
+  after_version : @text.Version,
 ) -> Unit raise Failure {
   editor_perf_measure("peerCursorAdjust", () => {
     match continuation {
@@ -422,7 +425,7 @@ fn[T] SyncEditor::continue_projection(
     }
   })
   editor_perf_measure("parserSync", () => {
-    self.sync_parser_for(continuation, new_source)
+    self.sync_parser_for(continuation, new_source, after_version)
   })
 }
 
@@ -435,17 +438,24 @@ fn[T] SyncEditor::settle_text_change(
   old_source : String,
   new_source : String,
   before_version : @text.Version,
+  after_version : @text.Version,
   continuation : ProjectionContinuation,
 ) -> Unit raise Failure {
-  let after_version = self.authority.doc.version()
   if after_version != before_version {
     let transition = editor_perf_measure("committedTransition", () => {
       try! CommittedTransition(before_version~, after_version~, continuation~)
     })
     self.observe_committed_transition_settled()
-    self.continue_projection(old_source, new_source, transition.continuation)
+    self.continue_projection(
+      old_source,
+      new_source,
+      transition.continuation,
+      transition.after_version,
+    )
   } else {
-    self.continue_projection(old_source, new_source, continuation)
+    self.continue_projection(
+      old_source, new_source, continuation, after_version,
+    )
   }
 }
 
@@ -456,12 +466,20 @@ fn[T] SyncEditor::apply_local_text_change(
   new_source : String,
   known_edit : @text_change.Edit,
   before_version~ : @text.Version,
+  after_version~ : @text.Version,
 ) -> Unit raise Failure {
   let applied_edit = resolve_applied_edit(old_source, new_source, known_edit)
-  let continuation = self.projection.local_continuation(
-    old_source, new_source, applied_edit,
+  let continuation = local_continuation(old_source, new_source, applied_edit) catch {
+    error =>
+      raise self.projection.record_parser_failure(
+        Failure(
+          "applied edit is not a change of the committed source: \{error}",
+        ),
+      )
+  }
+  self.settle_text_change(
+    old_source, new_source, before_version, after_version, continuation,
   )
-  self.settle_text_change(old_source, new_source, before_version, continuation)
 }
 
 ///|
@@ -473,6 +491,7 @@ fn[T] SyncEditor::settle_committed_span_change(
   old_source : String,
   new_source : String,
   before_version : @text.Version,
+  after_version : @text.Version,
   applied : Array[@text_change.Edit],
 ) -> Unit raise Failure {
   let continuation = if old_source == new_source {
@@ -487,11 +506,7 @@ fn[T] SyncEditor::settle_committed_span_change(
     ProjectionContinuation::Replay(changes)
   }
   let transition = editor_perf_measure("committedTransition", () => {
-    try! CommittedTransition(
-      before_version~,
-      after_version=self.authority.doc.version(),
-      continuation~,
-    )
+    try! CommittedTransition(before_version~, after_version~, continuation~)
   })
   self.observe_committed_transition_settled()
   editor_perf_measure("peerCursorAdjust", () => {
@@ -500,7 +515,11 @@ fn[T] SyncEditor::settle_committed_span_change(
     }
   })
   editor_perf_measure("parserSync", () => {
-    self.sync_parser_for(transition.continuation, new_source)
+    self.sync_parser_for(
+      transition.continuation,
+      new_source,
+      transition.after_version,
+    )
   })
 }
 

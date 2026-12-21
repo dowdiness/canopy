@@ -130,7 +130,8 @@ fn[T] SyncEditor::insert_at_cursor(
     Some(time) => self.authority.insert_and_record(pos, text, time)
     None => self.authority.insert_text(pos, text)
   }
-  if self.authority.doc.version() != before_version {
+  let after_version = self.authority.doc.version()
+  if after_version != before_version {
     self.observe_authority_acceptance()
   }
   let new_source = self.authority.get_text()
@@ -143,6 +144,7 @@ fn[T] SyncEditor::insert_at_cursor(
     new_source,
     { start, end: start, text, },
     before_version~,
+    after_version~,
   )
 }
 
@@ -180,7 +182,8 @@ fn[T] SyncEditor::delete_at_cursor(
   } catch {
     error => return self.reject_mutation(error)
   }
-  if self.authority.doc.version() != before_version {
+  let after_version = self.authority.doc.version()
+  if after_version != before_version {
     self.observe_authority_acceptance()
   }
   let new_source = self.authority.get_text()
@@ -192,7 +195,13 @@ fn[T] SyncEditor::delete_at_cursor(
       )
     Backward => self.interaction.set_cursor(edit.start)
   }
-  self.apply_local_text_change(old_source, new_source, edit, before_version~)
+  self.apply_local_text_change(
+    old_source,
+    new_source,
+    edit,
+    before_version~,
+    after_version~,
+  )
   true
 }
 
@@ -374,7 +383,9 @@ fn[T] SyncEditor::apply_diagnostic_fix_candidate(
   } else {
     ProjectionContinuation::NeedsSeed
   }
-  self.settle_text_change(old_source, new_source, before_version, continuation)
+  self.settle_text_change(
+    old_source, new_source, before_version, after_version, continuation,
+  )
   applied && new_source == expected_source
 }
 
@@ -472,7 +483,8 @@ fn[T] SyncEditor::apply_text_edit_with_policy(
     is Some(applied_edit) else {
     return false
   }
-  if self.authority.doc.version() != before_version {
+  let after_version = self.authority.doc.version()
+  if after_version != before_version {
     self.observe_authority_acceptance()
   }
   let new_text = editor_perf_measure("applyEditNewSnapshot", () => {
@@ -495,6 +507,7 @@ fn[T] SyncEditor::apply_text_edit_with_policy(
       new_text,
       applied_edit,
       before_version~,
+      after_version~,
     )
   })
   true

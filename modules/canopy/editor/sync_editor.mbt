@@ -1100,11 +1100,12 @@ pub fn[T] SyncEditor::apply_span_edits(
         None => ()
       }
     }
-    if self.authority.doc.version() != before_version {
+    let after_version = self.authority.doc.version()
+    if after_version != before_version {
       self.observe_authority_acceptance()
       let new_source = self.authority.get_text()
       self.settle_committed_span_change(
-        old_source, new_source, before_version, applied,
+        old_source, new_source, before_version, after_version, applied,
       )
       self.interaction.set_cursor_next_grapheme_boundary(
         new_source,
@@ -1141,6 +1142,7 @@ fn[T] SyncEditor::settle_snapshot_seed(
   self : SyncEditor[T],
   parser_source : String,
   coherent_source : String,
+  after_version : @text.Version,
   authority_advanced : Bool,
 ) -> Unit raise {
   if authority_advanced {
@@ -1149,7 +1151,7 @@ fn[T] SyncEditor::settle_snapshot_seed(
   self.interaction.clamp_cursor_to_length(coherent_source.length())
   self.adjust_peer_cursors_after_text_change(parser_source, coherent_source)
   self.taint_pending_transforms()
-  self.sync_parser_from_supplied_seed(coherent_source)
+  self.sync_parser_from_supplied_seed(coherent_source, after_version)
 }
 
 ///|
@@ -1161,7 +1163,6 @@ fn[T] SyncEditor::admit_with_policy_using_snapshot_reader(
 ) -> @text.SyncReport raise {
   self.ensure_parser_healthy()
   self.reject_projection_observer_reentry()
-  errdefer self.settle_interrupted_mutation()
   let transition = match
     self.authority.admit_transition_with_tracking(msg, limits) {
     Ok(transition) => transition
@@ -1173,44 +1174,60 @@ fn[T] SyncEditor::admit_with_policy_using_snapshot_reader(
             self.authority.doc.version(),
           ),
         )
+      } else {
+        self.settle_interrupted_mutation()
       }
       raise error
     }
   }
-  let authority_advanced = transition.version_after() !=
-    transition.version_before()
+  self.settle_admission(
+    transition.version_before(),
+    transition.version_after(),
+    transition.publication(),
+    read_snapshot,
+    () => transition.report(),
+  )
+}
+
+///|
+/// Publish accepted progress before asking for the admission report. A
+/// report error can coexist with a coherent, fully settled publication.
+fn[T] SyncEditor::settle_admission(
+  self : SyncEditor[T],
+  before_version : @text.Version,
+  after_version : @text.Version,
+  publication : @text.TextPublication,
+  read_snapshot : () -> String raise,
+  read_report : () -> @text.SyncReport raise,
+) -> @text.SyncReport raise {
+  let authority_advanced = after_version != before_version
   if authority_advanced {
     self.observe_authority_acceptance()
   }
   let parser_source = self.projection.parser.source().read_or_abort()
-  try {
-    match transition.publication() {
-      @text.TextPublication::Exact(changes) =>
-        self.settle_exact_text_admission(
-          parser_source,
-          changes,
-          transition.version_after(),
-          authority_advanced,
-        )
-      @text.TextPublication::SnapshotRequired =>
-        self.settle_snapshot_seed(
-          parser_source,
-          read_snapshot(),
-          authority_advanced,
-        )
-      @text.TextPublication::Unavailable(error) =>
-        ignore(
-          self.quarantine_projection_failure(error, transition.version_after()),
-        )
+  match publication {
+    @text.TextPublication::Exact(changes) =>
+      self.settle_exact_text_admission(
+        parser_source, changes, after_version, authority_advanced,
+      ) catch {
+        error => raise self.quarantine_projection_failure(error, after_version)
+      }
+    @text.TextPublication::SnapshotRequired =>
+      self.settle_snapshot_seed(
+        parser_source,
+        read_snapshot(),
+        after_version,
+        authority_advanced,
+      ) catch {
+        error => raise self.quarantine_projection_failure(error, after_version)
+      }
+    @text.TextPublication::Unavailable(error) => {
+      // Preserve the publication error even when admission also failed.
+      ignore(self.quarantine_projection_failure(error, after_version))
+      raise error
     }
-  } catch {
-    error =>
-      raise self.quarantine_projection_failure(
-        error,
-        transition.version_after(),
-      )
   }
-  let report = transition.report()
+  let report = read_report()
   if report.pending_operations() == 0 {
     // Clear a prior Error status once any sync applies — another peer
     // (via RelayedCrdtOps) having filled the causal gap counts as recovery.

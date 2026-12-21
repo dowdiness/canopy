@@ -485,6 +485,47 @@ test "remote admission settles one transition before parser synchronization" {
 }
 
 ///|
+test "remote replay quarantines a changed parser base" {
+  let source = @probe.new_test_editor("replay-source")
+  let target = @probe.new_test_editor("replay-target")
+  source.set_text("ab")
+  target.apply_sync(source.export_all())
+  let base = target.get_version()
+  assert_true(source.apply_text_edit_exact(0, 1, "x", 0))
+  let incoming = source.export_since(base)
+  let phases : Array[ProjectionObservationPhase] = []
+  let mut reads = 0
+  let rejected = try {
+    ignore(
+      target.observe_projection_during(
+        phase => {
+          phases.push(phase)
+          if phase is CommittedTransitionSettled {
+            target.projection.set_parser_source("ay")
+          }
+        },
+        () => {
+          target.admit_with_policy_using_snapshot_reader(incoming, None, () => {
+            reads += 1
+            target.get_text()
+          })
+        },
+      ),
+    )
+    false
+  } catch {
+    Failure::Failure(_) => true
+    other => raise other
+  }
+  assert_true(rejected)
+  assert_false(target.is_parser_healthy())
+  assert_eq(phases, [AuthorityAccepted, CommittedTransitionSettled])
+  assert_eq(target.get_text(), "xb")
+  assert_eq(target.get_version(), source.get_version())
+  assert_eq(reads, 0)
+}
+
+///|
 test "remote exact admission maps scalar effects around astral text to UTF-16" {
   let source = try! @probe.new_test_editor("remote-utf16-effects-source")
   let target = try! @probe.new_test_editor("remote-utf16-effects-target")
@@ -531,7 +572,7 @@ test "remote admission reads no snapshot for single and multi-op exact batches" 
       None,
       () => {
         exact_reads += 1
-        exact_target.authority.doc.text()
+        exact_target.get_text()
       },
     ),
   )
@@ -551,7 +592,7 @@ test "remote admission reads no snapshot for single and multi-op exact batches" 
       None,
       () => {
         fallback_reads += 1
-        fallback_target.authority.doc.text()
+        fallback_target.get_text()
       },
     ),
   )
@@ -578,7 +619,7 @@ test "exact multi-op admission adjusts peer cursors after an astral prefix" {
       None,
       () => {
         snapshot_reads += 1
-        target.authority.doc.text()
+        target.get_text()
       },
     ),
   )
@@ -590,14 +631,13 @@ test "exact multi-op admission adjusts peer cursors after an astral prefix" {
 
 ///|
 test "local continuation replays the edit as one change set" {
-  let editor = @probe.new_test_editor("local-continuation")
   let edit : @text_change.Edit = { start: 0, end: 0, text: "x", }
   assert_eq(
-    try! editor.projection.local_continuation("", "", edit),
+    try! local_continuation("", "", edit),
     ProjectionContinuation::SourceUnchanged,
   )
   assert_eq(
-    try! editor.projection.local_continuation("", "x", edit),
+    try! local_continuation("", "x", edit),
     ProjectionContinuation::Replay(
       try! @text_change.ChangeSet::insert(old_length=0, at=0, text="x"),
     ),
@@ -707,7 +747,12 @@ test "snapshot seed adjusts peer cursors after an astral prefix" {
   ignore(try! target.admit(try! source.export_all()))
   target.interaction.cursor_view.set_cursor("peer", 3, "Peer", "#000000")
 
-  try! target.settle_snapshot_seed("😀a", "😀Xa", false)
+  try! target.settle_snapshot_seed(
+    "😀a",
+    "😀Xa",
+    target.get_version(),
+    false,
+  )
 
   assert_eq(target.get_peer_cursors().get("peer").unwrap().adjusted_cursor, 4)
   assert_eq(target.projection.parser.source().read_or_abort(), "😀Xa")
@@ -717,7 +762,32 @@ test "snapshot seed adjusts peer cursors after an astral prefix" {
 test "snapshot seed reseeds a parser whose incremental publication fails" {
   let target = try! @probe.new_parser_failure_test_editor("needs-seed-target")
 
-  try! target.settle_snapshot_seed("", "remote", false)
+  let parser = target.projection.parser
+  let watch : @reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
+    Accept(())
+  })
+  defer watch.detach()
+  let before = parser.current_snapshot()
+  let source = @probe.new_test_editor("needs-seed-source")
+  source.set_text("remote")
+  let transition = admit_unsettled(target, source)
+  let mut reads = 0
+  ignore(
+    target.settle_admission(
+      transition.version_before(),
+      transition.version_after(),
+      SnapshotRequired,
+      () => {
+        reads += 1
+        target.get_text()
+      },
+      () => transition.report(),
+    ),
+  )
+  assert_eq(reads, 1)
+  assert_true(
+    parser.edits_between(from=before, to=parser.current_snapshot()) is Lost,
+  )
 
   assert_true(target.is_parser_healthy())
   assert_eq(target.projection.parser.source().read_or_abort(), "remote")
@@ -784,4 +854,94 @@ test "cursor deletion selects one cluster in either direction" {
   )
   assert_eq(plan_cursor_delete("a😀b", 0, Backward), None)
   assert_eq(plan_cursor_delete("a😀b", 4, Forward), None)
+}
+
+///|
+/// Stop between real admission and settlement to exercise publication and
+/// report combinations that cannot be constructed through EGW's public API.
+fn admit_unsettled(
+  target : SyncEditor[@probe.TestExpr],
+  source : SyncEditor[@probe.TestExpr],
+) -> @text.TextSyncTransition raise {
+  match
+    target.authority.admit_transition_with_tracking(source.export_all(), None) {
+    Ok(transition) => transition
+    Err(error) => raise error
+  }
+}
+
+///|
+test "exact progress settles before a report error without a snapshot" {
+  let source = @probe.new_test_editor("progress-source")
+  let target = @probe.new_test_editor("progress-target")
+  source.set_text("accepted")
+  let transition = admit_unsettled(target, source)
+  guard transition.publication() is Exact(_) else { fail("expected Exact") }
+  let mut reads = 0
+  let phases : Array[ProjectionObservationPhase] = []
+  let failed = try {
+    ignore(
+      target.observe_projection_during(phase => phases.push(phase), () => {
+        target.settle_admission(
+          transition.version_before(),
+          transition.version_after(),
+          transition.publication(),
+          () => {
+            reads += 1
+            target.get_text()
+          },
+          () => raise @text.TextError::VersionNotFound,
+        )
+      }),
+    )
+    false
+  } catch {
+    @text.TextError::VersionNotFound => true
+    other => raise other
+  }
+  assert_true(failed)
+  assert_eq(reads, 0)
+  assert_eq(phases, [
+    AuthorityAccepted,
+    CommittedTransitionSettled,
+    ProjectionMirrorSynchronized,
+  ])
+  assert_eq(target.get_version(), source.get_version())
+  assert_eq(target.parser_source().read_or_abort(), "accepted")
+  assert_true(target.is_parser_healthy())
+  assert_eq(target.admit(source.export_all()).applied_operations(), 0)
+}
+
+///|
+test "unavailable publication takes precedence and preserves export" {
+  let source = @probe.new_test_editor("unavailable-source")
+  let target = @probe.new_test_editor("unavailable-target")
+  source.set_text("accepted")
+  let transition = admit_unsettled(target, source)
+  let phases : Array[ProjectionObservationPhase] = []
+  let failed = try {
+    ignore(
+      target.observe_projection_during(phase => phases.push(phase), () => {
+        target.settle_admission(
+          transition.version_before(),
+          transition.version_after(),
+          Unavailable(@text.TextError::ProjectionRecoveryRequired),
+          () => fail("unavailable publication read a snapshot"),
+          () => raise @text.TextError::VersionNotFound,
+        )
+      }),
+    )
+    false
+  } catch {
+    @text.TextError::ProjectionRecoveryRequired => true
+    other => raise other
+  }
+  assert_true(failed)
+  assert_false(target.is_parser_healthy())
+  assert_eq(phases, [AuthorityAccepted, CommittedTransitionSettled])
+  assert_eq(target.get_version(), source.get_version())
+  let replay = @probe.new_test_editor("unavailable-replay")
+  replay.apply_sync(target.export_all())
+  assert_eq(replay.get_text(), "accepted")
+  assert_eq(replay.get_version(), source.get_version())
 }
