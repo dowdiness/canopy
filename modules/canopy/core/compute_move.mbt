@@ -21,9 +21,8 @@
 /// `placeholder` and `separator` are language text policies — for Lambda,
 /// `ProjKindOps::placeholder(kind)` and `" "` respectively.
 ///
-/// CAUTION: Insert positions assume the caller applies edits in reverse
-/// document order (as `apply_span_edits` does) so deletion shifts do not
-/// disturb later offsets.
+/// All offsets refer to the original source. Submit the spans together
+/// so no earlier edit shifts a later endpoint.
 ///
 /// Raises `InvalidTarget` on self-drop or descendant-drop (both directions).
 pub fn compute_move(

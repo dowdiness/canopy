@@ -52,8 +52,8 @@ so these units stay separate.
 | `SetPmCursor.pm_tree_position` | JS → MoonBit | ProseMirror tree position | Cursor in the PM tree. Convert before using text APIs. |
 | `SetDocCursor.doc_code_unit_offset` | JS → MoonBit | UTF-16 document code-unit offset | Cursor in source text. |
 
-Editor code may snap UTF-16 offsets to grapheme boundaries before it converts
-them to eg-walker item-space. See [Position Units](../../../docs/development/API_REFERENCE.md#position-units).
+SyncEditor snaps or validates grapheme boundaries and passes UTF-16 offsets
+directly to EGW Editor. See [Position Units](../../../docs/development/API_REFERENCE.md#position-units).
 
 ## Stability
 

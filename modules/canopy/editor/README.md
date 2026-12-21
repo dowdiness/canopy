@@ -6,13 +6,23 @@ Language-agnostic CRDT editor engine that combines text storage, undo/redo, reac
 
 ## Public API
 
-- `SyncEditor[T]` — core struct holding `TextState`, `UndoManager`, reactive `Parser[T]`, ephemeral hub, and WebSocket state
+- `SyncEditor[T]` — host for one EGW `@text.Editor`, a Loom reactive parser, presence and WebSocket sync
 - `SyncEditor::new_with_builder` — coherent low-level constructor used by `lang/runtime.Language::build`; projection builders receive only an opaque consume-only identity-hint handle
 - `compute_view_patches` / `compute_pretty_patches` — incremental diff of `ProjNode` tree into `ViewPatch` operations for the frontend
 - `EphemeralHub` — multi-peer cursor and presence state (encode/apply/broadcast)
 - `SyncMessage` / `encode_message` / `decode_message` — binary protocol framing for CRDT ops, sync requests, and room control
 - `ViewUpdateState` — snapshot used to compute minimal `ViewPatch` sequences
 - `LanguageCapabilities[T]` — per-language hooks wired at construction time (text-edit handler, tree-edit handler, pretty-print, ViewNode conversion, etc.)
+
+## Editing and recovery
+
+Plan edits on a single source and its displayed version. Positions are UTF-16 code-unit offsets. Ordinary input snaps to grapheme boundaries. Exact input rejects invalid endpoints. Use `apply_span_edits_with_trace` with the version captured before planning when a caller needs the resolved spans. The returned array retains planner order after its normalized hunks match EGW's publication.
+
+EGW owns the text, accepted history and selective Undo. One command is indivisible. Timed typing joins eligible commands when successive timestamps differ by less than the capture timeout (500 ms by default). Visible remote edits and unrecorded writes interrupt capture. Structural batches and diagnostic fixes form isolated groups. Disabling tracking survives sync. An all-stale Undo has no inverse to export.
+
+Local commands, Undo, Redo and exact remote publications feed their applied change sets to Loom once per source change. Equal text can still advance the document version. Only remote `SnapshotRequired` reseeds the parser. Snapshot comparison in `internal/snapshot_text` plans bulk input and repairs peer positions after a required seed.
+
+Admission settles the publication before reporting pending operations or errors. After a failure, check `get_version()` for accepted progress and `is_parser_healthy()` before reading projections. A quarantined host retains history export. Reopen that history in a fresh editor with a new identity and empty local history. Retrying a committed edit would duplicate it.
 
 ## Language-specific ViewNode conversion
 
@@ -33,10 +43,10 @@ Do not add parallel frontend-only view models or special-case language behavior 
 
 - `dowdiness/canopy/core` — `ProjNode`, `SourceMap`, `NodeId`, `GenericTreeOp`
 - `dowdiness/canopy/protocol` — `ViewPatch`, `ViewNode`, `UserIntent`
-- `dowdiness/event-graph-walker/text` + `undo` + `history` — CRDT text state and undo stack
+- `dowdiness/event-graph-walker/text` + `sync` + `history` — editor session, admission and causal view
 - `dowdiness/incr` — reactive cell runtime for projection memos
 - `dowdiness/loom` — parser pipeline
-- `dowdiness/text_change` + `dowdiness/moji` — grapheme-aware text diffing
+- `dowdiness/text_change` + `dowdiness/moji` — UTF-16 changes and grapheme boundaries
 - `dowdiness/pretty` — layout engine for pretty-view rendering
 
 ## Stability

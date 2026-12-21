@@ -149,9 +149,8 @@ pub fn[T, Op, E] Language::build(
 ///|
 /// Bridge a structural edit op into the text CRDT: compute span-level edits
 /// via the language's edit port, then apply them through
-/// `SyncEditor::apply_span_edits` (incremental-parser-aware, recorded for
-/// undo, cursor per `FocusHint`, identity hint threaded). Returns the
-/// applied `SpanEdit` trace for callers that instrument patches.
+/// `SyncEditor::apply_span_edits_with_trace`. The returned spans preserve
+/// planner order and include grapheme snapping on the original source.
 ///
 /// A resolved legality failure (`InvalidTarget`) invalidates any previously
 /// queued identity hint before the error escapes; node-resolution failures do

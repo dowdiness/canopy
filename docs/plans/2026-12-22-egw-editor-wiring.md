@@ -1,6 +1,23 @@
 # Feed EGW's applied changes to Loom in SyncEditor
 
-**Status:** Approved (user decisions recorded below); not executed
+**Status** — Steps 1–5 implemented and Step 6 local integration passed. Independent review of the cutover, push gates and exact-commit CI remain open.
+
+## Execution evidence
+
+- [x] Step 1 pinned EGW 0.13.0 and matching Loom in `4bdf123b8`. The resolver identity, shared substrate and dependency checks passed.
+- [x] Steps 2–4 moved snapshot planning (`5e0cb576c`), shared cursor input policy (`00fc1ef1a`), extracted settlement and history export (`7ae2e39ee`) and changed span validation to use a single base (`f9fb551f5`).
+- [x] Step 5 preserved disabled tracking (`707fff1ae`), switched authority, history and replay together (`a4e1f4f9b`), and pinned capture and JS export behavior (`f3a4af4eb`).
+- [x] Applied coordinates, UTF-16 bounds, unchanged-source advances and peer affinity have command-level tests. The language trace test checks snapping and planner order. Batch and diagnostic tests record one change set per edit, Undo and Redo. The forced seed returns `Lost`. Forced Exact progress with a failing report reads zero snapshots. The required seed reads one, and unavailable publication takes precedence over report failure.
+- [x] Regression tests cover two inserts and two remote admissions in a shared runtime batch. Continuity follows the last settled EGW version and Loom revision. Remote replay captures its source before acceptance callbacks and checks the live source and revision again after document-version listeners run. The listener regression covers visible and source-equal changes with zero authority snapshot reads. Local splices place the caret before settlement observers run. Remote replay and seeding clamp it afterward.
+- [x] A host batch rollback discards reactive writes while EGW history and the live parser retain accepted changes. The runtime rollback hook quarantines the mirror before any retry. Regression tests cover fresh-host replay and confirm that rolling back a duplicate delivery leaves a healthy mirror intact.
+- [x] Canopy's scoped warning check passed and the scoped release run passed 2,023 tests. Editor passed 248 on each of its default and JS targets. Lambda FFI passed 75 on JS. Inspection of the generated editor API confirmed removal of `mark_dirty` and addition of the version-bound trace entry point. The active SyncEditor search found no item conversion or delta reconstruction and only the explicit remote seed replaces parser source.
+- [x] Both app `ci-lenient` gates and the sync-session verification module checks passed before the settlement review. Each workspace run reported 5,169 wasm, 2,614 JS and 107 native tests. The verification executable itself has no package-local tests.
+- [x] Fresh JS artifacts passed 138 Ideal functional tests and six performance tests. The first multi-range handler recorded both full-input phases. Ordinary transactions excluded parser seeding, full-input comparison and the removed reconstruction phase. The local runner needed a connection timeout on Playwright's initial probes of unopened loopback ports. Test budgets were unchanged.
+- [x] Loomark sync passed 17 browser tests and 22 oracle tests. Quint reported no violation.
+- [ ] Independent review of the cutover, push gates and exact-commit CI remain with the integration owner.
+- [ ] The ordered intervening-change log stays with its proposal consumer under #1519.
+
+The editor wasm-gc test is excluded because the existing clock binding uses `extern "c"`. The warning check is scoped to Canopy to isolate existing vendored Rabbita errors. The plan stays at this path until integration review and CI finish.
 
 ## GitHub issue and scope
 
