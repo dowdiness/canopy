@@ -654,6 +654,7 @@ fn SourceBackedGraph::apply_codemirror_changes(
   changes : Array[@codemirror.ChangeDelta],
   expected_doc : String,
 ) -> SourceGraphOperationResultJson raise Failure {
+  self.raise_if_stopped()
   let edits = changes_to_edits(self.source, changes)
   let mut attachment_source = self.source
   // The editor is canonical. Save its authoritative text before a fallible

@@ -853,3 +853,25 @@ test "review panel: an outcome or discard for an older review leaves the shown r
   @debug.assert_eq(source_review_discard(handle, shown, 2).review_id, None)
   destroy_source_graph(handle)
 }
+
+///|
+test "a queued editor delta after backing failure keeps editable text without mutating the stopped graph" {
+  let (handle, graph) = review_fixture(REVIEW_SOURCE)
+  defer destroy_source_graph(handle)
+  let initial = source_demo_test_model(handle)
+  let emit = @cmd.Emit(_ => @rabbita.none)
+  let revision = graph.journal.revision
+  let typed = "x" + REVIEW_SOURCE
+  // The backing has failed, but the source host has not processed ParserStopped yet.
+  graph.parser_failure = Some(Failure("test parser failure"))
+  let (_, synced) = source_demo_update(emit, EditorSynced(typed), initial)
+  let (_, stopped) = source_demo_update(
+    emit,
+    SourceChanged([change(0, 0, "x")]),
+    synced,
+  )
+  assert_true(stopped.parser_failed)
+  assert_eq(stopped.editor, typed)
+  assert_eq(graph.journal.revision, revision)
+  assert_eq(graph.source, REVIEW_SOURCE)
+}
