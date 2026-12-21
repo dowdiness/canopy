@@ -23,9 +23,37 @@ priv enum InputState {
 }
 
 ///|
+
+///|
+/// One host-applicable text transition admitted from a native textarea edit
+/// or supplied directly by a host.
+///
+/// `Changes` carries an exact `@text_change.ChangeSet` validated against the
+/// committed source length; `ReplaceAll` carries explicit full-value reset
+/// intent separately from an exact splice that happens to cover all text.
+#derive(Eq, Debug)
+pub(all) enum TextEdit {
+  Changes(@text_change.ChangeSet)
+  ReplaceAll(String)
+}
+
+///|
+/// Validate and apply this edit against the host's current accepted source.
+#warnings("-result_error_return")
+pub fn TextEdit::apply(
+  self : TextEdit,
+  source : String,
+) -> Result[String, @text_change.ChangeError] {
+  match self {
+    Changes(changes) => Ok(changes.apply(source)) catch { err => Err(err) }
+    ReplaceAll(text) => Ok(text)
+  }
+}
+
+///|
 priv enum InputDecision {
   Ignore
-  Emit(@text_change.TextChange)
+  Emit(TextEdit)
   ReadValue
 }
 
@@ -41,15 +69,11 @@ priv enum InputOperation {
 pub struct InputEdit {
   priv owner : String
   priv version : Int32
-  priv change : @text_change.TextChange
+  priv change : TextEdit
 }
 
 ///|
-fn admit_edit(
-  owner : String,
-  version : Int32,
-  edit : InputEdit,
-) -> @text_change.TextChange? {
+fn admit_edit(owner : String, version : Int32, edit : InputEdit) -> TextEdit? {
   if owner == edit.owner && version == edit.version {
     Some(edit.change)
   } else {
@@ -227,12 +251,15 @@ fn decide_input(
       guard selected_len == 0 || selected_len == delete_len else {
         return (Idle, ReadValue)
       }
-      (
-        Idle,
-        Emit(
-          @text_change.TextChange::ReplaceRange(start~, delete_len~, inserted~),
-        ),
-      )
+      let changes = @text_change.ChangeSet::replace(
+        old_length=before.text_length,
+        start~,
+        end=start + delete_len,
+        text=inserted,
+      ) catch {
+        _ => return (Idle, ReadValue)
+      }
+      (Idle, Emit(Changes(changes)))
     }
   }
 }
@@ -255,13 +282,15 @@ fn decide_composition_end(
   guard start.text_length - delete_len + inserted.length() == ended.text_length else {
     return ReadValue
   }
-  Emit(
-    @text_change.TextChange::ReplaceRange(
-      start=start.selection_start,
-      delete_len~,
-      inserted~,
-    ),
-  )
+  let changes = @text_change.ChangeSet::replace(
+    old_length=start.text_length,
+    start=start.selection_start,
+    end=start.selection_start + delete_len,
+    text=inserted,
+  ) catch {
+    _ => return ReadValue
+  }
+  Emit(Changes(changes))
 }
 
 ///|
@@ -276,11 +305,7 @@ fn emit_decision(
     Ignore => @cmd.none
     Emit(change) => on_change({ owner, version, change, })
     ReadValue =>
-      on_change({
-        owner,
-        version,
-        change: @text_change.TextChange::ReplaceAll(text_area.get_value()),
-      })
+      on_change({ owner, version, change: ReplaceAll(text_area.get_value()), })
   }
 }
 
@@ -351,10 +376,7 @@ pub fn TextArea::attach(
 
 ///|
 /// Classify an input once, before applying it to host-owned text.
-pub fn TextArea::admit(
-  self : TextArea,
-  edit : InputEdit,
-) -> @text_change.TextChange? {
+pub fn TextArea::admit(self : TextArea, edit : InputEdit) -> TextEdit? {
   admit_edit(self.owner, self.restore_version, edit)
 }
 

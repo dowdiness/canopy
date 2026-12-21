@@ -2,7 +2,7 @@
 package "dowdiness/rabbita_markdown/preview"
 
 import {
-  "dowdiness/text_change",
+  "dowdiness/rabbita_markdown/text_area",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/html",
@@ -29,7 +29,7 @@ pub struct PreviewEngine {
 }
 pub fn PreviewEngine::PreviewEngine() -> Self
 pub fn PreviewEngine::activate(Self, Input) -> (State, @cmd.Cmd)
-pub fn PreviewEngine::document_changed(Self, State, Input, @text_change.TextChange, @cmd.Emit[Event]) -> (State, @cmd.Cmd)
+pub fn PreviewEngine::document_changed(Self, State, Input, @text_area.TextEdit, @cmd.Emit[Event]) -> (State, @cmd.Cmd)
 pub fn PreviewEngine::request(Self, State, Input, @cmd.Emit[Event]) -> (State, @cmd.Cmd)
 pub fn PreviewEngine::suspend(Self, State, Input) -> (State, @cmd.Cmd)
 pub fn PreviewEngine::update(Self, State, Input, Event, @cmd.Emit[Event]) -> (State, @cmd.Cmd)

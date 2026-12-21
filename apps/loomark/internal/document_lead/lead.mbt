@@ -39,39 +39,40 @@ fn bound_text(text : String, limit : Int32) -> (String, Bool) {
 }
 
 ///|
-fn marker_text(node : @markdown.MarkdownIR) -> String {
+fn marker_text(node : @markdown.Node) -> String {
   match node.view() {
-    @markdown.UnorderedList(marker~, ..) | @markdown.ListItem(marker~, ..) =>
+    @markdown.View::UnorderedList(marker~, ..)
+    | @markdown.View::ListItem(marker~, ..) =>
       match marker {
         Some(@markdown.UnorderedListMarker::Dash) => "-"
         Some(@markdown.UnorderedListMarker::Star) => "*"
         Some(@markdown.UnorderedListMarker::Plus) => "+"
         None => "-"
       }
-    @markdown.OrderedList(marker~, ..)
-    | @markdown.OrderedListItem(marker~, ..) =>
+    @markdown.View::OrderedList(marker~, ..)
+    | @markdown.View::OrderedListItem(marker~, ..) =>
       marker.map(m => m.text()).unwrap_or("1.")
     _ => "-"
   }
 }
 
 ///|
-fn structured_description(
-  node : @markdown.MarkdownIR,
-  source : String,
-) -> String {
+fn structured_description(node : @markdown.Node, source : String) -> String {
   match node.view() {
-    @markdown.BlockQuote =>
+    @markdown.View::BlockQuote =>
       node
       .children()
+      .iter()
       .map(child => structured_description(child, source))
+      .collect()
       .join("\n")
       .split("\n")
       .map(line => "> " + line.to_owned())
       .join("\n")
-    @markdown.UnorderedList(..) | @markdown.OrderedList(..) =>
+    @markdown.View::UnorderedList(..) | @markdown.View::OrderedList(..) =>
       node
       .children()
+      .iter()
       .map(child => {
         let marker = marker_text(child)
         let text = structured_description(child, source)
@@ -81,13 +82,16 @@ fn structured_description(
           marker + " " + text
         }
       })
+      .collect()
       .join("\n")
-    @markdown.ListItem(..) | @markdown.OrderedListItem(..) => {
+    @markdown.View::ListItem(..) | @markdown.View::OrderedListItem(..) => {
       let text = node
         .children()
+        .iter()
         .map(child => {
           match child.view() {
-            @markdown.UnorderedList(..) | @markdown.OrderedList(..) =>
+            @markdown.View::UnorderedList(..)
+            | @markdown.View::OrderedList(..) =>
               "  " +
               structured_description(child, source).replace(
                 old="\n",
@@ -96,11 +100,12 @@ fn structured_description(
             _ => readable_text(child, Some(source)).unwrap_or("")
           }
         })
+        .collect()
         .join("\n")
       match node.view() {
-        @markdown.ListItem(task=Some(task), ..)
-        | @markdown.OrderedListItem(task=Some(task), ..) =>
-          (if task.checked() { "[x] " } else { "[ ] " }) + text
+        @markdown.View::ListItem(task=Some(task), ..)
+        | @markdown.View::OrderedListItem(task=Some(task), ..) =>
+          (if task.checked { "[x] " } else { "[ ] " }) + text
         _ => text
       }
     }
@@ -119,11 +124,8 @@ priv struct UnboundedLead {
 /// The first readable item is the primary for a list; later items retain
 /// their own markers in the description. Nested content of the primary item
 /// remains in the description before those later items.
-fn list_lead_text(
-  node : @markdown.MarkdownIR,
-  source : String,
-) -> UnboundedLead {
-  let items = node.children()
+fn list_lead_text(node : @markdown.Node, source : String) -> UnboundedLead {
+  let items = node.children().iter().collect()
   let first_readable = items.search_by(item => {
     readable_text(item, Some(source)).unwrap_or("").trim().is_empty() == false
   })
@@ -136,12 +138,12 @@ fn list_lead_text(
       }
     Some(index) => {
       let item = items.get(index).unwrap()
-      let primary = item
-        .children()
+      let item_children = item.children().iter().collect()
+      let primary = item_children
         .filter(child => {
           match child.view() {
-            @markdown.MarkdownIRView::UnorderedList(..)
-            | @markdown.MarkdownIRView::OrderedList(..) => false
+            @markdown.View::UnorderedList(..)
+            | @markdown.View::OrderedList(..) => false
             _ => true
           }
         })
@@ -149,15 +151,13 @@ fn list_lead_text(
         .join("\n")
         .trim()
         .to_owned()
-      let nested = item
-        .children()
-        .filter(child => {
-          match child.view() {
-            @markdown.MarkdownIRView::UnorderedList(..)
-            | @markdown.MarkdownIRView::OrderedList(..) => true
-            _ => false
-          }
-        })
+      let nested = item_children.filter(child => {
+        match child.view() {
+          @markdown.View::UnorderedList(..) | @markdown.View::OrderedList(..) =>
+            true
+          _ => false
+        }
+      })
       let (primary, primary_nested) = if primary.is_empty() {
         let nested_lead = match nested.get(0) {
           Some(child) => lead_from_node(child, source)
@@ -198,9 +198,9 @@ fn list_lead_text(
         .filter(text => !text.is_empty())
         .join("\n")
       let form = match item.view() {
-        @markdown.MarkdownIRView::ListItem(task=Some(task), ..)
-        | @markdown.MarkdownIRView::OrderedListItem(task=Some(task), ..) =>
-          DocumentLeadForm::Task(task.checked())
+        @markdown.View::ListItem(task=Some(task), ..)
+        | @markdown.View::OrderedListItem(task=Some(task), ..) =>
+          DocumentLeadForm::Task(task.checked)
         _ => DocumentLeadForm::List(marker_text(node))
       }
       { form, primary, description, }
@@ -209,14 +209,11 @@ fn list_lead_text(
 }
 
 ///|
-fn lead_from_node(
-  node : @markdown.MarkdownIR,
-  source : String,
-) -> UnboundedLead? {
+fn lead_from_node(node : @markdown.Node, source : String) -> UnboundedLead? {
   let lead = match node.view() {
-    @markdown.UnorderedList(..) | @markdown.OrderedList(..) =>
+    @markdown.View::UnorderedList(..) | @markdown.View::OrderedList(..) =>
       list_lead_text(node, source)
-    @markdown.CodeBlock(..) =>
+    @markdown.View::CodeBlock(..) =>
       {
         form: DocumentLeadForm::Code,
         primary: readable_text(node, Some(source)).unwrap_or(""),
@@ -224,11 +221,11 @@ fn lead_from_node(
       }
     view => {
       let form = match view {
-        @markdown.Heading(..) => DocumentLeadForm::Heading
-        @markdown.BlockQuote => DocumentLeadForm::Quote
-        @markdown.ListItem(task=Some(task), ..)
-        | @markdown.OrderedListItem(task=Some(task), ..) =>
-          DocumentLeadForm::Task(task.checked())
+        @markdown.View::Heading(..) => DocumentLeadForm::Heading
+        @markdown.View::BlockQuote => DocumentLeadForm::Quote
+        @markdown.View::ListItem(task=Some(task), ..)
+        | @markdown.View::OrderedListItem(task=Some(task), ..) =>
+          DocumentLeadForm::Task(task.checked)
         _ => DocumentLeadForm::Plain
       }
       {
@@ -286,12 +283,11 @@ fn fallback_lead(source : String) -> DocumentLead {
 
 ///|
 /// Select the first block with readable text.
-fn first_readable_index(
-  document : @markdown.MarkdownIR,
-  source : String,
-) -> Int32? {
+fn first_readable_index(document : @markdown.Node, source : String) -> Int32? {
   document
   .children()
+  .iter()
+  .collect()
   .search_by(child => {
     match readable_text(child, Some(source)) {
       Some(text) => !text.trim().is_empty()
@@ -303,18 +299,12 @@ fn first_readable_index(
 ///|
 /// Extract a bounded, equality-bearing lead from the complete Markdown source.
 pub fn extract(source : String) -> DocumentLead {
-  let parsed = @markdown.parse_cst(name_source_id, source) catch {
-    _ => return fallback_lead(source)
-  }
-  let (cst, diagnostics) = parsed
-  let root = @seam.SyntaxNode::from_cst(cst)
-  let document = @markdown.experimental_markdown_ir_from_syntax_with_diagnostics(
-    name_source_id,
-    root,
-    diagnostics,
-    extensions=@markdown.MarkdownExtensions::task_list(),
-  )
-  let children = document.children()
+  let document = @markdown.parse(
+    source,
+    source_id=name_source_id,
+    extensions=@markdown.Extensions::task_list(),
+  ).root()
+  let children = document.children().iter().collect()
   match first_readable_index(document, source) {
     Some(index) => {
       let first = children.get(index).unwrap()
@@ -352,7 +342,7 @@ pub fn extract(source : String) -> DocumentLead {
 /// Read the Markdown text represented by a node. When source is provided,
 /// source-backed recovery nodes retain their original spelling; otherwise they
 /// make the traversal fail closed.
-fn readable_text(node : @markdown.MarkdownIR, source : String?) -> String? {
+fn readable_text(node : @markdown.Node, source : String?) -> String? {
   let builder = StringBuilder()
   if append_readable_text(node, builder, source) {
     Some(builder.to_string())
@@ -363,30 +353,31 @@ fn readable_text(node : @markdown.MarkdownIR, source : String?) -> String? {
 
 ///|
 fn append_readable_text(
-  node : @markdown.MarkdownIR,
+  node : @markdown.Node,
   builder : StringBuilder,
   source : String?,
 ) -> Bool {
   match node.view() {
-    @markdown.Text(value~)
-    | @markdown.InlineCode(value~)
-    | @markdown.Autolink(display=value, ..)
-    | @markdown.CodeBlock(value~, ..) => builder.write_string(value)
-    @markdown.SoftBreak | @markdown.HardBreak(..) => builder.write_char('\n')
-    @markdown.Unsupported(..) =>
+    @markdown.View::Text(value~)
+    | @markdown.View::InlineCode(value~)
+    | @markdown.View::Autolink(display=value, ..)
+    | @markdown.View::CodeBlock(value~, ..) => builder.write_string(value)
+    @markdown.View::SoftBreak | @markdown.View::HardBreak(..) =>
+      builder.write_char('\n')
+    @markdown.View::Unsupported(..) =>
       match source {
         Some(source) => {
           let origin = node.origin()
-          builder.write_string(source[origin.start():origin.end()].to_owned())
+          builder.write_string(source[origin.start:origin.end].to_owned())
         }
         None => return false
       }
-    @markdown.Document
-    | @markdown.BlockQuote
-    | @markdown.UnorderedList(..)
-    | @markdown.OrderedList(..)
-    | @markdown.ListItem(..)
-    | @markdown.OrderedListItem(..) => {
+    @markdown.View::Document
+    | @markdown.View::BlockQuote
+    | @markdown.View::UnorderedList(..)
+    | @markdown.View::OrderedList(..)
+    | @markdown.View::ListItem(..)
+    | @markdown.View::OrderedListItem(..) => {
       let mut first = true
       for child in node.children() {
         if !first {
@@ -396,26 +387,27 @@ fn append_readable_text(
         first = false
       }
     }
-    @markdown.Heading(..)
-    | @markdown.Paragraph
-    | @markdown.Bold
-    | @markdown.Italic
-    | @markdown.Link(..)
-    | @markdown.Image(..) =>
+    @markdown.View::Heading(..)
+    | @markdown.View::Paragraph
+    | @markdown.View::Strong
+    | @markdown.View::Emphasis
+    | @markdown.View::Link(..)
+    | @markdown.View::Image(..) =>
       for child in node.children() {
         guard append_readable_text(child, builder, source) else { return false }
       }
-    @markdown.Raw(value~) | @markdown.Recovered(value~) =>
+    @markdown.View::Raw(value~) | @markdown.View::Recovered(value~) =>
       builder.write_string(value)
-    @markdown.ThematicBreak
-    | @markdown.HtmlBlock(..)
-    | @markdown.InlineHtml(..) => ()
+    @markdown.View::ThematicBreak
+    | @markdown.View::HtmlBlock(..)
+    | @markdown.View::InlineHtml(..) => ()
+    @markdown.View::.. => return false
   }
   true
 }
 
 ///|
-let name_source_id : @loom.SourceId = @loom.SourceId(
+let name_source_id : @diagnostic.SourceId = @diagnostic.SourceId(
   "loomark-source-repository-name",
 )
 
@@ -431,7 +423,7 @@ fn first_readable_line(text : String) -> String? {
 }
 
 ///|
-fn readable_name(node : @markdown.MarkdownIR, source : String) -> String {
+fn readable_name(node : @markdown.Node, source : String) -> String {
   readable_text(node, Some(source))
   .map(text => first_readable_line(text).unwrap_or(""))
   .unwrap_or("")
@@ -439,17 +431,12 @@ fn readable_name(node : @markdown.MarkdownIR, source : String) -> String {
 
 ///|
 pub fn derive_name(source : String) -> String {
-  let (cst, diagnostics) = @markdown.parse_cst(name_source_id, source) catch {
-    _ => return ""
-  }
-  let root = @seam.SyntaxNode::from_cst(cst)
-  let document = @markdown.experimental_markdown_ir_from_syntax_with_diagnostics(
-    name_source_id,
-    root,
-    diagnostics,
-    extensions=@markdown.MarkdownExtensions::task_list(),
-  )
-  guard document.view() is @markdown.Document else { return "" }
+  let document = @markdown.parse(
+    source,
+    source_id=name_source_id,
+    extensions=@markdown.Extensions::task_list(),
+  ).root()
+  guard document.view() is @markdown.View::Document else { return "" }
   for child in document.children() {
     let name = readable_name(child, source)
     if !name.is_empty() {

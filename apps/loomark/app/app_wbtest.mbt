@@ -125,7 +125,7 @@ test "editing, autosave, and save completion update durability" {
   let emit = test_emit()
   let model = boot_empty()
   assert_true(document_durability(model) == Some(NotStarted))
-  let change = @text_change.TextChange::ReplaceAll("# Hello")
+  let change = @editor.TextEdit::ReplaceAll("# Hello")
   let (model, _) = update(
     model,
     TextChanged(0, change, test_time(2000.0)),
@@ -225,11 +225,7 @@ test "editing is blocked while delete confirmation is active" {
   let (model, _) = update(model, DeleteRequested(test_id(1)), emit, editor)
   let (model, _) = update(
     model,
-    TextChanged(
-      0,
-      @text_change.TextChange::ReplaceAll("Mutated"),
-      test_time(2000.0),
-    ),
+    TextChanged(0, @editor.TextEdit::ReplaceAll("Mutated"), test_time(2000.0)),
     emit,
     editor,
   )

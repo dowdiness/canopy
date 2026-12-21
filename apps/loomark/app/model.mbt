@@ -199,7 +199,7 @@ priv enum Msg {
   ExampleSelected(Int32, String)
   /// Editor input, stamped with the device clock when it happened.
   InputChanged(Int32, @editor.InputEdit, ChangeTime)
-  TextChanged(Int32, @text_change.TextChange, ChangeTime)
+  TextChanged(Int32, @editor.TextEdit, ChangeTime)
   CompositionStarted(Int32)
   CompositionEnded(Int32)
   ModeSelected(@editor.Mode)

@@ -4,13 +4,12 @@ package "dowdiness/rabbita_markdown/editor"
 import {
   "dowdiness/rabbita_markdown/preview",
   "dowdiness/rabbita_markdown/text_area",
-  "dowdiness/text_change",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
 }
 
 // Values
-pub fn accepted(@text_area.TextArea, @preview.PreviewEngine, @preview.State, Int32, String, @text_change.TextChange, @cmd.Emit[@preview.Event]) -> (@preview.State, @cmd.Cmd)
+pub fn accepted(@text_area.TextArea, @preview.PreviewEngine, @preview.State, Int32, String, @text_area.TextEdit, @cmd.Emit[@preview.Event]) -> (@preview.State, @cmd.Cmd)
 
 pub fn activate(@text_area.TextArea, @preview.PreviewEngine, Int32, String, Bool, @cmd.Emit[@preview.Event]) -> (@preview.State, @cmd.Cmd)
 
@@ -37,9 +36,9 @@ pub struct MarkdownEditor {
   // private fields
 }
 pub fn MarkdownEditor::MarkdownEditor(String) -> Self
-pub fn MarkdownEditor::accepted(Self, EditorState, Int32, String, @text_change.TextChange, @cmd.Emit[EditorEvent]) -> (EditorState, @cmd.Cmd)
+pub fn MarkdownEditor::accepted(Self, EditorState, Int32, String, @text_area.TextEdit, @cmd.Emit[EditorEvent]) -> (EditorState, @cmd.Cmd)
 pub fn MarkdownEditor::activate(Self, Int32, String, Mode, @cmd.Emit[EditorEvent]) -> (EditorState, @cmd.Cmd)
-pub fn MarkdownEditor::admit(Self, InputEdit) -> @text_change.TextChange?
+pub fn MarkdownEditor::admit(Self, InputEdit) -> @text_area.TextEdit?
 pub fn MarkdownEditor::input_view(Self, String, (InputEdit) -> @cmd.Cmd, (Bool) -> @cmd.Cmd, disabled? : Bool, read_only? : Bool, rows? : Int32, autofocus? : Bool, class? : String, placeholder? : String) -> @html.Html
 pub fn MarkdownEditor::mode_changed(Self, EditorState, Int32, String, Mode, Mode, @cmd.Emit[EditorEvent]) -> (EditorState, @cmd.Cmd)
 pub fn MarkdownEditor::preview_view(Self, EditorState, id? : String) -> @html.Html
@@ -56,5 +55,6 @@ pub(all) enum Mode {
 }
 
 // Type aliases
+pub using @text_area {type TextEdit}
 
 // Traits

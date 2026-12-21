@@ -13,7 +13,7 @@ struct Model {
 
 ///|
 enum Msg {
-  Edit(Int32, @text_change.TextChange)
+  Edit(Int32, @editor.TextEdit)
   NativeEdit(Int32, @editor.InputEdit)
   BeginRejection
   Race
@@ -67,7 +67,7 @@ fn update(
         model.editor,
         model.generation,
         text,
-        @text_change.ReplaceAll(text),
+        @editor.TextEdit::ReplaceAll(text),
         emit.map(event => EditorCompleted(event)),
       )
       ({ ..model, text, editor: state, }, changed)
@@ -87,7 +87,8 @@ fn update(
         @cmd.batch([obsolete, command]),
       )
     }
-    StaleEdit => (model, emit(Edit(1, @text_change.ReplaceAll("# Obsolete\n"))))
+    StaleEdit =>
+      (model, emit(Edit(1, @editor.TextEdit::ReplaceAll("# Obsolete\n"))))
     Unmount => {
       let obsolete = area.restore(model.text)
       ({ ..model, mounted: false, }, obsolete)
@@ -122,9 +123,9 @@ fn update(
         )
       }
       match change.apply(model.text) {
-        None => (model, area.restore(model.text))
-        Some(text) if text == model.text => (model, @cmd.none)
-        Some(text) => {
+        Err(_) => (model, area.restore(model.text))
+        Ok(text) if text == model.text => (model, @cmd.none)
+        Ok(text) => {
           let (state, changed) = area.accepted(
             model.editor,
             model.generation,

@@ -2,7 +2,6 @@
 #derive(Eq, Debug)
 #warnings("-unused_value")
 priv enum PreviewFailure {
-  InitializationFailed
   TransitionFailed
   OutOfSync
   Unusable
@@ -10,7 +9,7 @@ priv enum PreviewFailure {
 
 ///|
 priv struct AcceptedMarkdownRender {
-  previous : @markdown.MarkdownPreviousUpdate
+  previous : @markdown.PreviousUpdate
   lazy_keys : Array[Int32]
 }
 
@@ -45,11 +44,7 @@ priv struct PreviewOutput {
 ///|
 priv enum EngineState {
   NoPair
-  Healthy(
-    parser~ : @loom.SyntaxParser,
-    updates~ : @markdown.MarkdownDocumentUpdates,
-    source~ : String,
-  )
+  Healthy(parser~ : @markdown.IncrementalParser, source~ : String)
   Broken
 }
 
@@ -102,23 +97,12 @@ fn PreviewEngine::owns(self : PreviewEngine, generation : Int32) -> Bool {
 
 ///|
 fn create_parser_state(source : String) -> Result[EngineState, PreviewFailure] {
-  try
-    @loom.new_syntax_parser(
-      @loom.SourceId("loomark-preview"),
-      source,
-      @markdown.markdown_grammar.to_syntax_grammar(),
-    )
-  catch {
-    _ => Err(InitializationFailed)
-  } noraise {
-    parser => {
-      let updates = @markdown.MarkdownDocumentUpdates(
-        parser,
-        extensions=@markdown.MarkdownExtensions::task_list(),
-      )
-      Ok(Healthy(parser~, updates~, source~))
-    }
-  }
+  let parser = @markdown.IncrementalParser(
+    source,
+    source_id=@diagnostic.SourceId("loomark-preview"),
+    extensions=@markdown.Extensions::task_list(),
+  )
+  Ok(Healthy(parser~, source~))
 }
 
 ///|
@@ -145,11 +129,11 @@ fn previous_block_indexes_are_valid(
 
 ///|
 fn markdown_matches_are_valid(
-  blocks : ArrayView[@markdown.MarkdownTopLevelBlock],
+  blocks : ArrayView[@markdown.TopLevelBlock],
   previous_key_count : Int32,
 ) -> Bool {
   previous_block_indexes_are_valid(
-    blocks.map(block => block.matched_previous_block_index())[:],
+    blocks.map(block => block.matched_previous_block_index)[:],
     previous_key_count,
   )
 }
@@ -157,15 +141,15 @@ fn markdown_matches_are_valid(
 ///|
 fn PreviewEngine::output(
   self : PreviewEngine,
-  updates : @markdown.MarkdownDocumentUpdates,
+  parser : @markdown.IncrementalParser,
 ) -> PreviewOutput {
-  let update = updates.document_update()
+  let update = parser.latest_update()
   let previous = self.accepted_render.map(state => state.previous)
   let previous_keys = self.accepted_render.map_or([], state => state.lazy_keys)
-  let blocks = update.top_level_blocks(previous~)
+  let blocks = update.top_level_blocks(previous?)
   let matches_valid = markdown_matches_are_valid(blocks, previous_keys.length())
   let keys = blocks.map(block => {
-    match (matches_valid, block.matched_previous_block_index()) {
+    match (matches_valid, block.matched_previous_block_index) {
       (true, Some(index)) => previous_keys[index]
       _ => self.fresh_lazy_key()
     }
@@ -181,11 +165,10 @@ fn PreviewEngine::output(
     html: render_top_level_blocks(blocks, keys),
     empty: blocks.is_empty(),
     block_ranges: blocks.map(block => {
-      guard document.source_span(block.node()) is Some(span) else {
+      guard document.source_span(block.node) is Some(span) else {
         abort("Markdown top-level block outside its document")
       }
-      let range = span.range()
-      { start: range.start().value(), end: range.end().value(), }
+      { start: span.range.start.value, end: span.range.end.value, }
     }),
     acceptance,
   }
@@ -236,9 +219,9 @@ fn PreviewEngine::prepare(
           Err(failure)
         }
       }
-    Healthy(source=known_source, updates~, ..) =>
+    Healthy(source=known_source, parser~) =>
       if known_source == source {
-        Ok(self.output(updates))
+        Ok(self.output(parser))
       } else {
         self.break_parser()
         Err(OutOfSync)
@@ -250,34 +233,32 @@ fn PreviewEngine::prepare(
 /// Advance a healthy Parser once for one committed Document change.
 fn PreviewEngine::apply(
   self : PreviewEngine,
-  change : @text_change.TextChange,
+  change : @text_area.TextEdit,
   new_source : String,
 ) -> Result[Unit, PreviewFailure] {
   match self.state {
     NoPair => Ok(())
     Broken => Err(Unusable)
-    Healthy(parser~, updates~, source=old_source) => {
-      guard change.apply(old_source) == Some(new_source) else {
+    Healthy(parser~, source=old_source) => {
+      guard change.apply(old_source) == Ok(new_source) else {
         self.break_parser()
         return Err(OutOfSync)
       }
-      let result : Result[Unit, PreviewFailure] = try {
-        match change {
-          @text_change.ReplaceRange(start~, delete_len~, inserted~) =>
-            parser.apply_edit(
-              @loom.Edit::new(start, delete_len, inserted.length()),
-              new_source,
-            )
-          @text_change.ReplaceAll(_) => parser.set_source(new_source)
+      let result : Result[Unit, PreviewFailure] = match change {
+        @text_area.Changes(changes) =>
+          try parser.apply_changes(changes) catch {
+            _ => Err(TransitionFailed)
+          } noraise {
+            _ => Ok(())
+          }
+        @text_area.ReplaceAll(_) => {
+          parser.replace_source(new_source)
+          Ok(())
         }
-      } catch {
-        _ => Err(TransitionFailed)
-      } noraise {
-        _ => Ok(())
       }
       match result {
         Ok(_) => {
-          self.state = Healthy(parser~, updates~, source=new_source)
+          self.state = Healthy(parser~, source=new_source)
           self.pending_render = None
           Ok(())
         }
@@ -300,9 +281,9 @@ fn PreviewEngine::refresh(
 ) -> Result[PreviewOutput, PreviewFailure] {
   match self.state {
     NoPair | Broken => self.prepare(source)
-    Healthy(source=known_source, updates~, ..) =>
+    Healthy(source=known_source, parser~) =>
       if known_source == source {
-        Ok(self.output(updates))
+        Ok(self.output(parser))
       } else {
         self.break_parser()
         Err(OutOfSync)
@@ -329,7 +310,7 @@ fn PreviewEngine::prepare_owned(
 fn PreviewEngine::apply_owned(
   self : PreviewEngine,
   generation : Int32,
-  change : @text_change.TextChange,
+  change : @text_area.TextEdit,
   source : String,
 ) -> Result[Unit, PreviewFailure]? {
   guard self.owns(generation) else { return None }

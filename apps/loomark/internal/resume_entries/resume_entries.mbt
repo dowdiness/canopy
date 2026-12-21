@@ -1,5 +1,7 @@
 ///|
-let resume_source_id : @loom.SourceId = @loom.SourceId("loomark-resume-entries")
+let resume_source_id : @diagnostic.SourceId = @diagnostic.SourceId(
+  "loomark-resume-entries",
+)
 
 ///|
 /// The kind named by a `###` heading.
@@ -54,10 +56,10 @@ pub fn[K : Eq + Hash] extract(
 }
 
 ///|
-fn heading_text(node : @markdown.MarkdownIR, source : String) -> String? {
+fn heading_text(node : @markdown.Node, source : String) -> String? {
   node
   .content_origin()
-  .map(origin => source[origin.start():origin.end()].trim().to_owned())
+  .map(origin => source[origin.start:origin.end].trim().to_owned())
 }
 
 ///|
@@ -73,14 +75,7 @@ fn kind_of(title : String?) -> EntryKind? {
 ///|
 /// Read only top-level blocks, so quotes and code blocks are skipped.
 fn extract_entries(source : String) -> Array[ResumeEntry]? {
-  let (cst, diagnostics) = @markdown.parse_cst(resume_source_id, source) catch {
-    _ => return None
-  }
-  let document = @markdown.experimental_markdown_ir_from_syntax_with_diagnostics(
-    resume_source_id,
-    @seam.SyntaxNode::from_cst(cst),
-    diagnostics,
-  )
+  let document = @markdown.parse(source, source_id=resume_source_id).root()
   let entries = []
   let mut project = None
   let mut kind = None
@@ -101,10 +96,8 @@ fn extract_entries(source : String) -> Array[ResumeEntry]? {
           for item in node.children() {
             let origin = item.origin()
             // An item with a nested list can end after a line ending.
-            let text = source[origin.start():origin.end()].trim_end(
-              chars="\r\n",
-            )
-            let start = origin.start()
+            let text = source[origin.start:origin.end].trim_end(chars="\r\n")
+            let start = origin.start
             entries.push({ kind, project, start, end: start + text.length(), })
           }
         }

@@ -65,7 +65,7 @@ priv enum PreviewInputEvent {
   Activated
   Requested
   Suspended
-  DocumentChanged(@text_change.TextChange)
+  DocumentChanged(@text_area.TextEdit)
   Complete(EventKind)
 }
 
@@ -77,7 +77,7 @@ priv enum PreviewDecision {
   ActivateGeneration(Int32)
   BeginPreparationAfterPaint(Int32)
   Prepare(Input)
-  Apply(Input, @text_change.TextChange, Bool)
+  Apply(Input, @text_area.TextEdit, Bool)
   Discard(Int32)
   DiscardAndScheduleRefresh(Input)
   ScheduleRefresh(Input)
@@ -268,7 +268,7 @@ fn PreviewEngine::prepare_command(
 fn PreviewEngine::apply_command(
   self : PreviewEngine,
   input : Input,
-  change : @text_change.TextChange,
+  change : @text_area.TextEdit,
   retry : Bool,
   emit : @cmd.Emit[Event],
 ) -> @cmd.Cmd {
@@ -388,7 +388,7 @@ pub fn PreviewEngine::document_changed(
   self : PreviewEngine,
   state : State,
   input : Input,
-  change : @text_change.TextChange,
+  change : @text_area.TextEdit,
   emit : @cmd.Emit[Event],
 ) -> (State, @cmd.Cmd) {
   self.execute(preview_transition(state, input, DocumentChanged(change)), emit)

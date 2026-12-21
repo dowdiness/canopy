@@ -1,9 +1,6 @@
 ///|
 test "heading then paragraph → SectionIntro" {
-  let doc = @md.Block::Document([
-    @md.Block::Heading(1, [@md.Inline::Text("Title")]),
-    @md.Block::Paragraph([@md.Inline::Text("Introduction")]),
-  ])
+  let doc = @md.parse("# Title\n\nIntroduction\n").root()
   let map = @semantic.annotate_symbolic(doc)
   inspect(map[1], content="RuleBased(SectionIntro)")
   inspect(map[0], content="Unknown")
@@ -11,10 +8,7 @@ test "heading then paragraph → SectionIntro" {
 
 ///|
 test "first paragraph → Abstract" {
-  let doc = @md.Block::Document([
-    @md.Block::Paragraph([@md.Inline::Text("Opening paragraph")]),
-    @md.Block::Paragraph([@md.Inline::Text("Second paragraph")]),
-  ])
+  let doc = @md.parse("Opening paragraph\n\nSecond paragraph\n").root()
   let map = @semantic.annotate_symbolic(doc)
   inspect(map[0], content="RuleBased(Abstract)")
   inspect(map[1], content="Unknown")
@@ -22,12 +16,9 @@ test "first paragraph → Abstract" {
 
 ///|
 test "paragraph before code block → CodeExplanation" {
-  let doc = @md.Block::Document([
-    @md.Block::Heading(2, [@md.Inline::Text("Example")]),
-    @md.Block::Paragraph([@md.Inline::Text("Section intro")]),
-    @md.Block::Paragraph([@md.Inline::Text("Here is the code:")]),
-    @md.Block::CodeBlock("moonbit", "let x = 1"),
-  ])
+  let doc = @md.parse(
+    "## Example\n\nSection intro\n\nHere is the code:\n\n```moonbit\nlet x = 1\n```\n",
+  ).root()
   let map = @semantic.annotate_symbolic(doc)
   inspect(map[1], content="RuleBased(SectionIntro)")
   inspect(map[2], content="RuleBased(CodeExplanation)")
@@ -35,72 +26,47 @@ test "paragraph before code block → CodeExplanation" {
 
 ///|
 test "list after heading → KeyPoints" {
-  let doc = @md.Block::Document([
-    @md.Block::Heading(1, [@md.Inline::Text("Features")]),
-    @md.Block::UnorderedList([
-      @md.Block::UnorderedListItem([@md.Inline::Text("Fast")]),
-      @md.Block::UnorderedListItem([@md.Inline::Text("Safe")]),
-    ]),
-  ])
+  let doc = @md.parse("# Features\n\n- Fast\n- Safe\n").root()
   let map = @semantic.annotate_symbolic(doc)
   inspect(map[1], content="RuleBased(KeyPoints)")
 }
 
 ///|
 test "ordered list after heading → KeyPoints" {
-  let doc = @md.Block::Document([
-    @md.Block::Heading(1, [@md.Inline::Text("Steps")]),
-    @md.Block::OrderedList(
-      [
-        @md.Block::OrderedListItem([@md.Inline::Text("First")], None),
-        @md.Block::OrderedListItem([@md.Inline::Text("Second")], None),
-      ],
-      None,
-    ),
-  ])
+  let doc = @md.parse("# Steps\n\n1. First\n2. Second\n").root()
   let map = @semantic.annotate_symbolic(doc)
   inspect(map[1], content="RuleBased(KeyPoints)")
 }
 
 ///|
 test "SectionIntro takes priority over CodeExplanation" {
-  let doc = @md.Block::Document([
-    @md.Block::Heading(1, [@md.Inline::Text("Demo")]),
-    @md.Block::Paragraph([@md.Inline::Text("After heading and before code")]),
-    @md.Block::CodeBlock("", "x = 1"),
-  ])
+  let doc = @md.parse(
+    "# Demo\n\nAfter heading and before code\n\n```\nx = 1\n```\n",
+  ).root()
   let map = @semantic.annotate_symbolic(doc)
   inspect(map[1], content="RuleBased(SectionIntro)")
 }
 
 ///|
 test "non-Document input → empty array" {
-  let block = @md.Block::Paragraph([@md.Inline::Text("just a paragraph")])
+  let block = @md.parse("just a paragraph\n").root().children()[0]
+  assert_true(block.view() is @md.View::Paragraph)
   let map = @semantic.annotate_symbolic(block)
   inspect(map.length(), content="0")
 }
 
 ///|
 test "empty document → empty array" {
-  let doc = @md.Block::Document([])
+  let doc = @md.parse("").root()
   let map = @semantic.annotate_symbolic(doc)
   inspect(map.length(), content="0")
 }
 
 ///|
 test "mixed document — full annotation" {
-  let doc = @md.Block::Document([
-    @md.Block::Paragraph([@md.Inline::Text("Abstract paragraph")]),
-    @md.Block::Heading(1, [@md.Inline::Text("Overview")]),
-    @md.Block::Paragraph([@md.Inline::Text("Section intro")]),
-    @md.Block::Heading(2, [@md.Inline::Text("Features")]),
-    @md.Block::UnorderedList([
-      @md.Block::UnorderedListItem([@md.Inline::Text("A")]),
-      @md.Block::UnorderedListItem([@md.Inline::Text("B")]),
-    ]),
-    @md.Block::Paragraph([@md.Inline::Text("Code explanation")]),
-    @md.Block::CodeBlock("moonbit", "fn main {}"),
-  ])
+  let doc = @md.parse(
+    "Abstract paragraph\n\n# Overview\n\nSection intro\n\n## Features\n\n- A\n- B\n\nCode explanation\n\n```moonbit\nfn main {}\n```\n",
+  ).root()
   let map = @semantic.annotate_symbolic(doc)
   inspect(map[0], content="RuleBased(Abstract)")
   inspect(map[1], content="Unknown")

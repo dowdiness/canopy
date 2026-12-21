@@ -28,7 +28,7 @@ pub fn accepted(
   preview : @preview.State,
   generation : Int32,
   text : String,
-  change : @text_change.TextChange,
+  change : @text_area.TextEdit,
   emit : @rabbita.Emit[@preview.Event],
 ) -> (@preview.State, @rabbita.Cmd) {
   area.accepted(text)

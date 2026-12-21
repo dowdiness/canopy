@@ -1,6 +1,5 @@
 import {
-  "dowdiness/loom",
-  "dowdiness/seam",
+  "dowdiness/diagnostic",
   "dowdiness/markdown",
 }
 
