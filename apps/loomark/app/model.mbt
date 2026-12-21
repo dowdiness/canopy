@@ -14,7 +14,6 @@ using @workspace {
   type Doc,
   type DocumentId,
   type OpenFailure,
-  type OperationId,
   type Workspace,
 }
 
@@ -176,9 +175,9 @@ priv enum CreationIntent {
 ///|
 priv enum Msg {
   Notify(String)
+  Sync(@sync_store.Msg)
   NotificationFocusReturn
   AuthenticationReturned(Bool)
-  Opened(Result[@workspace.StoredWorkspace, OpenFailure])
   ExampleSelected(Activation, String)
   /// Editor input, stamped with the device clock when it happened.
   InputChanged(Int32, @editor.InputEdit, ChangeTime)
@@ -196,9 +195,6 @@ priv enum Msg {
   PreviewEvent(@editor.EditorEvent)
   PaneEngaged(ScrollPane)
   ViewportChanged(Double)
-  AutosaveElapsed(DocumentId, Int32)
-  DocSaved(Int32, DocumentId, Bool)
-  DocDeleted(Int32, DocumentId, Bool)
   VisibilityChanged(Bool)
   PageRestored
   RetryAccount
@@ -215,16 +211,6 @@ priv enum Msg {
   DeleteConfirmed(DocumentId)
   SignIn(@sign_in.Event)
   LogoutRequested
-  LogoutCompleted(Bool)
-  AccountResolved(@workspace.AccountResult)
-  DiscoveryCompleted(AccountId, @workspace.DiscoveryResult)
-  RemoteFetched(AccountId, DocumentId, @workspace.RemoteResult, Int32?)
-  DeliveryCompleted(
-    AccountId,
-    DocumentId,
-    OperationId,
-    @workspace.DeliveryResult,
-  )
   IndexMsg(@document_index.Msg[DocumentId])
   UrlRequested(@url.UrlRequest)
   UrlChanged(@url.Url)

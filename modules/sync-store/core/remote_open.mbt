@@ -9,19 +9,21 @@ fn Workspace::clear_remote_open(self : Self) -> Workspace {
 }
 
 ///|
-pub fn Workspace::open_remote(
-  self : Self,
-  id : DocumentId,
-) -> (Workspace, Array[Effect]) {
-  guard self.current_account() is Some(acc) else { return (self, []) }
+pub fn Workspace::open_remote(self : Self, id : DocumentId) -> Transition {
+  guard self.current_account() is Some(acc) else {
+    return Transition::pure(self)
+  }
   if self.docs.contains(id) && !self.is_committing(id) {
-    return (self.clear_remote_open(), [])
+    return Transition::pure(self.clear_remote_open())
   }
   if self.is_opening(id) {
-    return (self, [])
+    return Transition::pure(self)
   }
   let base = self.clear_remote_open()
-  ({ ..base, remote_open: Fetching(id), }, [FetchRemote(acc, id)])
+  let open_gen = Some(base.open_seq)
+  Transition::of({ ..base, remote_open: Fetching(id), }, io=[
+    FetchRemote(acc, id, open_gen),
+  ])
 }
 
 ///|
@@ -36,15 +38,18 @@ pub fn Workspace::remote_fetched(
   id : DocumentId,
   result : RemoteResult,
   ids~ : IdGen,
-) -> (Workspace, Array[Effect]) {
-  guard self.current_account() == Some(account) else { return (self, []) }
+) -> Transition {
+  guard self.current_account() == Some(account) else {
+    return Transition::pure(self)
+  }
   match result {
-    AccountChanged => ({ ..self, session: Checking, }, [ResolveAccount])
+    AccountChanged =>
+      Transition::of({ ..self, session: Checking, }, io=[ResolveAccount])
     Unavailable =>
       if self.remote_open == Fetching(id) {
-        ({ ..self, remote_open: Failed(id), }, [])
+        Transition::pure({ ..self, remote_open: Failed(id), })
       } else {
-        (self, [])
+        Transition::pure(self)
       }
     Found(remote) => {
       let was_opening = self.remote_open == Fetching(id)
@@ -57,7 +62,7 @@ pub fn Workspace::remote_fetched(
         None =>
           match remote {
             Present(rev, text, changed_at) => {
-              guard was_opening else { return (state, []) }
+              guard was_opening else { return Transition::pure(state) }
               let doc : Doc = {
                 id,
                 text,
@@ -73,13 +78,20 @@ pub fn Workspace::remote_fetched(
                 edit_seq: 0,
               }
               let req_id = state.next_req_id
-              let (persisted, eff) = state.persist_raw(doc)
-              ({ ..persisted, remote_open: Committing(id, req_id), }, eff)
+              let tr = state.persist_raw(doc)
+              {
+                ..tr,
+                workspace: {
+                  ..tr.workspace,
+                  remote_open: Committing(id, req_id),
+                },
+              }
             }
-            Deleted(_) | Missing => (state.without_remote_entry(id), [])
+            Deleted(_) | Missing =>
+              Transition::pure(state.without_remote_entry(id))
           }
         Some(doc) => {
-          guard doc.replica is Some(rep) else { return (state, []) }
+          guard doc.replica is Some(rep) else { return Transition::pure(state) }
           let local_clean = rep.baseline.text() == Some(doc.text)
           match remote {
             Present(rev, rtext, rtime) =>
@@ -122,13 +134,16 @@ pub fn Workspace::remote_fetched(
                   }),
                   save: Dirty,
                 }
-                let (s1, eff1) = state.persist_raw(recovery_doc)
-                let (s2, eff2) = s1.persist_raw(remote_doc)
-                let effs : Array[Effect] = []
-                effs.append(eff1)
-                effs.append(eff2)
-                effs.push(Forked(id, recovery_id))
-                (s2, effs)
+                let tr1 = state.persist_raw(recovery_doc)
+                let tr2 = tr1.workspace.persist_raw(remote_doc)
+                let io : Array[IoEffect] = []
+                io.append(tr1.io)
+                io.append(tr2.io)
+                let events : Array[Event] = []
+                events.append(tr1.events)
+                events.append(tr2.events)
+                events.push(Forked(id, recovery_id))
+                { workspace: tr2.workspace, io, events, }
               }
             Deleted(_) =>
               if local_clean {

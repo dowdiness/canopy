@@ -1,0 +1,34 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/rabbita-sync-store"
+
+import {
+  "dowdiness/sync_store/core",
+  "moonbit-community/rabbita/cmd",
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Msg(@core.Response)
+pub fn Msg::from_response(@core.Response) -> Self
+pub fn Msg::response(Self) -> @core.Response
+
+pub struct Store[S, T] {
+  storage : S
+  transport : T
+  ids : @core.IdGen
+  autosave_delay_ms : Int32
+}
+pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::apply(Self[S, T], @core.Workspace, Msg, @cmd.Emit[Msg]) -> (@core.Workspace, Array[@core.Event], @cmd.Cmd)
+pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::commit(Self[S, T], @core.Transition, @cmd.Emit[Msg]) -> (@core.Workspace, Array[@core.Event], @cmd.Cmd)
+pub fn[S, T] Store::new(storage~ : S, transport~ : T, ids~ : @core.IdGen, autosave_delay_ms? : Int32) -> Self[S, T]
+pub fn[S : @core.StorageDriver, T] Store::open(Self[S, T], @cmd.Emit[Msg]) -> @cmd.Cmd
+pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::run(Self[S, T], Array[@core.IoEffect], @cmd.Emit[Msg]) -> @cmd.Cmd
+
+// Type aliases
+
+// Traits

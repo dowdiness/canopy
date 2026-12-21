@@ -21,48 +21,9 @@ pub fn GoogleAuthorizationUrl::parse(value : String) -> GoogleAuthorizationUrl? 
 }
 
 ///|
-#derive(Eq, Debug)
-pub(all) enum LogoutResult {
-  SignedOut
-  Unconfirmed
-}
-
-///|
-#derive(FromJson)
-priv struct AccountResponse {
-  id : String
-  name : String
-}
-
-///|
 #derive(FromJson)
 priv struct AuthorizationResponse {
   url : String
-}
-
-///|
-extenum @cmd.Extension += {
-  ResolveAccount((@workspace.AccountResult) -> @cmd.Cmd)
-  RequestAuthorizationUrl((GoogleAuthorizationUrl?) -> @cmd.Cmd)
-  SignOut((LogoutResult) -> @cmd.Cmd)
-}
-
-///|
-fn account_result(status : Int32, body : String) -> @workspace.AccountResult {
-  match status {
-    200 =>
-      try {
-        let a : AccountResponse = @json.from_json(@json.parse(body))
-        @workspace.AccountResult::Resolved(
-          @workspace.AccountId::parse(a.id),
-          a.name,
-        )
-      } catch {
-        _ => @workspace.AccountResult::AccountUnavailable
-      }
-    401 => @workspace.AccountResult::SignedOut
-    _ => @workspace.AccountResult::AccountUnavailable
-  }
 }
 
 ///|
@@ -84,22 +45,14 @@ async fn post_json(url : String, body : String) -> (Int32, String) {
 }
 
 ///|
+extenum @cmd.Extension += {
+  RequestAuthorizationUrl((GoogleAuthorizationUrl?) -> @cmd.Cmd)
+}
+
+///|
 let op : @cmd.Op = @cmd.Op()..on_invoke((ext, ctx) => {
   let origin = @base_uri.origin_of_base_uri(ctx.get_base_uri())
   match ext {
-    ResolveAccount(done) =>
-      @cmd.Async(() => {
-        done(
-          try {
-            let (r, b) = @async_http.get(origin + "/api/account")
-            account_result(r.code, @utf8.decode(b.binary()[:]))
-          } catch {
-            _ => @workspace.AccountResult::AccountUnavailable
-          } noraise {
-            x => x
-          },
-        )
-      })
     RequestAuthorizationUrl(done) =>
       @cmd.Async(() => {
         done(
@@ -120,40 +73,13 @@ let op : @cmd.Op = @cmd.Op()..on_invoke((ext, ctx) => {
           },
         )
       })
-    SignOut(done) =>
-      @cmd.Async(() => {
-        done(
-          try {
-            let (code, _) = post_json(origin + "/api/auth/sign-out", "{}")
-            if code is (200..<300) {
-              SignedOut
-            } else {
-              Unconfirmed
-            }
-          } catch {
-            _ => Unconfirmed
-          } noraise {
-            x => x
-          },
-        )
-      })
     _ => raise @cmd.Unhandled
   }
 })
-
-///|
-pub fn resolve(emit : @cmd.Emit[@workspace.AccountResult]) -> @cmd.Cmd {
-  op.request(ResolveAccount(r => emit(r)))
-}
 
 ///|
 pub fn request_authorization_url(
   emit : @cmd.Emit[GoogleAuthorizationUrl?],
 ) -> @cmd.Cmd {
   op.request(RequestAuthorizationUrl(r => emit(r)))
-}
-
-///|
-pub fn sign_out(emit : @cmd.Emit[LogoutResult]) -> @cmd.Cmd {
-  op.request(SignOut(r => emit(r)))
 }

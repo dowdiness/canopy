@@ -96,6 +96,14 @@ pub(all) enum SaveState {
 }
 
 ///|
+/// Reason why synchronization is paused without retrying.
+#derive(Eq, Debug)
+pub(all) enum PauseReason {
+  DocumentTooLarge
+  RevisionLimitReached
+}
+
+///|
 /// Current synchronization phase for an account-linked replica.
 #derive(Eq, Debug)
 pub(all) enum SyncPhase {
@@ -106,8 +114,8 @@ pub(all) enum SyncPhase {
   Sending(PendingOp)
   /// Retryable failure or recovered durable operation after restart.
   RetryWait(PendingOp?)
-  /// Non-retryable failure (e.g. HTTP 413 DocumentTooLarge) until text changes.
-  PausedTooLarge
+  /// Non-retryable pause (e.g. HTTP 413 DocumentTooLarge or max revision reached).
+  Paused(PauseReason)
   /// Remote has a newer version while local text matches baseline.
   UpdateAvailable(RemoteDocument)
   /// Both local text and remote revision changed independently.
@@ -206,20 +214,69 @@ pub(all) struct StoredWorkspace {
 }
 
 ///|
+/// Self-contained I/O instruction emitted by the pure state machine.
+/// Drivers can execute every variant without inspecting `Workspace`.
 #derive(Eq, Debug)
-pub(all) enum Effect {
+pub(all) enum IoEffect {
   SaveDoc(Int32, Doc)
-  DeleteDoc(Int32, DocumentId)
+  DeleteDoc(Int32, DocumentId, AccountId?)
   SaveEditingHint(DocumentId)
   ResolveAccount
   SignOut
   Discover(AccountId)
-  FetchRemote(AccountId, DocumentId)
+  FetchRemote(AccountId, DocumentId, Int32?)
   Deliver(AccountId, DocumentId, PendingOp)
-  ScheduleAutosave(DocumentId)
+  ScheduleAutosave(DocumentId, Int32)
+}
+
+///|
+/// UI-facing domain event emitted by the pure state machine.
+#derive(Eq, Debug)
+pub(all) enum Event {
+  Opened(Result[StoredWorkspace, OpenFailure])
   Forked(DocumentId, DocumentId)
   RemoteOpened(DocumentId)
   DeleteSaveFailed(DocumentId)
+  DeleteCompleted(DocumentId, Bool)
+  LogoutCompleted(Bool)
+}
+
+///|
+/// Completed I/O or timer result fed back into the pure state machine.
+#derive(Eq, Debug)
+pub(all) enum Response {
+  Opened(Result[StoredWorkspace, OpenFailure])
+  DocSaved(Int32, DocumentId, Bool)
+  DocDeleted(Int32, DocumentId, Bool)
+  AutosaveElapsed(DocumentId, Int32)
+  AccountResolved(AccountResult)
+  LogoutCompleted(Bool)
+  DiscoveryCompleted(AccountId, DiscoveryResult)
+  RemoteFetched(AccountId, DocumentId, RemoteResult, Int32?)
+  DeliveryCompleted(AccountId, DocumentId, OperationId, DeliveryResult)
+}
+
+///|
+/// Result of a pure Workspace state transition, separating driver I/O from app events.
+#derive(Eq, Debug)
+pub(all) struct Transition {
+  workspace : Workspace
+  io : Array[IoEffect]
+  events : Array[Event]
+}
+
+///|
+pub fn Transition::pure(workspace : Workspace) -> Transition {
+  { workspace, io: [], events: [], }
+}
+
+///|
+pub fn Transition::of(
+  workspace : Workspace,
+  io~ : Array[IoEffect] = [],
+  events~ : Array[Event] = [],
+) -> Transition {
+  { workspace, io, events, }
 }
 
 ///|

@@ -4,15 +4,12 @@ package "dowdiness/loomark/internal/workspace"
 import {
   "dowdiness/sync_store/core",
   "dowdiness/sync_store/protocol",
-  "moonbit-community/rabbita/cmd",
 }
 
 // Values
 pub fn browser_ids() -> @core.IdGen
 
 pub fn decode_storage_entry(String, String) -> @core.Doc?
-
-pub fn delete_doc(@protocol.DocumentId, @cmd.Emit[Bool], account? : @protocol.AccountId) -> @cmd.Cmd
 
 pub fn doc_storage_key(@core.Doc) -> String
 
@@ -24,13 +21,7 @@ pub fn local_storage_key(@protocol.DocumentId) -> String
 
 pub fn now_change_time() -> @protocol.ChangeTime
 
-pub fn open_storage(@cmd.Emit[Result[@core.StoredWorkspace, @core.OpenFailure]]) -> @cmd.Cmd
-
 pub fn replica_storage_key(@protocol.AccountId, @protocol.DocumentId) -> String
-
-pub fn save_doc(@core.Doc, @cmd.Emit[Bool]) -> @cmd.Cmd
-
-pub fn save_editing_hint(@protocol.DocumentId) -> @cmd.Cmd
 
 // Errors
 
@@ -59,13 +50,15 @@ pub using @core {type DocLifecycle}
 
 pub using @protocol {type DocumentId}
 
-pub using @core {type Effect}
+pub using @core {type Event}
 
 pub using @core {type IdGen}
 
 pub using @core {type IndexKey}
 
 pub using @protocol {type InvalidValue}
+
+pub using @core {type IoEffect}
 
 pub using @core {type ListedDoc}
 
@@ -74,6 +67,8 @@ pub using @core {type LocalDurability}
 pub using @core {type OpenFailure}
 
 pub using @protocol {type OperationId}
+
+pub using @core {type PauseReason}
 
 pub using @protocol {type PendingContent}
 
@@ -91,6 +86,8 @@ pub using @core {type RemoteResult}
 
 pub using @core {type Replica}
 
+pub using @core {type Response}
+
 pub using @core {type SaveState}
 
 pub using @protocol {type SavedRevision}
@@ -100,6 +97,8 @@ pub using @core {type Session}
 pub using @core {type StoredWorkspace}
 
 pub using @core {type SyncPhase}
+
+pub using @core {type Transition}
 
 pub using @core {type Workspace}
 

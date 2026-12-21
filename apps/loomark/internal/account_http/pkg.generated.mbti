@@ -2,17 +2,12 @@
 package "dowdiness/loomark/internal/account_http"
 
 import {
-  "dowdiness/sync_store/core",
   "moonbit-community/rabbita/cmd",
   "moonbitlang/core/debug",
 }
 
 // Values
 pub fn request_authorization_url(@cmd.Emit[GoogleAuthorizationUrl?]) -> @cmd.Cmd
-
-pub fn resolve(@cmd.Emit[@core.AccountResult]) -> @cmd.Cmd
-
-pub fn sign_out(@cmd.Emit[LogoutResult]) -> @cmd.Cmd
 
 // Errors
 
@@ -23,12 +18,6 @@ pub struct GoogleAuthorizationUrl {
 }
 pub fn GoogleAuthorizationUrl::parse(String) -> Self?
 pub fn GoogleAuthorizationUrl::value(Self) -> String
-
-#derive(Eq, @debug.Debug)
-pub(all) enum LogoutResult {
-  SignedOut
-  Unconfirmed
-}
 
 // Type aliases
 

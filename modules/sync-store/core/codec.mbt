@@ -1,30 +1,25 @@
 ///|
-const LOCAL_KEY_PREFIX : String = "doc/"
-
-///|
-const REPLICA_KEY_PREFIX : String = "replica/"
-
-///|
-pub fn local_storage_key(id : DocumentId) -> String {
-  LOCAL_KEY_PREFIX + id.value()
-}
-
-///|
-pub fn replica_storage_key(account : AccountId, id : DocumentId) -> String {
-  REPLICA_KEY_PREFIX +
-  account.value().length().to_string() +
-  "/" +
-  account.value() +
-  "/" +
-  id.value()
+pub(all) enum StoredDocKey {
+  LocalKey(DocumentId)
+  SyncedKey(AccountId, DocumentId)
 }
 
 ///|
 pub fn doc_storage_key(doc : Doc) -> String {
   match doc.replica {
-    None => local_storage_key(doc.id)
-    Some(rep) => replica_storage_key(rep.account, doc.id)
+    None => "doc/" + doc.id.value()
+    Some(rep) => "replica/" + rep.account.value() + "/" + doc.id.value()
   }
+}
+
+///|
+pub fn local_storage_key(id : DocumentId) -> String {
+  "doc/" + id.value()
+}
+
+///|
+pub fn replica_storage_key(account : AccountId, id : DocumentId) -> String {
+  "replica/" + account.value() + "/" + id.value()
 }
 
 ///|
@@ -52,11 +47,8 @@ priv enum StoredDoc {
 fn durable_pending(phase : SyncPhase) -> PendingOp? {
   match phase {
     Staging(op) | Sending(op) | RetryWait(Some(op)) => Some(op)
-    Ready
-    | RetryWait(None)
-    | PausedTooLarge
-    | UpdateAvailable(_)
-    | Diverged(_) => None
+    Ready | RetryWait(None) | Paused(_) | UpdateAvailable(_) | Diverged(_) =>
+      None
   }
 }
 

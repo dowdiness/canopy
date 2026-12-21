@@ -11,8 +11,8 @@ fn Workspace::stage_replica(self : Self, doc : Doc, ids~ : IdGen) -> Replica? {
       match doc.lifecycle {
         DeletingLocal | Tombstone =>
           match (rep.baseline, rep.phase) {
-            (Present(rev, _, _), Ready | RetryWait(None)) =>
-              match BaseRevision::from_saved(rev) {
+            (Present(_, _, _), Ready | RetryWait(None)) =>
+              match rep.baseline.next_base_revision() {
                 Some(base_revision) => {
                   let op : PendingOp = {
                     id: (ids.operation_id)(),
@@ -27,12 +27,8 @@ fn Workspace::stage_replica(self : Self, doc : Doc, ids~ : IdGen) -> Replica? {
           }
         Draft | Live =>
           match rep.phase {
-            Ready if rep.baseline.text() != Some(doc.text) => {
-              let base_rev = match rep.baseline.revision() {
-                None => Some(BaseRevision::zero())
-                Some(rev) => BaseRevision::from_saved(rev)
-              }
-              match base_rev {
+            Ready if rep.baseline.text() != Some(doc.text) =>
+              match rep.baseline.next_base_revision() {
                 Some(base_revision) => {
                   let op : PendingOp = {
                     id: (ids.operation_id)(),
@@ -41,9 +37,8 @@ fn Workspace::stage_replica(self : Self, doc : Doc, ids~ : IdGen) -> Replica? {
                   }
                   Some({ ..rep, phase: Staging(op), })
                 }
-                None => Some(rep)
+                None => Some({ ..rep, phase: Paused(RevisionLimitReached), })
               }
-            }
             _ => Some(rep)
           }
       }
@@ -61,13 +56,9 @@ fn cancel_staging(replica : Replica?) -> Replica? {
 }
 
 ///|
-/// Persist a document to IndexedDB immediately, staging any ready sync
+/// Persist a document to local storage immediately, staging any ready sync
 /// operation into the same write (Write-Ahead Log).
-fn Workspace::persist_doc(
-  self : Self,
-  doc : Doc,
-  ids~ : IdGen,
-) -> (Workspace, Array[Effect]) {
+fn Workspace::persist_doc(self : Self, doc : Doc, ids~ : IdGen) -> Transition {
   let req_id = self.next_req_id
   let lifecycle : DocLifecycle = match doc.lifecycle {
     Draft => Live
@@ -77,13 +68,13 @@ fn Workspace::persist_doc(
   let replica = self.stage_replica(candidate, ids~)
   let next_doc = { ..candidate, replica, save: Saving(req_id), }
   let next = { ..self.with_doc(next_doc), next_req_id: req_id + 1, }
-  (next, [SaveDoc(req_id, next_doc)])
+  Transition::of(next, io=[SaveDoc(req_id, next_doc)])
 }
 
 ///|
-/// Persist a document to IndexedDB without staging a new sync operation
+/// Persist a document to local storage without staging a new sync operation
 /// (used for remote-open commits and explicit state resets).
-fn Workspace::persist_raw(self : Self, doc : Doc) -> (Workspace, Array[Effect]) {
+fn Workspace::persist_raw(self : Self, doc : Doc) -> Transition {
   let req_id = self.next_req_id
   let lifecycle : DocLifecycle = match doc.lifecycle {
     Draft => Live
@@ -91,7 +82,7 @@ fn Workspace::persist_raw(self : Self, doc : Doc) -> (Workspace, Array[Effect]) 
   }
   let next_doc = { ..doc, lifecycle, save: Saving(req_id), }
   let next = { ..self.with_doc(next_doc), next_req_id: req_id + 1, }
-  (next, [SaveDoc(req_id, next_doc)])
+  Transition::of(next, io=[SaveDoc(req_id, next_doc)])
 }
 
 ///|
@@ -120,7 +111,7 @@ pub fn Workspace::import_doc(
   text : String,
   now : ChangeTime,
   ids~ : IdGen,
-) -> (Workspace, Array[Effect]) {
+) -> Transition {
   let doc : Doc = {
     id,
     text,
@@ -140,12 +131,12 @@ pub fn Workspace::edit(
   id : DocumentId,
   text : String,
   now : ChangeTime,
-) -> (Workspace, Array[Effect]) {
+) -> Transition {
   guard self.docs.get(id) is Some(doc) && doc.lifecycle is (Draft | Live) else {
-    return (self, [])
+    return Transition::pure(self)
   }
   if doc.text == text {
-    return (self, [])
+    return Transition::pure(self)
   }
   let replica = match doc.replica {
     None => None
@@ -159,7 +150,8 @@ pub fn Workspace::edit(
           } else {
             RetryWait(None)
           }
-        PausedTooLarge => Ready
+        Paused(DocumentTooLarge) => Ready
+        Paused(RevisionLimitReached) => Paused(RevisionLimitReached)
         other => other
       }
       Some({ ..rep, phase, })
@@ -176,8 +168,9 @@ pub fn Workspace::edit(
       lifecycle: Live,
       edit_seq: doc.edit_seq + 1,
     }
-    return (self.with_doc(next_doc), [])
+    return Transition::pure(self.with_doc(next_doc))
   }
+  let next_seq = doc.edit_seq + 1
   let next_doc = {
     ..doc,
     text,
@@ -185,9 +178,9 @@ pub fn Workspace::edit(
     replica,
     save: Dirty,
     lifecycle: Live,
-    edit_seq: doc.edit_seq + 1,
+    edit_seq: next_seq,
   }
-  (self.with_doc(next_doc), [ScheduleAutosave(id)])
+  Transition::of(self.with_doc(next_doc), io=[ScheduleAutosave(id, next_seq)])
 }
 
 ///|
@@ -196,33 +189,32 @@ pub fn Workspace::autosave_elapsed(
   id : DocumentId,
   seq? : Int32,
   ids~ : IdGen,
-) -> (Workspace, Array[Effect]) {
+) -> Transition {
   guard self.docs.get(id) is Some(doc) &&
     doc.lifecycle is Live &&
     doc.save is Dirty else {
-    return (self, [])
+    return Transition::pure(self)
   }
   if seq is Some(expected) && doc.edit_seq != expected {
-    return (self, [])
+    return Transition::pure(self)
   }
   self.persist_doc(doc, ids~)
 }
 
 ///|
-pub fn Workspace::flush_all(
-  self : Self,
-  ids~ : IdGen,
-) -> (Workspace, Array[Effect]) {
+pub fn Workspace::flush_all(self : Self, ids~ : IdGen) -> Transition {
   let mut state = self
-  let effects : Array[Effect] = []
+  let io : Array[IoEffect] = []
+  let events : Array[Event] = []
   for _, doc in self.docs {
     if doc.lifecycle is Live && (doc.save is Dirty || doc.save is SaveFailed) {
-      let (next, eff) = state.persist_doc(doc, ids~)
-      state = next
-      effects.append(eff)
+      let tr = state.persist_doc(doc, ids~)
+      state = tr.workspace
+      io.append(tr.io)
+      events.append(tr.events)
     }
   }
-  (state, effects)
+  { workspace: state, io, events, }
 }
 
 ///|
@@ -230,11 +222,11 @@ pub fn Workspace::retry_save(
   self : Self,
   id : DocumentId,
   ids~ : IdGen,
-) -> (Workspace, Array[Effect]) {
+) -> Transition {
   guard self.docs.get(id) is Some(doc) &&
     doc.lifecycle is Live &&
     doc.save is SaveFailed else {
-    return (self, [])
+    return Transition::pure(self)
   }
   self.persist_doc(doc, ids~)
 }
@@ -247,16 +239,16 @@ fn Workspace::promote_staged(
   doc : Doc,
   rep : Replica,
   op : PendingOp,
-) -> (Workspace, Array[Effect]) {
+) -> Transition {
   if self.current_account() == Some(rep.account) {
     let sending = { ..doc, replica: Some({ ..rep, phase: Sending(op), }), }
-    (self.with_doc(sending), [Deliver(rep.account, doc.id, op)])
+    Transition::of(self.with_doc(sending), io=[Deliver(rep.account, doc.id, op)])
   } else {
     let waiting = {
       ..doc,
       replica: Some({ ..rep, phase: RetryWait(Some(op)), }),
     }
-    (self.with_doc(waiting), [])
+    Transition::pure(self.with_doc(waiting))
   }
 }
 
@@ -267,17 +259,21 @@ pub fn Workspace::save_completed(
   id : DocumentId,
   ok : Bool,
   ids~ : IdGen,
-) -> (Workspace, Array[Effect]) {
-  guard self.docs.get(id) is Some(doc) else { return (self, []) }
+) -> Transition {
+  guard self.docs.get(id) is Some(doc) else { return Transition::pure(self) }
   if self.remote_open is Committing(cid, creq) && cid == id && creq == req_id {
     if ok {
       let saved_doc = { ..doc, save: Saved, saved_text: Some(doc.text), }
       let next = { ..self.with_doc(saved_doc), remote_open: Idle, }
-      let (delivered, effs) = next.maybe_deliver(saved_doc, ids~)
-      effs.push(RemoteOpened(id))
-      return (delivered, effs)
+      let tr = next.maybe_deliver(saved_doc, ids~)
+      let events = tr.events.copy()
+      events.push(RemoteOpened(id))
+      return { workspace: tr.workspace, io: tr.io, events, }
     } else {
-      return ({ ..self.without_doc(id), remote_open: Failed(id), }, [])
+      return Transition::pure({
+        ..self.without_doc(id),
+        remote_open: Failed(id),
+      })
     }
   }
   match doc.save {
@@ -293,7 +289,9 @@ pub fn Workspace::save_completed(
           (DeletingLocal, _) => {
             let del_req = self.next_req_id
             let next = { ..self.with_doc(saved_doc), next_req_id: del_req + 1, }
-            (next, [DeleteDoc(del_req, id)])
+            Transition::of(next, io=[
+              DeleteDoc(del_req, id, saved_doc.account()),
+            ])
           }
           (
             Tombstone,
@@ -320,20 +318,20 @@ pub fn Workspace::save_completed(
           replica: cancel_staging(doc.replica),
           save: restored_save,
         }
-        (self.with_doc(restored), [DeleteSaveFailed(id)])
+        Transition::of(self.with_doc(restored), events=[DeleteSaveFailed(id)])
       } else {
         let failed = {
           ..doc,
           replica: cancel_staging(doc.replica),
           save: SaveFailed,
         }
-        (self.with_doc(failed), [])
+        Transition::pure(self.with_doc(failed))
       }
     Dirty if ok => {
       let cleaned = { ..doc, replica: cancel_staging(doc.replica), }
       self.with_doc(cleaned).persist_doc(cleaned, ids~)
     }
-    _ => (self, [])
+    _ => Transition::pure(self)
   }
 }
 
@@ -342,12 +340,12 @@ pub fn Workspace::delete(
   self : Self,
   id : DocumentId,
   ids~ : IdGen,
-) -> (Workspace, Array[Effect]) {
+) -> Transition {
   guard self.docs.get(id) is Some(doc) && doc.lifecycle is (Draft | Live) else {
-    return (self, [])
+    return Transition::pure(self)
   }
   if doc.lifecycle is Draft {
-    return (self.without_doc(id), [])
+    return Transition::pure(self.without_doc(id))
   }
   match doc.replica {
     Some(rep) => {
@@ -362,7 +360,7 @@ pub fn Workspace::delete(
       let deleting_doc = { ..doc, lifecycle: DeletingLocal, }
       let req_id = self.next_req_id
       let next = { ..self.with_doc(deleting_doc), next_req_id: req_id + 1, }
-      (next, [DeleteDoc(req_id, id)])
+      Transition::of(next, io=[DeleteDoc(req_id, id, None)])
     }
   }
 }

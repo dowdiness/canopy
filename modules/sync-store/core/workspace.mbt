@@ -32,31 +32,38 @@ pub fn Workspace::load_storage(
   self : Self,
   stored : StoredWorkspace,
   ids~ : IdGen,
-) -> (Workspace, Array[Effect]) {
+) -> Transition {
   let docs = self.docs.copy()
   for doc in stored.docs {
     docs[doc.id] = doc
   }
   let mut state = { ..self, docs, editing_hint: stored.editing_hint, }
-  let effects : Array[Effect] = []
+  let io : Array[IoEffect] = []
+  let events : Array[Event] = []
   if state.current_account() is Some(acc) {
     for doc in stored.docs {
       if doc.replica is Some(rep) && rep.account == acc {
-        let (next, eff) = state.maybe_deliver(doc, ids~)
-        state = next
-        effects.append(eff)
+        let tr = state.maybe_deliver(doc, ids~)
+        state = tr.workspace
+        io.append(tr.io)
+        events.append(tr.events)
         if doc.lifecycle is Live &&
           state.remote_catalog.get(doc.id) is Some(entry) &&
           !(rep.phase is (Staging(_) | Sending(_))) {
           let local_rev = rep.baseline.revision().map_or(0.0, r => r.value())
           if entry.revision().value() > local_rev {
-            effects.push(FetchRemote(acc, doc.id))
+            let open_gen = if state.is_opening(doc.id) {
+              Some(state.open_seq)
+            } else {
+              None
+            }
+            io.push(FetchRemote(acc, doc.id, open_gen))
           }
         }
       }
     }
   }
-  (state, effects)
+  { workspace: state, io, events, }
 }
 
 ///|
@@ -185,7 +192,7 @@ pub fn Workspace::visible_docs(self : Self) -> Array[ListedDoc] {
           remote_only: false,
           deleting: doc.lifecycle is DeletingLocal,
           save_failed: doc.save is SaveFailed,
-          sync_failed: doc.sync_phase() is Some(RetryWait(_) | PausedTooLarge),
+          sync_failed: doc.sync_phase() is Some(RetryWait(_) | Paused(_)),
           update_available: doc.sync_phase() is Some(UpdateAvailable(_)),
           diverged: doc.sync_phase() is Some(Diverged(_)),
         },

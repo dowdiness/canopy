@@ -1,8 +1,10 @@
 import {
   "dowdiness/js_ffi" @js,
   "dowdiness/loomark/internal/account_http",
+  "dowdiness/loomark/internal/base_uri",
+  "dowdiness/sync_store/browser" @sync_browser,
+  "dowdiness/rabbita-sync-store" @sync_store,
   "dowdiness/loomark/internal/sign_in",
-  "dowdiness/loomark/internal/document_http",
   "dowdiness/loomark/internal/workspace",
   "dowdiness/loomark/internal/writing_focus/browser" @writing_focus_browser,
   "dowdiness/loomark/internal/viewport",
