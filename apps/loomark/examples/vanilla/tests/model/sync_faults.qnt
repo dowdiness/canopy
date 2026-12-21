@@ -350,7 +350,7 @@ module sync_faults {
     log' = log.append({ kind: "persistFail", op: "persist" }),
   }
 
-  // Client retries the failed IndexedDB receipt write (`replication.mbt:retry_save`)
+  // Client retries the failed IndexedDB receipt write (`VisibilityChanged(false)` -> `settle_account(..., retry_failed=true)`)
   // without issuing another network PUT.
   action retryPersist = all {
     isPersistFailed(client),

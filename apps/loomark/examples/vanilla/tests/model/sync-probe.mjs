@@ -5,6 +5,7 @@
  */
 
 export const REPLICA_KEY_PREFIX = "replica/"
+export const REPLICA_FRAME_PREFIX = "loomark-replica\n"
 export const SOURCE_KEY_PREFIX = "source/v1/"
 
 export function expectedReplicaKey(accountId, documentId) {
@@ -28,8 +29,8 @@ function resolveInternedText(index, texts) {
  * and structural layout matching production `sync_codec.mbt`.
  */
 export function decodeStoredReplica(key, value) {
-  if (typeof value !== "string" || !value.startsWith("loomark-replica\n")) return null
-  const lengthStart = "loomark-replica\n".length
+  if (typeof value !== "string" || !value.startsWith(REPLICA_FRAME_PREFIX)) return null
+  const lengthStart = REPLICA_FRAME_PREFIX.length
   const lengthEnd = value.indexOf("\n", lengthStart)
   if (lengthEnd < 0) return null
   const headerLength = Number(value.slice(lengthStart, lengthEnd))

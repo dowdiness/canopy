@@ -8,11 +8,13 @@ import {
   type FaultPlan,
   type PlanRunResult,
 } from "chaosbringer"
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { scanStoreRecords } from "./document-store"
 import {
+  REPLICA_FRAME_PREFIX,
+  REPLICA_KEY_PREFIX,
   projectSyncState,
   type ObservedPut,
   type WorkerStateSnapshot,
@@ -30,6 +32,11 @@ const here = dirname(fileURLToPath(import.meta.url))
 
 type WorkerMutationFault = "pass" | "lose-response"
 type PersistFault = "pass" | "fail"
+
+interface PlanFaultSchedule {
+  worker?: WorkerMutationFault[]
+  persist?: PersistFault[]
+}
 
 interface WorkerFaultStatus {
   scheduled: number
@@ -52,69 +59,76 @@ interface PersistFaultStatus {
  * `Sending` replica writes untouched.
  */
 async function installAckPersistSchedule(page: Page, faults: readonly PersistFault[]): Promise<void> {
-  await page.evaluate((scheduledFaults: readonly PersistFault[]) => {
-    const state = globalThis as typeof globalThis & {
-      __loomarkPersistFault?: {
-        scheduled: number
-        consumed: number
-        fired: { fail: number; pass: number }
-        remaining: number
-      }
-      __loomarkPersistPutOriginal?: typeof IDBObjectStore.prototype.put
-    }
-    const prototype = IDBObjectStore.prototype as unknown as {
-      put: typeof IDBObjectStore.prototype.put
-    }
-    const originalPut = state.__loomarkPersistPutOriginal ?? prototype.put
-    state.__loomarkPersistPutOriginal = originalPut
-
-    const queue = [...scheduledFaults]
-    const status = {
-      scheduled: queue.length,
-      consumed: 0,
-      fired: { fail: 0, pass: 0 },
-      remaining: queue.length,
-    }
-    state.__loomarkPersistFault = status
-
-    const isAckReplicaWrite = (recordKey: IDBValidKey | undefined, value: unknown): boolean => {
-      if (typeof recordKey !== "string" || !recordKey.startsWith("replica/")) return false
-      if (typeof value !== "string" || !value.startsWith("loomark-replica\n")) return false
-      const lengthStart = "loomark-replica\n".length
-      const lengthEnd = value.indexOf("\n", lengthStart)
-      if (lengthEnd < 0) return false
-      const headerLength = Number(value.slice(lengthStart, lengthEnd))
-      if (!Number.isSafeInteger(headerLength) || headerLength < 0) return false
-      const headerStart = lengthEnd + 1
-      if (headerStart + headerLength > value.length) return false
-      try {
-        const header = JSON.parse(value.slice(headerStart, headerStart + headerLength)) as {
-          state?: { kind?: string; phase?: { kind?: string }; baseline?: { kind?: string } }
+  await page.evaluate(
+    ({ scheduledFaults, keyPrefix, framePrefix }) => {
+      const state = globalThis as typeof globalThis & {
+        __loomarkPersistFault?: {
+          scheduled: number
+          consumed: number
+          fired: { fail: number; pass: number }
+          remaining: number
         }
-        return (
-          header?.state?.kind === "live"
-          && header?.state?.phase?.kind === "ready"
-          && header?.state?.baseline?.kind === "present"
-        )
-      } catch {
-        return false
+        __loomarkPersistPutOriginal?: typeof IDBObjectStore.prototype.put
       }
-    }
+      const prototype = IDBObjectStore.prototype as unknown as {
+        put: typeof IDBObjectStore.prototype.put
+      }
+      const originalPut = state.__loomarkPersistPutOriginal ?? prototype.put
+      state.__loomarkPersistPutOriginal = originalPut
 
-    prototype.put = function(this: IDBObjectStore, value: unknown, recordKey?: IDBValidKey) {
-      if (isAckReplicaWrite(recordKey, value)) {
-        const next = queue.shift() ?? "pass"
-        status.consumed += 1
-        status.remaining = queue.length
-        if (next === "fail") {
-          status.fired.fail += 1
-          throw new DOMException("full", "QuotaExceededError")
-        }
-        status.fired.pass += 1
+      const queue = [...scheduledFaults]
+      const status = {
+        scheduled: queue.length,
+        consumed: 0,
+        fired: { fail: 0, pass: 0 },
+        remaining: queue.length,
       }
-      return originalPut.call(this, value, recordKey)
-    }
-  }, faults)
+      state.__loomarkPersistFault = status
+
+      const isAckReplicaWrite = (recordKey: IDBValidKey | undefined, value: unknown): boolean => {
+        if (typeof recordKey !== "string" || !recordKey.startsWith(keyPrefix)) return false
+        if (typeof value !== "string" || !value.startsWith(framePrefix)) return false
+        const lengthStart = framePrefix.length
+        const lengthEnd = value.indexOf("\n", lengthStart)
+        if (lengthEnd < 0) return false
+        const headerLength = Number(value.slice(lengthStart, lengthEnd))
+        if (!Number.isSafeInteger(headerLength) || headerLength < 0) return false
+        const headerStart = lengthEnd + 1
+        if (headerStart + headerLength > value.length) return false
+        try {
+          const header = JSON.parse(value.slice(headerStart, headerStart + headerLength)) as {
+            state?: { kind?: string; phase?: { kind?: string }; baseline?: { kind?: string } }
+          }
+          return (
+            header?.state?.kind === "live"
+            && header?.state?.phase?.kind === "ready"
+            && header?.state?.baseline?.kind === "present"
+          )
+        } catch {
+          return false
+        }
+      }
+
+      prototype.put = function(this: IDBObjectStore, value: unknown, recordKey?: IDBValidKey) {
+        if (isAckReplicaWrite(recordKey, value)) {
+          const next = queue.shift() ?? "pass"
+          status.consumed += 1
+          status.remaining = queue.length
+          if (next === "fail") {
+            status.fired.fail += 1
+            throw new DOMException("full", "QuotaExceededError")
+          }
+          status.fired.pass += 1
+        }
+        return originalPut.call(this, value, recordKey)
+      }
+    },
+    {
+      scheduledFaults: faults,
+      keyPrefix: REPLICA_KEY_PREFIX,
+      framePrefix: REPLICA_FRAME_PREFIX,
+    },
+  )
 }
 
 async function readAckPersistStatus(page: Page): Promise<PersistFaultStatus | undefined> {
@@ -138,15 +152,9 @@ export function registerSyncModelTests(): void {
       })
     expect(plans.length).toBeGreaterThan(0)
 
-    const workerSchedulesPath = join(plansDir, "worker-schedules.json")
-    const workerSchedules: Record<string, WorkerMutationFault[]> = existsSync(workerSchedulesPath)
-      ? (JSON.parse(readFileSync(workerSchedulesPath, "utf8")) as Record<string, WorkerMutationFault[]>)
-      : {}
-
-    const persistSchedulesPath = join(plansDir, "persist-schedules.json")
-    const persistSchedules: Record<string, PersistFault[]> = existsSync(persistSchedulesPath)
-      ? (JSON.parse(readFileSync(persistSchedulesPath, "utf8")) as Record<string, PersistFault[]>)
-      : {}
+    const faultSchedules = JSON.parse(
+      readFileSync(join(plansDir, "fault-schedules.json"), "utf8"),
+    ) as Record<string, PlanFaultSchedule>
 
     const typedText = "# Model-driven sync proof\nVerified by Quint + chaosbringer\n"
     const results: PlanRunResult[] = []
@@ -160,7 +168,8 @@ export function registerSyncModelTests(): void {
       expect(resetRes.status).toBe(200)
       const { id: primaryAccountId } = await resetRes.json() as { id: string }
 
-      const workerFaults = workerSchedules[plan.name] ?? []
+      const schedule = faultSchedules[plan.name]
+      const workerFaults = schedule?.worker ?? []
       const expectedLostCount = workerFaults.filter(d => d === "lose-response").length
       if (workerFaults.length > 0) {
         const scheduleRes = await fetch(`${ORIGIN}/__e2e__/mutation-faults`, {
@@ -171,7 +180,7 @@ export function registerSyncModelTests(): void {
         expect(scheduleRes.status).toBe(200)
       }
 
-      const persistFaults = persistSchedules[plan.name] ?? []
+      const persistFaults = schedule?.persist ?? []
       const expectedPersistFailCount = persistFaults.filter(d => d === "fail").length
       let lastPersistStatus: PersistFaultStatus | undefined
 
@@ -264,7 +273,10 @@ export function registerSyncModelTests(): void {
           const menu = page.locator("#loomark-more-actions-content")
           const menuAttention = (await menu.locator(".loomark-menu-attention").textContent()) ?? ""
           if (menuAttention.includes("Sync paused")) return "paused"
-          if (menuAttention.includes("Not saved") || menuAttention.includes("not saved on this device")) {
+          if (
+            menuAttention.includes("Not saved")
+            || menuAttention.includes("Sync information was not saved on this device.")
+          ) {
             return "unsaved"
           }
           if (await menu.getByRole("button", { name: "Retry sync", exact: true }).isVisible()) {
