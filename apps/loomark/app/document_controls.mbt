@@ -1,7 +1,7 @@
 ///|
 #derive(Eq)
 priv struct DocumentToolsInput {
-  activation : Activation
+  generation : Int32
   disabled : Bool
 }
 
@@ -94,7 +94,7 @@ fn sidebar_tools(
 ) -> Html {
   @sidebar.sidebar_footer(class="border-t border-lm-rule", [
     @examples.examples_bar(
-      emit.map(text => ExampleSelected(input.activation, text)),
+      emit.map(text => ExampleSelected(input.generation, text)),
       close_after_action,
       disabled=input.disabled,
     ),

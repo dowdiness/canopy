@@ -48,7 +48,8 @@ fn apply_ws(
   for event in events {
     if event is Forked(original_id, recovery_id) &&
       next.page is Editing(editing) &&
-      editing.id() == original_id {
+      editing.target is Saved(id) &&
+      id == original_id {
       let repointed = { ..editing, target: Saved(recovery_id), }
       let next_screen = match next.screen {
         Writing(AtDocument(wid)) if wid == original_id => {
@@ -90,9 +91,12 @@ fn EditingDocument::deletion_blocks_document_changes(
   self : Self,
   workspace : Workspace,
 ) -> Bool {
-  let id = self.id()
-  (workspace.find(id) is Some(doc) && doc.is_deleting()) ||
-  self.delete_target == Some(id)
+  match self.target {
+    Draft(_) => false
+    Saved(id) =>
+      (workspace.find(id) is Some(doc) && doc.is_deleting()) ||
+      self.delete_target == Some(id)
+  }
 }
 
 ///|
@@ -549,8 +553,8 @@ fn reduce(
       create_document(model, NewDocument, emit, editor, fresh_id~, now~, io)
     RetryOpeningNewCreation if model.page is OpeningNew(_, _) =>
       create_document(model, NewDocument, emit, editor, fresh_id~, now~, io)
-    ExampleSelected(owner, text) if model.page is Editing(editing) &&
-      editing.activation() == owner =>
+    ExampleSelected(generation, text) if model.page is Editing(editing) &&
+      generation == editing.generation =>
       create_document(model, Example(text), emit, editor, fresh_id~, now~, io)
     ImportFilesSelected(files) if model.page is Editing(_) &&
       files.get(0) is Some(file) => {
@@ -772,7 +776,7 @@ fn release_anchor_on_text_change(previous : Model, model : Model) -> Model {
   guard model.page is Editing(editing) &&
     editing.reading_anchor is Some(_) &&
     previous.page is Editing(before) &&
-    before.activation() == editing.activation() else {
+    before.generation == editing.generation else {
     return model
   }
   let text_before = previous.active_text()

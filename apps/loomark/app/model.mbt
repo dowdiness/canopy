@@ -149,13 +149,6 @@ fn Model::active_text(self : Self) -> String {
 
 ///|
 #derive(Eq)
-priv struct Activation {
-  id : DocumentId
-  generation : Int32
-}
-
-///|
-#derive(Eq)
 priv enum EditingTarget {
   /// An untouched blank document not yet registered in `Workspace`.
   Draft(DocumentId)
@@ -191,11 +184,6 @@ fn EditingDocument::id(self : Self) -> DocumentId {
 }
 
 ///|
-fn EditingDocument::activation(self : Self) -> Activation {
-  { id: self.target.id(), generation: self.generation, }
-}
-
-///|
 #derive(Eq)
 priv enum CreationIntent {
   NewDocument
@@ -208,7 +196,7 @@ priv enum Msg {
   Sync(@sync_store.Msg)
   NotificationFocusReturn
   AuthenticationReturned(Bool)
-  ExampleSelected(Activation, String)
+  ExampleSelected(Int32, String)
   /// Editor input, stamped with the device clock when it happened.
   InputChanged(Int32, @editor.InputEdit, ChangeTime)
   TextChanged(Int32, @text_change.TextChange, ChangeTime)
