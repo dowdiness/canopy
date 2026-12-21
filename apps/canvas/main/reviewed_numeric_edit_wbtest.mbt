@@ -829,6 +829,46 @@ test "reviewed edit: proposing the current value is refused, so accept adds no e
 }
 
 ///|
+test "reviewed edit: a live parser that diverged from its text stops for good" {
+  let (handle, graph) = review_fixture(REVIEW_SOURCE)
+  let revision = graph.journal.revision
+  // The live graph's parser no longer holds the text the session tracks.
+  graph.live.replace_source("x")
+  let insert = "lfo = sine(freq: 2Hz)\n"
+  let stopped = try {
+    ignore(
+      graph.apply_codemirror_changes(
+        [change(0, 0, insert)],
+        insert + REVIEW_SOURCE,
+      ),
+    )
+    false
+  } catch {
+    Failure(_) => true
+  }
+  inspect(stopped, content="true")
+  inspect(graph.is_stopped(), content="true")
+  // The editor's text is canonical and the attempted transition is recorded.
+  @debug.assert_eq(graph.source, insert + REVIEW_SOURCE)
+  @debug.assert_eq(graph.journal.revision, revision + 1)
+  // Every later write refuses before recording anything.
+  let refused = try {
+    ignore(
+      graph.apply_codemirror_changes(
+        [change(0, 0, "y")],
+        "y" + insert + REVIEW_SOURCE,
+      ),
+    )
+    false
+  } catch {
+    Failure(_) => true
+  }
+  inspect(refused, content="true")
+  @debug.assert_eq(graph.journal.revision, revision + 1)
+  destroy_source_graph(handle)
+}
+
+///|
 test "reviewed edit: a stopped parser refuses graph operations before any write" {
   let (handle, graph) = review_fixture(REVIEW_SOURCE)
   let revision = graph.journal.revision
