@@ -7,7 +7,7 @@ pub struct FetchTransport {
 ///|
 pub fn FetchTransport::new(
   origin~ : String,
-  account_header~ : String = "X-Loomark-Account",
+  account_header~ : String,
 ) -> FetchTransport {
   { origin, account_header, }
 }

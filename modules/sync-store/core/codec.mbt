@@ -28,6 +28,17 @@ pub fn doc_storage_key(doc : Doc) -> String {
 }
 
 ///|
+/// Previous storage key superseded when a local-only document is promoted
+/// to an account-scoped replica, so storage drivers can delete it in the
+/// same atomic write transaction.
+pub fn superseded_storage_key(doc : Doc) -> String? {
+  match doc.replica {
+    Some(_) => Some(local_storage_key(doc.id))
+    None => None
+  }
+}
+
+///|
 #derive(ToJson, FromJson)
 priv struct StoredReplica {
   account : AccountId

@@ -70,18 +70,18 @@ extern "js" fn ffi_idb_load_all(
   #| })
 
 ///|
-extern "js" fn ffi_idb_write(
+/// Execute an atomic batch of puts and deletes in a single IndexedDB readwrite
+/// transaction. Any error or synchronous exception aborts the transaction.
+extern "js" fn ffi_idb_mutate(
   db_name : String,
   db_version : Int32,
   reset_before_version : Int32,
   store_name : String,
-  key : String,
-  has_value : Bool,
-  value : String,
-  has_delete_also : Bool,
-  delete_also : String,
+  put_keys : FixedArray[String],
+  put_values : FixedArray[String],
+  delete_keys : FixedArray[String],
 ) -> @js_async.Promise[Bool] =
-  #| (dbName, dbVersion, resetBeforeVersion, storeName, key, hasValue, value, hasDeleteAlso, deleteAlso) => new Promise(resolve => {
+  #| (dbName, dbVersion, resetBeforeVersion, storeName, putKeys, putValues, deleteKeys) => new Promise(resolve => {
   #|   let req;
   #|   try { req = indexedDB.open(dbName, dbVersion); } catch { resolve(false); return; }
   #|   req.onupgradeneeded = event => {
@@ -89,7 +89,9 @@ extern "js" fn ffi_idb_write(
   #|     if (resetBeforeVersion > 0 && event.oldVersion > 0 && event.oldVersion < resetBeforeVersion && db.objectStoreNames.contains(storeName)) {
   #|       db.deleteObjectStore(storeName);
   #|     }
-  #|     if (!db.objectStoreNames.contains(storeName)) db.createObjectStore(storeName);
+  #|     if (!db.objectStoreNames.contains(storeName)) {
+  #|       db.createObjectStore(storeName);
+  #|     }
   #|   };
   #|   req.onerror = () => resolve(false);
   #|   req.onsuccess = () => {
@@ -104,8 +106,12 @@ extern "js" fn ffi_idb_write(
   #|       tx.onerror = () => finish(false);
   #|       tx.onabort = () => finish(false);
   #|       const store = tx.objectStore(storeName);
-  #|       if (!hasValue) store.delete(key); else store.put(value, key);
-  #|       if (hasDeleteAlso) store.delete(deleteAlso);
+  #|       for (let i = 0; i < putKeys.length; i++) {
+  #|         store.put(putValues[i], putKeys[i]);
+  #|       }
+  #|       for (let i = 0; i < deleteKeys.length; i++) {
+  #|         store.delete(deleteKeys[i]);
+  #|       }
   #|     } catch {
   #|       try { tx?.abort(); } catch {}
   #|       finish(false);
@@ -114,50 +120,24 @@ extern "js" fn ffi_idb_write(
   #| })
 
 ///|
-extern "js" fn ffi_idb_write_pair(
-  db_name : String,
-  db_version : Int32,
-  reset_before_version : Int32,
-  store_name : String,
-  key1 : String,
-  value1 : String,
-  key2 : String,
-  value2 : String,
-  has_delete_also : Bool,
-  delete_also : String,
-) -> @js_async.Promise[Bool] =
-  #| (dbName, dbVersion, resetBeforeVersion, storeName, key1, value1, key2, value2, hasDeleteAlso, deleteAlso) => new Promise(resolve => {
-  #|   let req;
-  #|   try { req = indexedDB.open(dbName, dbVersion); } catch { resolve(false); return; }
-  #|   req.onupgradeneeded = event => {
-  #|     const db = req.result;
-  #|     if (resetBeforeVersion > 0 && event.oldVersion > 0 && event.oldVersion < resetBeforeVersion && db.objectStoreNames.contains(storeName)) {
-  #|       db.deleteObjectStore(storeName);
-  #|     }
-  #|     if (!db.objectStoreNames.contains(storeName)) db.createObjectStore(storeName);
-  #|   };
-  #|   req.onerror = () => resolve(false);
-  #|   req.onsuccess = () => {
-  #|     const db = req.result;
-  #|     db.onversionchange = () => db.close();
-  #|     let settled = false;
-  #|     const finish = ok => { if (!settled) { settled = true; try { db.close(); } catch {} resolve(ok); } };
-  #|     let tx;
-  #|     try {
-  #|       tx = db.transaction(storeName, "readwrite");
-  #|       tx.oncomplete = () => finish(true);
-  #|       tx.onerror = () => finish(false);
-  #|       tx.onabort = () => finish(false);
-  #|       const store = tx.objectStore(storeName);
-  #|       store.put(value1, key1);
-  #|       store.put(value2, key2);
-  #|       if (hasDeleteAlso) store.delete(deleteAlso);
-  #|     } catch {
-  #|       try { tx?.abort(); } catch {}
-  #|       finish(false);
-  #|     }
-  #|   };
-  #| })
+async fn IndexedDbStorage::mutate(
+  self : Self,
+  put_keys : FixedArray[String],
+  put_values : FixedArray[String],
+  delete_keys : FixedArray[String],
+) -> Bool noraise {
+  ffi_idb_mutate(
+    self.db_name,
+    self.db_version,
+    self.reset_before_version,
+    self.store_name,
+    put_keys,
+    put_values,
+    delete_keys,
+  ).wait() catch {
+    _ => false
+  }
+}
 
 ///|
 pub impl @core.StorageDriver for IndexedDbStorage with fn open(self) {
@@ -187,24 +167,11 @@ pub impl @core.StorageDriver for IndexedDbStorage with fn open(self) {
 
 ///|
 pub impl @core.StorageDriver for IndexedDbStorage with fn save_doc(self, doc) {
-  let key = @core.doc_storage_key(doc)
-  let (has_delete_also, delete_also) = match doc.replica {
-    Some(_) => (true, @core.local_storage_key(doc.id))
-    None => (false, "")
+  let deletes : FixedArray[String] = match @core.superseded_storage_key(doc) {
+    Some(old_key) => [old_key]
+    None => []
   }
-  ffi_idb_write(
-    self.db_name,
-    self.db_version,
-    self.reset_before_version,
-    self.store_name,
-    key,
-    true,
-    @core.encode_doc(doc),
-    has_delete_also,
-    delete_also,
-  ).wait() catch {
-    _ => false
-  }
+  self.mutate([@core.doc_storage_key(doc)], [@core.encode_doc(doc)], deletes)
 }
 
 ///|
@@ -213,26 +180,16 @@ pub impl @core.StorageDriver for IndexedDbStorage with fn commit_fork(
   recovery,
   adopted,
 ) {
-  let key1 = @core.doc_storage_key(recovery)
-  let key2 = @core.doc_storage_key(adopted)
-  let (has_delete_also, delete_also) = match adopted.replica {
-    Some(_) => (true, @core.local_storage_key(adopted.id))
-    None => (false, "")
+  let deletes : FixedArray[String] = match
+    @core.superseded_storage_key(adopted) {
+    Some(old_key) => [old_key]
+    None => []
   }
-  ffi_idb_write_pair(
-    self.db_name,
-    self.db_version,
-    self.reset_before_version,
-    self.store_name,
-    key1,
-    @core.encode_doc(recovery),
-    key2,
-    @core.encode_doc(adopted),
-    has_delete_also,
-    delete_also,
-  ).wait() catch {
-    _ => false
-  }
+  self.mutate(
+    [@core.doc_storage_key(recovery), @core.doc_storage_key(adopted)],
+    [@core.encode_doc(recovery), @core.encode_doc(adopted)],
+    deletes,
+  )
 }
 
 ///|
@@ -245,19 +202,7 @@ pub impl @core.StorageDriver for IndexedDbStorage with fn delete_doc(
     Some(acc) => @core.replica_storage_key(acc, id)
     None => @core.local_storage_key(id)
   }
-  ffi_idb_write(
-    self.db_name,
-    self.db_version,
-    self.reset_before_version,
-    self.store_name,
-    key,
-    false,
-    "",
-    false,
-    "",
-  ).wait() catch {
-    _ => false
-  }
+  self.mutate([], [], [key])
 }
 
 ///|
@@ -265,17 +210,5 @@ pub impl @core.StorageDriver for IndexedDbStorage with fn save_editing_hint(
   self,
   id,
 ) {
-  let _ = ffi_idb_write(
-    self.db_name,
-    self.db_version,
-    self.reset_before_version,
-    self.store_name,
-    self.editing_hint_key,
-    true,
-    id.value(),
-    false,
-    "",
-  ).wait() catch {
-    _ => false
-  }
+  let _ = self.mutate([self.editing_hint_key], [id.value()], [])
 }

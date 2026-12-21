@@ -21,7 +21,10 @@ pub fn app() -> Val[Html] {
       db_version=3,
       reset_before_version=3,
     ),
-    transport=@sync_browser.FetchTransport::new(origin~),
+    transport=@sync_browser.FetchTransport::new(
+      origin~,
+      account_header="X-Loomark-Account",
+    ),
     ids=@workspace.browser_ids(),
     autosave_delay_ms=AUTOSAVE_IDLE_MS,
   )

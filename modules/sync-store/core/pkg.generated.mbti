@@ -17,6 +17,8 @@ pub fn local_storage_key(@protocol.DocumentId) -> String
 
 pub fn replica_storage_key(@protocol.AccountId, @protocol.DocumentId) -> String
 
+pub fn superseded_storage_key(Doc) -> String?
+
 // Errors
 
 // Types and methods

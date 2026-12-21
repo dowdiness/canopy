@@ -81,7 +81,10 @@ async test "FetchTransport completes pagination and rejects interrupted bodies" 
       },
     ),
   }
-  let discovery_transport = FetchTransport::new(origin="https://discovery.test")
+  let discovery_transport = FetchTransport::new(
+    origin="https://discovery.test",
+    account_header="X-Test-Account",
+  )
   guard @core.TransportDriver::discover(discovery_transport, account)
     is @core.DiscoveryResult::Discovered(entries) else {
     fail("discovered documents")
@@ -90,7 +93,10 @@ async test "FetchTransport completes pagination and rejects interrupted bodies" 
   assert_eq(entries[0].document_id().value(), first_id)
   assert_eq(entries[1].document_id().value(), second_id)
 
-  let delivery_transport = FetchTransport::new(origin="https://delivery.test")
+  let delivery_transport = FetchTransport::new(
+    origin="https://delivery.test",
+    account_header="X-Test-Account",
+  )
   assert_eq(
     @core.TransportDriver::deliver(delivery_transport, account, doc_id, pending),
     @core.DeliveryResult::Unavailable,
@@ -98,9 +104,131 @@ async test "FetchTransport completes pagination and rejects interrupted bodies" 
 
   let interrupted_transport = FetchTransport::new(
     origin="https://interrupted.test",
+    account_header="X-Test-Account",
   )
   assert_eq(
     @core.TransportDriver::discover(interrupted_transport, account),
     @core.DiscoveryResult::Unavailable,
   )
+}
+
+///|
+extern "js" fn install_test_idb(fail_key : String) -> Unit =
+  #| failKey => {
+  #|   globalThis.__syncStoreTestIdb = globalThis.indexedDB;
+  #|   const stores = new Map();
+  #|   let currentVersion = 0;
+  #|   globalThis.indexedDB = {
+  #|     open(_name, version) {
+  #|       const req = {};
+  #|       queueMicrotask(() => {
+  #|         const db = {
+  #|           objectStoreNames: { contains: s => stores.has(s) },
+  #|           createObjectStore: s => { stores.set(s, new Map()); },
+  #|           deleteObjectStore: s => { stores.delete(s); },
+  #|           close: () => {},
+  #|           transaction(storeName, _mode) {
+  #|             const live = stores.get(storeName);
+  #|             const staged = new Map(live);
+  #|             let aborted = false;
+  #|             const tx = {
+  #|               abort() { aborted = true; queueMicrotask(() => tx.onabort?.()); },
+  #|               objectStore() {
+  #|                 return {
+  #|                   put(val, key) {
+  #|                     if (failKey && key === failKey) throw new Error("QuotaExceededError");
+  #|                     staged.set(key, val);
+  #|                   },
+  #|                   delete(key) { staged.delete(key); },
+  #|                   openCursor() {
+  #|                     const entries = Array.from(live.entries());
+  #|                     let idx = 0;
+  #|                     const cur = {};
+  #|                     const step = () => {
+  #|                       if (idx >= entries.length) { cur.result = null; cur.onsuccess?.(); return; }
+  #|                       const [key, value] = entries[idx++];
+  #|                       cur.result = { key, value, continue: () => queueMicrotask(step) };
+  #|                       cur.onsuccess?.();
+  #|                     };
+  #|                     queueMicrotask(step);
+  #|                     return cur;
+  #|                   },
+  #|                 };
+  #|               },
+  #|             };
+  #|             queueMicrotask(() => {
+  #|               if (aborted) return;
+  #|               live.clear();
+  #|               for (const [k, v] of staged.entries()) live.set(k, v);
+  #|               tx.oncomplete?.();
+  #|             });
+  #|             return tx;
+  #|           },
+  #|         };
+  #|         req.result = db;
+  #|         if (version > currentVersion) {
+  #|           const oldVersion = currentVersion;
+  #|           currentVersion = version;
+  #|           req.onupgradeneeded?.({ oldVersion });
+  #|         }
+  #|         req.onsuccess?.();
+  #|       });
+  #|       return req;
+  #|     },
+  #|   };
+  #| }
+
+///|
+extern "js" fn restore_idb() -> Unit =
+  #| () => {
+  #|   globalThis.indexedDB = globalThis.__syncStoreTestIdb;
+  #|   delete globalThis.__syncStoreTestIdb;
+  #| }
+
+///|
+async test "IndexedDbStorage mutates atomically, rolls back failed commit_fork, and preserves data on default upgrade" {
+  let id1 = @protocol.DocumentId::parse("10000000-0000-4000-8000-000000000011") catch {
+    _ => abort("valid id1")
+  }
+  let id2 = @protocol.DocumentId::parse("10000000-0000-4000-8000-000000000012") catch {
+    _ => abort("valid id2")
+  }
+  let acc = @protocol.AccountId::parse("acct-1") catch {
+    _ => abort("valid acc")
+  }
+  let t1 = @protocol.ChangeTime::parse(100.0) catch { _ => abort("valid t1") }
+  let rev1 = @protocol.SavedRevision::parse(1.0) catch {
+    _ => abort("valid rev1")
+  }
+  let orig_local = @core.Doc::stored_replica(
+    id1,
+    acc,
+    "local edit",
+    t1,
+    baseline=Present(rev1, "v1", t1),
+  )
+  let recovery = @core.Doc::stored_local(id2, "local edit", t1)
+  let adopted = @core.Doc::stored_replica(
+    id1,
+    acc,
+    "server v2",
+    t1,
+    baseline=Present(rev1, "server v2", t1),
+  )
+
+  // Fail writes to recovery key to verify commit_fork rolls back adopted write too
+  install_test_idb(@core.doc_storage_key(recovery))
+  defer restore_idb()
+  let storage_v1 = IndexedDbStorage::new(db_name="test-db")
+  assert_true(@core.StorageDriver::save_doc(storage_v1, orig_local))
+  assert_false(@core.StorageDriver::commit_fork(storage_v1, recovery, adopted))
+
+  // Upgrading from v1 -> v2 with default reset_before_version=0 preserves orig_local intact
+  let storage_v2 = IndexedDbStorage::new(db_name="test-db", db_version=2)
+  guard @core.StorageDriver::open(storage_v2) is Ok(ws) else {
+    fail("expected open ok")
+  }
+  assert_eq(ws.docs.length(), 1)
+  assert_eq(ws.docs[0].id, id1)
+  assert_eq(ws.docs[0].text, "local edit")
 }
