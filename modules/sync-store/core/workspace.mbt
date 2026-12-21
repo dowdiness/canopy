@@ -1,5 +1,13 @@
 ///|
 #derive(Eq, Debug)
+priv struct PendingFork {
+  original_id : DocumentId
+  recovery_id : DocumentId
+  in_flight : Int32?
+}
+
+///|
+#derive(Eq, Debug)
 pub struct Workspace {
   session : Session
   rechecking : Bool
@@ -8,6 +16,7 @@ pub struct Workspace {
   catalog_status : CatalogStatus
   remote_open : RemoteOpen
   editing_hint : DocumentId?
+  priv pending_forks : Array[PendingFork]
   priv next_req_id : Int32
   priv open_seq : Int32
 }
@@ -22,6 +31,7 @@ pub fn Workspace::empty() -> Workspace {
     catalog_status: Idle,
     remote_open: Idle,
     editing_hint: None,
+    pending_forks: [],
     next_req_id: 1,
     open_seq: 0,
   }
@@ -269,7 +279,58 @@ fn Workspace::with_doc(self : Self, doc : Doc) -> Workspace {
 fn Workspace::without_doc(self : Self, id : DocumentId) -> Workspace {
   let docs = self.docs.copy()
   docs.remove(id)
-  { ..self, docs, }
+  let pending_forks = self.pending_forks.filter(f => {
+    f.original_id != id && f.recovery_id != id
+  })
+  { ..self, docs, pending_forks, }
+}
+
+///|
+fn Workspace::pending_fork_for(self : Self, id : DocumentId) -> PendingFork? {
+  for fork in self.pending_forks {
+    if fork.original_id == id || fork.recovery_id == id {
+      return Some(fork)
+    }
+  }
+  None
+}
+
+///|
+fn Workspace::find_pending_fork(
+  self : Self,
+  original_id : DocumentId,
+  recovery_id : DocumentId,
+) -> PendingFork? {
+  for fork in self.pending_forks {
+    if fork.original_id == original_id && fork.recovery_id == recovery_id {
+      return Some(fork)
+    }
+  }
+  None
+}
+
+///|
+fn Workspace::with_pending_fork(self : Self, fork : PendingFork) -> Workspace {
+  let pending_forks = self.pending_forks.filter(f => {
+    f.original_id != fork.original_id &&
+    f.recovery_id != fork.recovery_id &&
+    f.original_id != fork.recovery_id &&
+    f.recovery_id != fork.original_id
+  })
+  pending_forks.push(fork)
+  { ..self, pending_forks, }
+}
+
+///|
+fn Workspace::without_pending_fork(
+  self : Self,
+  original_id : DocumentId,
+  recovery_id : DocumentId,
+) -> Workspace {
+  let pending_forks = self.pending_forks.filter(f => {
+    !(f.original_id == original_id && f.recovery_id == recovery_id)
+  })
+  { ..self, pending_forks, }
 }
 
 ///|

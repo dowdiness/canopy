@@ -56,9 +56,65 @@ fn cancel_staging(replica : Replica?) -> Replica? {
 }
 
 ///|
+/// Persist an uncommitted conflict-fork pair atomically as a single CommitFork
+/// I/O effect so the server version can never overwrite the original local copy
+/// without durably saving the recovery document in the same transaction.
+fn Workspace::commit_fork_pair(
+  self : Self,
+  original_id : DocumentId,
+  recovery_id : DocumentId,
+  ids? : IdGen,
+) -> Transition {
+  guard self.docs.get(recovery_id) is Some(recovery_doc) &&
+    self.docs.get(original_id) is Some(original_doc) else {
+    return Transition::pure(self)
+  }
+  let req_id = self.next_req_id
+  let next_recovery : Doc = {
+    ..recovery_doc,
+    lifecycle: match recovery_doc.lifecycle {
+      Draft => Live
+      other => other
+    },
+    save: Saving(req_id),
+  }
+  let orig_candidate : Doc = {
+    ..original_doc,
+    lifecycle: match original_doc.lifecycle {
+      Draft => Live
+      other => other
+    },
+  }
+  let orig_replica = match ids {
+    Some(id_gen) => self.stage_replica(orig_candidate, ids=id_gen)
+    None => orig_candidate.replica
+  }
+  let next_original : Doc = {
+    ..orig_candidate,
+    replica: orig_replica,
+    save: Saving(req_id),
+  }
+  let next = {
+    ..self
+    .with_doc(next_recovery)
+    .with_doc(next_original)
+    .with_pending_fork({ original_id, recovery_id, in_flight: Some(req_id), }),
+    next_req_id: req_id + 1,
+  }
+  Transition::of(next, io=[CommitFork(req_id, next_recovery, next_original)])
+}
+
+///|
 /// Persist a document to local storage immediately, staging any ready sync
 /// operation into the same write (Write-Ahead Log).
+/// If the document belongs to an uncommitted conflict fork, both documents in
+/// the pair are persisted atomically via CommitFork.
 fn Workspace::persist_doc(self : Self, doc : Doc, ids~ : IdGen) -> Transition {
+  if self.pending_fork_for(doc.id) is Some(fork) {
+    return self
+      .with_doc(doc)
+      .commit_fork_pair(fork.original_id, fork.recovery_id, ids~)
+  }
   let req_id = self.next_req_id
   let lifecycle : DocLifecycle = match doc.lifecycle {
     Draft => Live
@@ -74,7 +130,13 @@ fn Workspace::persist_doc(self : Self, doc : Doc, ids~ : IdGen) -> Transition {
 ///|
 /// Persist a document to local storage without staging a new sync operation
 /// (used for remote-open commits and explicit state resets).
+/// Preserves atomic pairing if the document belongs to an uncommitted fork.
 fn Workspace::persist_raw(self : Self, doc : Doc) -> Transition {
+  if self.pending_fork_for(doc.id) is Some(fork) {
+    return self
+      .with_doc(doc)
+      .commit_fork_pair(fork.original_id, fork.recovery_id)
+  }
   let req_id = self.next_req_id
   let lifecycle : DocLifecycle = match doc.lifecycle {
     Draft => Live
@@ -206,7 +268,8 @@ pub fn Workspace::flush_all(self : Self, ids~ : IdGen) -> Transition {
   let mut state = self
   let io : Array[IoEffect] = []
   let events : Array[Event] = []
-  for _, doc in self.docs {
+  for id, _ in self.docs {
+    guard state.docs.get(id) is Some(doc) else { continue }
     if doc.lifecycle is Live && (doc.save is Dirty || doc.save is SaveFailed) {
       let tr = state.persist_doc(doc, ids~)
       state = tr.workspace
@@ -344,7 +407,16 @@ pub fn Workspace::fork_committed(
   ok : Bool,
   ids~ : IdGen,
 ) -> Transition {
-  let tr1 = self.save_completed(req_id, recovery_id, ok, ids~)
+  guard self.find_pending_fork(original_id, recovery_id) is Some(fork) &&
+    fork.in_flight == Some(req_id) else {
+    return Transition::pure(self)
+  }
+  let base = if ok {
+    self.without_pending_fork(original_id, recovery_id)
+  } else {
+    self.with_pending_fork({ ..fork, in_flight: None, })
+  }
+  let tr1 = base.save_completed(req_id, recovery_id, ok, ids~)
   let tr2 = tr1.workspace.save_completed(req_id, original_id, ok, ids~)
   let io : Array[IoEffect] = []
   io.append(tr1.io)

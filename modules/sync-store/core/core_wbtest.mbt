@@ -1208,3 +1208,162 @@ test "decoding unsynced doc at MAX_SAFE_INTEGER reconstructs Paused(RevisionLimi
   }
   assert_eq(reloaded.sync_phase(), Some(Paused(RevisionLimitReached)))
 }
+
+///|
+test "failed CommitFork preserves atomicity across flush_all, retry_save, autosave, and edits until commit succeeds" {
+  let ids = test_ids()
+  let id = test_id("f")
+  let acc = test_account("user-1")
+  let ws = setup_synced_doc(id, acc, "v1", 1.0)
+  let { workspace: ws, .. } = ws.edit(id, "local edit", test_time(200.0))
+  let { workspace: ws, io, .. } = ws.autosave_elapsed(id, ids~)
+  guard io is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
+  let { workspace: ws, io, .. } = ws.save_completed(r1, id, true, ids~)
+  guard io is [Deliver(_, _, op)] else { fail("expected Deliver") }
+  let { workspace: ws, .. } = ws.delivery_completed(
+    acc,
+    id,
+    op.id,
+    RevisionConflict,
+    ids~,
+  )
+  let remote = RemoteDocument::Present(
+    test_rev(2.0),
+    "server v2",
+    test_time(300.0),
+  )
+  let { workspace: ws_forked, io, events, } = ws.remote_fetched(
+    acc,
+    id,
+    Found(remote),
+    ids~,
+  )
+  guard io is [CommitFork(req1, _, _)] else {
+    fail("expected initial CommitFork")
+  }
+  guard events is [Forked(_, rec_id)] else { fail("expected Forked") }
+
+  // 1. Initial CommitFork fails -> both docs SaveFailed, fork pair retained
+  let { workspace: ws_failed, io: fail_io, .. } = ws_forked.fork_committed(
+    req1,
+    id,
+    rec_id,
+    false,
+    ids~,
+  )
+  assert_eq(fail_io, [])
+  assert_eq(ws_failed.find(rec_id).unwrap().save, SaveFailed)
+  assert_eq(ws_failed.find(id).unwrap().save, SaveFailed)
+
+  // 2. flush_all emits exactly ONE CommitFork (never two independent SaveDocs)
+  let { workspace: ws_flushed, io: flush_io, .. } = ws_failed.flush_all(ids~)
+  guard flush_io is [CommitFork(req2, f_rec, f_orig)] else {
+    fail("expected single CommitFork from flush_all")
+  }
+  assert_eq(f_rec.id, rec_id)
+  assert_eq(f_rec.text, "local edit")
+  assert_eq(f_orig.id, id)
+  assert_eq(f_orig.text, "server v2")
+
+  // Stale ForkCommitted(req1, true) while req2 is in flight is ignored
+  let { workspace: ws_stale, io: stale_io, .. } = ws_flushed.fork_committed(
+    req1,
+    id,
+    rec_id,
+    true,
+    ids~,
+  )
+  assert_eq(stale_io, [])
+  assert_eq(ws_stale.find(id).unwrap().save, Saving(req2))
+
+  // 3. retry_save from EITHER original_id or recovery_id emits CommitFork
+  let { workspace: ws_failed2, .. } = ws_flushed.fork_committed(
+    req2,
+    id,
+    rec_id,
+    false,
+    ids~,
+  )
+  let { io: retry_orig_io, .. } = ws_failed2.retry_save(id, ids~)
+  guard retry_orig_io is [CommitFork(_, ro_rec, ro_orig)] else {
+    fail("expected CommitFork from retry_save(original_id)")
+  }
+  assert_eq(ro_rec.id, rec_id)
+  assert_eq(ro_orig.id, id)
+  let { workspace: ws_retried, io: retry_rec_io, .. } = ws_failed2.retry_save(
+    rec_id,
+    ids~,
+  )
+  guard retry_rec_io is [CommitFork(req3, rr_rec, rr_orig)] else {
+    fail("expected CommitFork from retry_save(recovery_id)")
+  }
+  assert_eq(rr_rec.id, rec_id)
+  assert_eq(rr_orig.id, id)
+
+  // 4. Edit recovery_doc while CommitFork(req3) is in flight, then fail -> edit preserved & next flush commits pair with new text
+  let { workspace: ws_edited_inflight, .. } = ws_retried.edit(
+    rec_id,
+    "local edit + more",
+    test_time(400.0),
+  )
+  let { workspace: ws_after_fail, .. } = ws_edited_inflight.fork_committed(
+    req3,
+    id,
+    rec_id,
+    false,
+    ids~,
+  )
+  assert_eq(ws_after_fail.find(rec_id).unwrap().text, "local edit + more")
+  assert_eq(ws_after_fail.find(rec_id).unwrap().save, Dirty)
+  assert_eq(ws_after_fail.find(id).unwrap().save, SaveFailed)
+
+  // autosave_elapsed on recovery_id also emits CommitFork with the updated text
+  let { workspace: ws_autosaved, io: auto_io, .. } = ws_after_fail.autosave_elapsed(
+    rec_id,
+    ids~,
+  )
+  guard auto_io is [CommitFork(req4, a_rec, a_orig)] else {
+    fail("expected CommitFork from autosave_elapsed")
+  }
+  assert_eq(a_rec.text, "local edit + more")
+  assert_eq(a_orig.text, "server v2")
+
+  // 5. Edit recovery_doc again while req4 is in flight, then req4 SUCCEEDS ->
+  //    fork pair is cleared, original is Saved, and new recovery edit re-persists as SaveDoc
+  let { workspace: ws_edited_before_ok, .. } = ws_autosaved.edit(
+    rec_id,
+    "local edit + final",
+    test_time(500.0),
+  )
+  let { workspace: ws_committed, io: commit_io, .. } = ws_edited_before_ok.fork_committed(
+    req4,
+    id,
+    rec_id,
+    true,
+    ids~,
+  )
+  assert_eq(ws_committed.find(id).unwrap().save, Saved)
+  guard commit_io is [SaveDoc(req5, resaved_rec)] else {
+    fail(
+      "expected single SaveDoc for in-flight recovery edit after CommitFork succeeded",
+    )
+  }
+  assert_eq(resaved_rec.id, rec_id)
+  assert_eq(resaved_rec.text, "local edit + final")
+  let { workspace: ws_done, .. } = ws_committed.save_completed(
+    req5,
+    rec_id,
+    true,
+    ids~,
+  )
+  assert_eq(ws_done.local_durability(), Durable)
+
+  // 6. After CommitFork succeeded, editing original_id uses normal SaveDoc (fork pair released)
+  let { workspace: ws_post, .. } = ws_done.edit(
+    id,
+    "server v2 + next",
+    test_time(600.0),
+  )
+  let { io: post_io, .. } = ws_post.autosave_elapsed(id, ids~)
+  assert_true(post_io is [SaveDoc(_, _)])
+}
