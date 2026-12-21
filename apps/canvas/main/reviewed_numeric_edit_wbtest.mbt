@@ -810,22 +810,6 @@ test "reviewed edit: a stopped parser refuses graph operations before any write"
 }
 
 ///|
-test "review panel: an outcome or discard for an older review leaves the shown review open" {
-  let shown = {
-    ..ReviewPanel::empty(),
-    review_id: Some(2),
-    diff: "@@ [39, 42) @@\n-440\n+880",
-  }
-  let after = source_review_after_accept(shown, 1, NeedsReview(ReviewClosed))
-  @debug.assert_eq(after.review_id, Some(2))
-  @debug.assert_eq(after.diff, shown.diff)
-  let (handle, _) = review_fixture(REVIEW_SOURCE)
-  @debug.assert_eq(source_review_discard(handle, shown, 1).review_id, Some(2))
-  @debug.assert_eq(source_review_discard(handle, shown, 2).review_id, None)
-  destroy_source_graph(handle)
-}
-
-///|
 test "reviewed edit: sessions without a binding witness skip identity observation" {
   let source = "osc = sine(freq: 440Hz)\nsub = sine(freq: 440Hz)\nbus = lowpass(input: sub, cutoff: 1800Hz) -> audio"
   let (handle, graph) = review_fixture(source)
@@ -840,5 +824,32 @@ test "reviewed edit: sessions without a binding witness skip identity observatio
   ignore(osc_proposal(graph, FieldOnly))
   editor_edit(graph, [change(0, 0, "\n")])
   inspect(settled(), content="true")
+  destroy_source_graph(handle)
+}
+
+///|
+test "review panel: an outcome or discard for an older review leaves the shown review open" {
+  let shown = {
+    ..ReviewPanel::empty(),
+    review_id: Some(2),
+    diff: "@@ [39, 42) @@\n-440\n+880",
+  }
+  inspect(
+    source_review_after_accept(shown, 1, NeedsReview(ReviewClosed)) == shown,
+    content="true",
+  )
+  // A specific block on screen is not replaced by a stale outcome either.
+  let blocked_panel = {
+    ..ReviewPanel::empty(),
+    message: "Proposal blocked: the value changed from 440 to 123",
+  }
+  inspect(
+    source_review_after_accept(blocked_panel, 1, NeedsReview(ReviewClosed)) ==
+    blocked_panel,
+    content="true",
+  )
+  let (handle, _) = review_fixture(REVIEW_SOURCE)
+  @debug.assert_eq(source_review_discard(handle, shown, 1).review_id, Some(2))
+  @debug.assert_eq(source_review_discard(handle, shown, 2).review_id, None)
   destroy_source_graph(handle)
 }

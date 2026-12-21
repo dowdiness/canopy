@@ -129,18 +129,16 @@ fn source_review_discard(
 }
 
 ///|
-/// An outcome for a review other than the one on screen only reports its
-/// message; the newer review stays open.
+/// A refused outcome for a review other than the one on screen changes
+/// nothing: the screen keeps describing the current review or block.
 fn source_review_after_accept(
   panel : ReviewPanel,
   review_id : Int32,
   outcome : AcceptOutcome,
 ) -> ReviewPanel {
-  if panel.review_id is Some(shown) && shown != review_id {
-    return { ..panel, message: outcome.describe(), }
-  }
   match outcome {
     Accepted(_) => { ..ReviewPanel::empty(), message: outcome.describe(), }
+    _ if panel.review_id != Some(review_id) => panel
     _ => { ..panel, review_id: None, message: outcome.describe(), }
   }
 }
