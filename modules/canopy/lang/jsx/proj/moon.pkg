@@ -1,10 +1,11 @@
 import {
   "dowdiness/canopy/core",
+  "dowdiness/diagnostic",
   "dowdiness/incr",
   "dowdiness/jsx",
   "dowdiness/jsx/syntax",
   "dowdiness/loom",
-  "dowdiness/loom/core" @loomcore,
+  "dowdiness/loom/reactive",
   "dowdiness/seam",
 }
 

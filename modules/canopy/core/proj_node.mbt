@@ -47,17 +47,11 @@ pub fn[T] FoldNode::id(self : FoldNode[T]) -> NodeId {
 ///|
 /// Short structural label for inspector + debug traces:
 /// `"#<node_id> <kind_tag> [<start>..<end>]"`. Depth-1 only — children
-/// are not recursed. The kind tag comes from `Renderable::kind_tag` so
-/// it stays a short variant name regardless of how `T` chooses to
-/// implement its own `Show`. See docs/plans/2026-05-16-show-unification.md.
-pub impl[T : @loomcore.Renderable] Show for ProjNode[T] with fn output(
-  self,
-  logger,
-) {
-  let tag = @loomcore.Renderable::kind_tag(self.kind)
-  logger.write_string(
-    "\{self.id().short()} \{tag} [\{self.start}..\{self.end}]",
-  )
+/// are not recursed. The kind tag comes from the language's
+/// `ProjKindOps::kind_tag`, so it stays a short variant name regardless of how
+/// `T` implements its own `Show`. See docs/plans/2026-05-16-show-unification.md.
+pub fn[T] ProjNode::summary(self : ProjNode[T], ops : ProjKindOps[T]) -> String {
+  "\{self.id().short()} \{(ops.kind_tag)(self.kind)} [\{self.start}..\{self.end}]"
 }
 
 ///|

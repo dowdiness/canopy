@@ -24,10 +24,10 @@ let streaming_prefixes : Array[String] = [
 
 ///|
 test "streaming: element identity stable from first complete-tag-name appearance" {
-  let parser = @loom.new_parser(
-    @loomcore.SourceId("canopy-test:jsx-streaming-elements"),
+  let parser = @reactive.ReactiveParser(
     streaming_prefixes[0],
-    @jsx.jsx_grammar,
+    @jsx.jsx_language,
+    source_id=@diagnostic.SourceId("canopy-test:jsx-streaming-elements"),
   )
   let (proj_memo, _, _) = build_jsx_projection_memos(parser)
 
@@ -43,11 +43,11 @@ test "streaming: element identity stable from first complete-tag-name appearance
   // ("div") and never changes again for the rest of the stream — this is
   // the recording point per the plan's Task 2.4 Step 3 recording-point
   // clarification, not prefix 0.
-  parser.set_source(streaming_prefixes[1])
+  parser.replace_source(streaming_prefixes[1])
   let root1 = proj_memo.read_or_abort().unwrap()
   let div = root1.children[0]
   let div_id = div.id()
-  inspect(div.kind.kind_tag(), content="Element")
+  inspect((jsx_ops.kind_tag)(div.kind), content="Element")
   // Companion assertion (plan's optional note): the one-time reset is
   // real — "<di"'s id must differ from "<div"'s.
   inspect(di_id == div_id, content="false")
@@ -57,13 +57,13 @@ test "streaming: element identity stable from first complete-tag-name appearance
   // `>` arrives — so it is recorded here too.
   let h1 = div.children[0]
   let h1_id = h1.id()
-  inspect(h1.kind.kind_tag(), content="Element")
+  inspect((jsx_ops.kind_tag)(h1.kind), content="Element")
 
   // Remaining prefixes: both IDs stay stable, and div's children stay
   // non-empty throughout (Task 1.1 Step 2 case 2's hard requirement — an
   // unclosed element still exposes its already-parsed children).
   for i in 2..<streaming_prefixes.length() {
-    parser.set_source(streaming_prefixes[i])
+    parser.replace_source(streaming_prefixes[i])
     let root = proj_memo.read_or_abort().unwrap()
     let div_now = root.children[0]
     inspect(div_now.id() == div_id, content="true")
@@ -78,21 +78,23 @@ test "streaming: element identity stable from first complete-tag-name appearance
 /// stability across an unclosed prefix growing into a closed one.
 test "streaming: ExprSpan identity stable across unclosed-to-closed growth" {
   let prefixes : Array[String] = ["<h1>{titl", "<h1>{title", "<h1>{title}"]
-  let parser = @loom.new_parser(
-    @loomcore.SourceId("canopy-test:jsx-streaming-unclosed-expression"),
+  let parser = @reactive.ReactiveParser(
     prefixes[0],
-    @jsx.jsx_grammar,
+    @jsx.jsx_language,
+    source_id=@diagnostic.SourceId(
+      "canopy-test:jsx-streaming-unclosed-expression",
+    ),
   )
   let (proj_memo, _, _) = build_jsx_projection_memos(parser)
   let root0 = proj_memo.read_or_abort().unwrap()
   let expr0 = root0.children[0].children[0]
-  inspect(expr0.kind.kind_tag(), content="ExprSpan")
+  inspect((jsx_ops.kind_tag)(expr0.kind), content="ExprSpan")
   let expr_id = expr0.id()
   for i in 1..<prefixes.length() {
-    parser.set_source(prefixes[i])
+    parser.replace_source(prefixes[i])
     let root = proj_memo.read_or_abort().unwrap()
     let expr = root.children[0].children[0]
-    inspect(expr.kind.kind_tag(), content="ExprSpan")
+    inspect((jsx_ops.kind_tag)(expr.kind), content="ExprSpan")
     inspect(expr.id() == expr_id, content="true")
   }
 }
@@ -105,16 +107,18 @@ test "streaming: ExprSpan identity stable across unclosed-to-closed growth" {
 /// never passes through an unclosed intermediate state).
 test "streaming: ExprSpan identity stable across closed-content growth" {
   let prefixes : Array[String] = ["<h1>{a}", "<h1>{ab}", "<h1>{abc}"]
-  let parser = @loom.new_parser(
-    @loomcore.SourceId("canopy-test:jsx-streaming-closed-expression"),
+  let parser = @reactive.ReactiveParser(
     prefixes[0],
-    @jsx.jsx_grammar,
+    @jsx.jsx_language,
+    source_id=@diagnostic.SourceId(
+      "canopy-test:jsx-streaming-closed-expression",
+    ),
   )
   let (proj_memo, _, _) = build_jsx_projection_memos(parser)
   let root0 = proj_memo.read_or_abort().unwrap()
   let expr_id = root0.children[0].children[0].id()
   for i in 1..<prefixes.length() {
-    parser.set_source(prefixes[i])
+    parser.replace_source(prefixes[i])
     let root = proj_memo.read_or_abort().unwrap()
     let expr = root.children[0].children[0]
     inspect(expr.id() == expr_id, content="true")
@@ -125,10 +129,12 @@ test "streaming: ExprSpan identity stable across closed-content growth" {
 /// Repeated structural siblings must have distinct identities, and appending
 /// another equal-kind sibling must not retarget the existing two.
 test "streaming: duplicate siblings keep distinct identities" {
-  let parser = @loom.new_parser(
-    @loomcore.SourceId("canopy-test:jsx-streaming-duplicate-siblings"),
+  let parser = @reactive.ReactiveParser(
     "<div><span>a</span><span>b</span></div>",
-    @jsx.jsx_grammar,
+    @jsx.jsx_language,
+    source_id=@diagnostic.SourceId(
+      "canopy-test:jsx-streaming-duplicate-siblings",
+    ),
   )
   let (proj_memo, _, _) = build_jsx_projection_memos(parser)
   let root0 = proj_memo.read_or_abort().unwrap()
@@ -137,7 +143,7 @@ test "streaming: duplicate siblings keep distinct identities" {
   let second_id = div0.children[1].id()
   inspect(first_id == second_id, content="false")
 
-  parser.set_source("<div><span>a</span><span>b</span><span>c</span></div>")
+  parser.replace_source("<div><span>a</span><span>b</span><span>c</span></div>")
   let root1 = proj_memo.read_or_abort().unwrap()
   let div1 = root1.children[0]
   inspect(div1.id() == div0.id(), content="true")

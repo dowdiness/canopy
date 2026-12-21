@@ -1,15 +1,15 @@
 ///|
-fn preview_test_document(source : String) -> @markdown.MarkdownDocument raise {
+fn preview_test_document(source : String) -> @markdown.Document {
   @markdown.parse(
     source,
-    source_id=@loom.SourceId("loomark-preview-test"),
-    extensions=@markdown.MarkdownExtensions::task_list(),
+    source_id=@diagnostic.SourceId("loomark-preview-test"),
+    extensions=@markdown.Extensions::task_list(),
   )
 }
 
 ///|
 #warnings("-alert_unstable")
-fn render_preview(source : String) -> String raise {
+fn render_preview(source : String) -> String {
   let preview = render(preview_test_document(source).root())
   @rabbita_testing.server_side_render(() => preview)
 }

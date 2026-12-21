@@ -8,27 +8,18 @@ fn apply_phase_text_state(source : String) -> @text.TextState {
 }
 
 ///|
-/// Construct a parser with the source already parsed. The parser has no
-/// projection attachment here, so this isolates Parser::apply_edit and its
-/// incremental engine from projection reconciliation.
-fn apply_phase_parser(
-  source : String,
-) -> @loom.Parser[@md_markdown.Block] raise {
-  @loom.new_parser(
-    @loom_core.SourceId("canopy:markdown-apply-phase"),
-    source,
-    @md_markdown.markdown_grammar,
-  )
+/// Construct an incremental Markdown parser with the source already parsed.
+fn apply_phase_parser(source : String) -> @md_markdown.IncrementalParser {
+  @md_markdown.IncrementalParser(source)
 }
 
 ///|
 fn apply_phase_parser_edit(
-  parser : @loom.Parser[@md_markdown.Block],
-  edit : @loom_core.Edit,
-  source : String,
+  parser : @md_markdown.IncrementalParser,
+  changes : @text_change.ChangeSet,
 ) -> Unit {
-  parser.apply_edit(edit, source) catch {
-    error => abort("parser benchmark edit failed: \{error}")
+  parser.apply_changes(changes) catch {
+    error => abort("parser benchmark edit failed: " + @debug.to_string(error))
   }
 }
 
@@ -60,14 +51,22 @@ test "perf: parser incremental edit pair without projection (250 blocks)" (
   let source = commit_phase_source(250)
   let parser = apply_phase_parser(source)
   let appended_source = source + "x"
-  let append = @loom_core.Edit::new(source.length(), 0, 1)
-  let delete = @loom_core.Edit::new(source.length(), 1, 0)
+  let append = @text_change.ChangeSet::insert(
+    old_length=source.length(),
+    at=source.length(),
+    text="x",
+  )
+  let delete = @text_change.ChangeSet::delete(
+    old_length=appended_source.length(),
+    start=source.length(),
+    end=appended_source.length(),
+  )
   let mut tick = 0
   b.bench(() => {
     if tick % 2 == 0 {
-      apply_phase_parser_edit(parser, append, appended_source)
+      apply_phase_parser_edit(parser, append)
     } else {
-      apply_phase_parser_edit(parser, delete, source)
+      apply_phase_parser_edit(parser, delete)
     }
     tick += 1
     b.keep(tick)
@@ -81,16 +80,24 @@ test "perf: parser incremental edit pair with AST read (250 blocks)" (
   let source = commit_phase_source(250)
   let parser = apply_phase_parser(source)
   let appended_source = source + "x"
-  let append = @loom_core.Edit::new(source.length(), 0, 1)
-  let delete = @loom_core.Edit::new(source.length(), 1, 0)
+  let append = @text_change.ChangeSet::insert(
+    old_length=source.length(),
+    at=source.length(),
+    text="x",
+  )
+  let delete = @text_change.ChangeSet::delete(
+    old_length=appended_source.length(),
+    start=source.length(),
+    end=appended_source.length(),
+  )
   let mut tick = 0
   b.bench(() => {
     if tick % 2 == 0 {
-      apply_phase_parser_edit(parser, append, appended_source)
+      apply_phase_parser_edit(parser, append)
     } else {
-      apply_phase_parser_edit(parser, delete, source)
+      apply_phase_parser_edit(parser, delete)
     }
-    let ast = parser.ast().read_or_abort()
+    let ast = parser.snapshot().root()
     tick += 1
     b.keep(ast)
   })

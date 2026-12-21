@@ -4,13 +4,13 @@
 #derive(Debug)
 priv struct RegisteredDiagnosticFix {
   id : Int32
-  fix : @loom_core.DiagnosticFix
+  fix : @diagnostic.DiagnosticFix
 }
 
 ///|
 fn RegisteredDiagnosticFix::RegisteredDiagnosticFix(
   id : Int32,
-  fix : @loom_core.DiagnosticFix,
+  fix : @diagnostic.DiagnosticFix,
 ) -> RegisteredDiagnosticFix {
   { id, fix, }
 }
@@ -26,7 +26,7 @@ priv struct DiagnosticFixEntry {
 #derive(Debug)
 priv struct DiagnosticSnapshot {
   snapshot_id : Int32
-  source_id : @loom_core.SourceId
+  source_id : @diagnostic.SourceId
   version : @text.Version
   entries : Array[DiagnosticFixEntry]
 }
@@ -34,7 +34,7 @@ priv struct DiagnosticSnapshot {
 ///|
 priv struct PublishedDiagnostic {
   id : Int32
-  diagnostic : @loom_core.Diagnostic
+  diagnostic : @diagnostic.Diagnostic
   rendered_message : String?
   fixes : Array[RegisteredDiagnosticFix]
 }
@@ -42,7 +42,7 @@ priv struct PublishedDiagnostic {
 ///|
 fn PublishedDiagnostic::PublishedDiagnostic(
   id : Int32,
-  diagnostic : @loom_core.Diagnostic,
+  diagnostic : @diagnostic.Diagnostic,
   rendered_message : String?,
   fixes : Array[RegisteredDiagnosticFix],
 ) -> PublishedDiagnostic {
@@ -130,37 +130,37 @@ pub fn ViewUpdateState::compute_patches(
 
 ///|
 fn diagnostic_protocol_severity(
-  severity : @loom_core.DiagnosticSeverity,
+  severity : @diagnostic.DiagnosticSeverity,
 ) -> @protocol.Severity {
   match severity {
-    @loom_core.DiagnosticSeverity::Error => @protocol.SevError
-    @loom_core.DiagnosticSeverity::Warning => @protocol.SevWarning
-    @loom_core.DiagnosticSeverity::Info => @protocol.SevInfo
-    @loom_core.DiagnosticSeverity::Hint => @protocol.SevHint
+    @diagnostic.DiagnosticSeverity::Error => @protocol.SevError
+    @diagnostic.DiagnosticSeverity::Warning => @protocol.SevWarning
+    @diagnostic.DiagnosticSeverity::Info => @protocol.SevInfo
+    @diagnostic.DiagnosticSeverity::Hint => @protocol.SevHint
   }
 }
 
 ///|
 fn diagnostic_fix_applicability(
-  applicability : @loom_core.FixApplicability,
+  applicability : @diagnostic.FixApplicability,
 ) -> String {
   match applicability {
-    @loom_core.FixApplicability::Always => "always"
-    @loom_core.FixApplicability::MaybeIncorrect => "maybe_incorrect"
+    @diagnostic.FixApplicability::Always => "always"
+    @diagnostic.FixApplicability::MaybeIncorrect => "maybe_incorrect"
   }
 }
 
 ///|
 fn current_source_diagnostic_fixes(
-  source_id : @loom_core.SourceId,
-  diagnostic : @loom_core.Diagnostic,
+  source_id : @diagnostic.SourceId,
+  diagnostic : @diagnostic.Diagnostic,
 ) -> Array[RegisteredDiagnosticFix] {
-  diagnostic
-  .fixes()
+  let fixes : Array[@diagnostic.DiagnosticFix] = diagnostic.fixes
+    .iter()
+    .collect()
+  fixes
   .mapi((id, fix) => RegisteredDiagnosticFix(id, fix))
-  .filter(registered => {
-    registered.fix.edits()[0].span().source_id() == source_id
-  })
+  .filter(registered => registered.fix.source_id == source_id)
 }
 
 ///|
@@ -186,35 +186,28 @@ fn diagnostic_source_resolver(
   source_id : @diagnostic.SourceId,
   source : String,
 ) -> CurrentSourceResolver {
-  {
-    source_id,
-    snapshot: @diagnostic.SourceSnapshot(
-      "<input>",
-      source,
-      @diagnostic.LineIndex::new(source),
-    ),
-  }
+  { source_id, snapshot: @diagnostic.SourceSnapshot("<input>", source), }
 }
 
 ///|
 fn protocol_diagnostic_rows(
-  source_id : @loom_core.SourceId,
+  source_id : @diagnostic.SourceId,
   snapshot_id : Int32,
   published : PublishedDiagnostic,
 ) -> Iter[@protocol.Diagnostic] {
   let diagnostic = published.diagnostic
-  let severity = diagnostic_protocol_severity(diagnostic.severity())
-  let code = diagnostic.code().map(code => code.value())
+  let severity = diagnostic_protocol_severity(diagnostic.severity)
+  let code = diagnostic.code.map(code => code.0)
   let summaries = published.fixes.map(registered => {
     @protocol.DiagnosticFixSummary(
       id=registered.id,
-      title=registered.fix.title(),
-      applicability=diagnostic_fix_applicability(registered.fix.applicability()),
+      title=registered.fix.title,
+      applicability=diagnostic_fix_applicability(registered.fix.applicability),
     )
   })
   let has_actions = published.rendered_message is Some(_) &&
     !summaries.is_empty()
-  let message = published.rendered_message.unwrap_or(diagnostic.message())
+  let message = published.rendered_message.unwrap_or(diagnostic.message)
   let protocol_diagnostic = (from, to) => {
     let protocol_snapshot_id : Int32? = if has_actions {
       Some(snapshot_id)
@@ -237,19 +230,19 @@ fn protocol_diagnostic_rows(
       fixes=if has_actions { summaries.copy() } else { [] },
     )
   }
-  let labels = diagnostic.labels()
+  let labels = diagnostic.labels
   if labels.is_empty() {
     Iter::singleton(protocol_diagnostic(0, 0))
   } else {
     labels
     .iter()
     .filter(label => {
-      label.style() == @loom_core.LabelStyle::Primary &&
-      label.span().source_id() == source_id
+      label.style == @diagnostic.LabelStyle::Primary &&
+      label.span.source_id == source_id
     })
     .map(label => {
-      let range = label.span().range()
-      protocol_diagnostic(range.start().value(), range.end().value())
+      let range = label.span.range
+      protocol_diagnostic(range.start.value, range.end.value)
     })
   }
 }
@@ -258,7 +251,7 @@ fn protocol_diagnostic_rows(
 fn[T] ViewUpdateState::publish_diagnostics(
   self : ViewUpdateState,
   editor : SyncEditor[T],
-  diagnostics : @loom_core.DiagnosticSet,
+  diagnostics : @loom.DiagnosticSet,
 ) -> Array[@protocol.Diagnostic] raise Failure {
   if diagnostics.is_empty() {
     self.diagnostic_snapshot = None
@@ -270,9 +263,10 @@ fn[T] ViewUpdateState::publish_diagnostics(
   let source = editor.get_text()
   let resolver = diagnostic_source_resolver(source_id, source)
   let published = diagnostics
-    .items()
+    .iter()
+    .collect()
     .mapi((id, diagnostic) => {
-      let rendered_message : String? = Some(diagnostic.render_plain(resolver)) catch {
+      let rendered_message : String? = Some(diagnostic.render(resolver)) catch {
         _ => None
       }
       let fixes = match rendered_message {
@@ -299,7 +293,7 @@ fn[T] ViewUpdateState::publish_diagnostics(
 }
 
 ///|
-pub fn[T : Eq] ViewUpdateState::apply_diagnostic_fix(
+pub fn[T] ViewUpdateState::apply_diagnostic_fix(
   self : ViewUpdateState,
   editor : SyncEditor[T],
   snapshot_id~ : Int32,
@@ -338,7 +332,7 @@ pub fn[T : Eq] ViewUpdateState::apply_diagnostic_fix(
 }
 
 ///|
-pub fn[T : @loom_core.Renderable] SyncEditor::get_view_tree(
+pub fn[T] SyncEditor::get_view_tree(
   self : SyncEditor[T],
 ) -> @protocol.ViewNode? raise Failure {
   match self.get_proj_node() {
@@ -355,6 +349,7 @@ pub fn[T : @loom_core.Renderable] SyncEditor::get_view_tree(
         None =>
           Some(
             @protocol.proj_to_view_node(
+              self.projection.capabilities.ops,
               proj_node,
               source_map,
               source_text~,
@@ -373,37 +368,37 @@ pub fn[T : @loom_core.Renderable] SyncEditor::get_view_tree(
 /// keeps the compatibility `0..0` range; labeled diagnostics emit only primary
 /// labels belonging to `source_id`.
 pub fn project_diagnostics_for_source(
-  source_id : @loom_core.SourceId,
-  diagnostics : @loom_core.DiagnosticSet,
+  source_id : @diagnostic.SourceId,
+  diagnostics : @loom.DiagnosticSet,
 ) -> Array[@protocol.Diagnostic] {
   diagnostics
   .items()
   .iter()
   .flat_map(diagnostic => {
-    let severity = diagnostic_protocol_severity(diagnostic.severity())
-    let code = diagnostic.code().map(code => code.value())
+    let severity = diagnostic_protocol_severity(diagnostic.severity)
+    let code = diagnostic.code.map(code => code.0)
     let protocol_diagnostic = (from, to) => {
       @protocol.Diagnostic(
         from~,
         to~,
         severity~,
-        message=diagnostic.message(),
+        message=diagnostic.message,
         code?,
       )
     }
-    let labels = diagnostic.labels()
+    let labels = diagnostic.labels
     if labels.is_empty() {
       Iter::singleton(protocol_diagnostic(0, 0))
     } else {
       labels
       .iter()
       .filter(label => {
-        label.style() == @loom_core.LabelStyle::Primary &&
-        label.span().source_id() == source_id
+        label.style == @diagnostic.LabelStyle::Primary &&
+        label.span.source_id == source_id
       })
       .map(label => {
-        let range = label.span().range()
-        protocol_diagnostic(range.start().value(), range.end().value())
+        let range = label.span.range
+        protocol_diagnostic(range.start.value, range.end.value)
       })
     }
   })
@@ -417,23 +412,27 @@ pub fn project_diagnostics_for_source(
 fn merge_current_diagnostics(
   editor_source : String,
   parser_source : String,
-  parser_diagnostics : @loom_core.DiagnosticSet,
-  semantic_snapshot : (String, @loom_core.DiagnosticSet)?,
-) -> @loom_core.DiagnosticSet {
+  parser_diagnostics : @loom.DiagnosticSet,
+  semantic_snapshot : (String, @loom.DiagnosticSet)?,
+) -> @loom.DiagnosticSet {
   if editor_source != parser_source {
-    return @loom_core.DiagnosticSet::empty()
+    return @loom.DiagnosticSet::empty()
   }
-  let merged = parser_diagnostics.copy()
   match semantic_snapshot {
     Some((semantic_source, semantic_diagnostics)) if semantic_source ==
-      parser_source => merged.add_all(semantic_diagnostics)
-    _ => ()
+      parser_source => {
+      let merged : Array[@diagnostic.Diagnostic] = parser_diagnostics
+        .iter()
+        .collect()
+      merged.append(semantic_diagnostics.iter().collect())
+      @loom.DiagnosticSet(merged)
+    }
+    _ => parser_diagnostics
   }
-  merged
 }
 
 ///|
-pub fn[T : @loom_core.Renderable] ViewUpdateState::compute_view_patches(
+pub fn[T] ViewUpdateState::compute_view_patches(
   self : ViewUpdateState,
   editor : SyncEditor[T],
 ) -> Array[@protocol.ViewPatch] raise Failure {

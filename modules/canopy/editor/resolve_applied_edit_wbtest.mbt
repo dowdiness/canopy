@@ -1,28 +1,29 @@
 ///|
 /// Compare a resolved edit with the canonical diff for a single matrix row.
+/// The hint's inserted text is the matching slice of `new_source` when that
+/// slice exists, so only its coordinates vary across the matrix.
 fn assert_resolved_edit_matches(
   old_source : String,
   new_source : String,
-  expected : @loom_core.Edit,
+  expected : @text_change.Edit,
   known_start : Int32,
   known_old_len : Int32,
   known_new_len : Int32,
 ) -> Unit raise Failure {
-  let resolved = try! resolve_applied_edit(
-    old_source,
-    new_source,
-    Some(@loom_core.Edit::new(known_start, known_old_len, known_new_len)),
-  )
-  match resolved {
-    Some(edit) =>
-      if edit.start() != expected.start() ||
-        edit.old_len() != expected.old_len() ||
-        edit.new_len() != expected.new_len() {
-        fail(
-          "resolved edit differs: \{old_source} -> \{new_source}, known=\{known_start}/\{known_old_len}/\{known_new_len}, actual=\{edit.start()}/\{edit.old_len()}/\{edit.new_len()}, expected=\{expected.start()}/\{expected.old_len()}/\{expected.new_len()}",
-        )
-      }
-    None => fail("known edit unexpectedly resolved to None")
+  let known_text = if known_start + known_new_len <= new_source.length() {
+    new_source[known_start:known_start + known_new_len].to_owned()
+  } else {
+    "?".repeat(known_new_len)
+  }
+  let edit = try! resolve_applied_edit(old_source, new_source, {
+    start: known_start,
+    end: known_start + known_old_len,
+    text: known_text,
+  })
+  if edit != expected {
+    fail(
+      "resolved edit differs: \{old_source} -> \{new_source}, known=\{known_start}/\{known_old_len}/\{known_new_len}, actual=\{edit.start}/\{edit.end}/\{edit.text}, expected=\{expected.start}/\{expected.end}/\{expected.text}",
+    )
   }
 }
 
@@ -127,13 +128,4 @@ test "known edit fast path is conservative around boundaries" {
   assert_true(
     known_edit_matches_source_change(lone_lf_old, lone_lf_new, lone_lf_edit),
   )
-}
-
-///|
-test "resolve_applied_edit keeps absent hints absent" {
-  let resolved = try! resolve_applied_edit("abc", "aXbc", None)
-  match resolved {
-    None => ()
-    Some(_) => fail("an absent known edit must remain absent")
-  }
 }

@@ -3,12 +3,12 @@ package "dowdiness/canopy/lang/markdown/edits"
 
 import {
   "dowdiness/canopy/core",
-  "dowdiness/markdown",
+  "dowdiness/markdown/ir",
   "moonbitlang/core/debug",
 }
 
 // Values
-pub fn compute_markdown_edit(MarkdownEditOp, String, @core.ProjNode[@markdown.Block], @core.SourceMap) -> (Array[@core.SpanEdit], @core.FocusHint)? raise @core.EditError
+pub fn compute_markdown_edit(MarkdownEditOp, String, @core.ProjNode[@ir.Node], @core.SourceMap) -> (Array[@core.SpanEdit], @core.FocusHint)? raise @core.EditError
 
 // Errors
 

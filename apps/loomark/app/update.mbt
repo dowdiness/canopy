@@ -504,7 +504,7 @@ fn reduce(
       guard generation == editing.generation else { return (model, none) }
       let before = model.active_text()
       guard !editing.deletion_blocks_document_changes(model.workspace) &&
-        change.apply(before) is Some(text) else {
+        change.apply(before) is Ok(text) else {
         return (model, editor.restore(before))
       }
       if text == before {

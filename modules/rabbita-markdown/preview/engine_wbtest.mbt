@@ -1,4 +1,21 @@
 ///|
+fn replace_edit(
+  source : String,
+  start~ : Int32,
+  delete_len~ : Int32,
+  inserted~ : String,
+) -> @text_area.TextEdit raise {
+  @text_area.Changes(
+    @text_change.ChangeSet::replace(
+      old_length=source.length(),
+      start~,
+      end=start + delete_len,
+      text=inserted,
+    ),
+  )
+}
+
+///|
 test "PreviewEngine rejects an operation owned by an older activation" {
   let engine = PreviewEngine::PreviewEngine()
   assert_true(engine.activate_generation(1))
@@ -26,7 +43,7 @@ test "PreviewEngine rejects an operation owned by an older activation" {
   }
   assert_true(engine.next_lazy_key > next_lazy_key_floor)
   assert_false(engine.discard_owned(1))
-  guard engine.apply_owned(1, @text_change.ReplaceAll("# Stale\n"), "# Stale\n")
+  guard engine.apply_owned(1, @text_area.ReplaceAll("# Stale\n"), "# Stale\n")
     is None else {
     fail("stale activation should not apply")
   }
@@ -42,7 +59,7 @@ test "PreviewEngine stays uninitialized until preparation" {
   let engine = PreviewEngine::PreviewEngine()
   guard engine.state is NoPair else { abort("parser initialized too early") }
   assert_eq(
-    engine.apply(@text_change.ReplaceAll("Text only"), "Text only"),
+    engine.apply(@text_area.ReplaceAll("Text only"), "Text only"),
     Ok(()),
   )
   guard engine.state is NoPair else { abort("Text-only change created parser") }
@@ -56,7 +73,7 @@ test "PreviewEngine prepares one semantic result and advances exact edits" {
   assert_true(engine.accept(initial))
   assert_true(!initial.empty)
 
-  let change = @text_change.ReplaceRange(start=0, delete_len=0, inserted="# ")
+  let change = replace_edit("Heading\n", start=0, delete_len=0, inserted="# ")
   assert_eq(engine.apply(change, "# Heading\n"), Ok(()))
   let refreshed = engine.refresh("# Heading\n")
   guard refreshed is Ok(refreshed) else { abort("refresh failed") }
@@ -85,14 +102,57 @@ test "PreviewEngine transports its lazy keys across previous-block matches" {
   let updated = source[:position].to_owned() +
     "Z" +
     source[position + 1:].to_owned()
-  let change = @text_change.ReplaceRange(
+  let change = replace_edit(source, start=position, delete_len=1, inserted="Z")
+  assert_eq(engine.apply(change, updated), Ok(()))
+  guard engine.refresh(updated) is Ok(current_output) else {
+    abort("updated key transport refresh failed")
+  }
+  assert_true(engine.accept(current_output))
+  guard engine.accepted_render is Some(current) else {
+    abort("updated renderer state missing")
+  }
+  assert_eq(current.lazy_keys[0], initial_keys[0])
+  assert_true(current.lazy_keys[1] != initial_keys[1])
+  assert_eq(current.lazy_keys[2], initial_keys[2])
+}
+
+///|
+test "PreviewEngine keeps lazy keys across several edits between renders" {
+  let source = "Alpha.\n\nBeta.\n\nGamma.\n"
+  let engine = PreviewEngine::PreviewEngine()
+  guard engine.prepare(source) is Ok(initial_output) else {
+    abort("initial preparation failed")
+  }
+  assert_true(engine.accept(initial_output))
+  guard engine.accepted_render is Some(initial) else {
+    abort("initial renderer state missing")
+  }
+  let initial_keys = initial.lazy_keys.copy()
+
+  // Two keystrokes land inside Beta before the next render.
+  let position = source.find("Beta").unwrap()
+  let first = source[:position].to_owned() +
+    "Z" +
+    source[position + 1:].to_owned()
+  let first_change = replace_edit(
+    source,
     start=position,
     delete_len=1,
     inserted="Z",
   )
-  assert_eq(engine.apply(change, updated), Ok(()))
-  guard engine.refresh(updated) is Ok(current_output) else {
-    abort("updated key transport refresh failed")
+  assert_eq(engine.apply(first_change, first), Ok(()))
+  let second = first[:position + 1].to_owned() +
+    "Y" +
+    first[position + 2:].to_owned()
+  let second_change = replace_edit(
+    first,
+    start=position + 1,
+    delete_len=1,
+    inserted="Y",
+  )
+  assert_eq(engine.apply(second_change, second), Ok(()))
+  guard engine.refresh(second) is Ok(current_output) else {
+    abort("refresh after two edits failed")
   }
   assert_true(engine.accept(current_output))
   guard engine.accepted_render is Some(current) else {
@@ -122,7 +182,7 @@ test "PreviewEngine rejects a stale rendered candidate before acceptance" {
     source[beta + 1:].to_owned()
   assert_eq(
     engine.apply(
-      @text_change.ReplaceRange(start=beta, delete_len=1, inserted="Z"),
+      replace_edit(source, start=beta, delete_len=1, inserted="Z"),
       first_source,
     ),
     Ok(()),
@@ -137,7 +197,7 @@ test "PreviewEngine rejects a stale rendered candidate before acceptance" {
     first_source[gamma + 1:].to_owned()
   assert_eq(
     engine.apply(
-      @text_change.ReplaceRange(start=gamma, delete_len=1, inserted="D"),
+      replace_edit(first_source, start=gamma, delete_len=1, inserted="D"),
       current_source,
     ),
     Ok(()),
@@ -180,11 +240,7 @@ test "PreviewEngine refreshes every lazy key after structural fallback" {
   let changed = source[:position].to_owned() +
     inserted +
     source[position:].to_owned()
-  let change = @text_change.ReplaceRange(
-    start=position,
-    delete_len=0,
-    inserted~,
-  )
+  let change = replace_edit(source, start=position, delete_len=0, inserted~)
   assert_eq(engine.apply(change, changed), Ok(()))
   guard engine.refresh(changed) is Ok(current_output) else {
     abort("structural fallback refresh failed")
@@ -215,11 +271,7 @@ test "PreviewEngine publishes lazy task-list HTML after an edit" {
   let checked_source = source[:position].to_owned() +
     "x" +
     source[position + 1:].to_owned()
-  let change = @text_change.ReplaceRange(
-    start=position,
-    delete_len=1,
-    inserted="x",
-  )
+  let change = replace_edit(source, start=position, delete_len=1, inserted="x")
   assert_eq(engine.apply(change, checked_source), Ok(()))
   guard engine.refresh(checked_source) is Ok(checked) else {
     abort("checked task-list refresh failed")
@@ -239,7 +291,7 @@ test "PreviewEngine keeps a healthy parser for ReplaceAll" {
   }
   assert_true(engine.accept(before))
   assert_eq(
-    engine.apply(@text_change.ReplaceAll("# After\n"), "# After\n"),
+    engine.apply(@text_area.ReplaceAll("# After\n"), "# After\n"),
     Ok(()),
   )
   guard engine.refresh("# After\n") is Ok(result) else {
@@ -252,6 +304,38 @@ test "PreviewEngine keeps a healthy parser for ReplaceAll" {
   match engine.state {
     Healthy(source~, ..) => assert_eq(source, "# After\n")
     NoPair | Broken => abort("expected healthy Preview parser")
+  }
+}
+
+///|
+test "PreviewEngine handles full-range Changes and rejects wrong old_length" {
+  let engine = PreviewEngine::PreviewEngine()
+  let before = "Before\n"
+  guard engine.prepare(before) is Ok(initial) else {
+    abort("initial preparation failed")
+  }
+  assert_true(engine.accept(initial))
+  let full_splice = replace_edit(
+    before,
+    start=0,
+    delete_len=before.length(),
+    inserted="# After\n",
+  )
+  assert_eq(engine.apply(full_splice, "# After\n"), Ok(()))
+  guard engine.refresh("# After\n") is Ok(after) else {
+    abort("full-range Changes refresh failed")
+  }
+  assert_true(engine.accept(after))
+  let html = @rabbita_testing.server_side_render(() => after.html)
+  assert_true(html.contains("After"))
+  assert_false(html.contains("Before"))
+
+  let wrong_length = @text_area.Changes(
+    @text_change.ChangeSet::replace(old_length=1, start=0, end=1, text="X"),
+  )
+  assert_eq(engine.apply(wrong_length, "X"), Err(OutOfSync))
+  guard engine.state is Broken else {
+    abort("wrong old_length should mark parser Broken")
   }
 }
 
@@ -278,7 +362,8 @@ test "PreviewEngine replaces only an unusable parser on allowed refresh" {
   }
   assert_true(engine.accept(initial_output))
   let replacement_key_floor = engine.next_lazy_key
-  let inconsistent = @text_change.ReplaceRange(
+  let inconsistent = replace_edit(
+    "Before\n",
     start=0,
     delete_len=1,
     inserted="X",
@@ -315,11 +400,7 @@ test "PreviewEngine reports current block ranges after an edit shifts blocks" {
   }
   assert_true(engine.accept(initial))
   let updated = "Alpha beta.\n\n- one\n- two\n\nGamma.\n"
-  let change = @text_change.ReplaceRange(
-    start=5,
-    delete_len=0,
-    inserted=" beta",
-  )
+  let change = replace_edit(source, start=5, delete_len=0, inserted=" beta")
   assert_eq(engine.apply(change, updated), Ok(()))
   guard engine.refresh(updated) is Ok(refreshed) else {
     abort("refresh failed")

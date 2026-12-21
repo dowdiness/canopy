@@ -3,11 +3,11 @@ package "dowdiness/canopy/internal/markdown_runtime/testing"
 
 import {
   "dowdiness/canopy/editor",
-  "dowdiness/markdown",
+  "dowdiness/markdown/ir",
 }
 
 // Values
-pub fn new_parser_failure_editor(String) -> @editor.SyncEditor[@markdown.Block] raise
+pub fn new_parser_failure_editor(String) -> @editor.SyncEditor[@ir.Node] raise
 
 // Errors
 

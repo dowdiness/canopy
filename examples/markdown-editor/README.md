@@ -2,7 +2,7 @@
 
 A save-free Rabbita consumer of `dowdiness/rabbita_markdown/editor.MarkdownEditor`.
 It uses no direct `text_area` or `preview` imports or pane assembly. The example
-owns the committed document string; only accepted `TextChange` values advance
+owns the committed document string; only accepted `TextEdit` values advance
 the incremental preview.
 
 Run from this directory with `warren dev` (or build with `warren build`).

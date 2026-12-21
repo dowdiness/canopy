@@ -64,7 +64,7 @@ test "apply_span_edits with empty edits does not push hint (T4)" {
 ///|
 test "apply_span_edits with net-no-op edits does not push hint (T4)" {
   // A non-empty span batch that replaces text with itself produces no text
-  // change, so sync_parser_after_text_change returns early without triggering
+  // change, so the transition settles as SourceUnchanged without triggering
   // a reparse. The hint must not be queued — otherwise it becomes stale and
   // corrupts the next structural op's hint map.
   let editor = try! @probe.new_test_editor("test")
@@ -211,6 +211,7 @@ test "move_node taints only on resolved ids (Finding 3: Move is not identity-pre
 test "multi-span authority batch replays once and matches fresh parse" {
   let editor = try! @probe.new_test_editor("multi-span-target")
   editor.set_text("ab")
+  let before_revision = (try! editor.parser_snapshot()).read_or_abort().revision
   let phases : Array[ProjectionObservationPhase] = []
   let (_, accepted) = editor.observe_projection_during(
     phase => phases.push(phase),
@@ -227,9 +228,21 @@ test "multi-span authority batch replays once and matches fresh parse" {
   )
   assert_true(accepted)
   assert_eq(editor.get_text(), "xaby")
+  assert_eq(
+    (try! editor.parser_snapshot()).read_or_abort().revision,
+    before_revision + 1,
+  )
   let fresh = try! @probe.new_test_editor("multi-span-fresh")
   fresh.set_text("xaby")
   assert_eq(try! @probe.get_test_ast(editor), try! @probe.get_test_ast(fresh))
+  assert_eq(
+    (try! editor.parser_syntax_tree()).read_or_abort(),
+    (try! fresh.parser_syntax_tree()).read_or_abort(),
+  )
+  assert_eq(
+    (try! editor.parser_diagnostics()).read_or_abort(),
+    (try! fresh.parser_diagnostics()).read_or_abort(),
+  )
   assert_eq(phases, [
     ProjectionObservationPhase::AuthorityAccepted,
     ProjectionObservationPhase::CommittedTransitionSettled,
@@ -239,9 +252,12 @@ test "multi-span authority batch replays once and matches fresh parse" {
 
 ///|
 test "multi-span parser failure preserves accepted final causal version" {
-  let editor = try! @probe.new_parser_failure_test_editor("multi-span-failure")
+  let editor = @probe.new_test_editor("multi-span-failure")
   try! editor.authority.doc.insert(@text.Pos::at(0), "ab")
   editor.sync_parser_from_supplied_seed("ab")
+  // Diverge the parser mirror from the authority text so the batch's
+  // committed change set cannot apply to it.
+  editor.projection.parser.replace_source("abc")
   let before_version = editor.get_version()
   let result : Result[Unit, Error] = Ok(
     editor.apply_span_edits(

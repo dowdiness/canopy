@@ -568,10 +568,16 @@ test "move_block: self-drop is a silent no-op" {
 }
 
 ///|
-test "panic move_block: cannot move root block" {
+test "move_block: cannot move root block" {
   let doc = BlockDoc::new("alice")
   let a = doc.create_block(Paragraph)
-  doc.move_block(root_block_id, a, @canopy_core.DropPosition::After)
+  let mut caught = false
+  doc.move_block(root_block_id, a, @canopy_core.DropPosition::After) catch {
+    @container.DocumentError::Internal(detail="cannot move root block") =>
+      caught = true
+    _ => ()
+  }
+  inspect(caught, content="true")
 }
 
 ///|

@@ -2,12 +2,12 @@
 package "dowdiness/semantic"
 
 import {
-  "dowdiness/markdown",
+  "dowdiness/markdown/ir",
   "moonbitlang/core/debug",
 }
 
 // Values
-pub fn annotate_symbolic(@markdown.Block) -> FixedArray[Confidence[Role]]
+pub fn annotate_symbolic(@ir.Node) -> FixedArray[Confidence[Role]]
 
 // Errors
 #derive(@debug.Debug)

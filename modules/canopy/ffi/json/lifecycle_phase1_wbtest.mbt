@@ -291,3 +291,20 @@ test "workstream 3 (json): json_apply_edit rejects after coordinator destroy" {
   assert_eq(json_apply_edit(handle, op_json, 0), "error: editor unavailable")
   drain_json_handle_after_direct_coordinator_destroy(handle)
 }
+
+///|
+test "json_get_role_spans_json returns role spans and collapses to [] after coordinator destroy" {
+  reset_json_coordinator_for_phase1_tests()
+  let handle = create_json_editor("json_role_spans_destroy_agent")
+  json_set_text(handle, "{\"a\": 1}")
+  let alive = json_get_role_spans_json(handle)
+  assert_true(alive.contains("property-key"))
+  assert_true(alive.contains("number-literal"))
+  let h = json_registry.get(handle).unwrap()
+  match coordinator.destroy_editor(h.editor_id) {
+    Ok(_) => ()
+    Err(report) => fail("coordinator destroy: \{report}")
+  }
+  assert_eq(json_get_role_spans_json(handle), "[]")
+  drain_json_handle_after_direct_coordinator_destroy(handle)
+}

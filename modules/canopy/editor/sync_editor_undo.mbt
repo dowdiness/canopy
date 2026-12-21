@@ -50,7 +50,7 @@ fn AuthorityCore::redo_history(self : AuthorityCore) -> Bool raise {
 }
 
 ///|
-pub fn[T : Eq] SyncEditor::insert_and_record(
+pub fn[T] SyncEditor::insert_and_record(
   self : SyncEditor[T],
   text : String,
   timestamp_ms : Int32,
@@ -82,13 +82,13 @@ pub fn[T : Eq] SyncEditor::insert_and_record(
   self.apply_local_text_change(
     old_source,
     self.authority.get_text(),
-    Some(@loom_core.Edit::insert(insert_start, text.length())),
+    @text_change.Edit::{ start: insert_start, end: insert_start, text, },
     before_version~,
   )
 }
 
 ///|
-pub fn[T : Eq] SyncEditor::delete_and_record(
+pub fn[T] SyncEditor::delete_and_record(
   self : SyncEditor[T],
   timestamp_ms : Int32,
 ) -> Bool raise Failure {
@@ -133,7 +133,7 @@ pub fn[T : Eq] SyncEditor::delete_and_record(
     self.apply_local_text_change(
       old_source,
       new_text,
-      Some(@loom_core.Edit::delete(delete_start, right)),
+      @text_change.Edit::{ start: delete_start, end: right, text: "", },
       before_version~,
     )
     true
@@ -143,7 +143,7 @@ pub fn[T : Eq] SyncEditor::delete_and_record(
 }
 
 ///|
-pub fn[T : Eq] SyncEditor::backspace_and_record(
+pub fn[T] SyncEditor::backspace_and_record(
   self : SyncEditor[T],
   timestamp_ms : Int32,
 ) -> Bool raise Failure {
@@ -179,7 +179,7 @@ pub fn[T : Eq] SyncEditor::backspace_and_record(
       self.apply_local_text_change(
         old_source,
         self.authority.get_text(),
-        Some(@loom_core.Edit::delete(left, delete_end)),
+        @text_change.Edit::{ start: left, end: delete_end, text: "", },
         before_version~,
       )
       true
@@ -192,7 +192,7 @@ pub fn[T : Eq] SyncEditor::backspace_and_record(
 }
 
 ///|
-pub fn[T : Eq] SyncEditor::undo(self : SyncEditor[T]) -> Bool raise Failure {
+pub fn[T] SyncEditor::undo(self : SyncEditor[T]) -> Bool raise Failure {
   self.ensure_parser_healthy()
   self.reject_projection_observer_reentry()
   errdefer self.settle_interrupted_mutation()
@@ -204,7 +204,7 @@ pub fn[T : Eq] SyncEditor::undo(self : SyncEditor[T]) -> Bool raise Failure {
     }
     let new_source = self.authority.get_text()
     self.adjust_cursor()
-    self.adjust_peer_cursors_after_text_change(old_source, new_source, None)
+    self.adjust_peer_cursors_after_text_change(old_source, new_source)
     self.mark_dirty()
     true
   } catch {
@@ -213,7 +213,7 @@ pub fn[T : Eq] SyncEditor::undo(self : SyncEditor[T]) -> Bool raise Failure {
 }
 
 ///|
-pub fn[T : Eq] SyncEditor::redo(self : SyncEditor[T]) -> Bool raise Failure {
+pub fn[T] SyncEditor::redo(self : SyncEditor[T]) -> Bool raise Failure {
   self.ensure_parser_healthy()
   self.reject_projection_observer_reentry()
   errdefer self.settle_interrupted_mutation()
@@ -225,7 +225,7 @@ pub fn[T : Eq] SyncEditor::redo(self : SyncEditor[T]) -> Bool raise Failure {
     }
     let new_source = self.authority.get_text()
     self.adjust_cursor()
-    self.adjust_peer_cursors_after_text_change(old_source, new_source, None)
+    self.adjust_peer_cursors_after_text_change(old_source, new_source)
     self.mark_dirty()
     true
   } catch {
@@ -236,7 +236,7 @@ pub fn[T : Eq] SyncEditor::redo(self : SyncEditor[T]) -> Bool raise Failure {
 ///|
 /// Undo and return a SyncMessage containing the inverse ops for peer broadcast.
 /// Returns None if undo stack is empty or undo fails.
-pub fn[T : Eq] SyncEditor::undo_and_export(
+pub fn[T] SyncEditor::undo_and_export(
   self : SyncEditor[T],
 ) -> @text.SyncMessage? raise Failure {
   self.ensure_parser_healthy()
@@ -251,7 +251,7 @@ pub fn[T : Eq] SyncEditor::undo_and_export(
     } else {
       let new_source = self.authority.get_text()
       self.adjust_cursor()
-      self.adjust_peer_cursors_after_text_change(old_source, new_source, None)
+      self.adjust_peer_cursors_after_text_change(old_source, new_source)
       self.mark_dirty()
       true
     }
@@ -269,7 +269,7 @@ pub fn[T : Eq] SyncEditor::undo_and_export(
 ///|
 /// Redo and return a SyncMessage containing the ops for peer broadcast.
 /// Returns None if redo stack is empty or redo fails.
-pub fn[T : Eq] SyncEditor::redo_and_export(
+pub fn[T] SyncEditor::redo_and_export(
   self : SyncEditor[T],
 ) -> @text.SyncMessage? raise Failure {
   self.ensure_parser_healthy()
@@ -284,7 +284,7 @@ pub fn[T : Eq] SyncEditor::redo_and_export(
     } else {
       let new_source = self.authority.get_text()
       self.adjust_cursor()
-      self.adjust_peer_cursors_after_text_change(old_source, new_source, None)
+      self.adjust_peer_cursors_after_text_change(old_source, new_source)
       self.mark_dirty()
       true
     }

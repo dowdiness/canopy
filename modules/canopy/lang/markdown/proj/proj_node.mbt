@@ -1,52 +1,69 @@
-///| CST → ProjNode[@markdown.Block] projection for Markdown.
+///| CST → ProjNode[@markdown.Node] projection for Markdown.
 ///
-/// Uses CstFold to get fully-populated Block values (with inline content,
-/// heading levels, code text). The ProjNode tree structure mirrors the
-/// CST block structure; Block payloads carry the semantic content.
+/// Uses `dowdiness/markdown/ir` to obtain `@markdown.Node` values from the
+/// same parse snapshot as the positioned syntax tree. The ProjNode tree
+/// structure mirrors the block container hierarchy; leaf ProjNodes carry full
+/// `@markdown.Node` subtrees.
 
 ///|
 /// Convenience: parse source and project in one call (for tests and REPL).
 pub fn parse_to_proj_node(
-  source_id : @loomcore.SourceId,
+  source_id : @diagnostic.SourceId,
   text : String,
-) -> (@core.ProjNode[@markdown.Block], Array[String]) raise {
-  let (cst, diagnostics) = @markdown.parse_cst(source_id, text)
-  let syntax_node = @seam.SyntaxNode::from_cst(cst)
-  let errors = diagnostics.map(d => d.message())
-  let root = syntax_to_proj_node(syntax_node, Ref(0))
+) -> (@core.ProjNode[@markdown.Node], Array[String]) {
+  let (cst, diagnostics) = @md_cst.parse(source_id, text)
+  let syntax_node = @seam.SyntaxNode(cst)
+  let ir_root = @md_ir.from_syntax(source_id, syntax_node, diagnostics~)
+  let errors = diagnostics.items().iter().map(d => d.message).collect()
+  let root = build_proj_tree(syntax_node, ir_root, Ref(0))
   (root, errors)
 }
 
 ///|
+/// Derive the canonical Markdown IR tree from a `ReactiveParser`.
+pub fn derive_markdown_ir(
+  parser : @reactive.ReactiveParser,
+) -> @incr.Derived[@markdown.Node] {
+  @incr.Derived::Derived(
+    parser.runtime(),
+    () => @md_ir.from_syntax_snapshot(parser.snapshot().get_or_abort()),
+    label="markdown_ir",
+  )
+}
+
+///|
 pub fn syntax_to_proj_node(
+  source_id : @diagnostic.SourceId,
   node : @seam.SyntaxNode,
   counter : Ref[Int32],
-) -> @core.ProjNode[@markdown.Block] {
-  // CstFold produces a fully-populated Block with inline content
-  let fold = @loomcore.CstFold::new(@markdown.markdown_fold_node)
-  let block = fold.fold(node)
-  build_proj_tree(node, block, counter)
+  diagnostics? : @loom.DiagnosticSet,
+) -> @core.ProjNode[@markdown.Node] {
+  let ir = @md_ir.from_syntax(source_id, node, diagnostics?)
+  build_proj_tree(node, ir, counter)
 }
 
 ///|
 fn build_proj_tree(
   syntax_node : @seam.SyntaxNode,
-  block : @markdown.Block,
+  block : @markdown.Node,
   counter : Ref[Int32],
-) -> @core.ProjNode[@markdown.Block] {
-  match block {
-    Document(_) =>
+) -> @core.ProjNode[@markdown.Node] {
+  match block.view() {
+    @markdown.View::Document =>
       build_container(
         syntax_node,
         block,
         collect_block_children(syntax_node),
         counter,
       )
-    UnorderedList(_) | OrderedList(_, _) =>
+    @markdown.View::UnorderedList(..) | @markdown.View::OrderedList(..) =>
       build_container(
         syntax_node,
         block,
-        collect_syntax_children(syntax_node, @markdown.SyntaxKind::ListItemNode),
+        collect_syntax_children(
+          syntax_node,
+          @md_syntax.SyntaxKind::ListItemNode,
+        ),
         counter,
       )
     _ => @core.ProjNode::leaf(block, syntax_node, counter)
@@ -56,14 +73,23 @@ fn build_proj_tree(
 ///|
 fn build_container(
   syntax_node : @seam.SyntaxNode,
-  block : @markdown.Block,
+  block : @markdown.Node,
   syntax_children : Array[@seam.SyntaxNode],
   counter : Ref[Int32],
-) -> @core.ProjNode[@markdown.Block] {
+) -> @core.ProjNode[@markdown.Node] {
   let block_children = block.children()
-  let len = syntax_children.length().min(block_children.length())
-  let children : Array[@core.ProjNode[@markdown.Block]] = []
-  for i in 0..<len {
+  guard syntax_children.length() == block_children.length() else {
+    abort(
+      "Markdown projection child mismatch for " +
+      @md_syntax.SyntaxKind::from_raw(syntax_node.kind()).to_string() +
+      ": syntax=" +
+      syntax_children.length().to_string() +
+      " ir=" +
+      block_children.length().to_string(),
+    )
+  }
+  let children : Array[@core.ProjNode[@markdown.Node]] = []
+  for i in 0..<syntax_children.length() {
     children.push(
       build_proj_tree(syntax_children[i], block_children[i], counter),
     )
@@ -81,7 +107,7 @@ fn build_container(
 fn collect_block_children(node : @seam.SyntaxNode) -> Array[@seam.SyntaxNode] {
   let result : Array[@seam.SyntaxNode] = []
   for child in node.children() {
-    if is_block_node(@markdown.SyntaxKind::from_raw(child.kind())) {
+    if is_block_node(@md_syntax.SyntaxKind::from_raw(child.kind())) {
       result.push(child)
     }
   }
@@ -91,11 +117,11 @@ fn collect_block_children(node : @seam.SyntaxNode) -> Array[@seam.SyntaxNode] {
 ///|
 fn collect_syntax_children(
   node : @seam.SyntaxNode,
-  kind : @markdown.SyntaxKind,
+  kind : @md_syntax.SyntaxKind,
 ) -> Array[@seam.SyntaxNode] {
   let result : Array[@seam.SyntaxNode] = []
   for child in node.children() {
-    if @markdown.SyntaxKind::from_raw(child.kind()) == kind {
+    if @md_syntax.SyntaxKind::from_raw(child.kind()) == kind {
       result.push(child)
     }
   }
@@ -103,17 +129,15 @@ fn collect_syntax_children(
 }
 
 ///|
-fn is_block_node(kind : @markdown.SyntaxKind) -> Bool {
-  // Keep this set aligned with markdown_fold_node's Document arms. Containers
-  // without a Block variant (BlockQuote/ThematicBreak) still fold to a
-  // paragraph leaf and must occupy the matching syntax slot.
+fn is_block_node(kind : @md_syntax.SyntaxKind) -> Bool {
+  // Keep aligned with `lower_container_child_with_diags` in
+  // `dowdiness/markdown/ir/lowering.mbt`.
   match kind {
     HeadingNode
     | ParagraphNode
     | BlockQuoteNode
     | UnorderedListNode
     | OrderedListNode
-    | ListItemNode
     | CodeBlockNode
     | HtmlBlockNode
     | ThematicBreakNode
@@ -125,27 +149,35 @@ fn is_block_node(kind : @markdown.SyntaxKind) -> Bool {
 ///|
 /// Convert a Markdown projection to the wire ViewNode shape.
 pub fn proj_to_view_node(
-  node : @core.ProjNode[@markdown.Block],
+  node : @core.ProjNode[@markdown.Node],
   source_map : @core.SourceMap,
   annotations~ : Map[@core.NodeId, Array[@protocol.ViewAnnotation]] = Map([]),
   source_text~ : String? = None,
 ) -> @protocol.ViewNode {
-  @protocol.proj_to_view_node(node, source_map, annotations~, source_text~)
+  @protocol.proj_to_view_node(
+    markdown_ops,
+    node,
+    source_map,
+    annotations~,
+    source_text~,
+  )
 }
 
 ///|
 /// Build the 3-memo pipeline (proj, registry, source_map) for the Markdown
 /// projection.
 pub fn build_markdown_projection_memos(
-  parser : @loom.Parser[@markdown.Block],
+  parser : @reactive.ReactiveParser,
+  ast : @incr.Derived[@markdown.Node],
   identity_hints? : @core.IdentityHintConsumer,
 ) -> (
-  @incr.Derived[@core.ProjNode[@markdown.Block]?],
-  @incr.Derived[Map[@core.NodeId, @core.ProjNode[@markdown.Block]]],
+  @incr.Derived[@core.ProjNode[@markdown.Node]?],
+  @incr.Derived[Map[@core.NodeId, @core.ProjNode[@markdown.Node]]],
   @incr.Derived[@core.SourceMap],
 ) {
   let bundle = build_markdown_projection_memos_with_heading_side_table(
     parser,
+    ast,
     identity_hints?,
   )
   (bundle.proj_memo, bundle.registry_memo, bundle.source_map_memo)
@@ -154,9 +186,9 @@ pub fn build_markdown_projection_memos(
 ///|
 #warnings("-struct_never_constructed-unused_field")
 priv struct MarkdownProjectionMemoBundle {
-  proj_memo : @incr.Derived[@core.ProjNode[@markdown.Block]?]
+  proj_memo : @incr.Derived[@core.ProjNode[@markdown.Node]?]
   registry_memo : @incr.Derived[
-    Map[@core.NodeId, @core.ProjNode[@markdown.Block]],
+    Map[@core.NodeId, @core.ProjNode[@markdown.Node]],
   ]
   source_map_memo : @incr.Derived[@core.SourceMap]
   heading_side_table_memo : @incr.Derived[HeadingSideTable]
@@ -164,13 +196,14 @@ priv struct MarkdownProjectionMemoBundle {
 
 ///|
 fn build_markdown_projection_memos_with_heading_side_table(
-  parser : @loom.Parser[@markdown.Block],
+  parser : @reactive.ReactiveParser,
+  ast : @incr.Derived[@markdown.Node],
   identity_hints? : @core.IdentityHintConsumer,
 ) -> MarkdownProjectionMemoBundle {
   let (proj_memo, registry_memo, source_map_memo) = @core.build_projection_memos_with_identity_hints(
     parser.runtime(),
     parser.syntax_tree(),
-    syntax_to_proj_node,
+    (syntax, counter) => build_proj_tree(syntax, ast.get_or_abort(), counter),
     populate_token_spans,
     (old, new_, counter, pending_hints, trace_ref) => {
       reconcile_markdown_projection_hinted(

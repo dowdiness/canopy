@@ -1,7 +1,7 @@
 // Whitebox tests for compute_text_edit
 
 ///|
-let lambda_text_edit_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let lambda_text_edit_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:lambda-text-edits",
 )
 
@@ -24,11 +24,9 @@ fn test_edit(
 /// Uses the full syntax tree → ProjNode pipeline so token spans are populated.
 fn parse_with_token_spans(
   text : String,
-) -> (ProjNode[@ast.Term], SourceMap, Map[NodeId, ProjNode[@ast.Term]]) raise {
-  let (cst, _) = @parser.parse_cst(lambda_text_edit_test_source, text) catch {
-    _ => fail("parse failed")
-  }
-  let syntax = @seam.SyntaxNode::from_cst(cst)
+) -> (ProjNode[@ast.Term], SourceMap, Map[NodeId, ProjNode[@ast.Term]]) {
+  let (cst, _) = @parser.parse_cst(lambda_text_edit_test_source, text)
+  let syntax = @seam.SyntaxNode(cst)
   let counter = Ref(0)
   let proj = to_proj_node(syntax, counter)
   let sm = SourceMap::from_ast(proj)
@@ -129,7 +127,7 @@ test "compute_text_edit: CommitEdit inside fn body preserves braces" {
   )
   match result {
     Ok(Some((edits, _))) =>
-      inspect(apply_edits(text, edits), content="fn id(x : Int) {y }\nid 1")
+      inspect(apply_edits(text, edits), content="fn id(x : Int) { y }\nid 1")
     _ => fail("expected Some edits")
   }
 }
@@ -206,7 +204,7 @@ test "compute_text_edit: Delete inside fn body preserves braces" {
   )
   match result {
     Ok(Some((edits, _))) =>
-      inspect(apply_edits(text, edits), content="fn id(x : Int) {a }\nid 1")
+      inspect(apply_edits(text, edits), content="fn id(x : Int) { a }\nid 1")
     _ => fail("expected Some edits")
   }
 }
@@ -1014,9 +1012,7 @@ test "compute_text_edit: DuplicateBinding produces lexable name and reparses (ro
   match result {
     Ok(Some((edits, _))) => {
       let new_text = apply_edits(text, edits)
-      let (_, _) = parse_to_proj_node(lambda_text_edit_test_source, new_text) catch {
-        _ => fail("reparse failed: " + new_text)
-      }
+      let (_, _) = parse_to_proj_node(lambda_text_edit_test_source, new_text)
       inspect(root_def_names(new_text), content="x,x1,y")
     }
     _ => fail("expected Some edits, got: " + @debug.to_string(result))
@@ -1037,9 +1033,7 @@ test "compute_text_edit: DuplicateBinding skips existing numeric suffix (root)" 
   match result {
     Ok(Some((edits, _))) => {
       let new_text = apply_edits(text, edits)
-      let (_, _) = parse_to_proj_node(lambda_text_edit_test_source, new_text) catch {
-        _ => fail("reparse failed: " + new_text)
-      }
+      let (_, _) = parse_to_proj_node(lambda_text_edit_test_source, new_text)
       inspect(root_def_names(new_text), content="x,x2,x1")
     }
     _ => fail("expected Some edits, got: " + @debug.to_string(result))
@@ -1060,9 +1054,7 @@ test "compute_text_edit: DuplicateBinding skips suffix that would capture later 
   match result {
     Ok(Some((edits, _))) => {
       let new_text = apply_edits(text, edits)
-      let (_, _) = parse_to_proj_node(lambda_text_edit_test_source, new_text) catch {
-        _ => fail("reparse failed: " + new_text)
-      }
+      let (_, _) = parse_to_proj_node(lambda_text_edit_test_source, new_text)
       inspect(root_def_names(new_text), content="x,x2,y")
     }
     _ => fail("expected Some edits, got: " + @debug.to_string(result))
@@ -1201,7 +1193,7 @@ fn root_def_names(text : String) -> String raise {
 fn block_local_edit_ctx(
   text : String,
   def_index : Int32,
-) -> (EditContext[@ast.Term], ProjNode[@ast.Term]) raise {
+) -> (EditContext[@ast.Term], ProjNode[@ast.Term]) {
   let (proj, _) = parse_to_proj_node(lambda_text_edit_test_source, text)
   let source_map = SourceMap::from_ast(proj)
   let registry = text_edit_test_registry(proj)
@@ -1215,7 +1207,7 @@ fn block_local_edit_ctx(
 fn block_local_edit_ctx_with_token_spans(
   text : String,
   def_index : Int32,
-) -> (EditContext[@ast.Term], ProjNode[@ast.Term]) raise {
+) -> (EditContext[@ast.Term], ProjNode[@ast.Term]) {
   let (proj, source_map, registry) = parse_with_token_spans(text)
   let block = proj.children[def_index].children[0]
   (make_edit_ctx(text, source_map, registry, proj), block)
@@ -1362,9 +1354,7 @@ test "compute_text_edit: DuplicateBinding on block-local binding produces lexabl
   match result {
     Ok(Some((edits, _))) => {
       let new_text = apply_edits(text, edits)
-      let (_, _) = parse_to_proj_node(lambda_text_edit_test_source, new_text) catch {
-        _ => fail("reparse failed: " + new_text)
-      }
+      let (_, _) = parse_to_proj_node(lambda_text_edit_test_source, new_text)
       inspect(
         new_text,
         content="let x = 0\nlet z = { let a = 1\n  let a1 = 1\n  let b = 2\n  a }\nz",
@@ -1390,9 +1380,7 @@ test "compute_text_edit: DuplicateBinding skips existing numeric suffix (block-l
   match result {
     Ok(Some((edits, _))) => {
       let new_text = apply_edits(text, edits)
-      let (_, _) = parse_to_proj_node(lambda_text_edit_test_source, new_text) catch {
-        _ => fail("reparse failed: " + new_text)
-      }
+      let (_, _) = parse_to_proj_node(lambda_text_edit_test_source, new_text)
       inspect(
         new_text,
         content="let z = { let a = 1\n  let a2 = 1\n  let a1 = 2\n  a }\nz",
@@ -1418,9 +1406,7 @@ test "compute_text_edit: DuplicateBinding skips suffix that would capture later 
   match result {
     Ok(Some((edits, _))) => {
       let new_text = apply_edits(text, edits)
-      let (_, _) = parse_to_proj_node(lambda_text_edit_test_source, new_text) catch {
-        _ => fail("reparse failed: " + new_text)
-      }
+      let (_, _) = parse_to_proj_node(lambda_text_edit_test_source, new_text)
       inspect(
         new_text,
         content="let z = { let a = 1\n  let a2 = 1\n  let b = a1\n  b }\nz",
@@ -1474,7 +1460,7 @@ test "compute_text_edit: DeleteBinding succeeds on referenced block-local bindin
   match result {
     Ok(Some((edits, _))) => {
       let new_text = apply_edits(text, edits)
-      inspect(new_text, content="let z = {  let b = a\n  b }\nz")
+      inspect(new_text, content="let z = {   let b = a\n  b }\nz")
       inspect(nested_block_def_names(0, new_text), content="b")
     }
     _ => fail("expected Some edits, got: " + @debug.to_string(result))
@@ -1492,7 +1478,7 @@ test "compute_text_edit: DeleteBinding preserves root binding when deleting bloc
   match result {
     Ok(Some((edits, _))) => {
       let new_text = apply_edits(text, edits)
-      inspect(new_text, content="let x = 0\nlet z = {  x }\nz")
+      inspect(new_text, content="let x = 0\nlet z = {   x }\nz")
       inspect(root_def_names(new_text), content="x,z")
       inspect(nested_block_def_names(1, new_text), content="")
     }
@@ -1550,9 +1536,7 @@ test "compute_text_edit: ExtractToLet handles block body with block-local free v
       let new_text = apply_edits(text, edits)
       let (result_proj, _) = parse_to_proj_node(
         lambda_text_edit_test_source, new_text,
-      ) catch {
-        _ => fail("reparse failed")
-      }
+      )
       match result_proj.kind {
         @ast.Term::Module(root_defs, _) => {
           inspect(root_defs.length(), content="1")
@@ -1716,9 +1700,7 @@ test "compute_text_edit: ExtractToLet allows block-def extraction when lambda pa
       let new_text = apply_edits(text, edits)
       let (result_proj, _) = parse_to_proj_node(
         lambda_text_edit_test_source, new_text,
-      ) catch {
-        _ => fail("reparse failed: " + new_text)
-      }
+      )
       // Root still has 1 def (the unnamed lambda binding); lambda body block
       // gains the new "v" binding as its first def.
       match result_proj.kind {
@@ -1767,9 +1749,7 @@ test "compute_text_edit: ExtractToLet inserts inside block for block-internal de
       let new_text = apply_edits(text, edits)
       let (result_proj, _) = parse_to_proj_node(
         lambda_text_edit_test_source, new_text,
-      ) catch {
-        _ => fail("reparse failed")
-      }
+      )
       // The let binding must be inside the block, so root still has exactly 1 def.
       match result_proj.kind {
         @ast.Term::Module(root_defs, _) => {
@@ -1812,9 +1792,7 @@ test "compute_text_edit: ExtractToLet inserts before all block defs for non-firs
       let new_text = apply_edits(text, edits)
       let (result_proj, _) = parse_to_proj_node(
         lambda_text_edit_test_source, new_text,
-      ) catch {
-        _ => fail("reparse failed")
-      }
+      )
       match result_proj.kind {
         @ast.Term::Module(root_defs, _) => {
           inspect(root_defs.length(), content="1")
@@ -1860,9 +1838,7 @@ test "compute_text_edit: ExtractToLet finds block via ancestor scope for lambda-
       let new_text = apply_edits(text, edits)
       let (result_proj, _) = parse_to_proj_node(
         lambda_text_edit_test_source, new_text,
-      ) catch {
-        _ => fail("reparse failed")
-      }
+      )
       match result_proj.kind {
         @ast.Term::Module(root_defs, _) => {
           inspect(root_defs.length(), content="1")
@@ -1927,9 +1903,7 @@ test "compute_text_edit: ExtractToLet inserts inside empty-def block body" {
       let new_text = apply_edits(text, edits)
       let (result_proj, _) = parse_to_proj_node(
         lambda_text_edit_test_source, new_text,
-      ) catch {
-        _ => fail("reparse failed: " + new_text)
-      }
+      )
       match result_proj.kind {
         @ast.Term::Module(root_defs, _) => {
           inspect(root_defs.length(), content="1")
@@ -1996,9 +1970,7 @@ test "compute_text_edit: ExtractToLet block-body preserves resolution when block
       let new_text = apply_edits(text, edits)
       let (result_proj, _) = parse_to_proj_node(
         lambda_text_edit_test_source, new_text,
-      ) catch {
-        _ => fail("reparse failed: " + new_text)
-      }
+      )
       inspect(root_def_names(new_text), content="a,z")
       inspect(nested_block_def_names(1, new_text), content="a,y")
       let g = scope_graph_for_proj(result_proj)
@@ -2034,9 +2006,7 @@ test "compute_text_edit: ExtractToLet block-body sub-expr preserves block-local 
       let new_text = apply_edits(text, edits)
       let (result_proj, _) = parse_to_proj_node(
         lambda_text_edit_test_source, new_text,
-      ) catch {
-        _ => fail("reparse failed: " + new_text)
-      }
+      )
       let g = scope_graph_for_proj(result_proj)
       let result_block = result_proj.children[1].children[0]
       let y_init = result_block.children[1].children[0]
@@ -2069,9 +2039,7 @@ test "compute_text_edit: ExtractToLet block-body preserves mixed inner/outer fre
       let new_text = apply_edits(text, edits)
       let (result_proj, _) = parse_to_proj_node(
         lambda_text_edit_test_source, new_text,
-      ) catch {
-        _ => fail("reparse failed: " + new_text)
-      }
+      )
       inspect(root_def_names(new_text), content="x,z")
       inspect(nested_block_def_names(1, new_text), content="a,y")
       let g = scope_graph_for_proj(result_proj)
@@ -2298,7 +2266,7 @@ test "compute_text_edit: InlineDefinition nested block uses resolved declaration
   match result {
     Ok(Some((edits, _))) => {
       let new_text = apply_edits(text, edits)
-      inspect(new_text, content="let x = 0\nlet z = {1 }\nz")
+      inspect(new_text, content="let x = 0\nlet z = {   1 }\nz")
     }
     _ => fail("expected Some edits")
   }
@@ -2328,8 +2296,8 @@ test "compute_text_edit: InlineDefinition multiple usages keeps binding" {
 
 ///|
 test "compute_text_edit: InlineAllUsages replaces all refs and removes binding" {
-  // Note: right operand range in BinaryExpr may include leading whitespace
-  // from the CST, so "x + x" -> "42 +42" — reparsing normalizes spacing.
+  // Loom main's trivia-free child spans keep the space before the right operand,
+  // so "x + x" inlines cleanly to "42 + 42".
   let text = "let x = 42\nx + x"
   let (proj, _) = parse_to_proj_node(lambda_text_edit_test_source, text)
   let source_map = SourceMap::from_ast(proj)
@@ -2342,9 +2310,7 @@ test "compute_text_edit: InlineAllUsages replaces all refs and removes binding" 
   match result {
     Ok(Some((edits, _))) => {
       let new_text = apply_edits(text, edits)
-      // The right operand's source range includes leading space from CST,
-      // resulting in minor whitespace irregularity; reparsing normalizes.
-      inspect(new_text, content="42 +42")
+      inspect(new_text, content="42 + 42")
     }
     _ => fail("expected Some edits")
   }
@@ -2365,7 +2331,7 @@ test "compute_text_edit: InlineAllUsages nested block uses binding declaration" 
   match result {
     Ok(Some((edits, _))) => {
       let new_text = apply_edits(text, edits)
-      inspect(new_text, content="let x = 0\nlet z = {1 }\nz")
+      inspect(new_text, content="let x = 0\nlet z = {   1 }\nz")
     }
     _ => fail("expected Some edits")
   }
@@ -2512,7 +2478,7 @@ test "compute_text_edit: InlineDefinition typed fn rejects missing parameter spa
   source_map.set_token_span(
     proj.children[0].id(),
     @lambda_proj.FN_BINDING_KEYWORD_ROLE,
-    @loomcore.Range::new(0, 2),
+    @core.Range::new(0, 2),
   )
   let registry = text_edit_test_registry(proj)
   let body = proj.children[proj.children.length() - 1]
@@ -2541,9 +2507,9 @@ test "compute_text_edit: InlineAllUsages first duplicate preserves shadowed body
   match result {
     Ok(Some((edits, _))) => {
       let new_text = apply_edits(text, edits)
-      // The init Var range includes its leading space, matching existing inline
-      // whitespace behavior; the assertion pins the resolved-reference set.
-      inspect(new_text, content="let x =0\nx")
+      // Loom main's trivia-free init Var range preserves the leading space;
+      // the assertion pins the resolved-reference set.
+      inspect(new_text, content="let x = 0\nx")
     }
     _ => fail("expected Some edits, got: " + @debug.to_string(result))
   }

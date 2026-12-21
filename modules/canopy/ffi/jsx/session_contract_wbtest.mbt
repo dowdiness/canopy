@@ -136,7 +136,7 @@ test "JSX sessions own distinct stable source identities" {
   let session_b = new_live_session("<div />", container)
   let source_a = session_a.parser.source_id()
   inspect(source_a == session_b.parser.source_id(), content="false")
-  session_a.parser.set_source("<span />")
+  session_a.parser.replace_source("<span />")
   inspect(session_a.parser.source_id() == source_a, content="true")
   close_live_session(session_a)
   close_live_session(session_b)
@@ -448,7 +448,7 @@ test "source projection failure after candidate restores and recovers" {
     Ok(p) => p
     Err(_) => abort("expected render permit")
   }
-  session.parser.set_source("<div>uncommitted</div>")
+  session.parser.replace_source("<div>uncommitted</div>")
   let failed = finish_source_render(
     session,
     permit,

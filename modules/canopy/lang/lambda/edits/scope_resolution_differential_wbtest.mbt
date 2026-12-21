@@ -59,12 +59,12 @@ fn build_oracle(
   @core.ProjNode[@ast.Term],
   Map[@core.NodeId, @core.ProjNode[@ast.Term]],
   @scope.ScopeGraph,
-) raise {
+) {
   let (cst, _errs) = @parser.parse_cst(
-    @loomcore.SourceId("canopy-test:lambda-scope-resolution-oracle"),
+    @diagnostic.SourceId("canopy-test:lambda-scope-resolution-oracle"),
     text,
   )
-  let syntax = @seam.SyntaxNode::from_cst(cst)
+  let syntax = @seam.SyntaxNode(cst)
   let counter = Ref(0)
   let proj = to_proj_node(syntax, counter)
   let sm = SourceMap::from_ast(proj)

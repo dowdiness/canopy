@@ -8,44 +8,40 @@ priv struct TrackedSpan {
 }
 
 ///|
-/// Whether `edit` modifies the characters of `span`.
+/// Project `span` through one accepted change set. `None` means the changes
+/// modified the span's characters, so the span has no successor.
 ///
 /// A replacement or deletion modifies the span when its deleted range
-/// intersects it. A pure insertion modifies it only when it lands strictly
-/// inside; an insertion exactly at `start` or `end` adds characters next to the
-/// span without changing any protected character.
-fn edit_touches_span(edit : @core.Edit, span : TrackedSpan) -> Bool {
-  edit.overlaps_range(span.start, span.end)
-}
-
-///|
-/// Project `span` through one ordered edit. `None` means the edit modified the
-/// span's characters, so the span has no successor.
-///
-/// Boundary bias: an insertion at `start` lands before the span (the span
-/// shifts right); an insertion at `end` lands after it (the span is unchanged).
-fn TrackedSpan::through(self : TrackedSpan, edit : @core.Edit) -> TrackedSpan? {
-  if edit_touches_span(edit, self) {
-    return None
+/// intersects it; a pure insertion modifies it only when it lands strictly
+/// inside. An insertion at `start` lands before the span (the span shifts
+/// right); an insertion at `end` lands after it (the span is unchanged). These
+/// are `ChangeSet::overlaps` and the default biases of
+/// `ChangeSet::project_range`. A span outside the changed document cannot be
+/// projected, so it has no successor either.
+fn TrackedSpan::through(
+  self : TrackedSpan,
+  changes : @text_change.ChangeSet,
+) -> TrackedSpan? {
+  let edited = changes.overlaps(self.start, self.end) catch { _ => true }
+  guard !edited else { return None }
+  let (start, end) = changes.project_range(self.start, self.end) catch {
+    _ => return None
   }
-  if edit.old_end() <= self.start {
-    let delta = edit.delta()
-    Some({ start: self.start + delta, end: self.end + delta, })
-  } else {
-    Some(self)
-  }
+  Some({ start, end, })
 }
 
 ///|
 /// One accepted transition of the session's live source.
 ///
-/// `Edited` is an ordinary positional edit whose coordinates are known, so
-/// ranges can be projected through it. `Reset` replaces the whole source
-/// without positional lineage (initial load, Apply, stale-editor reparse,
-/// rollback); nothing tracked before a reset survives it, even when the new
-/// text is identical.
+/// `Edited` is one positional change set — a lowered graph operation or one
+/// batch the source editor delivered — whose coordinates are known, so ranges
+/// can be projected through it. Only the state after the whole set is
+/// observed; no intermediate state between its edits exists. `Reset` replaces
+/// the whole source without positional lineage (initial load, Apply,
+/// stale-editor reparse, rollback); nothing tracked before a reset survives
+/// it, even when the new text is identical.
 priv enum SourceTransition {
-  Edited(@core.Edit)
+  Edited(@text_change.ChangeSet)
   Reset
 }
 
@@ -57,7 +53,7 @@ priv enum ContinuityLoss {
   UnknownBasis
   /// A whole-source reset happened after the basis.
   SourceReset
-  /// An edit modified the tracked characters after the basis.
+  /// A change set modified the tracked characters after the basis.
   RangeEdited
   /// A graph-valid state after the basis no longer had the target node at its
   /// tracked span, so a later node with the same id is not the same node.
@@ -148,8 +144,8 @@ fn SourceJournal::project(
     let entry = self.entries[index]
     match entry.transition {
       Reset => return Err(SourceReset)
-      Edited(edit) =>
-        match current.through(edit) {
+      Edited(changes) =>
+        match current.through(changes) {
           Some(next) => current = next
           None => return Err(RangeEdited)
         }

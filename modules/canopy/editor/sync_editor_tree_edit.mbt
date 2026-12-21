@@ -34,12 +34,13 @@ pub fn[T] SyncEditor::refresh(self : SyncEditor[T]) -> Unit raise Failure {
 
 ///|
 /// Delete a node by replacing its source span with the node's placeholder text.
-/// Uses T::placeholder(node.kind) so deletion leaves a parseable hole.
+/// Uses the language's placeholder for `node.kind` so deletion leaves a
+/// parseable hole.
 ///
 /// Example: deleting `(f x)` in lambda → leaves `?`
 // Result is ordinary data here; preserve the existing caller contract.
 #warnings("-result_error_return")
-pub fn[T : Eq + @loom_core.Renderable] SyncEditor::delete_node(
+pub fn[T] SyncEditor::delete_node(
   self : SyncEditor[T],
   node_id : @core.NodeId,
   timestamp_ms : Int32,
@@ -58,7 +59,7 @@ pub fn[T : Eq + @loom_core.Renderable] SyncEditor::delete_node(
       )
     Some(n) => n
   }
-  let placeholder = @loom_core.Renderable::placeholder(node.kind)
+  let placeholder = (self.projection.capabilities.ops.placeholder)(node.kind)
   let delete_len = range.end - range.start
   ignore(
     self.apply_text_edit_internal(
@@ -81,7 +82,7 @@ pub fn[T : Eq + @loom_core.Renderable] SyncEditor::delete_node(
 /// Example: committing an inline rename edit.
 // Result is ordinary data here; preserve the existing caller contract.
 #warnings("-result_error_return")
-pub fn[T : Eq] SyncEditor::commit_edit(
+pub fn[T] SyncEditor::commit_edit(
   self : SyncEditor[T],
   node_id : @core.NodeId,
   new_text : String,
@@ -119,7 +120,7 @@ pub fn[T : Eq] SyncEditor::commit_edit(
 ///   }, timestamp)
 // Result is ordinary data here; preserve the existing caller contract.
 #warnings("-result_error_return")
-pub fn[T : Eq] SyncEditor::apply_text_transform(
+pub fn[T] SyncEditor::apply_text_transform(
   self : SyncEditor[T],
   node_id : @core.NodeId,
   compute_replacement : (String, Int32, Int32) -> Result[String, String],
@@ -170,7 +171,7 @@ pub fn[T : Eq] SyncEditor::apply_text_transform(
 /// unknown-id failures leave pending hints untouched.
 // Result is ordinary data here; preserve the existing caller contract.
 #warnings("-result_error_return")
-pub fn[T : Eq + @loom_core.Renderable] SyncEditor::move_node(
+pub fn[T] SyncEditor::move_node(
   self : SyncEditor[T],
   source_id : @core.NodeId,
   target_id : @core.NodeId,
@@ -221,7 +222,7 @@ pub fn[T : Eq + @loom_core.Renderable] SyncEditor::move_node(
     target_id,
     tgt_range,
     position,
-    @loom_core.Renderable::placeholder(src_node.kind),
+    (self.projection.capabilities.ops.placeholder)(src_node.kind),
     " ",
   ) catch {
     e => return Err(map_move_error(e))

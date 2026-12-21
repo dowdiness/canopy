@@ -43,17 +43,17 @@ fn commit_phase_editor(source : String) -> MarkdownEditor {
 fn commit_phase_set_text(
   editor : MarkdownEditor,
   source : String,
-) -> (@text_change.TextChange, Bool) {
+) -> (@text_change.Edit, Bool) {
   editor.editor.set_text_with_change(source) catch {
     error => abort("set_text benchmark failed: \{error}")
   }
 }
 
 ///|
-fn commit_phase_changes(source : String) -> Array[@text_change.TextChange] {
+fn commit_phase_changes(source : String) -> Array[@text_change.Edit] {
   [
-    @text_change.compute_text_change(source, commit_phase_variant(source, 0)),
-    @text_change.compute_text_change(source + "x", source),
+    @editor.compute_edit(source, commit_phase_variant(source, 0)),
+    @editor.compute_edit(source + "x", source),
   ]
 }
 
@@ -64,9 +64,9 @@ test "perf: TextChange compute (250 blocks)" (b : @bench.T) {
   let mut tick = 0
   b.bench(() => {
     let change = if tick % 2 == 0 {
-      @text_change.compute_text_change(source, appended_source)
+      @editor.compute_edit(source, appended_source)
     } else {
-      @text_change.compute_text_change(appended_source, source)
+      @editor.compute_edit(appended_source, source)
     }
     b.keep(change)
     tick += 1
@@ -85,13 +85,13 @@ test "perf: MarkdownEditor apply precomputed change (250 blocks)" (b : @bench.T)
   b.bench(() => {
     let change = changes[tick % changes.length()]
     tick += 1
-    match change {
-      @text_change.TextChange::ReplaceRange(start~, delete_len~, inserted~) =>
-        editor.editor.apply_text_edit(start, delete_len, inserted, 0) catch {
-          error => abort("commit benchmark edit failed: \{error}")
-        }
-      @text_change.TextChange::ReplaceAll(_) =>
-        abort("compute_text_change unexpectedly returned ReplaceAll")
+    editor.editor.apply_text_edit(
+      change.start,
+      change.deleted_length(),
+      change.text,
+      0,
+    ) catch {
+      error => abort("commit benchmark edit failed: \{error}")
     }
     b.keep(try! editor.editor.get_text())
   })

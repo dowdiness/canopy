@@ -74,9 +74,10 @@ fn measure_segmented_remote_admission(
   let parser_source = segmented.target.projection.parser
     .source()
     .read_or_abort()
-  let prepared = match transition.publication() {
-    @text.TextPublication::Exact(effects) =>
-      prepare_text_admission(parser_source, effects.exact_view())
+  // EGW 0.12 publishes UTF-16 change sets, so preparation is the parser
+  // source read plus extraction of the exact publication.
+  let changes = match transition.publication() {
+    @text.TextPublication::Exact(changes) => changes
     @text.TextPublication::SnapshotRequired =>
       fail("warm one-operation benchmark required a snapshot")
     @text.TextPublication::Unavailable(_) =>
@@ -84,9 +85,9 @@ fn measure_segmented_remote_admission(
   }
   let preparation_us = @bench.monotonic_clock_end(preparation_start)
   let reconciliation_start = @bench.monotonic_clock_start()
-  segmented.target.settle_prepared_text_admission(
+  segmented.target.settle_exact_text_admission(
     parser_source,
-    prepared,
+    changes,
     transition.version_after(),
     authority_advanced,
   )

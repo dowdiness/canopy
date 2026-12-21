@@ -5,6 +5,7 @@ import {
   "dowdiness/text_change",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
+  "moonbitlang/core/debug",
 }
 
 // Values
@@ -21,11 +22,18 @@ pub struct TextArea {
 }
 pub fn TextArea::TextArea(String) -> Self
 pub fn TextArea::accepted(Self, String) -> Unit
-pub fn TextArea::admit(Self, InputEdit) -> @text_change.TextChange?
+pub fn TextArea::admit(Self, InputEdit) -> TextEdit?
 pub fn TextArea::attach(Self, @html.Attrs, (InputEdit) -> @cmd.Cmd, (Bool) -> @cmd.Cmd) -> @html.Attrs
 pub fn TextArea::initialize(Self, String) -> @cmd.Cmd
 pub fn TextArea::restore(Self, String) -> @cmd.Cmd
 pub fn TextArea::value(Self, (String) -> @cmd.Cmd) -> @cmd.Cmd
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TextEdit {
+  Changes(@text_change.ChangeSet)
+  ReplaceAll(String)
+}
+pub fn TextEdit::apply(Self, String) -> Result[String, @text_change.ChangeError]
 
 // Type aliases
 

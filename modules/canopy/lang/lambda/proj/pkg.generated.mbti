@@ -6,7 +6,7 @@ import {
   "dowdiness/diagnostic",
   "dowdiness/incr/cells",
   "dowdiness/lambda/ast",
-  "dowdiness/loom/pipeline",
+  "dowdiness/loom/reactive",
   "dowdiness/seam",
   "moonbitlang/core/ref",
 }
@@ -26,11 +26,13 @@ pub const PARAM_ROLE : String = "param"
 
 pub const REFERENCE_NAME_ROLE : String = "reference:name"
 
-pub fn build_lambda_projection_memos(@pipeline.Parser[@ast.Term], identity_hints? : @core.IdentityHintConsumer, trace_ref? : @ref.Ref[Array[@core.ReconcileTraceEvent]]?) -> (@cells.Derived[@core.ProjNode[@ast.Term]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@ast.Term]]], @cells.Derived[@core.SourceMap])
+pub fn build_lambda_projection_memos(@reactive.ReactiveParser, identity_hints? : @core.IdentityHintConsumer, trace_ref? : @ref.Ref[Array[@core.ReconcileTraceEvent]]?) -> (@cells.Derived[@core.ProjNode[@ast.Term]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@ast.Term]]], @cells.Derived[@core.SourceMap])
+
+pub let lambda_ops : @core.ProjKindOps[@ast.Term]
 
 pub fn module_name_role(Int32) -> String
 
-pub fn parse_to_proj_node(@diagnostic.SourceId, String) -> (@core.ProjNode[@ast.Term], Array[String]) raise
+pub fn parse_to_proj_node(@diagnostic.SourceId, String) -> (@core.ProjNode[@ast.Term], Array[String])
 
 pub fn populate_token_spans(@core.SourceMap, @seam.SyntaxNode, @core.ProjNode[@ast.Term]) -> Unit
 

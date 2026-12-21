@@ -1,7 +1,7 @@
 // Tests for the projection infrastructure after CanonicalModel removal.
 
 ///|
-let projection_lens_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let projection_lens_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:projection-lens",
 )
 
@@ -52,6 +52,7 @@ test "TreeEditorState from_projection" {
     projection_lens_test_source, "x + 1",
   )
   let state = @projection.TreeEditorState::from_projection(
+    @lambda_proj.lambda_ops,
     Some(root),
     @core.SourceMap::from_ast(root),
   )
@@ -64,6 +65,7 @@ test "InteractiveTreeNode from AstNode" {
     projection_lens_test_source, "(x) => x",
   )
   let tree = @projection.InteractiveTreeNode::from_term_node(
+    @lambda_proj.lambda_ops,
     root,
     @core.SourceMap::from_ast(root),
   )
@@ -78,7 +80,12 @@ test "reconcile_ast preserves IDs for matching nodes" {
   let (new_root, _) = @lambda_proj.parse_to_proj_node(
     projection_lens_test_source, "x + 2",
   )
-  let reconciled = @core.reconcile(old_root, new_root, Ref(100))
+  let reconciled = @core.reconcile(
+    @lambda_proj.lambda_ops,
+    old_root,
+    new_root,
+    Ref(100),
+  )
   inspect(reconciled.node_id, content=old_root.node_id.to_string())
   inspect(
     reconciled.children[0].node_id,
@@ -100,7 +107,12 @@ test "reconcile_ast preserves IDs across operator-only edits" {
   let (new_root, _) = @lambda_proj.parse_to_proj_node(
     projection_lens_test_source, "x - 1",
   )
-  let reconciled = @core.reconcile(old_root, new_root, Ref(100))
+  let reconciled = @core.reconcile(
+    @lambda_proj.lambda_ops,
+    old_root,
+    new_root,
+    Ref(100),
+  )
   inspect(reconciled.node_id, content=old_root.node_id.to_string())
   inspect(
     reconciled.children[0].node_id,
@@ -126,7 +138,12 @@ test "reconcile_ast shrinks rebuilt source map when children disappear" {
   let (new_root, _) = @lambda_proj.parse_to_proj_node(
     projection_lens_test_source, "1 + 2",
   )
-  let reconciled = @core.reconcile(old_root, new_root, Ref(100))
+  let reconciled = @core.reconcile(
+    @lambda_proj.lambda_ops,
+    old_root,
+    new_root,
+    Ref(100),
+  )
   inspect(
     @core.SourceMap::from_ast(reconciled).node_count() <
     @core.SourceMap::from_ast(old_root).node_count(),

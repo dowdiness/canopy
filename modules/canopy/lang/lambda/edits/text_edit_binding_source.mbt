@@ -1,11 +1,7 @@
 ///|
 priv enum BindingRewriteKind {
   ValueBinding
-  FnBinding(
-    param_list~ : @loomcore.Range,
-    body~ : @loomcore.Range,
-    has_params~ : Bool,
-  )
+  FnBinding(param_list~ : @core.Range, body~ : @core.Range, has_params~ : Bool)
 }
 
 ///|
@@ -38,7 +34,7 @@ fn binding_name_range(
     None =>
       tight_name_range(
         source_text,
-        @loomcore.Range::new(binding_start, binding_end),
+        @core.Range::new(binding_start, binding_end),
         def.name,
       )
   }
@@ -52,7 +48,7 @@ fn binding_structured_role_range(
   binding_start : Int32,
   binding_end : Int32,
   label : String,
-) -> @loomcore.Range raise EditError {
+) -> @core.Range raise EditError {
   match source_map.get_token_span(def.binding_id, role) {
     Some(range) =>
       if binding_start <= range.start &&
@@ -165,7 +161,7 @@ fn BindingRewriteSource::renamed_text(
 }
 
 ///|
-fn trimmed_source_text(source_text : String, range : @loomcore.Range) -> String {
+fn trimmed_source_text(source_text : String, range : @core.Range) -> String {
   let start = match first_non_space_in_range(source_text, range) {
     Some(pos) => pos
     None => range.start
@@ -182,8 +178,8 @@ fn trimmed_source_text(source_text : String, range : @loomcore.Range) -> String 
 ///|
 fn fn_binding_inline_text(
   source_text : String,
-  param_list : @loomcore.Range,
-  body_range : @loomcore.Range,
+  param_list : @core.Range,
+  body_range : @core.Range,
   has_params : Bool,
 ) -> String {
   let params = source_text[param_list.start:param_list.end].to_owned()

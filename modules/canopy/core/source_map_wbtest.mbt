@@ -2,8 +2,8 @@
 test "get_all_token_spans returns sorted pairs" {
   let sm = SourceMap::new()
   let nid = NodeId::from_int(1)
-  sm.set_token_span(nid, "param", @loomcore.Range::new(5, 8))
-  sm.set_token_span(nid, "name", @loomcore.Range::new(1, 3))
+  sm.set_token_span(nid, "param", Range::new(5, 8))
+  sm.set_token_span(nid, "name", Range::new(1, 3))
   let spans = sm.get_all_token_spans(nid)
   // Should be sorted by range start: name(1..3) before param(5..8)
   inspect(spans.length(), content="2")

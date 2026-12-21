@@ -17,7 +17,6 @@ import {
   "dowdiness/loomark/internal/view",
   "dowdiness/loomark/internal/sidebar",
   "dowdiness/rabbita_markdown/editor",
-  "dowdiness/text_change",
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/dom",

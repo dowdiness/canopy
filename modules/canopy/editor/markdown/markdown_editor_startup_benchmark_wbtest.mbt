@@ -76,13 +76,12 @@ test "perf: startup CRDT admission with semantic attachment (41 operations)" (
 ) {
   let history = startup_phase_history(20)
   b.bench(() => {
-    let (editor, attachment) = try! MarkdownEditor::open_with_semantic_attachment(
+    let (editor, _attachment) = try! MarkdownEditor::open_with_semantic_attachment(
       agent_id="markdown-startup-semantic-open",
       history~,
       open_limits=startup_phase_limits(),
     )
     let source = try! editor.portable_markdown()
-    attachment.dispose()
     b.keep(source)
   })
 }
@@ -91,12 +90,11 @@ test "perf: startup CRDT admission with semantic attachment (41 operations)" (
 test "perf: startup semantic attachment from source (100 blocks)" (b : @bench.T) {
   let source = startup_phase_source(100)
   b.bench(() => {
-    let (editor, attachment) = try! MarkdownEditor::with_semantic_attachment(
+    let (editor, _attachment) = try! MarkdownEditor::with_semantic_attachment(
       agent_id="markdown-startup-semantic-source",
       source~,
     )
     let current = try! editor.portable_markdown()
-    attachment.dispose()
     b.keep(current)
   })
 }

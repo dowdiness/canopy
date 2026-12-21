@@ -87,7 +87,9 @@ fn AuthorityCore::identity(self : AuthorityCore) -> Int32 {
 
 ///|
 priv struct ProjectionState[T] {
-  parser : @loom.Parser[T]
+  parser : @reactive.ReactiveParser
+  // The language's AST, derived from `parser`'s syntax tree.
+  ast : @incr.Derived[T]
   // Reactive causal authority for host-owned snapshots. This is separate
   // from parser source because CRDT history can advance without changing the
   // rendered text.
@@ -95,12 +97,10 @@ priv struct ProjectionState[T] {
   cached_proj_node : @incr.Derived[@core.ProjNode[T]?]
   registry_memo : @incr.Derived[Map[@core.NodeId, @core.ProjNode[T]]]
   source_map_memo : @incr.Derived[@core.SourceMap]
-  // These private roots give the projection graph the same page/process
-  // lifetime as its owning editor. A shared-runtime attachment may run
-  // runtime-wide collection without sweeping editor-owned memos.
-  projection_anchor : @incr.Watch[@core.ProjNode[T]?]
-  registry_anchor : @incr.Watch[Map[@core.NodeId, @core.ProjNode[T]]]
-  source_map_anchor : @incr.Watch[@core.SourceMap]
+  // Roots every reactive view this editor hands out (projection memos and
+  // parser views) for the editor's lifetime, so a runtime-wide collection on
+  // a shared runtime cannot dispose a cell a caller still reads.
+  lifetime : @incr.Scope
   capabilities : LanguageCapabilities[T]
   mut projection_dirty : Bool
   // A failed parser or unavailable authority projection makes this mirror
@@ -169,9 +169,31 @@ fn InteractionState::clamp_cursor_to_length(
 ///|
 fn InteractionState::adjust_cursor_view_for_edit(
   self : InteractionState,
-  edit : @loom_core.Edit,
+  edit : @text_change.Edit,
 ) -> Unit {
-  self.cursor_view.adjust_for_edit(edit.start(), edit.old_len(), edit.new_len())
+  self.cursor_view.adjust_for_edit(
+    edit.start,
+    edit.deleted_length(),
+    edit.text.length(),
+  )
+}
+
+///|
+/// Shift peer cursors across a base-coordinate change set, hunk by hunk from
+/// left to right. A peer publication arrives composed, so a cursor inside a
+/// replaced range moves to the end of its replacement even when the peer
+/// produced that range by a separate delete and insert.
+fn InteractionState::adjust_cursor_view_for_changes(
+  self : InteractionState,
+  changes : @text_change.ChangeSet,
+) -> Unit {
+  let mut shift = 0
+  for edit in changes.iter() {
+    let inserted = edit.text.length()
+    let deleted = edit.deleted_length()
+    self.cursor_view.adjust_for_edit(edit.start + shift, deleted, inserted)
+    shift += inserted - deleted
+  }
 }
 
 ///|
@@ -202,8 +224,15 @@ struct SyncEditor[T] {
 /// constructed extras, and the extras value `E` itself.
 pub fn[T, E] SyncEditor::new_with_builder(
   agent_id : String,
-  make_parser : (@loom_core.SourceId, String, @incr.Runtime?) -> @loom.Parser[T] raise Failure,
-  build_parts : (@loom.Parser[T], @core.IdentityHintConsumer) -> (
+  make_parser : (@diagnostic.SourceId, String, @incr.Runtime?) -> (
+    @reactive.ReactiveParser,
+    @incr.Derived[T],
+  ),
+  build_parts : (
+    @reactive.ReactiveParser,
+    @incr.Derived[T],
+    @core.IdentityHintConsumer,
+  ) -> (
     @incr.Derived[@core.ProjNode[T]?],
     @incr.Derived[Map[@core.NodeId, @core.ProjNode[T]]],
     @incr.Derived[@core.SourceMap],
@@ -220,27 +249,35 @@ pub fn[T, E] SyncEditor::new_with_builder(
     pending_transforms.val = []
     pending
   })
-  let source_id = @loom_core.SourceId(
+  let source_id = @diagnostic.SourceId(
     "canopy-sync-editor:" + free.authority.identity.to_string(),
   )
-  let parser = make_parser(source_id, "", parent_runtime)
+  let (parser, ast) = make_parser(source_id, "", parent_runtime)
   let document_version = @incr.Input(
     parser.runtime(),
     free.authority.doc.version(),
     label="sync_editor_document_version",
   )
   let (cached_proj_node, registry_memo, source_map_memo, capabilities, extras) = build_parts(
-    parser, identity_hint_consumer,
+    parser, ast, identity_hint_consumer,
   )
+  let lifetime = @incr.Scope::new(parser.runtime())
+  ignore(lifetime.watch(cached_proj_node))
+  ignore(lifetime.watch(registry_memo))
+  ignore(lifetime.watch(source_map_memo))
+  ignore(lifetime.watch(ast))
+  ignore(lifetime.watch(parser.snapshot()))
+  ignore(lifetime.watch(parser.source()))
+  ignore(lifetime.watch(parser.syntax_tree()))
+  ignore(lifetime.watch(parser.diagnostics()))
   let projection : ProjectionState[T] = {
     parser,
+    ast,
     document_version,
     cached_proj_node,
     registry_memo,
     source_map_memo,
-    projection_anchor: cached_proj_node.watch(),
-    registry_anchor: registry_memo.watch(),
-    source_map_anchor: source_map_memo.watch(),
+    lifetime,
     capabilities,
     projection_dirty: false,
     parser_failure: None,
@@ -864,7 +901,7 @@ pub fn[T] SyncEditor::source_map_memo(
 /// separate "never parsed" from "parse failed".
 pub fn[T] SyncEditor::get_tree(self : SyncEditor[T]) -> T? raise Failure {
   self.ensure_parser_healthy()
-  Some(self.projection.parser.ast().read_or_abort())
+  Some(self.projection.ast.read_or_abort())
 }
 
 ///|
@@ -893,7 +930,7 @@ pub fn[T] SyncEditor::node_at_position(
 pub fn[T] SyncEditor::get_node_range(
   self : SyncEditor[T],
   id : @core.NodeId,
-) -> @loom_core.Range? raise Failure {
+) -> @core.Range? raise Failure {
   self.ensure_parser_healthy()
   self.projection.source_map_memo.read_or_abort().get(id)
 }
@@ -1021,7 +1058,7 @@ fn[T] SyncEditor::taint_pending_transforms(self : SyncEditor[T]) -> Unit {
 /// edits. When provided, it is accumulated in `pending_transforms` for the
 /// next reconcile pass. Callers that do not know the hint omit this
 /// parameter (default: not pushed).
-pub fn[T : Eq] SyncEditor::apply_span_edits(
+pub fn[T] SyncEditor::apply_span_edits(
   self : SyncEditor[T],
   edits : Array[@core.SpanEdit],
   focus_hint : @core.FocusHint,
@@ -1043,7 +1080,7 @@ pub fn[T : Eq] SyncEditor::apply_span_edits(
   let old_cursor = self.get_cursor()
   let sorted = edits.copy()
   sorted.sort_by(fn(a, b) { b.start.compare(a.start) })
-  let replay_spans : Array[ProjectionReplaySpan] = []
+  let applied : Array[@text_change.Edit] = []
   self.begin_projection_observation_batch()
   let _ = {
     errdefer self.end_projection_observation_batch(succeeded=false)
@@ -1059,12 +1096,7 @@ pub fn[T : Eq] SyncEditor::apply_span_edits(
           true,
           SnapToGrapheme,
         ) {
-        Some(applied_edit) =>
-          replay_spans.push({
-            edit: applied_edit,
-            inserted: edit.inserted,
-            source_after: None,
-          })
+        Some(applied_edit) => applied.push(applied_edit)
         None => ()
       }
     }
@@ -1072,7 +1104,7 @@ pub fn[T : Eq] SyncEditor::apply_span_edits(
       self.observe_authority_acceptance()
       let new_source = self.authority.get_text()
       self.settle_committed_span_change(
-        old_source, new_source, before_version, replay_spans,
+        old_source, new_source, before_version, applied,
       )
       self.interaction.set_cursor_next_grapheme_boundary(
         new_source,
@@ -1105,7 +1137,7 @@ fn[T] SyncEditor::adjust_cursor(self : SyncEditor[T]) -> Unit raise Failure {
 ///|
 /// Reseed the parser from a coherent snapshot when the transition carries no
 /// exact effects. Replaying would need an effect stream that was not produced.
-fn[T : Eq] SyncEditor::settle_snapshot_seed(
+fn[T] SyncEditor::settle_snapshot_seed(
   self : SyncEditor[T],
   parser_source : String,
   coherent_source : String,
@@ -1115,17 +1147,13 @@ fn[T : Eq] SyncEditor::settle_snapshot_seed(
     self.observe_committed_transition_settled()
   }
   self.interaction.clamp_cursor_to_length(coherent_source.length())
-  self.adjust_peer_cursors_after_text_change(
-    parser_source,
-    coherent_source,
-    None,
-  )
+  self.adjust_peer_cursors_after_text_change(parser_source, coherent_source)
   self.taint_pending_transforms()
   self.sync_parser_from_supplied_seed(coherent_source)
 }
 
 ///|
-fn[T : Eq] SyncEditor::admit_with_policy_using_snapshot_reader(
+fn[T] SyncEditor::admit_with_policy_using_snapshot_reader(
   self : SyncEditor[T],
   msg : @text.SyncMessage,
   limits : @sync.Limits?,
@@ -1157,18 +1185,13 @@ fn[T : Eq] SyncEditor::admit_with_policy_using_snapshot_reader(
   let parser_source = self.projection.parser.source().read_or_abort()
   try {
     match transition.publication() {
-      @text.TextPublication::Exact(effects) => {
-        let prepared = prepare_text_admission(
+      @text.TextPublication::Exact(changes) =>
+        self.settle_exact_text_admission(
           parser_source,
-          effects.exact_view(),
-        )
-        self.settle_prepared_text_admission(
-          parser_source,
-          prepared,
+          changes,
           transition.version_after(),
           authority_advanced,
         )
-      }
       @text.TextPublication::SnapshotRequired =>
         self.settle_snapshot_seed(
           parser_source,
@@ -1198,7 +1221,7 @@ fn[T : Eq] SyncEditor::admit_with_policy_using_snapshot_reader(
 }
 
 ///|
-fn[T : Eq] SyncEditor::admit_with_policy(
+fn[T] SyncEditor::admit_with_policy(
   self : SyncEditor[T],
   msg : @text.SyncMessage,
   limits : @sync.Limits?,
@@ -1215,7 +1238,7 @@ fn[T : Eq] SyncEditor::admit_with_policy(
 /// rejected, and counted in the returned report. That is a state, not a
 /// failure. Callers that require a message to be complete apply that policy
 /// themselves — `apply_sync` is the one that does.
-pub fn[T : Eq] SyncEditor::admit(
+pub fn[T] SyncEditor::admit(
   self : SyncEditor[T],
   msg : @text.SyncMessage,
 ) -> @text.SyncReport raise {
@@ -1227,7 +1250,7 @@ pub fn[T : Eq] SyncEditor::admit(
 ///
 /// This selects policy for one admission only; peer admission through `admit`
 /// continues to use the limits configured on the document.
-pub fn[T : Eq] SyncEditor::admit_with_limits(
+pub fn[T] SyncEditor::admit_with_limits(
   self : SyncEditor[T],
   msg : @text.SyncMessage,
   limits : @sync.Limits,
@@ -1241,7 +1264,7 @@ pub fn[T : Eq] SyncEditor::admit_with_limits(
 /// This is `admit` plus a completeness policy. The name does not say so; it
 /// predates the distinction and is kept because its callers depend on the
 /// raise.
-pub fn[T : Eq] SyncEditor::apply_sync(
+pub fn[T] SyncEditor::apply_sync(
   self : SyncEditor[T],
   msg : @text.SyncMessage,
 ) -> Unit raise {

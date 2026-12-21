@@ -25,7 +25,7 @@ fn bench_setup(let_count : Int32) -> @protocol.ViewNode {
   try! editor.set_text(bench_source(let_count))
   let proj_node = (try! editor.get_proj_node()).unwrap()
   let source_map = try! editor.get_source_map()
-  @protocol.proj_to_view_node(proj_node, source_map)
+  @protocol.proj_to_view_node(@probe.test_expr_ops, proj_node, source_map)
 }
 
 ///|

@@ -20,7 +20,7 @@ test "perf: shared text change append (250 blocks)" (b : @bench.T) {
   b.bench(() => {
     let suffix = if tick % 2 == 0 { "x" } else { "y" }
     tick += 1
-    b.keep(@text_change.compute_text_change(source, source + suffix))
+    b.keep(compute_edit(source, source + suffix))
   })
 }
 
@@ -31,6 +31,6 @@ test "perf: fast text change append (250 blocks)" (b : @bench.T) {
   b.bench(() => {
     let suffix = if tick % 2 == 0 { "x" } else { "y" }
     tick += 1
-    b.keep(fast_append_text_change(source, source + suffix))
+    b.keep(fast_append_edit(source, source + suffix))
   })
 }

@@ -28,9 +28,9 @@ fn update(
         None => (model, @cmd.none)
         Some(change) =>
           match change.apply(model.text) {
-            None => (model, editor.restore(model.text))
-            Some(text) if text == model.text => (model, @cmd.none)
-            Some(text) => {
+            Err(_) => (model, editor.restore(model.text))
+            Ok(text) if text == model.text => (model, @cmd.none)
+            Ok(text) => {
               let (state, command) = editor.accepted(
                 model.editor,
                 0,

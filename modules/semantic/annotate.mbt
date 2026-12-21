@@ -9,11 +9,9 @@
 ///   - Everything else → Unknown (not Unclassified — leave room for LLM)
 ///
 /// Priority when multiple rules apply: SectionIntro > CodeExplanation > Abstract.
-pub fn annotate_symbolic(doc : @md.Block) -> FixedArray[Confidence[Role]] {
-  let children = match doc {
-    @md.Document(c) => c
-    _ => return []
-  }
+pub fn annotate_symbolic(doc : @md.Node) -> FixedArray[Confidence[Role]] {
+  guard doc.view() is @md.View::Document else { return [] }
+  let children = doc.children()
   let result : FixedArray[Confidence[Role]] = FixedArray::make(
     children.length(),
     Unknown,
@@ -27,15 +25,21 @@ pub fn annotate_symbolic(doc : @md.Block) -> FixedArray[Confidence[Role]] {
 }
 
 ///|
-fn classify(index : Int32, children : Array[@md.Block]) -> Role? {
-  let prev = children.get(index - 1)
-  match children[index] {
-    @md.Paragraph(_) if prev is Some(@md.Heading(_, _)) => Some(SectionIntro)
-    @md.Paragraph(_) if children.get(index + 1) is Some(@md.CodeBlock(_, _)) =>
+fn classify(index : Int32, children : ReadOnlyArray[@md.Node]) -> Role? {
+  let prev = if index > 0 { Some(children[index - 1].view()) } else { None }
+  let next = if index + 1 < children.length() {
+    Some(children[index + 1].view())
+  } else {
+    None
+  }
+  match children[index].view() {
+    @md.View::Paragraph if prev is Some(@md.View::Heading(..)) =>
+      Some(SectionIntro)
+    @md.View::Paragraph if next is Some(@md.View::CodeBlock(..)) =>
       Some(CodeExplanation)
-    @md.Paragraph(_) if index == 0 => Some(Abstract)
-    @md.UnorderedList(_) | @md.OrderedList(_, _) if prev
-      is Some(@md.Heading(_, _)) => Some(KeyPoints)
+    @md.View::Paragraph if index == 0 => Some(Abstract)
+    @md.View::UnorderedList(..) | @md.View::OrderedList(..) if prev
+      is Some(@md.View::Heading(..)) => Some(KeyPoints)
     _ => None
   }
 }

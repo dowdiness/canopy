@@ -5,7 +5,6 @@ version = "0.1.0"
 import {
   "moonbit-community/rabbita@0.17.2",
   "dowdiness/rabbita_markdown@0.1.0",
-  "dowdiness/text_change@0.1.0",
 }
 
 readme = "README.md"

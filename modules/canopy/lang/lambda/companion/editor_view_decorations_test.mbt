@@ -194,10 +194,11 @@ test "missing else projects an EOF point diagnostic" {
   inspect(diagnostic.from, content="11")
   inspect(diagnostic.to, content="11")
   @debug.assert_eq(diagnostic.severity, @protocol.SevError)
+  assert_eq(diagnostic.code, Some("loom.lambda.expected_else"))
 }
 
 ///|
-test "coded lexer diagnostic preserves its source range and code" {
+test "lexer diagnostic preserves its source range" {
   let editor = (try! @companion.new_lambda_editor("test-coded-lexer-diagnostic")).0
   editor.set_text("@")
   let patches = @editor.ViewUpdateState::ViewUpdateState().compute_view_patches(
@@ -212,10 +213,14 @@ test "coded lexer diagnostic preserves its source range and code" {
   }
   let diagnostic = diagnostics
     .iter()
-    .find_first(diagnostic => diagnostic.code is Some(_))
+    .find_first(diagnostic => {
+      diagnostic.message.contains("unexpected character")
+    })
     .unwrap()
-  assert_true(diagnostic.from < diagnostic.to)
-  assert_true(diagnostic.code.unwrap().length() > 0)
+  inspect(diagnostic.from, content="0")
+  inspect(diagnostic.to, content="1")
+  @debug.assert_eq(diagnostic.severity, @protocol.SevError)
+  assert_eq(diagnostic.code, None)
 }
 
 ///|

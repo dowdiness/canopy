@@ -9,8 +9,8 @@ test "merge_to_edits - insert at start" {
   let e = edits[0]
   let expected = compute_edit("abc", "xabc")
   assert_eq(e.start, expected.start)
-  assert_eq(e.old_len, expected.old_len)
-  assert_eq(e.new_len, expected.new_len)
+  assert_eq(e.deleted_length(), expected.deleted_length())
+  assert_eq(e.text.length(), expected.text.length())
 }
 
 ///|
@@ -20,8 +20,8 @@ test "merge_to_edits - insert at end" {
   let e = edits[0]
   let expected = compute_edit("abc", "abcx")
   assert_eq(e.start, expected.start)
-  assert_eq(e.old_len, expected.old_len)
-  assert_eq(e.new_len, expected.new_len)
+  assert_eq(e.deleted_length(), expected.deleted_length())
+  assert_eq(e.text.length(), expected.text.length())
 }
 
 ///|
@@ -31,8 +31,8 @@ test "merge_to_edits - insert in middle" {
   let e = edits[0]
   let expected = compute_edit("abc", "aXbc")
   assert_eq(e.start, expected.start)
-  assert_eq(e.old_len, expected.old_len)
-  assert_eq(e.new_len, expected.new_len)
+  assert_eq(e.deleted_length(), expected.deleted_length())
+  assert_eq(e.text.length(), expected.text.length())
 }
 
 ///|
@@ -42,8 +42,8 @@ test "merge_to_edits - delete at start" {
   let e = edits[0]
   let expected = compute_edit("abc", "bc")
   assert_eq(e.start, expected.start)
-  assert_eq(e.old_len, expected.old_len)
-  assert_eq(e.new_len, expected.new_len)
+  assert_eq(e.deleted_length(), expected.deleted_length())
+  assert_eq(e.text.length(), expected.text.length())
 }
 
 ///|
@@ -53,8 +53,8 @@ test "merge_to_edits - delete at end" {
   let e = edits[0]
   let expected = compute_edit("abc", "ab")
   assert_eq(e.start, expected.start)
-  assert_eq(e.old_len, expected.old_len)
-  assert_eq(e.new_len, expected.new_len)
+  assert_eq(e.deleted_length(), expected.deleted_length())
+  assert_eq(e.text.length(), expected.text.length())
 }
 
 ///|
@@ -64,8 +64,8 @@ test "merge_to_edits - delete in middle" {
   let e = edits[0]
   let expected = compute_edit("abc", "ac")
   assert_eq(e.start, expected.start)
-  assert_eq(e.old_len, expected.old_len)
-  assert_eq(e.new_len, expected.new_len)
+  assert_eq(e.deleted_length(), expected.deleted_length())
+  assert_eq(e.text.length(), expected.text.length())
 }
 
 ///|
@@ -75,8 +75,8 @@ test "merge_to_edits - replace single char" {
   let e = edits[0]
   let expected = compute_edit("abc", "aXc")
   assert_eq(e.start, expected.start)
-  assert_eq(e.old_len, expected.old_len)
-  assert_eq(e.new_len, expected.new_len)
+  assert_eq(e.deleted_length(), expected.deleted_length())
+  assert_eq(e.text.length(), expected.text.length())
 }
 
 ///|
@@ -86,8 +86,8 @@ test "merge_to_edits - replace multiple chars" {
   let e = edits[0]
   let expected = compute_edit("abc", "aXYc")
   assert_eq(e.start, expected.start)
-  assert_eq(e.old_len, expected.old_len)
-  assert_eq(e.new_len, expected.new_len)
+  assert_eq(e.deleted_length(), expected.deleted_length())
+  assert_eq(e.text.length(), expected.text.length())
 }
 
 ///|
@@ -104,8 +104,8 @@ test "merge_to_edits - empty to text" {
   inspect(edits.length(), content="1")
   let e = edits[0]
   inspect(e.start, content="0")
-  inspect(e.old_len, content="0")
-  inspect(e.new_len, content="3")
+  inspect(e.deleted_length(), content="0")
+  inspect(e.text.length(), content="3")
 }
 
 ///|
@@ -114,8 +114,8 @@ test "merge_to_edits - text to empty" {
   inspect(edits.length(), content="1")
   let e = edits[0]
   inspect(e.start, content="0")
-  inspect(e.old_len, content="3")
-  inspect(e.new_len, content="0")
+  inspect(e.deleted_length(), content="3")
+  inspect(e.text.length(), content="0")
 }
 
 ///|
@@ -131,8 +131,8 @@ test "merge_to_edits - lambda expression edit" {
   let e = edits[0]
   let expected = compute_edit("(x) => x", "(x) => x + 1")
   assert_eq(e.start, expected.start)
-  assert_eq(e.old_len, expected.old_len)
-  assert_eq(e.new_len, expected.new_len)
+  assert_eq(e.deleted_length(), expected.deleted_length())
+  assert_eq(e.text.length(), expected.text.length())
 }
 
 ///|
@@ -140,11 +140,11 @@ test "merge_to_edits - disjoint inserts stay separate" {
   let edits = merge_to_edits("abcd", "XabcdY")
   inspect(edits.length(), content="2")
   inspect(edits[0].start, content="0")
-  inspect(edits[0].old_len, content="0")
-  inspect(edits[0].new_len, content="1")
+  inspect(edits[0].deleted_length(), content="0")
+  inspect(edits[0].text.length(), content="1")
   inspect(edits[1].start, content="5")
-  inspect(edits[1].old_len, content="0")
-  inspect(edits[1].new_len, content="1")
+  inspect(edits[1].deleted_length(), content="0")
+  inspect(edits[1].text.length(), content="1")
 }
 
 ///|
@@ -152,8 +152,8 @@ test "merge_to_edits - astral prefix keeps UTF-16 edit coordinates" {
   let edits = merge_to_edits("😀a", "😀b")
   inspect(edits.length(), content="1")
   inspect(edits[0].start, content="2")
-  inspect(edits[0].old_len, content="1")
-  inspect(edits[0].new_len, content="1")
+  inspect(edits[0].deleted_length(), content="1")
+  inspect(edits[0].text.length(), content="1")
 }
 
 ///|
@@ -161,8 +161,8 @@ test "merge_to_edits - repeated astral clusters preserve the suffix" {
   let edits = merge_to_edits("😀x😀", "😀y😀")
   inspect(edits.length(), content="1")
   inspect(edits[0].start, content="2")
-  inspect(edits[0].old_len, content="1")
-  inspect(edits[0].new_len, content="1")
+  inspect(edits[0].deleted_length(), content="1")
+  inspect(edits[0].text.length(), content="1")
 }
 
 ///|
@@ -170,8 +170,8 @@ test "merge_to_edits - combining graphemes remain indivisible" {
   let edits = merge_to_edits("e\u{0301}", "o\u{0301}")
   inspect(edits.length(), content="1")
   inspect(edits[0].start, content="0")
-  inspect(edits[0].old_len, content="2")
-  inspect(edits[0].new_len, content="2")
+  inspect(edits[0].deleted_length(), content="2")
+  inspect(edits[0].text.length(), content="2")
 }
 
 ///|
@@ -179,8 +179,8 @@ test "merge_to_edits - CRLF remains one grapheme edit" {
   let edits = merge_to_edits("a\r\nb", "a\nb")
   inspect(edits.length(), content="1")
   inspect(edits[0].start, content="1")
-  inspect(edits[0].old_len, content="2")
-  inspect(edits[0].new_len, content="1")
+  inspect(edits[0].deleted_length(), content="2")
+  inspect(edits[0].text.length(), content="1")
 }
 
 ///|
@@ -190,6 +190,6 @@ test "merge_to_edits - large middles use one bounded replacement" {
   let edits = merge_to_edits(old_text, new_text)
   inspect(edits.length(), content="1")
   inspect(edits[0].start, content="0")
-  inspect(edits[0].old_len, content="258")
-  inspect(edits[0].new_len, content="258")
+  inspect(edits[0].deleted_length(), content="258")
+  inspect(edits[0].text.length(), content="258")
 }

@@ -62,7 +62,7 @@ test "suspended Preview advances Parser and catches up once requested" {
   }
   let (suspended, _) = engine.suspend(visible, previous)
   let current = Input(1, "# Current\n")
-  let change = @text_change.TextChange::ReplaceAll(current.document_text)
+  let change = @text_area.ReplaceAll(current.document_text)
   let changed = preview_transition(suspended, current, DocumentChanged(change))
   assert_true(changed.decision is Apply(_, _, _))
   let advanced = preview_transition(
@@ -135,14 +135,14 @@ test "A-B-A admits an equal-input preparation and Parser completion" {
   let (after_b, _) = engine.document_changed(
     preparing,
     input_b,
-    @text_change.ReplaceAll(input_b.document_text),
+    @text_area.ReplaceAll(input_b.document_text),
     lifecycle_emit(),
   )
   let current_a = Input(1, "# A\n")
   let (after_a, _) = engine.document_changed(
     after_b,
     current_a,
-    @text_change.ReplaceAll(current_a.document_text),
+    @text_area.ReplaceAll(current_a.document_text),
     lifecycle_emit(),
   )
   assert_true(first_a != input_b)
@@ -252,7 +252,7 @@ async test "suspended Parser catches Preview up to the latest Document text" {
   let (changed, apply_command) = engine.document_changed(
     harness.state,
     harness.current,
-    @text_change.TextChange::ReplaceAll(harness.current.document_text),
+    @text_area.ReplaceAll(harness.current.document_text),
     harness.emit(),
   )
   harness.state = changed

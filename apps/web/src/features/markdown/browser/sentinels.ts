@@ -4,9 +4,9 @@
 //
 // The caller supplies the sentinel sourced from the MoonBit FFI bundle so this
 // pure display transformation and `modules/canopy/lang/markdown/sentinel/` +
-// `deps/loom/moji/codepoints.mbt` agree by construction. The build graph routes:
+// `deps/loom/libs/moji/codepoints.mbt` agree by construction. The build graph routes:
 //
-//   deps/loom/moji/codepoints.mbt     (canonical const: ZERO_WIDTH_SPACE)
+//   deps/loom/libs/moji/codepoints.mbt     (canonical const: ZERO_WIDTH_SPACE)
 //     → modules/canopy/lang/markdown/sentinel/       (role-name layer: EMPTY_PARAGRAPH_SENTINEL)
 //       → modules/canopy/ffi/markdown/markdown_ffi   (JS export: markdown_empty_paragraph_sentinel)
 //         → @moonbit/crdt-markdown    (client-only generated module)

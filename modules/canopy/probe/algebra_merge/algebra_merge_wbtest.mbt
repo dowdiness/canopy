@@ -1,5 +1,5 @@
 ///|
-let algebra_merge_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let algebra_merge_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:algebra-merge",
 )
 

@@ -60,7 +60,7 @@ fn has_identifier_boundaries(
 ///|
 fn tight_name_range(
   source : String,
-  range : @loomcore.Range,
+  range : @core.Range,
   name : String,
 ) -> (Int32, Int32) raise EditError {
   guard !(name.length() == 0 || range.end - range.start < name.length()) else {

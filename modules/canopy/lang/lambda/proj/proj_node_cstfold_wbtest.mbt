@@ -1,19 +1,19 @@
 ///|
-let lambda_cstfold_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let lambda_cstfold_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:lambda-cstfold-parity",
 )
 
 ///|
-fn cstfold_term(source : String) -> @ast.Term raise {
+fn cstfold_term(source : String) -> @ast.Term {
   let (cst, _) = @parser.parse_cst(lambda_cstfold_test_source, source)
-  @parser.syntax_node_to_term(@seam.SyntaxNode::from_cst(cst))
+  @parser.syntax_node_to_term(@seam.SyntaxNode(cst))
 }
 
 ///|
 fn cstfold_shallow_first_child(source : String) -> @ast.Term raise {
   let (cst, _) = @parser.parse_cst(lambda_cstfold_test_source, source)
-  let root = @seam.SyntaxNode::from_cst(cst)
-  match root.children() {
+  let root = @seam.SyntaxNode(cst)
+  match root.children().collect() {
     [expr, ..] => cstfold_projection_compatible_shallow_kind(expr)
     [] => fail("expected expression child for " + source)
   }
@@ -160,7 +160,7 @@ test "cstfold parity: valid leaf and wrapper sources agree" {
 ///|
 test "cstfold-backed leaf projection preserves leaf metadata" {
   assert_leaf_projection_metadata("42", Int(42), 0, 2)
-  assert_leaf_projection_metadata("  x", Var("x"), 0, 3)
+  assert_leaf_projection_metadata("  x", Var("x"), 2, 3)
   assert_leaf_projection_metadata("_", Hole(0), 0, 1)
 }
 
@@ -208,9 +208,9 @@ test "cstfold-backed if projection preserves branch metadata" {
       assert_term_equal("if condition child kind", Var("x"), cond.kind)
       assert_term_equal("if then child kind", Int(1), then_.kind)
       assert_term_equal("if else child kind", Int(2), else_.kind)
-      assert_projection_metadata("if condition child", cond, 2, 4, 0)
-      assert_projection_metadata("if then child", then_, 9, 11, 1)
-      assert_projection_metadata("if else child", else_, 16, 18, 2)
+      assert_projection_metadata("if condition child", cond, 3, 4, 0)
+      assert_projection_metadata("if then child", then_, 10, 11, 1)
+      assert_projection_metadata("if else child", else_, 17, 18, 2)
     }
     _ => fail("expected exactly three if children")
   }
@@ -298,13 +298,13 @@ test "app projection preserves left-nested spine metadata" {
       )
       assert_term_equal("app outer right child kind", Var("y"), y.kind)
       assert_projection_metadata("app inner", inner, 0, 3, 2)
-      assert_projection_metadata("app y child", y, 3, 5, 3)
+      assert_projection_metadata("app y child", y, 4, 5, 3)
       match inner.children {
         [f, x] => {
           assert_term_equal("app func child kind", Var("f"), f.kind)
           assert_term_equal("app first arg child kind", Var("x"), x.kind)
           assert_projection_metadata("app func child", f, 0, 1, 0)
-          assert_projection_metadata("app first arg child", x, 1, 3, 1)
+          assert_projection_metadata("app first arg child", x, 2, 3, 1)
         }
         _ => fail("expected exactly two inner app children")
       }
@@ -339,7 +339,7 @@ test "app projection preserves recovered argument child" {
         _ => fail("unexpected recovered app argument child")
       }
       assert_projection_metadata("recovered app func child", func, 0, 1, 0)
-      assert_projection_metadata("recovered app arg child", arg, 1, 3, 1)
+      assert_projection_metadata("recovered app arg child", arg, 2, 3, 1)
     }
     _ => fail("expected exactly two recovered app children")
   }
@@ -369,13 +369,13 @@ test "bop projection preserves left-nested spine metadata" {
       )
       assert_term_equal("bop outer right child kind", Int(3), rhs.kind)
       assert_projection_metadata("bop inner", inner, 0, 5, 2)
-      assert_projection_metadata("bop rhs child", rhs, 7, 9, 3)
+      assert_projection_metadata("bop rhs child", rhs, 8, 9, 3)
       match inner.children {
         [lhs, mid] => {
           assert_term_equal("bop lhs child kind", Int(1), lhs.kind)
           assert_term_equal("bop mid child kind", Int(2), mid.kind)
           assert_projection_metadata("bop lhs child", lhs, 0, 1, 0)
-          assert_projection_metadata("bop mid child", mid, 3, 5, 1)
+          assert_projection_metadata("bop mid child", mid, 4, 5, 1)
         }
         _ => fail("expected exactly two inner bop children")
       }

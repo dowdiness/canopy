@@ -2,7 +2,8 @@
 
 ///|
 /// Check whether a node's shallow metadata and UI flags match `previous`.
-fn[T : TreeNode] matches_previous_shallow(
+fn[T] matches_previous_shallow(
+  ops : ProjKindOps[T],
   node : ProjNode[T],
   previous : InteractiveTreeNode[T],
   text_range : Range,
@@ -18,7 +19,7 @@ fn[T : TreeNode] matches_previous_shallow(
   previous.collapsed == collapsed &&
   previous.drop_target == drop_target &&
   previous.label == label &&
-  TreeNode::same_kind(node.kind, previous.kind)
+  (ops.same_kind)(node.kind, previous.kind)
 }
 
 ///|
@@ -28,7 +29,8 @@ fn[T : TreeNode] matches_previous_shallow(
 /// `expected_prev` carries the positional child from the previous tree so
 /// unchanged subtrees avoid `previous_nodes` hash lookups; `children` arrays
 /// are only allocated lazily if a child actually changes.
-fn[T : TreeNode + Renderable] refresh_node(
+fn[T] refresh_node(
+  ops : ProjKindOps[T],
   node : ProjNode[T],
   source_map : SourceMap,
   ui_state : TreeUIState,
@@ -51,7 +53,7 @@ fn[T : TreeNode + Renderable] refresh_node(
     Some(id) => id == node_id
     None => false
   }
-  let label = Renderable::label(node.kind)
+  let label = (ops.label)(node.kind)
   let previous_node = match expected_prev {
     Some(prev) if prev.id == node_id => Some(prev)
     _ => previous_nodes.get(node_id)
@@ -66,7 +68,8 @@ fn[T : TreeNode + Renderable] refresh_node(
         match previous.children {
           Elided(prev_count) if prev_count == descendant_count &&
             matches_previous_shallow(
-              node, previous, text_range, label, selected, editing, collapsed, drop_target,
+              ops, node, previous, text_range, label, selected, editing, collapsed,
+              drop_target,
             ) => {
             new_loaded_nodes[node_id] = previous
             return { node: previous, reused_previous: true, }
@@ -109,6 +112,7 @@ fn[T : TreeNode + Renderable] refresh_node(
         None => None
       }
       let child_result = refresh_node(
+        ops,
         child,
         source_map,
         ui_state,
@@ -138,7 +142,7 @@ fn[T : TreeNode + Renderable] refresh_node(
     }
     match (previous_node, children_opt) {
       (Some(previous), None) if matches_previous_shallow(
-          node, previous, text_range, label, selected, editing, collapsed, drop_target,
+          ops, node, previous, text_range, label, selected, editing, collapsed, drop_target,
         ) => {
         new_loaded_nodes[node_id] = previous
         { node: previous, reused_previous: true, }
@@ -170,8 +174,9 @@ fn[T : TreeNode + Renderable] refresh_node(
 ///|
 /// Refresh tree from projection while preserving UI state (collapsed nodes).
 /// Also prunes stale IDs from UI state that no longer exist in the tree.
-pub fn[T : TreeNode + Renderable] TreeEditorState::refresh(
+pub fn[T] TreeEditorState::refresh(
   self : TreeEditorState[T],
+  ops : ProjKindOps[T],
   proj : ProjNode[T]?,
   source_map : SourceMap,
 ) -> TreeEditorState[T] {
@@ -190,6 +195,7 @@ pub fn[T : TreeNode + Renderable] TreeEditorState::refresh(
       )
       let tree = Some(
         refresh_node(
+          ops,
           ast,
           source_map,
           ui_state,
@@ -252,8 +258,9 @@ pub fn[T : TreeNode + Renderable] TreeEditorState::refresh(
 ///|
 /// Expand a node and hydrate its children from the current projection snapshot
 /// when the expanded branch is currently elided.
-pub fn[T : TreeNode + Renderable] TreeEditorState::expand_node(
+pub fn[T] TreeEditorState::expand_node(
   self : TreeEditorState[T],
+  ops : ProjKindOps[T],
   node_id : NodeId,
   proj : ProjNode[T]?,
   source_map : SourceMap,
@@ -261,7 +268,7 @@ pub fn[T : TreeNode + Renderable] TreeEditorState::expand_node(
   match self.loaded_nodes.get(node_id) {
     Some(current_node) =>
       match current_node.children {
-        Elided(_) => self.hydrate_subtree(node_id, proj, source_map)
+        Elided(_) => self.hydrate_subtree(ops, node_id, proj, source_map)
         Loaded(_) => self.apply_edit(Expand(node_id~))
       }
     None => self
@@ -272,8 +279,9 @@ pub fn[T : TreeNode + Renderable] TreeEditorState::expand_node(
 /// Rebuild a single materialized subtree from the current projection snapshot.
 /// This still does an O(n) `get_node_in_tree(...)` lookup and is intended for
 /// one-off expand hydration, not bulk expand-all.
-fn[T : TreeNode + Renderable] TreeEditorState::hydrate_subtree(
+fn[T] TreeEditorState::hydrate_subtree(
   self : TreeEditorState[T],
+  ops : ProjKindOps[T],
   node_id : NodeId,
   proj : ProjNode[T]?,
   source_map : SourceMap,
@@ -295,6 +303,7 @@ fn[T : TreeNode + Renderable] TreeEditorState::hydrate_subtree(
               let subtree_loaded_nodes : Map[NodeId, InteractiveTreeNode[T]] = Map([],
               )
               let hydrated = refresh_node(
+                ops,
                 proj_node,
                 source_map,
                 ui_state,

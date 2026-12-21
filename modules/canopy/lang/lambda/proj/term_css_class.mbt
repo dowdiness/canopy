@@ -36,5 +36,5 @@ pub fn term_css_class(t : @ast.Term) -> String {
 /// `lang/lambda/proj` is the seam for lambda-specific projection
 /// metadata.
 pub fn term_kind_tag(t : @ast.Term) -> String {
-  @loomcore.Renderable::kind_tag(t)
+  (lambda_ops.kind_tag)(t)
 }

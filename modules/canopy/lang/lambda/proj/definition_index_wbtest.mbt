@@ -2,7 +2,7 @@
 test "DefinitionIndex::binding_for_node: maps LetDef id to binding index" {
   let text = "let x = 0\nlet y = 1\nx + y"
   let (proj, _) = parse_to_proj_node(
-    @loomcore.SourceId("canopy-test:lambda-definition-index-binding"),
+    @diagnostic.SourceId("canopy-test:lambda-definition-index-binding"),
     text,
   )
   let index = DefinitionIndex::from_proj_node(proj)
@@ -20,7 +20,7 @@ test "DefinitionIndex::binding_for_node: maps LetDef id to binding index" {
 test "DefinitionIndex::binding_for_node: init id is not a binding id" {
   let text = "let x = 0\nx"
   let (proj, _) = parse_to_proj_node(
-    @loomcore.SourceId("canopy-test:lambda-definition-index-init"),
+    @diagnostic.SourceId("canopy-test:lambda-definition-index-init"),
     text,
   )
   let index = DefinitionIndex::from_proj_node(proj)
@@ -32,7 +32,7 @@ test "DefinitionIndex::binding_for_node: init id is not a binding id" {
 test "DefinitionIndex::binding_for_node: duplicate defs return binding order" {
   let text = "let x = 0\nlet x = x\nx"
   let (proj, _) = parse_to_proj_node(
-    @loomcore.SourceId("canopy-test:lambda-definition-index-duplicates"),
+    @diagnostic.SourceId("canopy-test:lambda-definition-index-duplicates"),
     text,
   )
   let index = DefinitionIndex::from_proj_node(proj)

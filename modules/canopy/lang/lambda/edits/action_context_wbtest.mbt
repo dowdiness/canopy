@@ -141,7 +141,7 @@ test "to_node_context: binding context produces new_binding" {
 ///|
 test "build_action_context: non-binding node" {
   let (proj, _) = @lambda_proj.parse_to_proj_node(
-    @loomcore.SourceId("canopy-test:lambda-action-context-non-binding"),
+    @diagnostic.SourceId("canopy-test:lambda-action-context-non-binding"),
     "1",
   )
   let di = @lambda_proj.DefinitionIndex::from_proj_node(proj)
@@ -158,7 +158,7 @@ test "build_action_context: non-binding node" {
 ///|
 test "build_action_context: let-binding node via parse" {
   let (proj, _) = @lambda_proj.parse_to_proj_node(
-    @loomcore.SourceId("canopy-test:lambda-action-context-binding"),
+    @diagnostic.SourceId("canopy-test:lambda-action-context-binding"),
     "let x = 1\nx",
   )
   let di = @lambda_proj.DefinitionIndex::from_proj_node(proj)

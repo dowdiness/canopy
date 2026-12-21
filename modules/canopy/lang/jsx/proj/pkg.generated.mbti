@@ -6,20 +6,22 @@ import {
   "dowdiness/diagnostic",
   "dowdiness/incr/cells",
   "dowdiness/jsx",
-  "dowdiness/loom/pipeline",
+  "dowdiness/loom/reactive",
   "dowdiness/seam",
   "moonbitlang/core/debug",
   "moonbitlang/core/ref",
 }
 
 // Values
-pub fn build_jsx_projection_memo(@pipeline.Parser[@jsx.JsxNode]) -> @cells.Derived[@core.ProjNode[@jsx.JsxNode]?]
+pub fn build_jsx_projection_memo(@reactive.ReactiveParser) -> @cells.Derived[@core.ProjNode[@jsx.JsxNode]?]
 
-pub fn build_jsx_projection_memos(@pipeline.Parser[@jsx.JsxNode]) -> (@cells.Derived[@core.ProjNode[@jsx.JsxNode]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@jsx.JsxNode]]], @cells.Derived[@core.SourceMap])
+pub fn build_jsx_projection_memos(@reactive.ReactiveParser) -> (@cells.Derived[@core.ProjNode[@jsx.JsxNode]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@jsx.JsxNode]]], @cells.Derived[@core.SourceMap])
 
 pub fn dom_patches_to_json(Array[DomPatch]) -> String
 
-pub fn parse_to_proj_node(@diagnostic.SourceId, String) -> (@core.ProjNode[@jsx.JsxNode], Array[String]) raise
+pub let jsx_ops : @core.ProjKindOps[@jsx.JsxNode]
+
+pub fn parse_to_proj_node(@diagnostic.SourceId, String) -> (@core.ProjNode[@jsx.JsxNode], Array[String])
 
 pub fn populate_token_spans(@core.SourceMap, @seam.SyntaxNode, @core.ProjNode[@jsx.JsxNode]) -> Unit
 

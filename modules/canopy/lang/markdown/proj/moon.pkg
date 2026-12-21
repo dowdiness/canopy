@@ -4,9 +4,12 @@ import {
   "dowdiness/diagnostic",
   "dowdiness/incr",
   "dowdiness/markdown",
+  "dowdiness/markdown/cst" @md_cst,
+  "dowdiness/markdown/ir" @md_ir,
+  "dowdiness/markdown/syntax" @md_syntax,
   "dowdiness/loom",
-  "dowdiness/loom/core" @loomcore,
   "dowdiness/loom/projection" @loomproj,
+  "dowdiness/loom/reactive",
   "dowdiness/seam",
   "moonbitlang/core/cmp",
 }
@@ -14,5 +17,6 @@ import {
 warnings = "-29"
 
 import {
+  "dowdiness/text_change",
   "moonbitlang/core/debug",
 } for "wbtest"

@@ -3,7 +3,7 @@
 This module contains the browser textarea input adapter (`text_area`), the
 incremental Markdown preview (`preview`), and their shared coordination
 (`editor`). The host still owns the accepted document text: it applies each
-`TextChange` to its document before calling `editor.accepted` with the resulting
+`TextEdit` to its document before calling `editor.accepted` with the resulting
 text. Rejected edits must not be passed to `accepted`. Storage, sync, mode
 controls, and split-pane layout remain with the host.
 
@@ -20,7 +20,7 @@ The host still rejects edits and fences old-document input notifications.
 Text/Preview/Split modes, plus opaque state and completion events. The two-editor
 example and ownership-race proof use it without assembling either pane. The
 `on_change` callback supplies an opaque `InputEdit`; call `editor.admit(input)`
-once before applying its returned `TextChange` to host-owned text. Rejection or
+once before applying its returned `TextEdit` to host-owned text. Rejection or
 activation invalidates previously queued inputs, including full-value fallback
 edits; normal acceptance leaves later inputs in the same batch valid. Restore
 the accepted text if the returned change cannot be applied. The host still owns

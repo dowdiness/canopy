@@ -7,7 +7,7 @@
 
 ///|
 priv struct MarkdownHandle {
-  editor : @editor.SyncEditor[@md.Block]
+  editor : @editor.SyncEditor[@md.Node]
   editor_id : @workspace.EditorId
   cells : MarkdownProtectedCells
 }

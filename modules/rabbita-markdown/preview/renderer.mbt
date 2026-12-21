@@ -5,49 +5,52 @@ priv enum RenderPosition {
 }
 
 ///|
-fn plain_text(node : @markdown.MarkdownNode) -> String {
+fn plain_text(node : @markdown.Node) -> String {
   match node.view() {
-    @markdown.Text(value~)
-    | @markdown.InlineHtml(value~)
-    | @markdown.Raw(value~) => value
-    @markdown.Autolink(display~, ..) => display
-    @markdown.InlineCode(value~) | @markdown.HtmlBlock(value~) => value
-    @markdown.HardBreak(..) | @markdown.SoftBreak => "\n"
-    @markdown.Unsupported(message~) => message
-    @markdown.Recovered(value~) => value
-    @markdown.ThematicBreak => ""
-    @markdown.CodeBlock(value~, ..) => value
-    @markdown.Document
-    | @markdown.Heading(..)
-    | @markdown.Paragraph
-    | @markdown.BlockQuote
-    | @markdown.UnorderedList(..)
-    | @markdown.OrderedList(..)
-    | @markdown.ListItem(..)
-    | @markdown.OrderedListItem(..)
-    | @markdown.Strong
-    | @markdown.Emphasis
-    | @markdown.Link(..)
-    | @markdown.Image(..) => node.children().map(plain_text).join("")
+    @markdown.View::Text(value~)
+    | @markdown.View::InlineHtml(value~)
+    | @markdown.View::Raw(value~) => value
+    @markdown.View::Autolink(display~, ..) => display
+    @markdown.View::InlineCode(value~) | @markdown.View::HtmlBlock(value~) =>
+      value
+    @markdown.View::HardBreak(..) | @markdown.View::SoftBreak => "\n"
+    @markdown.View::Unsupported(message~) => message
+    @markdown.View::Recovered(value~) => value
+    @markdown.View::ThematicBreak => ""
+    @markdown.View::CodeBlock(value~, ..) => value
+    @markdown.View::Document
+    | @markdown.View::Heading(..)
+    | @markdown.View::Paragraph
+    | @markdown.View::BlockQuote
+    | @markdown.View::UnorderedList(..)
+    | @markdown.View::OrderedList(..)
+    | @markdown.View::ListItem(..)
+    | @markdown.View::OrderedListItem(..)
+    | @markdown.View::Strong
+    | @markdown.View::Emphasis
+    | @markdown.View::Link(..)
+    | @markdown.View::Image(..) =>
+      node.children().iter().map(plain_text).collect().join("")
+    @markdown.View::.. => ""
   }
 }
 
 ///|
-fn link_form(form : @markdown.MarkdownReferenceForm) -> String {
+fn link_form(form : @markdown.LinkReferenceForm) -> String {
   match form {
-    @markdown.Inline => "inline"
-    @markdown.FullReference => "full-reference"
-    @markdown.CollapsedReference => "collapsed-reference"
-    @markdown.ShortcutReference => "shortcut-reference"
+    @markdown.LinkReferenceForm::Inline => "inline"
+    @markdown.LinkReferenceForm::FullReference => "full-reference"
+    @markdown.LinkReferenceForm::CollapsedReference => "collapsed-reference"
+    @markdown.LinkReferenceForm::ShortcutReference => "shortcut-reference"
   }
 }
 
 ///|
 fn unordered_marker(marker : @markdown.UnorderedListMarker?) -> String {
   match marker {
-    Some(@markdown.Dash) => "-"
-    Some(@markdown.Star) => "*"
-    Some(@markdown.Plus) => "+"
+    Some(@markdown.UnorderedListMarker::Dash) => "-"
+    Some(@markdown.UnorderedListMarker::Star) => "*"
+    Some(@markdown.UnorderedListMarker::Plus) => "+"
     None => ""
   }
 }
@@ -96,10 +99,10 @@ fn safe_destination(destination : String, image~ : Bool) -> String? {
 
 ///|
 fn render_children(
-  node : @markdown.MarkdownNode,
+  node : @markdown.Node,
   position : RenderPosition,
 ) -> Array[@rabbita.Html] {
-  node.children().map(child => render_node(child, position~))
+  node.children().iter().map(child => render_node(child, position~)).collect()
 }
 
 ///|
@@ -127,23 +130,25 @@ fn render_opaque_source(
 
 ///|
 fn render_list_children(
-  node : @markdown.MarkdownNode,
+  node : @markdown.Node,
   parent_list_spread : Bool,
 ) -> Array[@rabbita.Html] {
   node
   .children()
+  .iter()
   .map(child => {
     match child.view() {
-      @markdown.ListItem(..) | @markdown.OrderedListItem(..) =>
+      @markdown.View::ListItem(..) | @markdown.View::OrderedListItem(..) =>
         render_node(child, position=Flow, list_parent_spread=parent_list_spread)
       _ => render_node(child, position=Flow)
     }
   })
+  .collect()
 }
 
 ///|
 fn render_list_item_children(
-  node : @markdown.MarkdownNode,
+  node : @markdown.Node,
   render_paragraphs : Bool,
   task_checked : Bool?,
 ) -> Array[@rabbita.Html] {
@@ -164,11 +169,11 @@ fn render_list_item_children(
       ]
     None => []
   }
-  node
-  .children()
-  .mapi((index, child) => {
+  let item_children = node.children()
+  Array::makei(item_children.length(), index => {
+    let child = item_children[index]
     match child.view() {
-      @markdown.Paragraph => {
+      @markdown.View::Paragraph => {
         let children = render_children(child, Phrasing)
         let children = if index == 0 && task_checked is Some(_) {
           let prefixed = task_prefix.copy()
@@ -205,60 +210,63 @@ fn render_heading(
 
 ///|
 fn render_node(
-  node : @markdown.MarkdownNode,
+  node : @markdown.Node,
   position~ : RenderPosition = Flow,
   list_parent_spread~ : Bool = false,
   unwrap_list_item_paragraph~ : Bool = false,
 ) -> @rabbita.Html {
   let node_view = node.view()
   let children = match node_view {
-    @markdown.Document | @markdown.BlockQuote => render_children(node, Flow)
-    @markdown.UnorderedList(spread~, ..) | @markdown.OrderedList(spread~, ..) =>
+    @markdown.View::Document | @markdown.View::BlockQuote =>
+      render_children(node, Flow)
+    @markdown.View::UnorderedList(spread~, ..)
+    | @markdown.View::OrderedList(spread~, ..) =>
       render_list_children(node, spread)
-    @markdown.ListItem(spread~, task_checked~, ..)
-    | @markdown.OrderedListItem(spread~, task_checked~, ..) =>
+    @markdown.View::ListItem(spread~, task~, ..)
+    | @markdown.View::OrderedListItem(spread~, task~, ..) =>
       render_list_item_children(
         node,
         spread || list_parent_spread,
-        task_checked,
+        task.map(t => t.checked),
       )
-    @markdown.Heading(..)
-    | @markdown.Paragraph
-    | @markdown.Strong
-    | @markdown.Emphasis
-    | @markdown.Link(..) => render_children(node, Phrasing)
-    @markdown.Image(..)
-    | @markdown.CodeBlock(..)
-    | @markdown.HtmlBlock(..)
-    | @markdown.ThematicBreak
-    | @markdown.Text(..)
-    | @markdown.InlineCode(..)
-    | @markdown.Autolink(..)
-    | @markdown.InlineHtml(..)
-    | @markdown.SoftBreak
-    | @markdown.HardBreak(..)
-    | @markdown.Unsupported(..)
-    | @markdown.Raw(..)
-    | @markdown.Recovered(..) => []
+    @markdown.View::Heading(..)
+    | @markdown.View::Paragraph
+    | @markdown.View::Strong
+    | @markdown.View::Emphasis
+    | @markdown.View::Link(..) => render_children(node, Phrasing)
+    @markdown.View::Image(..)
+    | @markdown.View::CodeBlock(..)
+    | @markdown.View::HtmlBlock(..)
+    | @markdown.View::ThematicBreak
+    | @markdown.View::Text(..)
+    | @markdown.View::InlineCode(..)
+    | @markdown.View::Autolink(..)
+    | @markdown.View::InlineHtml(..)
+    | @markdown.View::SoftBreak
+    | @markdown.View::HardBreak(..)
+    | @markdown.View::Unsupported(..)
+    | @markdown.View::Raw(..)
+    | @markdown.View::Recovered(..) => []
+    @markdown.View::.. => []
   }
   match node_view {
-    @markdown.Document => @html.fragment(children)
-    @markdown.Heading(depth~) => render_heading(depth, children)
-    @markdown.Paragraph =>
+    @markdown.View::Document => @html.fragment(children)
+    @markdown.View::Heading(depth~) => render_heading(depth, children)
+    @markdown.View::Paragraph =>
       if unwrap_list_item_paragraph {
         @html.fragment(children)
       } else {
         @html.p(children)
       }
-    @markdown.BlockQuote => @html.blockquote(children)
-    @markdown.UnorderedList(spread~, marker~) =>
+    @markdown.View::BlockQuote => @html.blockquote(children)
+    @markdown.View::UnorderedList(spread~, marker~) =>
       @html.ul(
         attrs=@html.Attrs::build()
           .data_set("loomark-list-spread", spread.to_string())
           .data_set("loomark-list-marker", unordered_marker(marker)),
         children,
       )
-    @markdown.OrderedList(spread~, marker~) => {
+    @markdown.View::OrderedList(spread~, marker~) => {
       let attrs = @html.Attrs::build()
         .data_set("loomark-list-spread", spread.to_string())
         .data_set("loomark-list-marker", ordered_marker(marker))
@@ -267,7 +275,7 @@ fn render_node(
         None => @html.ol(attrs~, children)
       }
     }
-    @markdown.ListItem(spread~, marker~, ..) =>
+    @markdown.View::ListItem(spread~, marker~, ..) =>
       @html.li(
         attrs=@html.Attrs::build()
           .data_set(
@@ -277,7 +285,7 @@ fn render_node(
           .data_set("loomark-list-marker", unordered_marker(marker)),
         children,
       )
-    @markdown.OrderedListItem(spread~, marker~, ..) =>
+    @markdown.View::OrderedListItem(spread~, marker~, ..) =>
       @html.li(
         attrs=@html.Attrs::build()
           .data_set(
@@ -287,7 +295,7 @@ fn render_node(
           .data_set("loomark-list-marker", ordered_marker(marker)),
         children,
       )
-    @markdown.CodeBlock(info~, value~) =>
+    @markdown.View::CodeBlock(info~, value~) =>
       @html.pre(
         attrs=scrollable_block(
           match info {
@@ -300,17 +308,17 @@ fn render_node(
           value,
         ),
       )
-    @markdown.HtmlBlock(value~) =>
+    @markdown.View::HtmlBlock(value~) =>
       @html.pre(
         attrs=scrollable_block("HTML").data_set("loomark-preview-html", "block"),
         value,
       )
-    @markdown.ThematicBreak => @html.hr()
-    @markdown.Text(value~) => @html.text(value)
-    @markdown.Strong => @html.strong(children)
-    @markdown.Emphasis => @html.em(children)
-    @markdown.InlineCode(value~) => @html.code(value)
-    @markdown.Link(destination~, title~, reference_form~) =>
+    @markdown.View::ThematicBreak => @html.hr()
+    @markdown.View::Text(value~) => @html.text(value)
+    @markdown.View::Strong => @html.strong(children)
+    @markdown.View::Emphasis => @html.em(children)
+    @markdown.View::InlineCode(value~) => @html.code(value)
+    @markdown.View::Link(destination~, title~, surface~) =>
       match safe_destination(destination, image=false) {
         Some(destination) =>
           @html.a(
@@ -321,7 +329,7 @@ fn render_node(
             title?,
             attrs=@html.Attrs::build().data_set(
               "loomark-link-reference-form",
-              link_form(reference_form),
+              link_form(surface.form),
             ),
             children,
           )
@@ -333,7 +341,7 @@ fn render_node(
             children,
           )
       }
-    @markdown.Image(destination~, title~, reference_form~) => {
+    @markdown.View::Image(destination~, title~, surface~) => {
       let alt = plain_text(node)
       match safe_destination(destination, image=true) {
         Some(destination) =>
@@ -343,7 +351,7 @@ fn render_node(
             title?,
             attrs=@html.Attrs::build().data_set(
               "loomark-image-reference-form",
-              link_form(reference_form),
+              link_form(surface.form),
             ),
           )
         None =>
@@ -355,7 +363,7 @@ fn render_node(
           )
       }
     }
-    @markdown.Autolink(kind~, display~, destination~) =>
+    @markdown.View::Autolink(kind~, display~, destination~, ..) =>
       match safe_destination(destination, image=false) {
         Some(destination) =>
           @html.a(
@@ -366,8 +374,8 @@ fn render_node(
             attrs=@html.Attrs::build().data_set(
               "loomark-autolink-kind",
               match kind {
-                @markdown.Uri => "uri"
-                @markdown.Email => "email"
+                @markdown.AutolinkKind::Uri => "uri"
+                @markdown.AutolinkKind::Email => "email"
               },
             ),
             display,
@@ -380,45 +388,46 @@ fn render_node(
             display,
           )
       }
-    @markdown.InlineHtml(value~) =>
+    @markdown.View::InlineHtml(value~) =>
       @html.span(
         attrs=@html.Attrs::build().data_set("loomark-preview-html", "inline"),
         value,
       )
-    @markdown.SoftBreak => @html.text("\n")
-    @markdown.HardBreak(form~) =>
+    @markdown.View::SoftBreak => @html.text("\n")
+    @markdown.View::HardBreak(surface~) =>
       @html.br(
         attrs=@html.Attrs::build().data_set(
           "loomark-hard-break-form",
-          match form {
-            @markdown.TrailingSpaces(_) => "trailing-spaces"
-            @markdown.Backslash => "backslash"
+          match surface {
+            @markdown.HardBreakSurface::TrailingSpaces(_) => "trailing-spaces"
+            @markdown.HardBreakSurface::Backslash => "backslash"
           },
         ),
       )
-    @markdown.Unsupported(message~) =>
+    @markdown.View::Unsupported(message~) =>
       @html.div(
         attrs=@html.Attrs::build().data_set(
           "loomark-preview-fallback", "unsupported",
         ),
         "Unsupported Markdown: " + message,
       )
-    @markdown.Raw(value~) => render_opaque_source(value, position)
-    @markdown.Recovered(value~) => render_opaque_source(value, position)
+    @markdown.View::Raw(value~) => render_opaque_source(value, position)
+    @markdown.View::Recovered(value~) => render_opaque_source(value, position)
+    @markdown.View::.. => render_opaque_source(plain_text(node), position)
   }
 }
 
 ///|
 /// Render one opaque semantic Markdown root as typed Rabbita Html.
 #warnings("-unused_value")
-fn render(root : @markdown.MarkdownNode) -> @rabbita.Html {
+fn render(root : @markdown.Node) -> @rabbita.Html {
   render_node(root)
 }
 
 ///|
 /// Render top-level Markdown blocks with Loomark-owned Rabbita lazy keys.
 fn render_top_level_blocks(
-  blocks : ArrayView[@markdown.MarkdownTopLevelBlock],
+  blocks : ArrayView[@markdown.TopLevelBlock],
   keys : ArrayView[Int32],
 ) -> @rabbita.Html {
   guard blocks.length() == keys.length() else {
@@ -426,7 +435,7 @@ fn render_top_level_blocks(
   }
   @html.fragment(
     blocks.mapi((index, block) => {
-      let node = block.node()
+      let node = block.node
       @html.memo_by(node, node => render_node(node), by=_ => keys[index])
     }),
   )
@@ -435,6 +444,6 @@ fn render_top_level_blocks(
 ///|
 /// Report whether a semantic root has no renderable top-level children.
 #warnings("-unused_value")
-fn is_empty(root : @markdown.MarkdownNode) -> Bool {
+fn is_empty(root : @markdown.Node) -> Bool {
   root.children().is_empty()
 }

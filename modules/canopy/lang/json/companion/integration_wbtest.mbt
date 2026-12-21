@@ -249,7 +249,7 @@ test "CommitEdit on value inside object preserves key" {
       inspect(
         editor.get_text(),
         content=(
-          #|{"a":99}
+          #|{"a": 99}
         ),
       )
     }
@@ -276,7 +276,7 @@ test "ChangeType on value inside object preserves key" {
       inspect(
         editor.get_text(),
         content=(
-          #|{"a":[]}
+          #|{"a": []}
         ),
       )
     }
@@ -300,7 +300,7 @@ test "WrapInArray on value inside object preserves key" {
       inspect(
         editor.get_text(),
         content=(
-          #|{"a":[ 1]}
+          #|{"a": [1]}
         ),
       )
     }
@@ -324,7 +324,7 @@ test "WrapInObject on value inside object preserves key" {
       inspect(
         editor.get_text(),
         content=(
-          #|{"a":{"inner":  1}}
+          #|{"a": {"inner": 1}}
         ),
       )
     }

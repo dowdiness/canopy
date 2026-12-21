@@ -142,7 +142,7 @@ fn all_unique(arr : Array[Int32]) -> Bool {
 
 ///|
 /// Property 1: All NodeIds are unique after reconcile.
-/// After reconcile(old, new, counter), the result tree has no duplicate IDs.
+/// After reconcile(test_expr_ops, old, new, counter), the result tree has no duplicate IDs.
 fn prop_unique_ids_after_reconcile(pair : TestExprPair) -> Bool {
   let old_expr = pair.old
   let new_expr = pair.new
@@ -151,7 +151,7 @@ fn prop_unique_ids_after_reconcile(pair : TestExprPair) -> Bool {
   let new_counter = Ref(0)
   let new_node = to_proj_node(new_expr, new_counter)
   let counter = Ref(1000)
-  let result = reconcile(old_node, new_node, counter)
+  let result = reconcile(test_expr_ops, old_node, new_node, counter)
   let ids = collect_ids(result)
   all_unique(ids)
 }
@@ -171,7 +171,7 @@ fn prop_preserves_ids_for_identical_trees(expr : TestExpr) -> Bool {
   let new_counter = Ref(500)
   let new_node = to_proj_node(expr, new_counter)
   let reconcile_counter = Ref(1000)
-  let result = reconcile(old_node, new_node, reconcile_counter)
+  let result = reconcile(test_expr_ops, old_node, new_node, reconcile_counter)
   let old_ids = collect_ids(old_node)
   let result_ids = collect_ids(result)
   // Every ID from old should be in result
@@ -202,7 +202,7 @@ fn prop_uses_new_kind_values(expr : TestExpr) -> Bool {
   let counter_new = Ref(500)
   let new_node = to_proj_node(expr, counter_new)
   let reconcile_counter = Ref(1000)
-  let result = reconcile(old_node, new_node, reconcile_counter)
+  let result = reconcile(test_expr_ops, old_node, new_node, reconcile_counter)
   let result_kinds = collect_kinds(result)
   let new_kinds = collect_kinds(new_node)
   if result_kinds.length() != new_kinds.length() {
@@ -233,7 +233,7 @@ test "property: uses new kind values after reconcile" {
 
 ///|
 /// Property 4: Reconcile is idempotent on stable trees.
-/// reconcile(tree, tree) then reconcile(result, tree) should produce
+/// reconcile(test_expr_ops, tree, tree) then reconcile(test_expr_ops, result, tree) should produce
 /// the same IDs as the first reconcile.
 fn prop_idempotent_on_stable(expr : TestExpr) -> Bool {
   let counter1 = Ref(0)
@@ -244,10 +244,10 @@ fn prop_idempotent_on_stable(expr : TestExpr) -> Bool {
   let tree3 = to_proj_node(expr, counter3)
   // First reconcile
   let rc1 = Ref(1000)
-  let result1 = reconcile(tree1, tree2, rc1)
-  // Second reconcile: reconcile(result1, tree3)
+  let result1 = reconcile(test_expr_ops, tree1, tree2, rc1)
+  // Second reconcile: reconcile(test_expr_ops, result1, tree3)
   let rc2 = Ref(2000)
-  let result2 = reconcile(result1, tree3, rc2)
+  let result2 = reconcile(test_expr_ops, result1, tree3, rc2)
   // IDs from result1 and result2 should be the same
   let ids1 = collect_ids(result1)
   let ids2 = collect_ids(result2)
@@ -291,7 +291,7 @@ fn prop_retained_siblings_keep_ids_after_insert(expr : TestExpr) -> Bool {
   let new_counter = Ref(500)
   let new_node = to_proj_node(new_expr, new_counter)
   let reconcile_counter = Ref(1000)
-  let result = reconcile(old_node, new_node, reconcile_counter)
+  let result = reconcile(test_expr_ops, old_node, new_node, reconcile_counter)
   // The old IDs for retained children should appear in the result.
   // Build a set of old child IDs
   let old_child_ids : Map[Int32, Bool] = Map([])
@@ -332,6 +332,7 @@ test "reconcile: positional fast path only accepts equal-kind sibling lists" {
   )
   inspect(
     can_reconcile_children_positionally(
+      test_expr_ops,
       old_node.children,
       same_shape.children,
       Map([]),
@@ -344,6 +345,7 @@ test "reconcile: positional fast path only accepts equal-kind sibling lists" {
   )
   inspect(
     can_reconcile_children_positionally(
+      test_expr_ops,
       old_node.children,
       different_kind.children,
       Map([]),
@@ -356,6 +358,7 @@ test "reconcile: positional fast path only accepts equal-kind sibling lists" {
   )
   inspect(
     can_reconcile_children_positionally(
+      test_expr_ops,
       old_node.children,
       inserted.children,
       Map([]),
@@ -366,6 +369,7 @@ test "reconcile: positional fast path only accepts equal-kind sibling lists" {
   hints[old_node.children[0].id()] = IdentityTransform::Opaque
   inspect(
     can_reconcile_children_positionally(
+      test_expr_ops,
       old_node.children,
       same_shape.children,
       hints,
@@ -382,6 +386,7 @@ test "reconcile: append equal-kind siblings preserves positional IDs" {
     Ref(500),
   )
   let result = reconcile_with_exact_key(
+    test_expr_ops,
     old_node,
     new_node,
     Ref(1000),
@@ -409,6 +414,7 @@ test "reconcile: prepend equal-kind siblings preserves positional IDs" {
     Ref(500),
   )
   let result = reconcile_with_exact_key(
+    test_expr_ops,
     old_node,
     new_node,
     Ref(1000),
@@ -432,6 +438,7 @@ test "reconcile: middle equal-kind insertion preserves positional IDs" {
     Ref(500),
   )
   let result = reconcile_with_exact_key(
+    test_expr_ops,
     old_node,
     new_node,
     Ref(1000),
@@ -458,6 +465,7 @@ test "reconcile: exact preference does not reduce match cardinality" {
     Ref(500),
   )
   let result = reconcile_with_exact_key(
+    test_expr_ops,
     old_node,
     new_node,
     Ref(1000),
@@ -484,6 +492,7 @@ test "reconcile: exact duplicate append preserves prefix identities" {
     Ref(500),
   )
   let result = reconcile_with_exact_key(
+    test_expr_ops,
     old_node,
     new_node,
     Ref(1000),
@@ -508,6 +517,7 @@ test "reconcile: exact duplicate deletion preserves prefix identities" {
   )
   let new_node = to_proj_node(Branch("root", [Leaf("a"), Leaf("a")]), Ref(500))
   let result = reconcile_with_exact_key(
+    test_expr_ops,
     old_node,
     new_node,
     Ref(1000),
@@ -531,6 +541,7 @@ test "reconcile: mixed same-kind tie chooses earliest feasible pair" {
   )
   let new_node = to_proj_node(Branch("root", [Leaf("w"), Leaf("x")]), Ref(500))
   let result = reconcile_with_exact_key(
+    test_expr_ops,
     old_node,
     new_node,
     Ref(1000),
@@ -571,7 +582,7 @@ fn prop_reused_id_count_after_delete(expr : TestExpr) -> Bool {
   let new_counter = Ref(500)
   let new_node = to_proj_node(new_expr, new_counter)
   let reconcile_counter = Ref(1000)
-  let result = reconcile(old_node, new_node, reconcile_counter)
+  let result = reconcile(test_expr_ops, old_node, new_node, reconcile_counter)
   // Result should have one fewer child
   if result.children.length() != old_node.children.length() - 1 {
     return false
@@ -601,8 +612,8 @@ test "property: reused ID count correct after child deletion" {
 
 ///|
 /// Property 7: Reconcile is idempotent on different trees.
-/// Given different old and new trees, reconcile(old, new) then
-/// reconcile(result1, new_copy) should produce the same IDs —
+/// Given different old and new trees, reconcile(test_expr_ops, old, new) then
+/// reconcile(test_expr_ops, result1, new_copy) should produce the same IDs —
 /// a second pass on the same new tree shouldn't change anything.
 fn prop_reconcile_idempotent_on_diff_trees(pair : TestExprPair) -> Bool {
   let old_expr = pair.old
@@ -612,11 +623,11 @@ fn prop_reconcile_idempotent_on_diff_trees(pair : TestExprPair) -> Bool {
   // Build first new tree with counter range 500+
   let new_node1 = to_proj_node(new_expr, Ref(500))
   // First reconcile with fresh IDs from 1000+
-  let result1 = reconcile(old_node, new_node1, Ref(1000))
+  let result1 = reconcile(test_expr_ops, old_node, new_node1, Ref(1000))
   // Build second copy of new tree with counter range 600+
   let new_node2 = to_proj_node(new_expr, Ref(600))
   // Second reconcile with fresh IDs from 2000+
-  let result2 = reconcile(result1, new_node2, Ref(2000))
+  let result2 = reconcile(test_expr_ops, result1, new_node2, Ref(2000))
   // IDs should match positionally
   let ids1 = collect_ids(result1)
   let ids2 = collect_ids(result2)
@@ -651,9 +662,9 @@ fn prop_reconcile_triple_idempotent(pair : TestExprPair) -> Bool {
   let new_node2 = to_proj_node(new_expr, Ref(600))
   let new_node3 = to_proj_node(new_expr, Ref(700))
   // Three rounds of reconcile with well-separated counter ranges
-  let result1 = reconcile(old_node, new_node1, Ref(1000))
-  let result2 = reconcile(result1, new_node2, Ref(2000))
-  let result3 = reconcile(result2, new_node3, Ref(3000))
+  let result1 = reconcile(test_expr_ops, old_node, new_node1, Ref(1000))
+  let result2 = reconcile(test_expr_ops, result1, new_node2, Ref(2000))
+  let result3 = reconcile(test_expr_ops, result2, new_node3, Ref(3000))
   // result2 and result3 should have identical IDs
   let ids2 = collect_ids(result2)
   let ids3 = collect_ids(result3)
@@ -710,7 +721,7 @@ fn prop_result_same_shape_as_new(pair : TestExprPair) -> Bool {
   let new_expr = pair.new
   let old_node = to_proj_node(old_expr, Ref(0))
   let new_node = to_proj_node(new_expr, Ref(500))
-  let result = reconcile(old_node, new_node, Ref(1000))
+  let result = reconcile(test_expr_ops, old_node, new_node, Ref(1000))
   // Same total node count
   if count_nodes(result) != count_nodes(new_node) {
     return false
@@ -747,7 +758,7 @@ fn prop_different_root_kind_all_fresh(expr : TestExpr) -> Bool {
   let old_node = to_proj_node(old_expr, Ref(0))
   let new_node = to_proj_node(new_expr, Ref(500))
   let counter_start = 1000
-  let result = reconcile(old_node, new_node, Ref(counter_start))
+  let result = reconcile(test_expr_ops, old_node, new_node, Ref(counter_start))
   // All result IDs should be fresh (>= counter_start)
   let result_ids = collect_ids(result)
   for id in result_ids {
@@ -784,7 +795,7 @@ fn prop_fresh_ids_from_counter_range(pair : TestExprPair) -> Bool {
   let new_node = to_proj_node(new_expr, Ref(500))
   let counter_start = 1000
   let counter = Ref(counter_start)
-  let result = reconcile(old_node, new_node, counter)
+  let result = reconcile(test_expr_ops, old_node, new_node, counter)
   // Build set of old IDs
   let old_id_set : Map[Int32, Bool] = Map([])
   for id in collect_ids(old_node) {
@@ -833,7 +844,7 @@ fn prop_swap_siblings_preserves_most_ids(expr : TestExpr) -> Bool {
   let new_expr = Branch(tag, swapped)
   let new_counter = Ref(500)
   let new_node = to_proj_node(new_expr, new_counter)
-  let result = reconcile(old_node, new_node, Ref(1000))
+  let result = reconcile(test_expr_ops, old_node, new_node, Ref(1000))
   // Collect old child root IDs
   let old_child_ids : Map[Int32, Bool] = Map([])
   for child in old_node.children {
@@ -871,7 +882,7 @@ fn prop_deep_change_preserves_ancestor_ids(expr : TestExpr) -> Bool {
   let new_expr = modify_leftmost_leaf(expr)
   let new_counter = Ref(500)
   let new_node = to_proj_node(new_expr, new_counter)
-  let result = reconcile(old_node, new_node, Ref(1000))
+  let result = reconcile(test_expr_ops, old_node, new_node, Ref(1000))
   // Collect ancestor IDs along the leftmost path in old and result
   let old_path_ids = collect_leftmost_path_ids(old_node)
   let result_path_ids = collect_leftmost_path_ids(result)
@@ -936,7 +947,7 @@ fn prop_no_new_tree_id_leakage(pair : TestExprPair) -> Bool {
   // New tree IDs in range 500-999
   let new_node = to_proj_node(new_expr, Ref(500))
   let counter_start = 1000
-  let result = reconcile(old_node, new_node, Ref(counter_start))
+  let result = reconcile(test_expr_ops, old_node, new_node, Ref(counter_start))
   // Build sets of old and new IDs
   let old_id_set : Map[Int32, Bool] = Map([])
   for id in collect_ids(old_node) {
@@ -1009,7 +1020,7 @@ fn prop_result_uses_new_spans(expr : TestExpr) -> Bool {
   let old_node = to_proj_node_with_spans(expr, Ref(0), Ref(0))
   // New tree: spans from 100+ (different positions)
   let new_node = to_proj_node_with_spans(expr, Ref(500), Ref(100))
-  let result = reconcile(old_node, new_node, Ref(1000))
+  let result = reconcile(test_expr_ops, old_node, new_node, Ref(1000))
   let result_spans = collect_spans(result)
   let new_spans = collect_spans(new_node)
   if result_spans.length() != new_spans.length() {
@@ -1046,7 +1057,13 @@ fn prop_trace_event_count_bounded_by_total_nodes(pair : TestExprPair) -> Bool {
   let old_node = to_proj_node(pair.old, Ref(0))
   let new_node = to_proj_node(pair.new, Ref(500))
   let trace = Ref([])
-  let _result = reconcile(old_node, new_node, Ref(1000), trace_ref=Some(trace))
+  let _result = reconcile(
+    test_expr_ops,
+    old_node,
+    new_node,
+    Ref(1000),
+    trace_ref=Some(trace),
+  )
   let bound = count_expr_nodes(pair.old) + count_expr_nodes(pair.new)
   trace.val.length() <= bound
 }
@@ -1074,10 +1091,11 @@ fn reconcile_plain_equals_empty_hinted(
 ) -> Bool {
   let counter_a = Ref(1000)
   let trace_a = Ref([])
-  let a = reconcile(old, new, counter_a, trace_ref=Some(trace_a))
+  let a = reconcile(test_expr_ops, old, new, counter_a, trace_ref=Some(trace_a))
   let counter_b = Ref(1000)
   let trace_b = Ref([])
   let b = reconcile_hinted(
+    test_expr_ops,
     old,
     new,
     counter_b,
@@ -1098,7 +1116,7 @@ test "reconcile: LCS fallback on shorter duplicate list preserves suffix identit
   )
   let new_node = to_proj_node(Branch("root", [Leaf("x"), Leaf("y")]), Ref(500))
   let counter = Ref(1000)
-  let result = reconcile(old_node, new_node, counter)
+  let result = reconcile(test_expr_ops, old_node, new_node, counter)
   inspect(
     result.children[0].node_id == old_node.children[1].node_id,
     content="true",
@@ -1120,7 +1138,7 @@ test "reconcile: LCS fallback on longer duplicate list carries old ids onto the 
     Ref(500),
   )
   let counter = Ref(1000)
-  let result = reconcile(old_node, new_node, counter)
+  let result = reconcile(test_expr_ops, old_node, new_node, counter)
   inspect(result.children[0].node_id, content="1000")
   inspect(
     result.children[1].node_id == old_node.children[0].node_id,
@@ -1146,7 +1164,7 @@ test "reconcile: LCS fallback crossing tie drops the trailing old sibling" {
     Ref(500),
   )
   let counter = Ref(1000)
-  let result = reconcile(old_node, new_node, counter)
+  let result = reconcile(test_expr_ops, old_node, new_node, counter)
   inspect(result.children[0].node_id, content="1000")
   inspect(
     result.children[1].node_id == old_node.children[0].node_id,
@@ -1219,6 +1237,7 @@ test "reconcile: hinted non-empty fallback combines exclusion, LCS, and singleto
   let counter = Ref(1000)
   let trace = Ref([])
   let result = reconcile_hinted(
+    test_expr_ops,
     old,
     new_,
     counter,
@@ -1263,7 +1282,7 @@ test "reconcile: fallback freshening consumes counter exactly for unmatched new 
     Ref(500),
   )
   let counter_cross = Ref(1000)
-  let _ = reconcile(old_cross, new_cross, counter_cross)
+  let _ = reconcile(test_expr_ops, old_cross, new_cross, counter_cross)
   inspect(counter_cross.val, content="1001")
   let old_long = to_proj_node(Branch("root", [Leaf("a"), Leaf("b")]), Ref(0))
   let new_long = to_proj_node(
@@ -1271,7 +1290,7 @@ test "reconcile: fallback freshening consumes counter exactly for unmatched new 
     Ref(500),
   )
   let counter_long = Ref(1000)
-  let _ = reconcile(old_long, new_long, counter_long)
+  let _ = reconcile(test_expr_ops, old_long, new_long, counter_long)
   inspect(counter_long.val, content="1001")
 }
 
@@ -1287,7 +1306,7 @@ test "reconcile: fully-matched fallback consumes no fresh ids" {
   )
   let new_node = to_proj_node(Branch("root", [Leaf("x"), Leaf("y")]), Ref(500))
   let counter = Ref(1000)
-  let result = reconcile(old_node, new_node, counter)
+  let result = reconcile(test_expr_ops, old_node, new_node, counter)
   inspect(
     result.children[0].node_id == old_node.children[0].node_id,
     content="true",
@@ -1315,7 +1334,7 @@ test "reconcile: exact-key freshening consumes counter exactly for unmatched new
   )
   let counter = Ref(1000)
   let result = reconcile_with_exact_key(
-    old_node, new_node, counter, exact_test_key,
+    test_expr_ops, old_node, new_node, counter, exact_test_key,
   )
   inspect(
     result.children[0].node_id == old_node.children[1].node_id,
@@ -1336,7 +1355,7 @@ test "reconcile: two fresh subtrees allocate ids in sibling order, post-order wi
     Ref(500),
   )
   let counter = Ref(1000)
-  let result = reconcile(old_node, new_node, counter)
+  let result = reconcile(test_expr_ops, old_node, new_node, counter)
   // subtree s1: Leaf gets 1000, Branch gets 1001; subtree s2: Branch gets 1002
   inspect(result.children[0].children[0].node_id, content="1000")
   inspect(result.children[0].node_id, content="1001")

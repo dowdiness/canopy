@@ -2,7 +2,7 @@
 const GRAPH_DSL_SAMPLE = "osc = sine(freq: 440Hz, wave: \"saw\") -> audio\nfilter = lowpass(input: osc, cutoff: 1200Hz, mode: warm)"
 
 ///|
-let graph_dsl_adapter_test_source : @core.SourceId = @core.SourceId(
+let graph_dsl_adapter_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:canvas:graph-dsl-adapter",
 )
 
@@ -99,7 +99,7 @@ fn render_selected_nodes(json_text : String) -> Array[String] {
 /// Current graph doc behind a registered handle.
 fn handle_doc(handle : Int32) -> @graph_dsl.GraphDoc {
   match source_graph_by_handle(handle) {
-    Some(graph) => ok_current_graph_doc(graph.attachment.current_result())
+    Some(graph) => ok_current_graph_doc(graph.current_result())
     None => abort("expected source graph handle")
   }
 }
@@ -265,19 +265,24 @@ test "source-backed graphs own stable distinct source identities" {
 
 ///|
 test "SetParam lowers to an exact source edit and preserves graph ids" {
-  let attachment = @graph_dsl.GraphAttachment::GraphAttachment(
-    @core.SourceId("canopy-test:canvas:set-param"),
+  let attachment = SourceBackedGraph(
+    @diagnostic.SourceId("canopy-test:canvas:set-param"),
     GRAPH_DSL_SAMPLE,
   )
   let before = ok_current_graph_doc(attachment.current_result())
   let osc_id = graph_node_id(before, "osc")
   let filter_id = graph_node_id(before, "filter")
-  let lowered = ok_lowered(before.lower_set_numeric("osc", "freq", "880"))
-  match lowered.incremental_edit() {
-    Some(edit) => attachment.apply_edit(edit, lowered.new_source())
-    None => abort("expected one exact incremental edit")
+  let lowered = ok_lowered(
+    before.set_number(node="osc", param="freq", value="880"),
+  )
+  guard lowered.replacements() is [_] else {
+    abort("expected one exact incremental edit")
   }
-  inspect(attachment.state(), content="Current")
+  attachment.attachment_apply_changes(
+    lowered.change_set(),
+    lowered.new_source(),
+  )
+  inspect(live_state_label(attachment), content="Current")
   let after = ok_current_graph_doc(attachment.current_result())
   match after.tokens_for_role(@graph_dsl.NumericParameter) {
     [number, ..] => inspect(number.text(), content="880")
@@ -300,7 +305,7 @@ test "ConnectPorts and AddNode lower through source and reparse to canvas graph"
   let doc = ok_graph_doc(
     @graph_dsl.project_graph_source(graph_dsl_adapter_test_source, source),
   )
-  let connect = ok_lowered(doc.lower_add_connection("meter", "osc"))
+  let connect = ok_lowered(doc.add_connection(target="meter", source="osc"))
   inspect(
     connect.new_source(),
     content="osc = sine(freq: 440Hz)\nmeter = scope(input: osc)",
@@ -326,9 +331,7 @@ test "ConnectPorts and AddNode lower through source and reparse to canvas graph"
     _ => abort("expected exactly one canvas edge")
   }
 
-  let insert = ok_lowered(
-    connected.lower_insert_node_binding("reverb", "plate"),
-  )
+  let insert = ok_lowered(connected.add_node(name="reverb", kind="plate"))
   inspect(
     insert.new_source(),
     content="osc = sine(freq: 440Hz)\nmeter = scope(input: osc)\nreverb = plate()",
@@ -668,7 +671,7 @@ test "source-backed DeleteNodes preserves selected survivor by stable token" {
 }
 
 ///|
-test "source-backed set_source reorder churns identity and clears selection" {
+test "source-backed set_source reorder keeps selection of uniquely named nodes" {
   let source = "osc = sine(freq: 440Hz)\nmeter = scope()"
   let handle = create_source_graph(source)
   let meter = handle_token_str(handle, "meter")
@@ -678,14 +681,13 @@ test "source-backed set_source reorder churns identity and clears selection" {
     render_selected_nodes(get_source_graph_render_state(handle)),
     [meter],
   )
-  // Whole-source set_source is the reset-only path; an atomic reorder churns
-  // tracker tokens (residual limitation), so the selected token no longer
-  // resolves and is pruned. User-facing reorders go through editor deltas,
-  // which preserve identity (next test).
+  // Whole-source set_source loses positional history, so Loom rematches node
+  // ids by binding name where the name is unique on both sides; the selected
+  // token still resolves and survives the prune.
   set_source_graph_source(handle, "meter = scope()\nosc = sine(freq: 440Hz)")
   @debug.assert_eq(
     render_selected_nodes(get_source_graph_render_state(handle)),
-    [],
+    [meter],
   )
   destroy_source_graph(handle)
 }
@@ -808,7 +810,7 @@ test "source-backed source reorder that drops the selected node clears selection
 }
 
 ///|
-test "source-backed set_source reorder churns multi-selection (residual)" {
+test "source-backed set_source reorder keeps a uniquely named multi-selection" {
   let source = "osc = sine(freq: 440Hz)\nmeter = scope()\nreverb = plate()"
   let handle = create_source_graph(source)
   let osc = handle_token(handle, "osc")
@@ -818,14 +820,14 @@ test "source-backed set_source reorder churns multi-selection (residual)" {
       graph.interaction = { gesture: Idle, selected_nodes: [osc, reverb], }
     None => abort("expected source graph handle")
   }
-  // Atomic set_source reorder churns both selected tokens; prune drops them.
-  // (Editor-delta reorders, the user-facing path, preserve identity.)
+  // Both bindings stay unique across the reset, so both tokens are rematched
+  // by name and the prune keeps them.
   set_source_graph_source(
     handle, "reverb = plate()\nmeter = scope()\nosc = sine(freq: 440Hz)",
   )
   @debug.assert_eq(
     render_selected_nodes(get_source_graph_render_state(handle)),
-    [],
+    [osc.to_string(), reverb.to_string()],
   )
   destroy_source_graph(handle)
 }
@@ -1058,7 +1060,7 @@ test "source-backed CodeMirror edit recovers from invalid state preserving node 
     Some(graph) => graph
     None => abort("expected source graph handle")
   }
-  let before = ok_current_graph_doc(graph.attachment.current_result())
+  let before = ok_current_graph_doc(graph.current_result())
   let osc_id = graph_node_id(before, "osc")
   let meter_id = graph_node_id(before, "meter")
 
@@ -1072,7 +1074,7 @@ test "source-backed CodeMirror edit recovers from invalid state preserving node 
   inspect(reject.applied, content="false")
   @debug.assert_eq(graph.source, invalid_doc)
   @debug.assert_eq(
-    graph_node_id(ok_last_good(graph.attachment.last_good()), "osc"),
+    graph_node_id(ok_last_good(graph.last_good()), "osc"),
     osc_id,
   )
 
@@ -1085,7 +1087,7 @@ test "source-backed CodeMirror edit recovers from invalid state preserving node 
   )
   inspect(accept.applied, content="true")
   @debug.assert_eq(graph.source, valid_doc)
-  let after = ok_current_graph_doc(graph.attachment.current_result())
+  let after = ok_current_graph_doc(graph.current_result())
   @debug.assert_eq(graph_node_id(after, "osc"), osc_id)
   @debug.assert_eq(graph_node_id(after, "meter"), meter_id)
   destroy_source_graph(handle)
@@ -1117,15 +1119,15 @@ test "source-backed CodeMirror edit reparses editor text when source diverged" {
 
 ///|
 test "invalid source keeps last-good canvas graph available" {
-  let attachment = @graph_dsl.GraphAttachment::GraphAttachment(
-    @core.SourceId("canopy-test:canvas:last-good"),
+  let attachment = SourceBackedGraph(
+    @diagnostic.SourceId("canopy-test:canvas:last-good"),
     GRAPH_DSL_SAMPLE,
   )
   let good = ok_current_graph_doc(attachment.current_result())
   let good_canvas = canvas_from_graph_doc(good)
 
-  attachment.set_source("osc = sine(freq: )")
-  inspect(attachment.state(), content="ParserBlocked")
+  attachment.attachment_reset("osc = sine(freq: )")
+  inspect(live_state_label(attachment), content="ParserBlocked")
   let parser_blocked = ok_last_good(attachment.last_good())
   @debug.assert_eq(parser_blocked, good)
   @debug.assert_eq(
@@ -1133,8 +1135,8 @@ test "invalid source keeps last-good canvas graph available" {
     good_canvas.document.nodes.length(),
   )
 
-  attachment.set_source("osc = sine(input: missing)")
-  inspect(attachment.state(), content="ProjectionBlocked")
+  attachment.attachment_reset("osc = sine(input: missing)")
+  inspect(live_state_label(attachment), content="ProjectionBlocked")
   let projection_blocked = ok_last_good(attachment.last_good())
   @debug.assert_eq(projection_blocked, good)
   @debug.assert_eq(
@@ -1206,4 +1208,14 @@ test "source-backed disconnect_edge uses its captured edge target" {
   assert_false(stale.applied)
   assert_eq(graph.action_log.length(), 2)
   destroy_source_graph(handle)
+}
+
+///|
+/// Name the live graph's settled state in the adapter's former vocabulary.
+fn live_state_label(graph : SourceBackedGraph) -> String {
+  match graph.live.state() {
+    Current(_) => "Current"
+    Rejected(reason=Parser(_), ..) => "ParserBlocked"
+    Rejected(reason=Projection(_), ..) => "ProjectionBlocked"
+  }
 }

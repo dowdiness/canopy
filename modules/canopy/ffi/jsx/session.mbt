@@ -19,10 +19,10 @@ priv enum SessionState {
 /// parser, projection memos, and DOM element registry so sessions never share
 /// internal NodeId mappings.
 priv struct LiveSession {
-  parser : @loom.Parser[@jsx_ast.JsxNode]
+  parser : @reactive.ReactiveParser
   proj_memo : @incr.Derived[@canopy_core.ProjNode[@jsx_ast.JsxNode]?]
   proj_watch : @incr.Watch[@canopy_core.ProjNode[@jsx_ast.JsxNode]?]
-  diagnostics_watch : @incr.Watch[@loomcore.DiagnosticSet]
+  diagnostics_watch : @incr.Watch[@loom.DiagnosticSet]
   registry : @js.Any
   container : @js.Any
   mut committed_source : String
@@ -100,11 +100,11 @@ fn closed_session_error_js() -> @js.Any {
 }
 
 ///|
-fn new_live_session(source : String, container : @js.Any) -> LiveSession raise {
-  let parser = @loom.new_parser(
-    allocate_jsx_source_id(),
+fn new_live_session(source : String, container : @js.Any) -> LiveSession {
+  let parser = @reactive.ReactiveParser(
     source,
-    @jsx_ast.jsx_grammar,
+    @jsx_ast.jsx_language,
+    source_id=allocate_jsx_source_id(),
   )
   let proj_memo = @jsx_proj.build_jsx_projection_memo(parser)
   let proj_watch = proj_memo.watch()
@@ -149,15 +149,15 @@ fn has_mount_boundary_transition(
 /// Return the parser to the last DOM-committed source after a rejected source
 /// render. Mounted truth remains in `last_proj`, so projection failure preserves
 /// the baseline's existing dirty state.
-fn restore_committed_source(session : LiveSession) -> Unit raise {
-  session.parser.set_source(session.committed_source)
+fn restore_committed_source(session : LiveSession) -> Unit {
+  session.parser.replace_source(session.committed_source)
 }
 
 ///|
 fn apply_session_baseline_effect(
   session : LiveSession,
   effect : SessionBaselineEffect,
-) -> Unit raise {
+) -> Unit {
   match effect {
     NoEffect => ()
     RestoreCommittedSource => restore_committed_source(session)
@@ -182,7 +182,7 @@ fn finish_projection_failure(
   diagnostics : Array[String],
   code : String,
   message : String,
-) -> JsxSessionResult raise {
+) -> JsxSessionResult {
   let (baseline, effect) = finish_render(plan, ProjectionFail)
   session.baseline = baseline
   apply_session_baseline_effect(session, effect)
@@ -202,7 +202,7 @@ fn commit_projection(
   proj : @canopy_core.ProjNode[@jsx_ast.JsxNode],
   diagnostics : Array[String],
   source_to_commit : String?,
-) -> JsxSessionResult raise {
+) -> JsxSessionResult {
   let existing = if plan.must_remount { [] } else { session.mounted_ids.copy() }
   let (patches, next_mounted_ids) = @jsx_proj.reconcile(proj, existing)
   let dry_run_base = if plan.must_remount {
@@ -290,7 +290,8 @@ fn read_source_projection(session : LiveSession) -> SourceProjectionRead {
 ///|
 fn read_source_diagnostics(session : LiveSession) -> Array[String] {
   match session.diagnostics_watch.read() {
-    Ok(diagnostics) => diagnostics.map(diagnostic => diagnostic.message())
+    Ok(diagnostics) =>
+      diagnostics.iter().map(diagnostic => diagnostic.message).collect()
     Err(_) => []
   }
 }
@@ -302,7 +303,7 @@ fn finish_source_render(
   source : String,
   diagnostics : Array[String],
   projection_read : SourceProjectionRead,
-) -> JsxSessionResult raise {
+) -> JsxSessionResult {
   match projection_read {
     Available(proj) => {
       let transition = match session.last_proj {
@@ -336,12 +337,12 @@ fn render_live_session(
   session : LiveSession,
   source : String,
   update_source : Bool,
-) -> JsxSessionResult raise {
+) -> JsxSessionResult {
   match begin_render(session.baseline) {
     Err(RevisionExhausted) => revision_exhausted_result(session)
     Ok(permit) => {
       if update_source {
-        session.parser.set_source(source)
+        session.parser.replace_source(source)
       }
       let diagnostics = read_source_diagnostics(session)
       finish_source_render(
@@ -363,21 +364,8 @@ fn create_session_raw(
   source : String,
   container : @js.Any,
 ) -> Result[(JsxSession, JsxSessionResult), (String, String, Array[String])] {
-  let live = new_live_session(source, container) catch {
-    Failure::Failure(_) =>
-      return Err(("ParserFailure", "parser session failed", []))
-    _ => return Err(("InternalFailure", "session construction failed", []))
-  }
-  let result = render_live_session(live, source, false) catch {
-    Failure::Failure(_) => {
-      close_live_session(live)
-      return Err(("ParserFailure", "parser session failed", []))
-    }
-    _ => {
-      close_live_session(live)
-      return Err(("InternalFailure", "initial render failed", []))
-    }
-  }
+  let live = new_live_session(source, container)
+  let result = render_live_session(live, source, false)
   match result {
     Ok(..) => Ok(({ state: Open(live), }, result))
     Err(diagnostics~, error~, ..) => {
@@ -417,33 +405,7 @@ pub fn create_session(options : @js.Any) -> @js.Any {
 /// Render a new source through a live session.
 fn render_session(session : JsxSession, source : String) -> @js.Any {
   match session.state {
-    Open(live) => {
-      let result = render_live_session(live, source, true) catch {
-        Failure::Failure(_) => {
-          let revision = live.baseline.revision
-          close_session(session)
-          JsxSessionResult::err(
-            revision,
-            [],
-            [],
-            "ParserFailure",
-            "parser session failed",
-          )
-        }
-        _ => {
-          let revision = live.baseline.revision
-          close_session(session)
-          JsxSessionResult::err(
-            revision,
-            [],
-            [],
-            "InternalFailure",
-            "session render failed",
-          )
-        }
-      }
-      result.to_js()
-    }
+    Open(live) => render_live_session(live, source, true).to_js()
     Closed => closed_session_error_js()
   }
 }
@@ -472,7 +434,7 @@ fn render_session_js(session : JsxSession, source : @js.Any) -> @js.Any {
 /// boundary as a regular JSX session render. The base revision is checked
 /// before the parser or DOM is touched.
 fn commit_live_projection(
-  session : JsxSession,
+  _session : JsxSession,
   live : LiveSession,
   base_revision : Int32,
   projection : @canopy_core.ProjNode[@jsx_ast.JsxNode],
@@ -490,30 +452,7 @@ fn commit_live_projection(
     Err(RevisionExhausted) => revision_exhausted_result(live)
     Ok(permit) => {
       let plan = plan_render(permit, Projected, false)
-      commit_projection(live, plan, projection, [], None) catch {
-        Failure::Failure(_) => {
-          let revision = live.baseline.revision
-          close_session(session)
-          JsxSessionResult::err(
-            revision,
-            [],
-            [],
-            "ParserFailure",
-            "parser session failed",
-          )
-        }
-        _ => {
-          let revision = live.baseline.revision
-          close_session(session)
-          JsxSessionResult::err(
-            revision,
-            [],
-            [],
-            "InternalFailure",
-            "candidate commit failed",
-          )
-        }
-      }
+      commit_projection(live, plan, projection, [], None)
     }
   }
 }

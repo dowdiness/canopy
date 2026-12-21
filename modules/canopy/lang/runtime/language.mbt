@@ -36,7 +36,7 @@ pub(all) struct EditContext[T] {
 pub fn[T] EditContext::resolve(
   self : EditContext[T],
   node_id : @core.NodeId,
-) -> (@core.ProjNode[T], @loom_core.Range) raise @core.EditError {
+) -> (@core.ProjNode[T], @core.Range) raise @core.EditError {
   guard self.source_map.get(node_id) is Some(range) else {
     raise @core.EditError::NodeNotInSourceMap(action="Resolve", node_id~)
   }
@@ -75,8 +75,15 @@ pub(all) enum EditResult {
 /// pipeline closures from the freshly constructed `E` — this ordering (data
 /// before behavior) is what eliminates construction-time Ref side-channels.
 pub struct Language[T, Op, E] {
-  priv parse : (@loom_core.SourceId, String, @incr.Runtime?) -> @loom.Parser[T] raise Failure
-  priv project : (@loom.Parser[T], @core.IdentityHintConsumer) -> (
+  priv parse : (@diagnostic.SourceId, String, @incr.Runtime?) -> (
+    @reactive.ReactiveParser,
+    @incr.Derived[T],
+  )
+  priv project : (
+    @reactive.ReactiveParser,
+    @incr.Derived[T],
+    @core.IdentityHintConsumer,
+  ) -> (
     @incr.Derived[@core.ProjNode[T]?],
     @incr.Derived[Map[@core.NodeId, @core.ProjNode[T]]],
     @incr.Derived[@core.SourceMap],
@@ -88,8 +95,15 @@ pub struct Language[T, Op, E] {
 
 ///|
 pub fn[T, Op, E] Language::Language(
-  parse~ : (@loom_core.SourceId, String, @incr.Runtime?) -> @loom.Parser[T] raise Failure,
-  project~ : (@loom.Parser[T], @core.IdentityHintConsumer) -> (
+  parse~ : (@diagnostic.SourceId, String, @incr.Runtime?) -> (
+    @reactive.ReactiveParser,
+    @incr.Derived[T],
+  ),
+  project~ : (
+    @reactive.ReactiveParser,
+    @incr.Derived[T],
+    @core.IdentityHintConsumer,
+  ) -> (
     @incr.Derived[@core.ProjNode[T]?],
     @incr.Derived[Map[@core.NodeId, @core.ProjNode[T]]],
     @incr.Derived[@core.SourceMap],
@@ -115,9 +129,9 @@ pub fn[T, Op, E] Language::build(
   @editor.SyncEditor::new_with_builder(
     agent_id,
     self.parse,
-    fn(parser, hints) {
+    fn(parser, ast, hints) {
       let (cached_proj_node, registry_memo, source_map_memo, extras) = (self.project)(
-        parser, hints,
+        parser, ast, hints,
       )
       (
         cached_proj_node,
@@ -145,7 +159,7 @@ pub fn[T, Op, E] Language::build(
 /// `TreeEditError` happens at the editor/FFI boundary, not here.
 // Result is ordinary data here; preserve the existing caller contract.
 #warnings("-result_error_return")
-pub fn[T : Eq, Op, E] Language::apply_edit(
+pub fn[T, Op, E] Language::apply_edit(
   self : Language[T, Op, E],
   editor : @editor.SyncEditor[T],
   op : Op,

@@ -568,13 +568,14 @@ fn source_graph_change_sub_loader(
   match payload {
     GraphChanged(handle, tagger) => {
       let mut current_tagger = tagger
-      // Coalesce a burst of settle pings into a single sync. One CodeMirror
-      // transaction can apply many per-delta loom edits (`apply_codemirror_changes`
-      // settles once per delta), each firing this observer; but `SyncFromGraph`
-      // only pulls the *final* source, so all but one ping per turn are redundant
-      // TEA cycles. Hold `sync_pending` from the first ping until the deferred
-      // sync actually runs, so a multi-range edit or large paste schedules just
-      // one `SyncFromGraph` instead of one per delta.
+      // Coalesce a burst of settle pings into a single sync. One turn can
+      // settle the attachment several times (a rejected graph operation settles
+      // its edit and then its rollback; several editor batches can land before
+      // the deferred sync runs), each firing this observer; but `SyncFromGraph`
+      // only pulls the *final* source, so all but one ping per turn are
+      // redundant TEA cycles. Hold `sync_pending` from the first ping until the
+      // deferred sync actually runs, so one turn schedules just one
+      // `SyncFromGraph`.
       let mut sync_pending = false
       let mut active = true
       match

@@ -5,6 +5,6 @@ import {
 }
 
 import {
+  "dowdiness/diagnostic",
   "dowdiness/canopy/lang/lambda/proj" @lambda_proj,
-  "dowdiness/loom/core" @loomcore,
 } for "wbtest"

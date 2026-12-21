@@ -11,7 +11,7 @@ let next_repl_source_identity : Ref[Int32] = { val: 0, }
 /// REPL state holding the editor
 struct ReplState {
   editor : @editor.Editor
-  source_id : @loomcore.SourceId
+  source_id : @diagnostic.SourceId
 }
 
 ///|
@@ -22,7 +22,7 @@ fn ReplState::new(agent_id : String) -> ReplState raise @text.TextError {
   next_repl_source_identity.val = identity + 1
   {
     editor,
-    source_id: @loomcore.SourceId("canopy-repl:" + identity.to_string()),
+    source_id: @diagnostic.SourceId("canopy-repl:" + identity.to_string()),
   }
 }
 

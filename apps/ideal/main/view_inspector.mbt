@@ -16,6 +16,7 @@ fn resolve_selected_node(
         Some(node) =>
           Some(
             @proj.InteractiveTreeNode::from_term_node(
+              @lambda_proj.lambda_ops,
               node,
               model.editor.get_source_map(),
             ),

@@ -22,7 +22,7 @@ fn preview_fallback_source(block_count : Int32, references~ : Bool) -> String {
 fn benchmark_preview_fallback_operations(
   b : @bench.T,
   initial : String,
-  operations : Array[(@text_change.TextChange, String)],
+  operations : Array[(@text_area.TextEdit, String)],
 ) -> Unit {
   let engine = PreviewEngine::PreviewEngine()
   guard engine.prepare(initial) is Ok(initial_output) else {
@@ -49,6 +49,25 @@ fn benchmark_preview_fallback_operations(
 }
 
 ///|
+fn benchmark_replace_edit(
+  source : String,
+  start~ : Int32,
+  delete_len~ : Int32,
+  inserted~ : String,
+) -> @text_area.TextEdit {
+  @text_area.Changes(
+    @text_change.ChangeSet::replace(
+      old_length=source.length(),
+      start~,
+      end=start + delete_len,
+      text=inserted,
+    ) catch {
+      _ => abort("preview fallback benchmark change failed")
+    },
+  )
+}
+
+///|
 test "Loomark Preview cycle: 2500-block insertion fallback" (b : @bench.T) {
   let initial = preview_fallback_source(2500, references=false)
   let position = initial.find("Paragraph 1250").unwrap()
@@ -58,11 +77,12 @@ test "Loomark Preview cycle: 2500-block insertion fallback" (b : @bench.T) {
     initial[position:].to_owned()
   benchmark_preview_fallback_operations(b, initial, [
     (
-      @text_change.ReplaceRange(start=position, delete_len=0, inserted~),
+      benchmark_replace_edit(initial, start=position, delete_len=0, inserted~),
       changed,
     ),
     (
-      @text_change.ReplaceRange(
+      benchmark_replace_edit(
+        changed,
         start=position,
         delete_len=inserted.length(),
         inserted="",
@@ -81,11 +101,21 @@ test "Loomark Preview cycle: 2500-block definition fallback" (b : @bench.T) {
     initial[position + 1:].to_owned()
   benchmark_preview_fallback_operations(b, initial, [
     (
-      @text_change.ReplaceRange(start=position, delete_len=1, inserted="b"),
+      benchmark_replace_edit(
+        initial,
+        start=position,
+        delete_len=1,
+        inserted="b",
+      ),
       changed,
     ),
     (
-      @text_change.ReplaceRange(start=position, delete_len=1, inserted="a"),
+      benchmark_replace_edit(
+        changed,
+        start=position,
+        delete_len=1,
+        inserted="a",
+      ),
       initial,
     ),
   ])
@@ -101,11 +131,12 @@ test "Loomark Preview cycle: 2500-block recovery fallback" (b : @bench.T) {
     initial[position:].to_owned()
   benchmark_preview_fallback_operations(b, initial, [
     (
-      @text_change.ReplaceRange(start=position, delete_len=0, inserted~),
+      benchmark_replace_edit(initial, start=position, delete_len=0, inserted~),
       changed,
     ),
     (
-      @text_change.ReplaceRange(
+      benchmark_replace_edit(
+        changed,
         start=position,
         delete_len=inserted.length(),
         inserted="",

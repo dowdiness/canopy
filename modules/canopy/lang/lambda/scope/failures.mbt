@@ -18,14 +18,14 @@
 #derive(Debug)
 pub(all) struct ReachableFailure {
   name : String
-  location : @loomcore.Range?
+  location : @core.Range?
   witness : Array[ScopeId]
 }
 
 ///|
 fn ReachableFailure::ReachableFailure(
   name~ : String,
-  location~ : @loomcore.Range?,
+  location~ : @core.Range?,
   witness~ : Array[ScopeId],
 ) -> ReachableFailure {
   { name, location, witness, }

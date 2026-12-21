@@ -17,14 +17,28 @@ struct SourceNodePosition {
 }
 
 ///|
+/// Whether the live graph's parser still follows the source.
+priv enum ParserState {
+  /// The parser holds this text: what `live` was last brought to. The
+  /// session's `source` can run ahead of it, because the editor's text is
+  /// saved before a fallible parser publication.
+  Live(String)
+  /// The parser stopped for good with this Failure; nothing it holds is
+  /// trusted, and every later mutation is refused.
+  Stopped(Failure)
+}
+
+///|
 struct SourceBackedGraph {
-  source_id : @core.SourceId
-  attachment : @graph_dsl.GraphAttachment
+  source_id : @diagnostic.SourceId
+  live : @graph_dsl.LiveGraph
+  mut parser : ParserState
+  mut listeners : Array[SourceGraphListener]
+  mut next_listener_id : Int32
   /// Ordered source transitions; the continuity witness for reviewed edits.
   journal : SourceJournal
   /// Session-owned review state for reviewed numeric edits.
   review : ReviewSession
-  mut parser_failure : Failure?
   mut source : String
   mut viewport : Viewport
   mut interaction : InteractionState
@@ -35,21 +49,23 @@ struct SourceBackedGraph {
 }
 
 ///|
-fn source_graph_source_id(handle : Int32) -> @core.SourceId {
-  @core.SourceId("canopy-canvas-source-graph:" + handle.to_string())
+fn source_graph_source_id(handle : Int32) -> @diagnostic.SourceId {
+  @diagnostic.SourceId("canopy-canvas-source-graph:" + handle.to_string())
 }
 
 ///|
 fn SourceBackedGraph::SourceBackedGraph(
-  source_id : @core.SourceId,
+  source_id : @diagnostic.SourceId,
   source : String,
-) -> SourceBackedGraph raise Failure {
+) -> SourceBackedGraph {
   {
     source_id,
-    attachment: @graph_dsl.GraphAttachment::GraphAttachment(source_id, source),
+    live: @graph_dsl.LiveGraph(source, source_id~),
+    parser: Live(source),
+    listeners: [],
+    next_listener_id: 0,
     journal: SourceJournal::new(),
     review: ReviewSession::new(),
-    parser_failure: None,
     source,
     viewport: default_source_graph_viewport(),
     interaction: Default::default(),
@@ -62,82 +78,182 @@ fn SourceBackedGraph::SourceBackedGraph(
 
 ///|
 fn SourceBackedGraph::dispose(self : SourceBackedGraph) -> Unit {
-  self.attachment.dispose()
+  // Drop listeners first so a post-dispose notification can never fire.
+  self.listeners = []
 }
 
 ///|
-/// Re-raise the original Loom Failure once the parser has stopped.
+priv struct SourceGraphListener {
+  id : Int32
+  callback : () -> Unit
+}
+
+///|
+/// Handle returned by `SourceBackedGraph::subscribe`. `unsubscribe` detaches
+/// the listener; it is idempotent and safe after the graph is disposed.
+struct SourceGraphSubscription {
+  graph : SourceBackedGraph
+  id : Int32
+}
+
+///|
+fn SourceGraphSubscription::unsubscribe(self : SourceGraphSubscription) -> Unit {
+  self.graph.listeners = self.graph.listeners.filter(listener => {
+    listener.id != self.id
+  })
+}
+
+///|
+/// Subscribe to settle notifications. `listener` runs, with no payload, after
+/// every live-graph update (edit or reset, whatever the projection outcome), so
+/// consumers pull the current value on the ping and dedupe themselves. It runs
+/// synchronously inside the mutation and must not mutate this graph.
+fn SourceBackedGraph::subscribe(
+  self : SourceBackedGraph,
+  listener : () -> Unit,
+) -> SourceGraphSubscription {
+  let id = self.next_listener_id
+  self.next_listener_id = id + 1
+  self.listeners.push({ id, callback: listener, })
+  { graph: self, id, }
+}
+
+///|
+/// Notify listeners from a snapshot so a listener may detach itself.
+fn SourceBackedGraph::notify_listeners(self : SourceBackedGraph) -> Unit {
+  for listener in self.listeners.copy() {
+    (listener.callback)()
+  }
+}
+
+///|
+/// Messages explaining why the live graph rejected its latest source.
+fn graph_rejection_messages(
+  reason : @graph_dsl.GraphRejection,
+) -> Array[String] {
+  match reason {
+    Parser(diagnostics) => diagnostics.format()
+    Projection(messages) => messages.iter().collect()
+  }
+}
+
+///|
+/// The graph projected from the live source, or why it is not graph-valid.
+fn SourceBackedGraph::current_result(
+  self : SourceBackedGraph,
+) -> Result[@graph_dsl.GraphDoc, String] {
+  match self.live.state() {
+    Current(doc) => Ok(doc)
+    Rejected(reason~, ..) => Err(graph_rejection_messages(reason).join("; "))
+  }
+}
+
+///|
+/// The most recently accepted graph, for display while the source is invalid.
+/// It never authorizes a write.
+fn SourceBackedGraph::last_good(
+  self : SourceBackedGraph,
+) -> @graph_dsl.GraphDoc? {
+  match self.live.state() {
+    Current(doc) => Some(doc)
+    Rejected(last_good~, ..) => last_good
+  }
+}
+
+///|
+fn SourceBackedGraph::diagnostics(self : SourceBackedGraph) -> Array[String] {
+  match self.live.state() {
+    Current(_) => []
+    Rejected(reason~, ..) => graph_rejection_messages(reason)
+  }
+}
+
+///|
+/// The text the live parser holds; re-raises the original parser Failure once
+/// the parser has stopped.
+fn SourceBackedGraph::live_source(
+  self : SourceBackedGraph,
+) -> String raise Failure {
+  match self.parser {
+    Live(source) => source
+    Stopped(failure) => raise failure
+  }
+}
+
+///|
+/// Re-raise the original parser Failure once the parser has stopped.
 fn SourceBackedGraph::raise_if_stopped(
   self : SourceBackedGraph,
 ) -> Unit raise Failure {
-  match self.parser_failure {
-    Some(failure) => raise failure
-    None => ()
-  }
+  ignore(self.live_source())
 }
 
 ///|
-/// Enforce terminal parser health at the adapter boundary and preserve the
-/// original Loom Failure for every later attachment mutation.
-fn SourceBackedGraph::apply_attachment_mutation(
-  self : SourceBackedGraph,
-  mutation : () -> Unit raise Failure,
-) -> Unit raise Failure {
-  self.raise_if_stopped()
-  mutation() catch {
-    Failure::Failure(_) as failure => {
-      self.parser_failure = Some(failure)
-      raise failure
-    }
-  }
+fn SourceBackedGraph::is_stopped(self : SourceBackedGraph) -> Bool {
+  self.parser is Stopped(_)
 }
 
 ///|
-/// Apply one positional editor or lowered edit to the attachment and record it
-/// in the session journal. A stopped parser refuses before anything is
-/// recorded; otherwise the entry is recorded before publication, because the
-/// source text is canonical even if parser publication fails.
-fn SourceBackedGraph::attachment_apply_edit(
+/// Stop the parser for good and raise its Failure. Canvas treats a change the
+/// live graph cannot apply to the text it holds as adapter divergence: there is
+/// no safe recovery short of a reload, so every later mutation is refused.
+fn[T] SourceBackedGraph::stop_parser(
   self : SourceBackedGraph,
-  edit : @core.Edit,
+  detail : String,
+) -> T raise Failure {
+  let failure = Failure::Failure("graph parser stopped: " + detail)
+  self.parser = Stopped(failure)
+  raise failure
+}
+
+///|
+/// Apply one positional change set — a lowered graph operation or one batch
+/// the source editor delivered — to the attachment and record it in the
+/// session journal. A stopped parser refuses before anything is recorded;
+/// otherwise the entry is recorded before publication, because the source
+/// text is canonical even if parser publication fails.
+fn SourceBackedGraph::attachment_apply_changes(
+  self : SourceBackedGraph,
+  changes : @text_change.ChangeSet,
   new_source : String,
 ) -> Unit raise Failure {
-  self.raise_if_stopped()
-  self.journal.record(Edited(edit))
-  self.apply_attachment_mutation(() => {
-    self.attachment.apply_edit(edit, new_source)
-  })
-  self.observe_settled_identity(new_source)
+  let live_source = self.live_source()
+  self.journal.record(Edited(changes))
+  let applied = changes.apply(live_source) catch {
+    error => self.stop_parser("changes do not fit the live source: \{error}")
+  }
+  guard applied == new_source else {
+    self.stop_parser("changes do not produce the expected source")
+  }
+  self.live.apply_changes(changes) catch {
+    @loom.SourceMismatch => self.stop_parser("live source diverged")
+  }
+  self.parser = Live(new_source)
+  self.observe_settled_identity()
+  self.notify_listeners()
 }
 
 ///|
-/// Record which bindings own which binding spans when `source` is
-/// graph-valid. The live attachment can report stale diagnostics for valid
-/// text after incremental edits, so an invalid live result is checked against
-/// an isolated fresh projection before concluding the text binds nothing.
+/// Record which bindings own which binding spans when the live source is
+/// graph-valid. An invalid source binds nothing, so it records nothing.
 ///
 /// Only sessions that have captured a binding witness pay for this: every
 /// witness is captured after tracking starts, so no witness can need evidence
 /// from an unobserved state.
 fn SourceBackedGraph::observe_settled_identity(
   self : SourceBackedGraph,
-  source : String,
 ) -> Unit {
   guard self.review.tracking_bindings else { return }
-  let doc = match self.attachment.current_result() {
-    Ok(doc) => Some(doc)
-    Err(_) =>
-      match isolated_projection(self.source_id, source) {
-        Ok(doc) => Some(doc)
-        Err(_) => None
-      }
-  }
-  match doc {
-    Some(doc) =>
+  match self.current_result() {
+    Ok(doc) =>
       self.journal.observe_settled(
-        doc.nodes().map(node => (node.binding(), binding_span_of(node))),
+        doc
+        .nodes()
+        .iter()
+        .map(node => (node.binding(), binding_span_of(node)))
+        .collect(),
       )
-    None => ()
+    Err(_) => ()
   }
 }
 
@@ -150,8 +266,10 @@ fn SourceBackedGraph::attachment_reset(
 ) -> Unit raise Failure {
   self.raise_if_stopped()
   self.journal.record(Reset)
-  self.apply_attachment_mutation(() => self.attachment.set_source(new_source))
-  self.observe_settled_identity(new_source)
+  self.live.replace_source(new_source)
+  self.parser = Live(new_source)
+  self.observe_settled_identity()
+  self.notify_listeners()
 }
 
 ///|
@@ -260,7 +378,10 @@ fn source_node_to_json(
   let base = node_to_json(node)
   match node_index.get(node.id.to_string()) {
     Some(graph_node) =>
-      { ..base, params: graph_node.params().map(graph_param_json), }
+      {
+        ..base,
+        params: graph_node.params().iter().map(graph_param_json).collect(),
+      }
     None => base
   }
 }
@@ -364,10 +485,7 @@ fn canvas_from_graph_doc(doc : @graph_dsl.GraphDoc) -> CanvasState {
 fn source_graph_doc_for_render(
   graph : SourceBackedGraph,
 ) -> @graph_dsl.GraphDoc? {
-  match graph.attachment.current_result() {
-    Ok(doc) => Some(doc)
-    Err(_) => graph.attachment.last_good()
-  }
+  graph.last_good()
 }
 
 ///|
@@ -408,7 +526,7 @@ fn source_graph_canvas_state(graph : SourceBackedGraph) -> CanvasState {
 ///|
 fn source_graph_validation(graph : SourceBackedGraph) -> Array[ValidationJson] {
   let messages : Array[ValidationJson] = []
-  for message in graph.attachment.diagnostics() {
+  for message in graph.diagnostics() {
     messages.push({ severity: "error", message, node_id: None, })
   }
   messages
@@ -459,7 +577,7 @@ fn source_graph_result_json_for_graph(
   source_graph_operation_result_json(
     applied,
     graph.source,
-    graph.attachment.diagnostics(),
+    graph.diagnostics(),
     graph.action_log.length(),
     message,
   )
@@ -489,7 +607,7 @@ fn decode_graph_operation(json_text : String) -> Result[GraphOperation, String] 
 fn source_graph_current_doc(
   graph : SourceBackedGraph,
 ) -> Result[@graph_dsl.GraphDoc, String] {
-  match graph.attachment.current_result() {
+  match graph.current_result() {
     Ok(doc) => Ok(doc)
     Err(message) => Err("current source is not graph-valid: " + message)
   }
@@ -505,7 +623,7 @@ fn lower_rename_node(
     Some(node) => node
     None => return Err("cannot lower RenameNode: missing node")
   }
-  match doc.lower_rename_node_binding(node.binding(), new_name) {
+  match doc.rename_node(from=node.binding(), to=new_name) {
     Some(edit) => Ok(ExactLoweredEdit(edit))
     None =>
       Err(
@@ -529,7 +647,7 @@ fn lower_set_node_param(
     Some(node) => node
     None => return Err("cannot lower SetNodeParam: missing node")
   }
-  match doc.lower_set_numeric(node.binding(), parameter, value) {
+  match doc.set_number(node=node.binding(), param=parameter, value~) {
     Some(edit) => Ok(ExactLoweredEdit(edit))
     None =>
       Err(
@@ -549,7 +667,7 @@ fn lower_source_operation(
 ) -> Result[SourceOperationEdit, String] {
   match operation.action() {
     AddNode(node) =>
-      match doc.lower_insert_node_binding(node.title, node.subtitle) {
+      match doc.add_node(name=node.title, kind=node.subtitle) {
         Some(edit) => Ok(ExactLoweredEdit(edit))
         None =>
           Err(
@@ -576,7 +694,10 @@ fn lower_source_operation(
         None => return Err("cannot lower ConnectPorts: missing target node")
       }
       match
-        doc.lower_add_connection(target_node.binding(), source_node.binding()) {
+        doc.add_connection(
+          target=target_node.binding(),
+          source=source_node.binding(),
+        ) {
         Some(edit) => Ok(ExactLoweredEdit(edit))
         None => Err("cannot lower ConnectPorts into source")
       }
@@ -613,15 +734,13 @@ fn SourceBackedGraph::apply_source_edit(
   // Source is canonical even if parser publication fails after acceptance.
   self.source = new_source
   match edit {
+    // A lowered edit keeps positional lineage, however many ranges it
+    // replaces; ranges it does not touch survive it.
     ExactLoweredEdit(edit) =>
-      match edit.incremental_edit() {
-        Some(incremental_edit) =>
-          self.attachment_apply_edit(incremental_edit, new_source)
-        None => self.attachment_reset(new_source)
-      }
+      self.attachment_apply_changes(edit.change_set(), new_source)
     WholeSourceReplacement(_) => self.attachment_reset(new_source)
   }
-  match self.attachment.current_result() {
+  match self.current_result() {
     Ok(doc) => Ok(doc)
     Err(message) => {
       self.source = old_source
@@ -632,44 +751,39 @@ fn SourceBackedGraph::apply_source_edit(
 }
 
 ///|
-/// Apply one CodeMirror transaction — delivered as an ordered batch of
-/// pre-transaction `ChangeDelta`s — to the source-backed graph as a sequence
-/// of loom edits.
+/// Apply one batch of CodeMirror changes to the source-backed graph as one
+/// change set.
 ///
-/// `changes_to_edits` rebases each change onto the document the previous one
-/// produced, so the attachment's incremental reparse sees the same per-edit
-/// stream a user typing into the editor would generate, rather than one
-/// whole-document replacement.
+/// CodeMirror reports every replaced range of a delivered batch in the
+/// coordinates of the document before that batch, which is exactly a
+/// `ChangeSet` over `self.source`; the attachment reparses it once and the
+/// journal records it as one transition. Only the state after the whole batch
+/// is observed.
 ///
 /// The editor is the source of truth for text: `self.source` always tracks the
-/// editor's buffer (`expected_doc`, the editor's authoritative post-transaction
+/// editor's buffer (`expected_doc`, the editor's authoritative post-batch
 /// text), and the rendered graph is derived — `current_result()` when valid,
 /// else `last_good()` (see `source_graph_doc_for_render`). We therefore do NOT
 /// roll back when a batch leaves the source not graph-valid: the attachment
-/// keeps the invalid `current_source` and its identity tracker realigns node
-/// identity across the failed intermediate parses, so the next valid keystroke
-/// recovers incrementally with stable identity (no whole-source churn).
+/// keeps the invalid source and its identity tracker realigns node identity
+/// across failed parses, so the next valid keystroke recovers incrementally
+/// with stable identity (no whole-source churn).
 fn SourceBackedGraph::apply_codemirror_changes(
   self : SourceBackedGraph,
   changes : Array[@codemirror.ChangeDelta],
   expected_doc : String,
 ) -> SourceGraphOperationResultJson raise Failure {
   self.raise_if_stopped()
-  let edits = changes_to_edits(self.source, changes)
-  let mut attachment_source = self.source
+  let old_source = self.source
   // The editor is canonical. Save its authoritative text before a fallible
   // parser publication so a terminal Failure cannot leave stale/partial text.
   self.source = expected_doc
-  for edit, new_source in Iter2(edits.iter()) {
-    self.attachment_apply_edit(edit, new_source)
-    attachment_source = new_source
-  }
-  // Stale-editor guard: the deltas are expressed against the editor's
-  // pre-transaction buffer. If the incremental result does not equal the
-  // editor's authoritative post-transaction text, the adapter had diverged
-  // from the editor. Reparse the editor's text so the keystroke wins.
-  if attachment_source != expected_doc {
-    self.attachment_reset(expected_doc)
+  match codemirror_change_set(old_source, changes, expected_doc) {
+    Some(change_set) => self.attachment_apply_changes(change_set, expected_doc)
+    // Stale-editor guard: the batch does not take the adapter's text to the
+    // editor's, so the adapter had diverged from the editor. Reparse the
+    // editor's text so the keystroke wins.
+    None => self.attachment_reset(expected_doc)
   }
   match source_graph_current_doc(self) {
     Ok(doc) => {
@@ -684,7 +798,7 @@ fn SourceBackedGraph::apply_codemirror_changes(
 }
 
 ///|
-/// Handle-addressed entry point for applying a CodeMirror transaction to a
+/// Handle-addressed entry point for applying a CodeMirror change batch to a
 /// registered source-backed graph. The source CodeMirror editor's
 /// `listen(on_change=...)` subscription forwards its `ChangeDelta` batch here.
 fn apply_source_graph_codemirror_changes(
@@ -1247,7 +1361,7 @@ pub fn sample_graph_dsl_source() -> String {
 }
 
 ///|
-pub fn create_source_graph(source : String) -> Int32 raise Failure {
+pub fn create_source_graph(source : String) -> Int32 {
   let handle = canvas_instances.length()
   let source_id = source_graph_source_id(handle)
   canvas_instances.push(Some(Source(SourceBackedGraph(source_id, source))))
@@ -1283,15 +1397,15 @@ pub fn get_source_graph_source(handle : Int32) -> String {
 ///|
 /// Subscribe to settle notifications for a registered source-backed graph. The
 /// source panel's reactive `custom_sub` uses this to replace the old 250ms
-/// poll: `listener` fires after every `GraphAttachment` settle (any mutation
+/// poll: `listener` fires after every live-graph update (any mutation
 /// origin), and the panel pulls `get_source_graph_source` on the ping. Returns
 /// `None` for an unknown handle.
 fn source_graph_subscribe(
   handle : Int32,
   listener : () -> Unit,
-) -> @graph_dsl.GraphAttachmentSubscription? {
+) -> SourceGraphSubscription? {
   match source_graph_by_handle(handle) {
-    Some(graph) => Some(graph.attachment.subscribe(listener))
+    Some(graph) => Some(graph.subscribe(listener))
     None => None
   }
 }
@@ -1396,7 +1510,7 @@ fn source_render_state_string(
   state : CanvasState,
   validation : Array[ValidationJson],
 ) -> String {
-  let input_compatibility = match graph.attachment.current_result() {
+  let input_compatibility = match graph.current_result() {
     Ok(_) => input_compatibility_for_render_state(state)
     Err(_) => []
   }

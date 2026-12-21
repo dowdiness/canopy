@@ -11,28 +11,37 @@ struct HeadingEditPathObservation {
 
 ///|
 fn heading_edit_path_observation(
-  node : @core.ProjNode[@markdown.Block],
+  node : @core.ProjNode[@markdown.Node],
   source : String,
   source_map : @core.SourceMap,
 ) -> HeadingEditPathObservation? {
-  match node.kind {
-    Heading(level, [Text(text)]) =>
-      Some({
-        id: node.id(),
-        level,
-        text,
-        text_span_text: match source_map.get_token_span(node.id(), "text") {
-          Some(span) => Some(source[span.start:span.end].to_owned())
-          None => None
-        },
-      })
+  match node.kind.view() {
+    @markdown.View::Heading(depth~) =>
+      match node.kind.children()[:] {
+        [child] =>
+          match child.view() {
+            @markdown.View::Text(value~) =>
+              Some({
+                id: node.id(),
+                level: depth,
+                text: value,
+                text_span_text: match
+                  source_map.get_token_span(node.id(), "text") {
+                  Some(span) => Some(source[span.start:span.end].to_owned())
+                  None => None
+                },
+              })
+            _ => None
+          }
+        _ => None
+      }
     _ => None
   }
 }
 
 ///|
 fn heading_edit_path_observations(
-  editor : @editor.SyncEditor[@markdown.Block],
+  editor : @editor.SyncEditor[@markdown.Node],
 ) -> Array[HeadingEditPathObservation] {
   let observations : Array[HeadingEditPathObservation] = []
   let root = (try! editor.get_proj_node()).unwrap()
@@ -49,7 +58,7 @@ fn heading_edit_path_observations(
 
 ///|
 fn first_heading_edit_path_observation(
-  editor : @editor.SyncEditor[@markdown.Block],
+  editor : @editor.SyncEditor[@markdown.Node],
 ) -> HeadingEditPathObservation {
   heading_edit_path_observations(editor)[0]
 }

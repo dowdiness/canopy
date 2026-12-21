@@ -10,7 +10,7 @@
 /// MissingDependency → enter_recovery, then four manual watchdog fires
 /// exhaust the three retries. Epochs are deterministic from a fresh
 /// editor: enter_recovery → 1, each retry bumps by one.
-fn[T : Eq] force_error_exhausted(
+fn[T] force_error_exhausted(
   editor : SyncEditor[T],
   feeder : SyncEditor[T],
 ) -> Unit raise {

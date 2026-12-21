@@ -19,7 +19,7 @@
 ///   source expression followed by `separator` at the target position.
 ///
 /// `placeholder` and `separator` are language text policies — for Lambda,
-/// `Renderable::placeholder(kind)` and `" "` respectively.
+/// `ProjKindOps::placeholder(kind)` and `" "` respectively.
 ///
 /// CAUTION: Insert positions assume the caller applies edits in reverse
 /// document order (as `apply_span_edits` does) so deletion shifts do not
@@ -29,9 +29,9 @@
 pub fn compute_move(
   text : String,
   source_id : NodeId,
-  source_range : @loomcore.Range,
+  source_range : Range,
   target_id : NodeId,
-  target_range : @loomcore.Range,
+  target_range : Range,
   position : DropPosition,
   placeholder : String,
   separator : String,
@@ -98,9 +98,8 @@ pub fn compute_move(
 /// Source map ranges include leading separators; callers keep those in place.
 ///
 /// Reuse check: MoonBit core has no `String::skip_whitespace`-style helper,
-/// and `@loomcore.Range` exposes no range-in-range containment method
-/// (`contains` takes a position; `overlaps` is intersection, not
-/// containment), so the manual loop and range arithmetic are the
+/// and `Range` exposes no range-in-range containment method (`contains`
+/// takes a position), so the manual loop and range arithmetic are the
 /// minimal-coupling choices.
 fn skip_ws(text : String, start : Int32, end : Int32) -> Int32 {
   let mut i = start

@@ -17,15 +17,15 @@
 ///      layer would happily apply.
 
 ///|
-let operation_replay_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let operation_replay_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:algebra-merge-operation-replay",
 )
 
 ///|
 /// Parse `text` and assemble the EditContext the shipped lowering needs.
-fn build_ctx(text : String) -> @edits.EditContext[@ast.Term] raise {
+fn build_ctx(text : String) -> @edits.EditContext[@ast.Term] {
   let (cst, _) = @lambda.parse_cst(operation_replay_test_source, text)
-  let syntax = @seam.SyntaxNode::from_cst(cst)
+  let syntax = @seam.SyntaxNode(cst)
   let proj = @lambda_proj.to_proj_node(syntax, Ref(0))
   let source_map = @core.SourceMap::from_ast(proj)
   @lambda_proj.populate_token_spans(source_map, syntax, proj)
@@ -143,9 +143,9 @@ const SMALL_INTENDED : String = "(a, y) => y + a"
 test "operation-layer commutativity: rename x swap-operands" {
   let path_a = op_swap_operands(op_rename(SMALL, "x", "a"))
   let path_b = op_rename(op_swap_operands(SMALL), "x", "a")
-  // The exact-text comparison exposed a trivia defect in the shipped
-  // SwapChildren lowering (it drops the space after `=>`), so the report
-  // separates semantic agreement from whitespace fidelity.
+  // Loom main's trivia-free child spans resolved the prior SwapChildren
+  // whitespace defect (space after `=>` is now preserved), so both paths match
+  // SMALL_INTENDED byte for byte.
   let normalize = (s : String) => s.replace_all(old=" ", new="")
   let report =
     $|rename-then-swap: \{path_a}
@@ -157,10 +157,10 @@ test "operation-layer commutativity: rename x swap-operands" {
   inspect(
     report,
     content=(
-      #|rename-then-swap: (a, y) =>y + a
-      #|swap-then-rename: (a, y) =>y + a
+      #|rename-then-swap: (a, y) => y + a
+      #|swap-then-rename: (a, y) => y + a
       #|paths agree: true
-      #|matches intended exactly: false
+      #|matches intended exactly: true
       #|matches intended up to whitespace: true
       #|free variables: 0
     ),

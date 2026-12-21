@@ -20,13 +20,14 @@ fn emit_trace(
 
 ///|
 /// Generic reconciliation: Preserve node IDs where possible when AST changes.
-pub fn[T : TreeNode + Renderable] reconcile(
+pub fn[T] reconcile(
+  ops : ProjKindOps[T],
   old : ProjNode[T],
   new : ProjNode[T],
   counter : Ref[Int32],
   trace_ref~ : Ref[Array[ReconcileTraceEvent]]? = None,
 ) -> ProjNode[T] {
-  reconcile_hinted(old, new, counter, Map([]), trace_ref~)
+  reconcile_hinted(ops, old, new, counter, Map([]), trace_ref~)
 }
 
 ///|
@@ -34,8 +35,9 @@ pub fn[T : TreeNode + Renderable] reconcile(
 /// The key describes a node's own payload; child structure is fingerprinted by
 /// the reconciler. Exact keys only break ties between same-kind matches: they
 /// cannot reduce the number of matched children, and content edits still fall
-/// back to `TreeNode::same_kind`.
-pub fn[T : TreeNode + Renderable] reconcile_with_exact_key(
+/// back to `ProjKindOps::same_kind`.
+pub fn[T] reconcile_with_exact_key(
+  ops : ProjKindOps[T],
   old : ProjNode[T],
   new : ProjNode[T],
   counter : Ref[Int32],
@@ -51,6 +53,7 @@ pub fn[T : TreeNode + Renderable] reconcile_with_exact_key(
     new, exact_key, interner, next_fingerprint,
   )
   reconcile_exact(
+    ops,
     old,
     new,
     counter,
@@ -66,7 +69,8 @@ pub fn[T : TreeNode + Renderable] reconcile_with_exact_key(
 /// id) lets identity survive a constructor change at a position that positional
 /// LCS reconciliation alone would lose — see
 /// docs/architecture/grove-and-structural-identity.md.
-pub fn[T : TreeNode + Renderable] reconcile_hinted(
+pub fn[T] reconcile_hinted(
+  ops : ProjKindOps[T],
   old : ProjNode[T],
   new : ProjNode[T],
   counter : Ref[Int32],
@@ -82,7 +86,7 @@ pub fn[T : TreeNode + Renderable] reconcile_hinted(
   let hinted = if hints.is_empty() {
     NoStructuralHint
   } else {
-    structural_pair(old, new, counter, hints, trace_ref~)
+    structural_pair(ops, old, new, counter, hints, trace_ref~)
   }
   match hinted {
     Applied(node) => node
@@ -90,8 +94,9 @@ pub fn[T : TreeNode + Renderable] reconcile_hinted(
     // to fresh ids rather than leaving the preserved id on the new wrapper.
     Unlocatable => assign_fresh_ids(new, counter)
     NoStructuralHint =>
-      if @loomcore.TreeNode::same_kind(old.kind, new.kind) {
+      if (ops.same_kind)(old.kind, new.kind) {
         let reconciled_children = reconcile_children(
+          ops,
           old.children,
           new.children,
           counter,
@@ -110,7 +115,8 @@ pub fn[T : TreeNode + Renderable] reconcile_hinted(
 /// A full-length positional match is the exact LCS result when every pair at
 /// the same index has the same kind. Structural hints disable this shortcut:
 /// even an otherwise positional edit may require hint-specific pairing.
-fn[T : TreeNode] can_reconcile_children_positionally(
+fn[T] can_reconcile_children_positionally(
+  ops : ProjKindOps[T],
   old_children : Array[ProjNode[T]],
   new_children : Array[ProjNode[T]],
   hints : Map[NodeId, IdentityTransform],
@@ -121,10 +127,7 @@ fn[T : TreeNode] can_reconcile_children_positionally(
   // Short-circuit on the first mismatch so LCS fallback does not pay a full
   // sibling scan when the positional fast path is obviously inapplicable.
   for index in 0..<old_children.length() {
-    if !@loomcore.TreeNode::same_kind(
-        old_children[index].kind,
-        new_children[index].kind,
-      ) {
+    if !(ops.same_kind)(old_children[index].kind, new_children[index].kind) {
       return false
     }
   }
@@ -160,7 +163,8 @@ fn MatchPlan::MatchPlan(
 /// is already Θ(old_len × new_len), so this adds a child-count factor to a
 /// term that is there anyway — not a new order of growth. The per-keystroke
 /// path takes the empty-hints branch and pays none of it.
-fn[T : TreeNode] plan_hinted_lcs(
+fn[T] plan_hinted_lcs(
+  ops : ProjKindOps[T],
   old_children : Array[ProjNode[T]],
   new_children : Array[ProjNode[T]],
   hints : Map[NodeId, IdentityTransform],
@@ -177,11 +181,11 @@ fn[T : TreeNode] plan_hinted_lcs(
     []
   } else {
     Array::makei(old_len, oi => {
-      lcs_excluded(old_children[oi], new_children, hints)
+      lcs_excluded(ops, old_children[oi], new_children, hints)
     })
   }
   let lcs_match = fn(oi : Int32, nj : Int32) -> Bool {
-    @loomcore.TreeNode::same_kind(old_children[oi].kind, new_children[nj].kind) &&
+    (ops.same_kind)(old_children[oi].kind, new_children[nj].kind) &&
     (excluded_old.length() == 0 || excluded_old[oi] == false)
   }
   // Each row must be a fresh array — use makei (called per row), not
@@ -221,7 +225,7 @@ fn[T : TreeNode] plan_hinted_lcs(
     Map([])
   } else {
     hint_pair_counts(
-      old_children, new_children, old_matched, new_matched, hints,
+      ops, old_children, new_children, old_matched, new_matched, hints,
     )
   }
   (MatchPlan(old_matched, new_matched), old_pair_counts)
@@ -236,7 +240,8 @@ fn[T : TreeNode] plan_hinted_lcs(
 /// `match_node` recurses into a matched pair (identity-evidence-specific:
 /// hinted or exact-key). `unmatched_new` optionally resolves an LCS-unmatched
 /// new child (hint pairing); `None` means fresh allocation.
-fn[T : Renderable] realize_fallback(
+fn[T] realize_fallback(
+  ops : ProjKindOps[T],
   old_children : Array[ProjNode[T]],
   new_children : Array[ProjNode[T]],
   plan : MatchPlan,
@@ -260,7 +265,7 @@ fn[T : Renderable] realize_fallback(
             oi,
             k,
             reconciled.id(),
-            @loomcore.Renderable::kind_tag(reconciled.kind),
+            (ops.kind_tag)(reconciled.kind),
           ),
         )
         reconciled
@@ -269,13 +274,7 @@ fn[T : Renderable] realize_fallback(
           Some(node) => {
             emit_trace(
               trace_ref,
-              Matched(
-                parent_id,
-                -1,
-                k,
-                node.id(),
-                @loomcore.Renderable::kind_tag(node.kind),
-              ),
+              Matched(parent_id, -1, k, node.id(), (ops.kind_tag)(node.kind)),
             )
             node
           }
@@ -283,12 +282,7 @@ fn[T : Renderable] realize_fallback(
             let fresh = assign_fresh_ids(new_children[k], counter)
             emit_trace(
               trace_ref,
-              Inserted(
-                parent_id,
-                k,
-                fresh.id(),
-                @loomcore.Renderable::kind_tag(fresh.kind),
-              ),
+              Inserted(parent_id, k, fresh.id(), (ops.kind_tag)(fresh.kind)),
             )
             fresh
           }
@@ -304,7 +298,7 @@ fn[T : Renderable] realize_fallback(
           parent_id,
           oi,
           old_children[oi].id(),
-          @loomcore.Renderable::kind_tag(old_children[oi].kind),
+          (ops.kind_tag)(old_children[oi].kind),
         ),
       )
     }
@@ -313,7 +307,8 @@ fn[T : Renderable] realize_fallback(
 }
 
 ///|
-fn[T : TreeNode + Renderable] reconcile_children(
+fn[T] reconcile_children(
+  ops : ProjKindOps[T],
   old_children : Array[ProjNode[T]],
   new_children : Array[ProjNode[T]],
   counter : Ref[Int32],
@@ -325,10 +320,11 @@ fn[T : TreeNode + Renderable] reconcile_children(
   // If the sibling lists already have a full positional same-kind match, the
   // LCS optimum is the whole list. Recurse through the matched pairs directly
   // instead of allocating and filling the quadratic DP table.
-  if can_reconcile_children_positionally(old_children, new_children, hints) {
+  if can_reconcile_children_positionally(ops, old_children, new_children, hints) {
     return [
       for index in 0..<new_len => {
         let reconciled = reconcile_hinted(
+          ops,
           old_children[index],
           new_children[index],
           counter,
@@ -342,14 +338,16 @@ fn[T : TreeNode + Renderable] reconcile_children(
             index,
             index,
             reconciled.id(),
-            @loomcore.Renderable::kind_tag(reconciled.kind),
+            (ops.kind_tag)(reconciled.kind),
           ),
         )
         reconciled
       }
     ]
   }
-  let (plan, pair_counts) = plan_hinted_lcs(old_children, new_children, hints)
+  let (plan, pair_counts) = plan_hinted_lcs(
+    ops, old_children, new_children, hints,
+  )
   let unmatched_new = if hints.is_empty() {
     (_new_child : ProjNode[T]) => None
   } else {
@@ -359,6 +357,7 @@ fn[T : TreeNode + Renderable] reconcile_children(
     let consumed : Map[NodeId, Bool] = Map([])
     fn(new_child : ProjNode[T]) -> ProjNode[T]? {
       try_unmatched_hint_pair(
+        ops,
         new_child,
         old_children,
         plan.old_to_new,
@@ -374,9 +373,10 @@ fn[T : TreeNode + Renderable] reconcile_children(
     old_child : ProjNode[T],
     new_child : ProjNode[T],
   ) -> ProjNode[T] {
-    reconcile_hinted(old_child, new_child, counter, hints, trace_ref~)
+    reconcile_hinted(ops, old_child, new_child, counter, hints, trace_ref~)
   }
   realize_fallback(
+    ops,
     old_children,
     new_children,
     plan,
@@ -426,7 +426,8 @@ fn[T] exact_fingerprint_map(
 /// The fingerprint bonus rewards equal payloads; reconstruction from the
 /// front with the earliest feasible diagonal keeps duplicate siblings'
 /// prefix identities stable (pinned by the exact-key characterization tests).
-fn[T : TreeNode] plan_exact_lcs(
+fn[T] plan_exact_lcs(
+  ops : ProjKindOps[T],
   old_children : Array[ProjNode[T]],
   new_children : Array[ProjNode[T]],
   old_fingerprints : Map[NodeId, Int32],
@@ -436,10 +437,7 @@ fn[T : TreeNode] plan_exact_lcs(
   let new_len = new_children.length()
   let match_base_score = old_len.min(new_len) + 1
   let match_score = fn(oi : Int32, nj : Int32) -> Int32 {
-    if !@loomcore.TreeNode::same_kind(
-        old_children[oi].kind,
-        new_children[nj].kind,
-      ) {
+    if !(ops.same_kind)(old_children[oi].kind, new_children[nj].kind) {
       0
     } else if old_fingerprints[old_children[oi].id()] ==
       new_fingerprints[new_children[nj].id()] {
@@ -494,7 +492,8 @@ fn[T : TreeNode] plan_exact_lcs(
 /// its weighted suffix DP is the observable behavior. It computes the primary
 /// LCS optimum, then reconstructs from the front using the earliest feasible
 /// diagonal so duplicate siblings retain stable prefix identities.
-fn[T : TreeNode + Renderable] reconcile_children_exact(
+fn[T] reconcile_children_exact(
+  ops : ProjKindOps[T],
   old_children : Array[ProjNode[T]],
   new_children : Array[ProjNode[T]],
   counter : Ref[Int32],
@@ -504,13 +503,14 @@ fn[T : TreeNode + Renderable] reconcile_children_exact(
   trace_ref~ : Ref[Array[ReconcileTraceEvent]]? = None,
 ) -> Array[ProjNode[T]] {
   let plan = plan_exact_lcs(
-    old_children, new_children, old_fingerprints, new_fingerprints,
+    ops, old_children, new_children, old_fingerprints, new_fingerprints,
   )
   let match_node = fn(
     old_child : ProjNode[T],
     new_child : ProjNode[T],
   ) -> ProjNode[T] {
     reconcile_exact(
+      ops,
       old_child,
       new_child,
       counter,
@@ -520,6 +520,7 @@ fn[T : TreeNode + Renderable] reconcile_children_exact(
     )
   }
   realize_fallback(
+    ops,
     old_children,
     new_children,
     plan,
@@ -532,7 +533,8 @@ fn[T : TreeNode + Renderable] reconcile_children_exact(
 }
 
 ///|
-fn[T : TreeNode + Renderable] reconcile_exact(
+fn[T] reconcile_exact(
+  ops : ProjKindOps[T],
   old : ProjNode[T],
   new : ProjNode[T],
   counter : Ref[Int32],
@@ -540,8 +542,9 @@ fn[T : TreeNode + Renderable] reconcile_exact(
   new_fingerprints : Map[NodeId, Int32],
   trace_ref~ : Ref[Array[ReconcileTraceEvent]]? = None,
 ) -> ProjNode[T] {
-  if @loomcore.TreeNode::same_kind(old.kind, new.kind) {
+  if (ops.same_kind)(old.kind, new.kind) {
     let reconciled_children = reconcile_children_exact(
+      ops,
       old.children,
       new.children,
       counter,
@@ -578,7 +581,8 @@ priv enum HintResult[T] {
 /// it is evidence about an edit that this position does not show, so letting it
 /// veto ordinary matching would destroy identity plain LCS preserves. See
 /// `apply_wrap` for why "no trace" and "ambiguous" must not share an outcome.
-fn[T : TreeNode + Renderable] structural_pair(
+fn[T] structural_pair(
+  ops : ProjKindOps[T],
   old : ProjNode[T],
   new : ProjNode[T],
   counter : Ref[Int32],
@@ -587,30 +591,22 @@ fn[T : TreeNode + Renderable] structural_pair(
 ) -> HintResult[T] {
   match hints.get(old.id()) {
     Some(Wrap(_)) =>
-      match apply_wrap(old, new, counter, hints, trace_ref~) {
+      match apply_wrap(ops, old, new, counter, hints, trace_ref~) {
         Applied(node) => {
           emit_trace(
             trace_ref,
-            Wrapped(
-              old.id(),
-              node.id(),
-              @loomcore.Renderable::kind_tag(node.kind),
-            ),
+            Wrapped(old.id(), node.id(), (ops.kind_tag)(node.kind)),
           )
           Applied(node)
         }
         other => other
       }
     Some(Unwrap(keep~, ..)) =>
-      match apply_unwrap(old, new, counter, hints, keep, trace_ref~) {
+      match apply_unwrap(ops, old, new, counter, hints, keep, trace_ref~) {
         Applied(node) => {
           emit_trace(
             trace_ref,
-            Unwrapped(
-              old.id(),
-              node.id(),
-              @loomcore.Renderable::kind_tag(old.kind),
-            ),
+            Unwrapped(old.id(), node.id(), (ops.kind_tag)(old.kind)),
           )
           Applied(node)
         }
@@ -640,7 +636,8 @@ fn[T : TreeNode + Renderable] structural_pair(
 ///
 /// Rename / insert / delete / opaque (and no hint) are left to LCS, which
 /// already honors them.
-fn[T : TreeNode] lcs_excluded(
+fn[T] lcs_excluded(
+  ops : ProjKindOps[T],
   old_child : ProjNode[T],
   new_children : Array[ProjNode[T]],
   hints : Map[NodeId, IdentityTransform],
@@ -648,7 +645,7 @@ fn[T : TreeNode] lcs_excluded(
   match hints.get(old_child.id()) {
     Some(Replace(_)) | Some(Move(_)) => true
     Some(Wrap(_)) | Some(Unwrap(..)) =>
-      new_children.iter().any(n => hint_pairs(old_child, n, hints))
+      new_children.iter().any(n => hint_pairs(ops, old_child, n, hints))
     Some(RenameLeaf(_))
     | Some(InsertSubtree(..))
     | Some(DeleteSubtree(_))
@@ -660,7 +657,8 @@ fn[T : TreeNode] lcs_excluded(
 ///|
 /// For an LCS-unmatched `new_child`, find a still-unmatched, unconsumed prev
 /// child whose `Wrap`/`Unwrap` hint pairs with it, and carry identity.
-fn[T : TreeNode + Renderable] try_unmatched_hint_pair(
+fn[T] try_unmatched_hint_pair(
+  ops : ProjKindOps[T],
   new_child : ProjNode[T],
   old_children : Array[ProjNode[T]],
   old_matched : Array[Int32],
@@ -674,7 +672,7 @@ fn[T : TreeNode + Renderable] try_unmatched_hint_pair(
     for idx, o in old_children if old_matched[idx] < 0 &&
     consumed.get(o.id()) is None &&
     old_pair_counts.get(o.id()) is Some(1) &&
-    hint_pairs(o, new_child, hints) => o
+    hint_pairs(ops, o, new_child, hints) => o
   ]
   // Carry identity only for an unambiguous singleton candidate; 0 or >1
   // candidates (multiple old siblings claiming the same new child) degrade to
@@ -684,7 +682,7 @@ fn[T : TreeNode + Renderable] try_unmatched_hint_pair(
   match candidates {
     [o] => {
       consumed[o.id()] = true
-      match structural_pair(o, new_child, counter, hints, trace_ref~) {
+      match structural_pair(ops, o, new_child, counter, hints, trace_ref~) {
         Applied(node) => Some(node)
         _ => None
       }
@@ -698,7 +696,8 @@ fn[T : TreeNode + Renderable] try_unmatched_hint_pair(
 /// LCS-unmatched new children that hint pairs with. A count other than 1 means
 /// the wrapped subtree cannot be located in exactly one new sibling, so identity
 /// must degrade to fresh rather than be assigned by sibling order.
-fn[T : TreeNode] hint_pair_counts(
+fn[T] hint_pair_counts(
+  ops : ProjKindOps[T],
   old_children : Array[ProjNode[T]],
   new_children : Array[ProjNode[T]],
   old_matched : Array[Int32],
@@ -710,7 +709,7 @@ fn[T : TreeNode] hint_pair_counts(
     if old_matched[oi] < 0 {
       let cnt = [
         for k, n in new_children if new_matched[k] < 0 &&
-        hint_pairs(o, n, hints) => n
+        hint_pairs(ops, o, n, hints) => n
       ].length()
       if cnt > 0 {
         counts[o.id()] = cnt
@@ -722,16 +721,17 @@ fn[T : TreeNode] hint_pair_counts(
 
 ///|
 /// Pure predicate: does `old`'s hint pair with `new_child` (without side effects)?
-fn[T : TreeNode] hint_pairs(
+fn[T] hint_pairs(
+  ops : ProjKindOps[T],
   old : ProjNode[T],
   new_child : ProjNode[T],
   hints : Map[NodeId, IdentityTransform],
 ) -> Bool {
   match hints.get(old.id()) {
-    Some(Wrap(_)) => count_same_kind_children(new_child, old) == 1
+    Some(Wrap(_)) => count_same_kind_children(ops, new_child, old) == 1
     Some(Unwrap(keep~, ..)) =>
       match find_child(old, keep) {
-        Some(k) => T::same_kind(new_child.kind, k.kind)
+        Some(k) => (ops.same_kind)(new_child.kind, k.kind)
         None => false
       }
     _ => false
@@ -755,7 +755,8 @@ fn[T : TreeNode] hint_pairs(
 ///
 /// That asymmetry is why inertness holds only for the none case; the scoped
 /// property and its counterexamples are pinned in reconcile_hints_wbtest.mbt.
-fn[T : TreeNode + Renderable] apply_wrap(
+fn[T] apply_wrap(
+  ops : ProjKindOps[T],
   old : ProjNode[T],
   wrapper : ProjNode[T],
   counter : Ref[Int32],
@@ -763,10 +764,7 @@ fn[T : TreeNode + Renderable] apply_wrap(
   trace_ref~ : Ref[Array[ReconcileTraceEvent]]? = None,
 ) -> HintResult[T] {
   let targets = [
-    for idx, c in wrapper.children if @loomcore.TreeNode::same_kind(
-      c.kind,
-      old.kind,
-    ) => idx
+    for idx, c in wrapper.children if (ops.same_kind)(c.kind, old.kind) => idx
   ]
   match targets {
     [target] => {
@@ -783,6 +781,7 @@ fn[T : TreeNode + Renderable] apply_wrap(
               c.end,
               old.node_id,
               reconcile_children(
+                ops,
                 old.children,
                 c.children,
                 counter,
@@ -825,7 +824,8 @@ fn[T : TreeNode + Renderable] apply_wrap(
 ///
 /// Unwrap has no ambiguous case — `find_child` resolves a single id — so it
 /// never yields `Unlocatable`.
-fn[T : TreeNode + Renderable] apply_unwrap(
+fn[T] apply_unwrap(
+  ops : ProjKindOps[T],
   wrapper : ProjNode[T],
   new : ProjNode[T],
   counter : Ref[Int32],
@@ -834,17 +834,19 @@ fn[T : TreeNode + Renderable] apply_unwrap(
   trace_ref~ : Ref[Array[ReconcileTraceEvent]]? = None,
 ) -> HintResult[T] {
   match find_child(wrapper, keep) {
-    Some(k) => Applied(reconcile_hinted(k, new, counter, hints, trace_ref~))
+    Some(k) =>
+      Applied(reconcile_hinted(ops, k, new, counter, hints, trace_ref~))
     None => NoStructuralHint
   }
 }
 
 ///|
-fn[T : TreeNode] count_same_kind_children(
+fn[T] count_same_kind_children(
+  ops : ProjKindOps[T],
   parent : ProjNode[T],
   target : ProjNode[T],
 ) -> Int32 {
-  parent.children.filter(c => T::same_kind(c.kind, target.kind)).length()
+  parent.children.filter(c => (ops.same_kind)(c.kind, target.kind)).length()
 }
 
 ///|

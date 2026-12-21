@@ -9,9 +9,7 @@ const SUB_LINE = "sub = sine(freq: 440Hz)\n"
 
 ///|
 fn review_fixture(source : String) -> (Int32, SourceBackedGraph) {
-  let handle = create_source_graph(source) catch {
-    error => abort("create_source_graph failed: " + error.to_string())
-  }
+  let handle = create_source_graph(source)
   match source_graph_by_handle(handle) {
     Some(graph) => (handle, graph)
     None => abort("expected source graph handle")
@@ -19,16 +17,21 @@ fn review_fixture(source : String) -> (Int32, SourceBackedGraph) {
 }
 
 ///|
-/// Apply one editor transaction (changes in pre-transaction coordinates) the
-/// way the CodeMirror listener does.
+/// Apply one editor batch (changes in pre-batch coordinates) the way the
+/// CodeMirror listener does.
 fn editor_edit(
   graph : SourceBackedGraph,
   changes : Array[@codemirror.ChangeDelta],
 ) -> Unit {
-  let edits = changes_to_edits(graph.source, changes)
-  let final_doc = match edits.last() {
-    Some((_, doc)) => doc
-    None => graph.source
+  let edits : Array[@text_change.Edit] = changes.map(change => {
+    start: change.from,
+    end: change.to,
+    text: change.insert,
+  })
+  let final_doc = @text_change.ChangeSet(source=graph.source, edits~).apply(
+    graph.source,
+  ) catch {
+    error => abort("editor batch does not fit: \{error}")
   }
   ignore(graph.apply_codemirror_changes(changes, final_doc)) catch {
     error => abort("editor change failed: " + error.to_string())
@@ -107,7 +110,7 @@ fn accept_through_editor(
 
 ///|
 fn osc_freq_of(graph : SourceBackedGraph) -> String {
-  let doc = ok_current_graph_doc(graph.attachment.current_result())
+  let doc = ok_current_graph_doc(graph.current_result())
   match doc.find_node("osc") {
     Some(node) =>
       match params_named(node, "freq") {
@@ -170,10 +173,10 @@ test "reviewed edit: moving another line above osc preserves the target" {
     graph.source,
     content="sub = sine(freq: 440Hz)\nosc = sine(freq: 440Hz)\nbus = lowpass(input: osc, cutoff: 1800Hz) -> audio",
   )
-  // Loom's tracker re-issued osc's id across this transaction; continuity
-  // rests on the untouched binding span instead.
+  // Continuity rests on the untouched binding span, not on Loom's id, which
+  // is display-only evidence in either direction.
   let review = ready(graph.evaluate_proposal(proposal))
-  inspect(review.target_node_id, content="node#1:osc")
+  inspect(review.target_node_id, content="node#0:osc")
   // The fresh edit follows osc to its new offset instead of the old one.
   match review.lowered.replacements() {
     [replacement] => inspect(replacement.start(), content="41")
@@ -202,7 +205,7 @@ test "reviewed edit: in-place equal-length swap of osc and sub never edits the o
   )
   // The stale lowered edit is still structurally applicable, and applying it
   // would now change sub.freq: a valid patch is not authorization.
-  let doc = ok_current_graph_doc(graph.attachment.current_result())
+  let doc = ok_current_graph_doc(graph.current_result())
   let stale_replacement = match stale.lowered.replacements() {
     [replacement] => replacement
     _ => abort("expected one replacement")
@@ -281,14 +284,14 @@ test "reviewed edit: deletion, and deletion followed by identical recreation, in
   let (handle, graph) = review_fixture(source)
   let proposal = osc_proposal(graph, FieldOnly)
   editor_edit(graph, [change(0, OSC_LINE.length(), "")])
-  inspect(graph.attachment.current_result() is Ok(_), content="true")
+  inspect(graph.current_result() is Ok(_), content="true")
   @debug.assert_eq(
     blocked(graph.evaluate_proposal(proposal)),
     TargetContinuity(RangeEdited),
   )
   editor_edit(graph, [change(0, 0, OSC_LINE)])
   inspect(graph.source, content=source)
-  inspect(graph.attachment.current_result() is Ok(_), content="true")
+  inspect(graph.current_result() is Ok(_), content="true")
   @debug.assert_eq(
     blocked(graph.evaluate_proposal(proposal)),
     TargetContinuity(RangeEdited),
@@ -307,14 +310,14 @@ test "reviewed edit: a binding that left the graph cannot resurrect without touc
   // edit touches the original `osc` characters.
   editor_edit(graph, [change(at, at, "alias = "), change(at + 3, at + 10, "")])
   @debug.assert_eq(graph.source, prefix + "alias = osc(freq: 440Hz)")
-  inspect(graph.attachment.current_result() is Ok(_), content="true")
+  inspect(graph.current_result() is Ok(_), content="true")
   // Reversing both edits restores the exact source and a valid graph.
   editor_edit(graph, [
     change(at, at + 8, ""),
     change(at + 11, at + 11, " = sine"),
   ])
   @debug.assert_eq(graph.source, source)
-  inspect(graph.attachment.current_result() is Ok(_), content="true")
+  inspect(graph.current_result() is Ok(_), content="true")
   @debug.assert_eq(
     blocked(graph.evaluate_proposal(proposal)),
     TargetContinuity(TargetAbsent),
@@ -323,28 +326,74 @@ test "reviewed edit: a binding that left the graph cannot resurrect without touc
 }
 
 ///|
-test "reviewed edit: resurrection is caught even while the live parser keeps stale diagnostics" {
+test "reviewed edit: a binding renamed away and restored byte-for-byte cannot resurrect" {
   let source = "osc = sine(freq: 440Hz)\nsub = sine(freq: 440Hz)\nbus = lowpass(input: sub, cutoff: 1800Hz) -> audio"
   let (handle, graph) = review_fixture(source)
   let proposal = osc_proposal(graph, FieldOnly)
   editor_edit(graph, [change(0, 0, "alias = "), change(3, 10, "")])
   inspect(graph.source.has_prefix("alias = osc(freq: 440Hz)\n"), content="true")
-  // The pinned Loom reports stale diagnostics for this valid text; the
-  // isolated reference projects it, so the missing osc binding is observed.
-  inspect(graph.attachment.current_result() is Ok(_), content="false")
+  // The intermediate text is graph-valid and binds no osc, so the session
+  // observes osc leaving the graph.
   inspect(
-    isolated_projection(graph.source_id, graph.source) is Ok(_),
-    content="true",
+    graph.current_result().map(doc => doc.find_node("osc") is None),
+    content="Ok(true)",
   )
   editor_edit(graph, [change(0, 8, ""), change(11, 11, " = sine")])
   @debug.assert_eq(graph.source, source)
   // Rewriting the sub line lets the live attachment recover.
   editor_edit(graph, [change(24, 47, "sub = sine(freq: 441Hz)")])
-  inspect(graph.attachment.current_result() is Ok(_), content="true")
+  inspect(graph.current_result() is Ok(_), content="true")
   @debug.assert_eq(
     blocked(graph.evaluate_proposal(proposal)),
     TargetContinuity(TargetAbsent),
   )
+  destroy_source_graph(handle)
+}
+
+///|
+test "reviewed edit: a multi-range lowered edit keeps continuity of untouched ranges" {
+  let (handle, graph) = review_fixture(REVIEW_SOURCE)
+  let osc = osc_proposal(graph, FieldOnly)
+  let sub = match graph.propose_numeric_edit("sub", "freq", "880", FieldOnly) {
+    Ok(proposal) => proposal
+    Err(reason) => abort("expected proposal: " + reason.describe())
+  }
+  // Renaming osc replaces its binding and the bus input reference: two ranges.
+  let doc = ok_current_graph_doc(graph.current_result())
+  let lowered = match doc.rename_node(from="osc", to="oscillator") {
+    Some(lowered) => lowered
+    None => abort("expected rename lowering")
+  }
+  inspect(lowered.replacements().length(), content="2")
+  match graph.apply_source_edit(ExactLoweredEdit(lowered)) {
+    Ok(_) => ()
+    Err(message) => abort("rename failed: " + message)
+  }
+  // The renamed binding token was edited; the sub line only shifted.
+  @debug.assert_eq(
+    blocked(graph.evaluate_proposal(osc)),
+    TargetContinuity(RangeEdited),
+  )
+  ignore(ready(graph.evaluate_proposal(sub)))
+  destroy_source_graph(handle)
+}
+
+///|
+test "reviewed edit: only the state after a whole editor batch is observed" {
+  let source = "osc = sine(freq: 440Hz)"
+  let (handle, graph) = review_fixture(source)
+  let proposal = osc_proposal(graph, FieldOnly)
+  // Applied one edit at a time, `xosc = sine(freq: 440Hz)` would be a
+  // graph-valid state without osc. As one batch it never exists: the session
+  // sees only the invalid `xosc = sine(freq: )`.
+  editor_edit(graph, [change(0, 0, "x"), change(17, 22, "")])
+  @debug.assert_eq(graph.source, "xosc = sine(freq: )")
+  inspect(graph.current_result() is Ok(_), content="false")
+  editor_edit(graph, [change(0, 1, ""), change(18, 18, "440Hz")])
+  @debug.assert_eq(graph.source, source)
+  // osc's binding characters were never edited and no observed valid state
+  // lacked osc, so continuity holds.
+  ignore(ready(graph.evaluate_proposal(proposal)))
   destroy_source_graph(handle)
 }
 
@@ -685,9 +734,9 @@ fn probe_live_state(
   {
     source: graph.source,
     revision: graph.journal.revision,
-    current: graph.attachment.current_result(),
-    last_good: graph.attachment.last_good(),
-    diagnostics: graph.attachment.diagnostics(),
+    current: graph.current_result(),
+    last_good: graph.last_good(),
+    diagnostics: graph.diagnostics(),
     selected_nodes: graph.interaction.selected_nodes.map(id => id.to_string()),
     action_log: graph.action_log.length(),
     render: get_source_graph_render_state(handle),
@@ -702,7 +751,7 @@ test "reviewed edit: discarded and repeated previews leave live state unchanged"
   let (handle, graph) = review_fixture(REVIEW_SOURCE)
   let (control_handle, control) = review_fixture(REVIEW_SOURCE)
   let notifications = Ref(0)
-  let subscription = graph.attachment.subscribe(() => notifications.val += 1)
+  let subscription = graph.subscribe(() => notifications.val += 1)
   let osc = handle_token_str(handle, "osc")
   source_graph_pointer_down(handle, osc, 0.0, 0.0)
   source_graph_pointer_up(handle, osc, "", false)
@@ -722,10 +771,7 @@ test "reviewed edit: discarded and repeated previews leave live state unchanged"
   let insertion = [change(0, 0, "lfo = sine(freq: 2Hz)\n")]
   editor_edit(graph, insertion)
   editor_edit(control, insertion)
-  @debug.assert_eq(
-    graph.attachment.current_result(),
-    control.attachment.current_result(),
-  )
+  @debug.assert_eq(graph.current_result(), control.current_result())
   subscription.unsubscribe()
   destroy_source_graph(handle)
   destroy_source_graph(control_handle)
@@ -741,8 +787,8 @@ test "reviewed edit: isolated candidate agrees with a fresh live attachment" {
     Ok(doc) => doc
     Err(message) => abort(message)
   }
-  let reference = @graph_dsl.GraphAttachment::GraphAttachment(
-    @core.SourceId("canopy-test:canvas:review-reference"),
+  let reference = SourceBackedGraph(
+    @diagnostic.SourceId("canopy-test:canvas:review-reference"),
     review.lowered.new_source(),
   )
   let fresh = ok_current_graph_doc(reference.current_result())
@@ -755,7 +801,7 @@ test "reviewed edit: isolated candidate agrees with a fresh live attachment" {
     content="true",
   )
   @debug.assert_eq(
-    graph_shape(ok_current_graph_doc(graph.attachment.current_result())),
+    graph_shape(ok_current_graph_doc(graph.current_result())),
     graph_shape(isolated),
   )
   destroy_source_graph(handle)
@@ -783,10 +829,50 @@ test "reviewed edit: proposing the current value is refused, so accept adds no e
 }
 
 ///|
+test "reviewed edit: a live parser that diverged from its text stops for good" {
+  let (handle, graph) = review_fixture(REVIEW_SOURCE)
+  let revision = graph.journal.revision
+  // The live graph's parser no longer holds the text the session tracks.
+  graph.live.replace_source("x")
+  let insert = "lfo = sine(freq: 2Hz)\n"
+  let stopped = try {
+    ignore(
+      graph.apply_codemirror_changes(
+        [change(0, 0, insert)],
+        insert + REVIEW_SOURCE,
+      ),
+    )
+    false
+  } catch {
+    Failure(_) => true
+  }
+  inspect(stopped, content="true")
+  inspect(graph.is_stopped(), content="true")
+  // The editor's text is canonical and the attempted transition is recorded.
+  @debug.assert_eq(graph.source, insert + REVIEW_SOURCE)
+  @debug.assert_eq(graph.journal.revision, revision + 1)
+  // Every later write refuses before recording anything.
+  let refused = try {
+    ignore(
+      graph.apply_codemirror_changes(
+        [change(0, 0, "y")],
+        "y" + insert + REVIEW_SOURCE,
+      ),
+    )
+    false
+  } catch {
+    Failure(_) => true
+  }
+  inspect(refused, content="true")
+  @debug.assert_eq(graph.journal.revision, revision + 1)
+  destroy_source_graph(handle)
+}
+
+///|
 test "reviewed edit: a stopped parser refuses graph operations before any write" {
   let (handle, graph) = review_fixture(REVIEW_SOURCE)
   let revision = graph.journal.revision
-  graph.parser_failure = Some(Failure("test parser failure"))
+  graph.parser = Stopped(Failure("test parser failure"))
   let refused = try {
     ignore(graph.insert_unique_result("reverb", "plate"))
     false
@@ -863,7 +949,7 @@ test "a queued editor delta after backing failure keeps editable text without mu
   let revision = graph.journal.revision
   let typed = "x" + REVIEW_SOURCE
   // The backing has failed, but the source host has not processed ParserStopped yet.
-  graph.parser_failure = Some(Failure("test parser failure"))
+  graph.parser = Stopped(Failure("test parser failure"))
   let (_, synced) = source_demo_update(emit, EditorSynced(typed), initial)
   let (_, stopped) = source_demo_update(
     emit,

@@ -1,8 +1,5 @@
 ///|
-using @loomcore {trait TreeNode, trait Renderable}
-
-///|
-pub fn[T : TreeNode + Renderable + Eq] build_projection_memo(
+pub fn[T : Eq] build_projection_memo(
   rt : @incr.Runtime,
   syntax_tree : @incr.Derived[@seam.SyntaxNode],
   syntax_to_proj : (@seam.SyntaxNode, Ref[Int32]) -> ProjNode[T],
@@ -11,7 +8,7 @@ pub fn[T : TreeNode + Renderable + Eq] build_projection_memo(
     ProjNode[T],
     Ref[Int32],
     Ref[Array[ReconcileTraceEvent]]?,
-  ) -> ProjNode[T] = fn(o, n, c, tr) { reconcile(o, n, c, trace_ref=tr) },
+  ) -> ProjNode[T],
   trace_ref~ : Ref[Array[ReconcileTraceEvent]]? = None,
   label~ : String = "generic",
 ) -> @incr.Derived[ProjNode[T]?] {
@@ -38,7 +35,7 @@ pub fn[T : TreeNode + Renderable + Eq] build_projection_memo(
 }
 
 ///|
-pub fn[T : TreeNode + Renderable + Eq] build_projection_memos(
+pub fn[T : Eq] build_projection_memos(
   rt : @incr.Runtime,
   syntax_tree : @incr.Derived[@seam.SyntaxNode],
   syntax_to_proj : (@seam.SyntaxNode, Ref[Int32]) -> ProjNode[T],
@@ -48,7 +45,7 @@ pub fn[T : TreeNode + Renderable + Eq] build_projection_memos(
     ProjNode[T],
     Ref[Int32],
     Ref[Array[ReconcileTraceEvent]]?,
-  ) -> ProjNode[T] = fn(o, n, c, tr) { reconcile(o, n, c, trace_ref=tr) },
+  ) -> ProjNode[T],
   trace_ref~ : Ref[Array[ReconcileTraceEvent]]? = None,
   label~ : String = "generic",
 ) -> (
@@ -105,7 +102,7 @@ pub fn[T : TreeNode + Renderable + Eq] build_projection_memos(
 /// passes an owned hint batch to the language's pure reconcile policy. The
 /// existing `build_projection_memos` remains the shallow path for languages
 /// and isolated callers that do not use structural identity hints.
-pub fn[T : TreeNode + Renderable + Eq] build_projection_memos_with_identity_hints(
+pub fn[T : Eq] build_projection_memos_with_identity_hints(
   rt : @incr.Runtime,
   syntax_tree : @incr.Derived[@seam.SyntaxNode],
   syntax_to_proj : (@seam.SyntaxNode, Ref[Int32]) -> ProjNode[T],

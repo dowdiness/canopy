@@ -6,8 +6,8 @@ test "compute_edit - insert at start" {
   let new = "xabc"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="0")
-  inspect(edit.old_end(), content="0")
-  inspect(edit.new_end(), content="1")
+  inspect(edit.end, content="0")
+  inspect(edit.start + edit.text.length(), content="1")
 }
 
 ///|
@@ -16,8 +16,8 @@ test "compute_edit - insert at end" {
   let new = "abcx"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="3")
-  inspect(edit.old_end(), content="3")
-  inspect(edit.new_end(), content="4")
+  inspect(edit.end, content="3")
+  inspect(edit.start + edit.text.length(), content="4")
 }
 
 ///|
@@ -26,8 +26,8 @@ test "compute_edit - insert in middle" {
   let new = "aXbc"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="1")
-  inspect(edit.old_end(), content="1")
-  inspect(edit.new_end(), content="2")
+  inspect(edit.end, content="1")
+  inspect(edit.start + edit.text.length(), content="2")
 }
 
 ///|
@@ -36,8 +36,8 @@ test "compute_edit - delete at start" {
   let new = "bc"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="0")
-  inspect(edit.old_end(), content="1")
-  inspect(edit.new_end(), content="0")
+  inspect(edit.end, content="1")
+  inspect(edit.start + edit.text.length(), content="0")
 }
 
 ///|
@@ -46,8 +46,8 @@ test "compute_edit - delete at end" {
   let new = "ab"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="2")
-  inspect(edit.old_end(), content="3")
-  inspect(edit.new_end(), content="2")
+  inspect(edit.end, content="3")
+  inspect(edit.start + edit.text.length(), content="2")
 }
 
 ///|
@@ -56,8 +56,8 @@ test "compute_edit - delete in middle" {
   let new = "ac"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="1")
-  inspect(edit.old_end(), content="2")
-  inspect(edit.new_end(), content="1")
+  inspect(edit.end, content="2")
+  inspect(edit.start + edit.text.length(), content="1")
 }
 
 ///|
@@ -66,8 +66,8 @@ test "compute_edit - replace single char" {
   let new = "aXc"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="1")
-  inspect(edit.old_end(), content="2")
-  inspect(edit.new_end(), content="2")
+  inspect(edit.end, content="2")
+  inspect(edit.start + edit.text.length(), content="2")
 }
 
 ///|
@@ -76,8 +76,8 @@ test "compute_edit - replace multiple chars" {
   let new = "aXYc"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="1")
-  inspect(edit.old_end(), content="2")
-  inspect(edit.new_end(), content="3")
+  inspect(edit.end, content="2")
+  inspect(edit.start + edit.text.length(), content="3")
 }
 
 ///|
@@ -86,8 +86,8 @@ test "compute_edit - no change" {
   let new = "abc"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="3")
-  inspect(edit.old_end(), content="3")
-  inspect(edit.new_end(), content="3")
+  inspect(edit.end, content="3")
+  inspect(edit.start + edit.text.length(), content="3")
 }
 
 ///|
@@ -96,8 +96,8 @@ test "compute_edit - empty to text" {
   let new = "abc"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="0")
-  inspect(edit.old_end(), content="0")
-  inspect(edit.new_end(), content="3")
+  inspect(edit.end, content="0")
+  inspect(edit.start + edit.text.length(), content="3")
 }
 
 ///|
@@ -106,8 +106,8 @@ test "compute_edit - text to empty" {
   let new = ""
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="0")
-  inspect(edit.old_end(), content="3")
-  inspect(edit.new_end(), content="0")
+  inspect(edit.end, content="3")
+  inspect(edit.start + edit.text.length(), content="0")
 }
 
 ///|
@@ -116,8 +116,8 @@ test "compute_edit - lambda expression edit" {
   let new = "(x) => x + 1"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="8")
-  inspect(edit.old_end(), content="8")
-  inspect(edit.new_end(), content="12")
+  inspect(edit.end, content="8")
+  inspect(edit.start + edit.text.length(), content="12")
 }
 
 ///|
@@ -126,8 +126,8 @@ test "compute_edit - lambda parameter change" {
   let new = "(y) => y"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="1")
-  inspect(edit.old_end(), content="8")
-  inspect(edit.new_end(), content="8")
+  inspect(edit.end, content="8")
+  inspect(edit.start + edit.text.length(), content="8")
 }
 
 ///|
@@ -136,8 +136,8 @@ test "compute_edit - complex lambda edit" {
   let new = "(f, x) => f (f x)"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="12")
-  inspect(edit.old_end(), content="13")
-  inspect(edit.new_end(), content="17")
+  inspect(edit.end, content="13")
+  inspect(edit.start + edit.text.length(), content="17")
 }
 
 // --- Non-ASCII safety probes (issue #216) -------------------------------
@@ -155,8 +155,8 @@ test "compute_edit - BMP non-ASCII (Hiragana) baseline" {
   let new = "あxう"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="1")
-  inspect(edit.old_end(), content="2")
-  inspect(edit.new_end(), content="2")
+  inspect(edit.end, content="2")
+  inspect(edit.start + edit.text.length(), content="2")
 }
 
 ///|
@@ -166,8 +166,8 @@ test "compute_edit - BMP non-ASCII (Hiragana) baseline" {
 test "#216: compute_edit handles shared high-surrogate emoji" {
   let edit = @editor.compute_edit("😀", "😁")
   inspect(edit.start, content="0")
-  inspect(edit.old_end(), content="2")
-  inspect(edit.new_end(), content="2")
+  inspect(edit.end, content="2")
+  inspect(edit.start + edit.text.length(), content="2")
 }
 
 ///|
@@ -178,8 +178,8 @@ test "#216: compute_edit reports non-BMP append as full emoji insert" {
   let new = "a😀"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="1")
-  inspect(edit.old_end(), content="1")
-  inspect(edit.new_end(), content="3")
+  inspect(edit.end, content="1")
+  inspect(edit.start + edit.text.length(), content="3")
 }
 
 ///|
@@ -190,6 +190,6 @@ test "#216: compute_edit deletes full NFD combining-mark cluster" {
   let new = "e"
   let edit = @editor.compute_edit(old, new)
   inspect(edit.start, content="0")
-  inspect(edit.old_end(), content="2")
-  inspect(edit.new_end(), content="1")
+  inspect(edit.end, content="2")
+  inspect(edit.start + edit.text.length(), content="1")
 }

@@ -31,7 +31,7 @@ test "Wrap hint at a child position carries the inner id" {
     wrapper,
   ])
   let hints = mk_hints([(5, Wrap(inner=NodeId::from_int(5)))])
-  let result = reconcile_hinted(old, new_, Ref(1000), hints)
+  let result = reconcile_hinted(test_expr_ops, old, new_, Ref(1000), hints)
   // root keeps id 1 (same_kind Branch)
   inspect(result.node_id, content="1")
   // the wrapped Leaf keeps id 5; the wrapper node itself is fresh
@@ -53,7 +53,7 @@ test "Unwrap hint at a child position carries the kept id" {
   let hints = mk_hints([
     (10, Unwrap(wrapper=NodeId::from_int(10), keep=NodeId::from_int(5))),
   ])
-  let result = reconcile_hinted(old, new_, Ref(1000), hints)
+  let result = reconcile_hinted(test_expr_ops, old, new_, Ref(1000), hints)
   inspect(result.node_id, content="1")
   // promoted Leaf keeps the kept child's id 5
   inspect(result.children[0].node_id, content="5")
@@ -68,7 +68,7 @@ test "without a hint, a wrap loses the inner id (degrades to fresh)" {
   let new_ = ProjNode(Branch("root", [Branch("w", [Leaf("x")])]), 0, 5, 92, [
     wrapper,
   ])
-  let result = reconcile_hinted(old, new_, Ref(1000), Map([]))
+  let result = reconcile_hinted(test_expr_ops, old, new_, Ref(1000), Map([]))
   // no hint → LCS cannot pair Leaf#5 with the Branch wrapper → inner is fresh
   inspect(result.children[0].children[0].node_id >= 1000, content="true")
 }
@@ -89,7 +89,7 @@ test "ambiguous wrap target degrades to fresh (two same-kind children)" {
     [wrapper],
   )
   let hints = mk_hints([(5, Wrap(inner=NodeId::from_int(5)))])
-  let result = reconcile_hinted(old, new_, Ref(1000), hints)
+  let result = reconcile_hinted(test_expr_ops, old, new_, Ref(1000), hints)
   // ambiguous → degrade: id 5 carried into neither child
   inspect(result.children[0].children[0].node_id >= 1000, content="true")
   inspect(result.children[0].children[1].node_id >= 1000, content="true")
@@ -115,7 +115,7 @@ test "same-kind Wrap carries the wrapped node id, not the new wrapper" {
     [wrapper],
   )
   let hints = mk_hints([(5, Wrap(inner=NodeId::from_int(5)))])
-  let result = reconcile_hinted(old, new_, Ref(1000), hints)
+  let result = reconcile_hinted(test_expr_ops, old, new_, Ref(1000), hints)
   inspect(result.node_id, content="1") // root preserved
   // the wrapper Branch is fresh; the wrapped Branch a keeps id 5
   inspect(result.children[0].node_id >= 1000, content="true")
@@ -138,7 +138,7 @@ test "two old children claiming one wrapper degrade to fresh" {
     (5, Wrap(inner=NodeId::from_int(5))),
     (6, Wrap(inner=NodeId::from_int(6))),
   ])
-  let result = reconcile_hinted(old, new_, Ref(1000), hints)
+  let result = reconcile_hinted(test_expr_ops, old, new_, Ref(1000), hints)
   // both #5 and #6 pair the single wrapper → ambiguous → degrade → inner fresh
   inspect(result.children[0].children[0].node_id >= 1000, content="true")
 }
@@ -172,7 +172,7 @@ test "same-kind Wrap with ambiguous target degrades to fresh (no id on wrapper)"
     [wrapper],
   )
   let hints = mk_hints([(5, Wrap(inner=NodeId::from_int(5)))])
-  let result = reconcile_hinted(old, new_, Ref(1000), hints)
+  let result = reconcile_hinted(test_expr_ops, old, new_, Ref(1000), hints)
   // hint present but unlocatable (2 same-kind targets) → degrade: the wrapper
   // must NOT keep id 5; it is fresh.
   inspect(result.children[0].node_id >= 1000, content="true")
@@ -198,7 +198,7 @@ test "one hint matching two new wrappers degrades to fresh" {
     [wa, wb],
   )
   let hints = mk_hints([(5, Wrap(inner=NodeId::from_int(5)))])
-  let result = reconcile_hinted(old, new_, Ref(1000), hints)
+  let result = reconcile_hinted(test_expr_ops, old, new_, Ref(1000), hints)
   // #5 could land in either wrapper → ambiguous → degrade → neither inner keeps 5
   inspect(result.children[0].children[0].node_id >= 1000, content="true")
   inspect(result.children[1].children[0].node_id >= 1000, content="true")
@@ -224,7 +224,7 @@ test "hinted old child is not consumed by an LCS match against the wrong sibling
     [nl, wrapper],
   )
   let hints = mk_hints([(5, Wrap(inner=NodeId::from_int(5)))])
-  let result = reconcile_hinted(old, new_, Ref(1000), hints)
+  let result = reconcile_hinted(test_expr_ops, old, new_, Ref(1000), hints)
   // #5 reaches the wrapper's inner leaf, not the standalone Leaf sibling
   inspect(result.children[1].children[0].node_id, content="5")
 }
@@ -240,7 +240,7 @@ test "Replace hint retires the old id (node is fresh, not preserved)" {
   let n = ProjNode(Branch("b", [Leaf("y")]), 0, 2, 91, [n_leaf])
   let new_ = ProjNode(Branch("root", [Branch("b", [Leaf("y")])]), 0, 5, 92, [n])
   let hints = mk_hints([(5, Replace(old=NodeId::from_int(5)))])
-  let result = reconcile_hinted(old, new_, Ref(1000), hints)
+  let result = reconcile_hinted(test_expr_ops, old, new_, Ref(1000), hints)
   // same-kind would normally preserve #5; Replace retires it → the node is fresh
   inspect(result.children[0].node_id >= 1000, content="true")
 }
@@ -284,7 +284,7 @@ test "a batch of two independent Wrap hints preserves both ids" {
     (5, Wrap(inner=NodeId::from_int(5))),
     (7, Wrap(inner=NodeId::from_int(7))),
   ])
-  let result = reconcile_hinted(old, new_, Ref(1000), hints)
+  let result = reconcile_hinted(test_expr_ops, old, new_, Ref(1000), hints)
   // both wrapped leaves keep their ids from the one batched reconcile
   inspect(result.children[0].children[0].children[0].node_id, content="5")
   inspect(result.children[1].children[0].children[0].node_id, content="7")
@@ -327,7 +327,7 @@ test "without hints, an edit whose net effect is nil preserves identity" {
   // same shape, all ids fresh (a reparse after wrap-then-unwrap)
   let new_inner = ProjNode(Leaf("x"), 1, 2, 90, [])
   let new_ = ProjNode(Branch("root", [Leaf("x")]), 0, 3, 91, [new_inner])
-  let result = reconcile(old, new_, Ref(1000))
+  let result = reconcile(test_expr_ops, old, new_, Ref(1000))
   inspect(result.node_id, content="1")
   inspect(result.children[0].node_id, content="5")
 }
@@ -342,7 +342,7 @@ test "a stale Wrap hint is inert: identity survives it" {
   // no wrapper in `new_` for #5 to be found inside. Neither the LCS exclusion
   // nor `structural_pair` may act on it.
   let hints = mk_hints([(5, Wrap(inner=NodeId::from_int(5)))])
-  let result = reconcile_hinted(old, new_, Ref(1000), hints)
+  let result = reconcile_hinted(test_expr_ops, old, new_, Ref(1000), hints)
   inspect(result.children[0].node_id, content="5")
 }
 
@@ -364,8 +364,12 @@ fn hinted_result_is_inert(
   hints : Map[NodeId, IdentityTransform],
   base~ : Map[NodeId, IdentityTransform] = Map([]),
 ) -> Bool {
-  let without = collect_ids(reconcile_hinted(old, new_, Ref(1000), base))
-  let with_ = collect_ids(reconcile_hinted(old, new_, Ref(1000), hints))
+  let without = collect_ids(
+    reconcile_hinted(test_expr_ops, old, new_, Ref(1000), base),
+  )
+  let with_ = collect_ids(
+    reconcile_hinted(test_expr_ops, old, new_, Ref(1000), hints),
+  )
   without == with_
 }
 
@@ -478,7 +482,7 @@ test "composed unwrap-then-wrap retires the old wrapper id" {
     (10, Unwrap(wrapper=NodeId::from_int(10), keep=NodeId::from_int(5))),
     (5, Wrap(inner=NodeId::from_int(5))),
   ])
-  let result = reconcile_hinted(old, new_, Ref(1000), hints)
+  let result = reconcile_hinted(test_expr_ops, old, new_, Ref(1000), hints)
   // the new outer node is fresh — #10 did not survive its own unwrap
   inspect(result.node_id >= 1000, content="true")
   // and #5 rode the wrap into it
@@ -586,7 +590,7 @@ test "STILL VIOLATED: an extra unsatisfiable hint destroys a live hint's work" {
   )
   // With only #6 hinted, #6 rides the hint into the wrapper.
   let one = mk_hints([(6, Wrap(inner=NodeId::from_int(6)))])
-  let with_one = reconcile_hinted(old, new_, Ref(1000), one)
+  let with_one = reconcile_hinted(test_expr_ops, old, new_, Ref(1000), one)
   inspect(with_one.children[1].children[0].node_id, content="6")
   // Adding #5's hint — which cannot be satisfied, both claim the one wrapper —
   // costs #6 the identity it had.
@@ -594,7 +598,7 @@ test "STILL VIOLATED: an extra unsatisfiable hint destroys a live hint's work" {
     (5, Wrap(inner=NodeId::from_int(5))),
     (6, Wrap(inner=NodeId::from_int(6))),
   ])
-  let with_two = reconcile_hinted(old, new_, Ref(1000), two)
+  let with_two = reconcile_hinted(test_expr_ops, old, new_, Ref(1000), two)
   inspect(with_two.children[1].children[0].node_id >= 1000, content="true")
 }
 
@@ -622,9 +626,9 @@ test "STILL VIOLATED: an ambiguous Wrap on the ROOT freshens the whole tree" {
   )
   let hints = mk_hints([(1, Wrap(inner=NodeId::from_int(1)))])
   // Unhinted the root keeps #1; hinted it does not.
-  inspect(reconcile(old, new_, Ref(1000)).node_id, content="1")
+  inspect(reconcile(test_expr_ops, old, new_, Ref(1000)).node_id, content="1")
   inspect(
-    reconcile_hinted(old, new_, Ref(1000), hints).node_id >= 1000,
+    reconcile_hinted(test_expr_ops, old, new_, Ref(1000), hints).node_id >= 1000,
     content="true",
   )
 }

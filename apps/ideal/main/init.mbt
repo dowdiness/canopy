@@ -43,6 +43,7 @@ fn init_model() -> Model raise {
 
   editor.set_text(INITIAL_DOC)
   let outline_state : @proj.TreeEditorState[@ast.Term] = @proj.TreeEditorState::from_projection(
+    @lambda_proj.lambda_ops,
     editor.get_proj_node(),
     editor.get_source_map(),
   )

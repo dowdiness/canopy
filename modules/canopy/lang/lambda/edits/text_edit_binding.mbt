@@ -203,12 +203,12 @@ fn compute_move_binding_up(
   // so that block-local bindings (which may carry indentation) normalize correctly.
   let prev_text = source_text[prev_start:prev_end].to_owned()
   let cur_text = source_text[cur_start:cur_end].to_owned()
+  let between = source_text[prev_end:cur_start].to_owned()
   let prev_indent_len = leading_whitespace_at(prev_text, 0).length()
   let cur_indent_len = leading_whitespace_at(cur_text, 0).length()
   let swapped = leading_whitespace_at(source_text, prev_start) +
     cur_text[cur_indent_len:].to_owned() +
-    "\n" +
-    leading_whitespace_at(source_text, cur_start) +
+    between +
     prev_text[prev_indent_len:].to_owned()
   Some(
     (
@@ -257,12 +257,12 @@ fn compute_move_binding_down(
   // Swap the two binding lines (cur-first range).
   let cur_text = source_text[cur_start:cur_end].to_owned()
   let next_text = source_text[next_start:next_end].to_owned()
+  let between = source_text[cur_end:next_start].to_owned()
   let cur_indent_len = leading_whitespace_at(cur_text, 0).length()
   let next_indent_len = leading_whitespace_at(next_text, 0).length()
   let swapped = leading_whitespace_at(source_text, cur_start) +
     next_text[next_indent_len:].to_owned() +
-    "\n" +
-    leading_whitespace_at(source_text, next_start) +
+    between +
     cur_text[cur_indent_len:].to_owned()
   Some(
     (

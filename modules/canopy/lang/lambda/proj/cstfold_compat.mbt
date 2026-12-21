@@ -12,7 +12,7 @@ fn cstfold_projection_compatible_term(term : @ast.Term) -> @ast.Term {
   match term {
     Error("empty block") => Unit
     _ =>
-      match term.children() {
+      match @ast.children_of(term) {
         [] => term
         children =>
           @ast.rebuild_from(
@@ -63,6 +63,6 @@ fn cstfold_projection_compatible_shallow_kind(
   node : @seam.SyntaxNode,
 ) -> @ast.Term {
   cstfold_projection_compatible_shallow_term(
-    @parser.lambda_fold_node(node, fn(_child) { Unit }),
+    @parser.lambda_fold_node(node.cst_node(), fn(_child) { Unit }),
   )
 }

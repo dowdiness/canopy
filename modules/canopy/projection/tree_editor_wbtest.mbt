@@ -1,19 +1,27 @@
 // Whitebox tests for TreeEditorState using ProjNode + SourceMap directly.
 
 ///|
-let tree_editor_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let tree_editor_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:projection-tree-editor",
 )
 
 ///|
 fn tree_editor_test_state(
   source : String,
-) -> (ProjNode[@ast.Term], SourceMap, TreeEditorState[@ast.Term]) raise {
+) -> (ProjNode[@ast.Term], SourceMap, TreeEditorState[@ast.Term]) {
   let (root, _) = @lambda_proj.parse_to_proj_node(
     tree_editor_test_source, source,
   )
   let source_map = SourceMap::from_ast(root)
-  (root, source_map, TreeEditorState::from_projection(Some(root), source_map))
+  (
+    root,
+    source_map,
+    TreeEditorState::from_projection(
+      @lambda_proj.lambda_ops,
+      Some(root),
+      source_map,
+    ),
+  )
 }
 
 ///|
@@ -71,7 +79,9 @@ fn tree_editor_test_refresh_minimal(
   previous_nodes : Map[NodeId, InteractiveTreeNode[@ast.Term]],
 ) -> RefreshedInteractiveNode[@ast.Term] {
   let new_loaded_nodes : Map[NodeId, InteractiveTreeNode[@ast.Term]] = Map([])
-  refresh_node(node, source_map, ui_state, previous_nodes, new_loaded_nodes)
+  refresh_node(
+    @lambda_proj.lambda_ops, node, source_map, ui_state, previous_nodes, new_loaded_nodes,
+  )
 }
 
 ///|
@@ -80,11 +90,20 @@ test "refresh_node_minimal skips unchanged subtrees" {
     tree_editor_test_source, "(1 + 2) + (3 + 4)",
   )
   let old_source_map = SourceMap::from_ast(old_root)
-  let state = TreeEditorState::from_projection(Some(old_root), old_source_map)
+  let state = TreeEditorState::from_projection(
+    @lambda_proj.lambda_ops,
+    Some(old_root),
+    old_source_map,
+  )
   let (new_root, _) = @lambda_proj.parse_to_proj_node(
     tree_editor_test_source, "(1 + 2) + (3 + 5)",
   )
-  let reconciled = @core.reconcile(old_root, new_root, Ref(1000))
+  let reconciled = @core.reconcile(
+    @lambda_proj.lambda_ops,
+    old_root,
+    new_root,
+    Ref(1000),
+  )
   let source_map = SourceMap::from_ast(reconciled)
   let ui_state : TreeUIState = {
     collapsed_nodes: @immut/hashset.empty(),
@@ -94,6 +113,7 @@ test "refresh_node_minimal skips unchanged subtrees" {
   }
   let new_loaded_nodes : Map[NodeId, InteractiveTreeNode[@ast.Term]] = Map([])
   let left_result = refresh_node(
+    @lambda_proj.lambda_ops,
     reconciled.children[0],
     source_map,
     ui_state,
@@ -159,7 +179,7 @@ test "Collapse state survives refresh" {
   let root_id = tree_editor_test_ids(state.tree)[0]
   let refreshed = state
     .apply_edit(Collapse(node_id=root_id))
-    .refresh(Some(root), source_map)
+    .refresh(@lambda_proj.lambda_ops, Some(root), source_map)
   inspect(refreshed.collapsed_nodes.contains(root_id), content="true")
   match refreshed.loaded_nodes.get(root_id) {
     Some(node) => inspect(node.collapsed, content="true")
@@ -181,7 +201,7 @@ test "refresh elides collapsed descendants while keeping structural indexes" {
 
   let refreshed = state
     .apply_edit(Collapse(node_id=right.id))
-    .refresh(Some(root), source_map)
+    .refresh(@lambda_proj.lambda_ops, Some(root), source_map)
   let refreshed_tree = match refreshed.tree {
     Some(tree) => tree
     None => fail("expected refreshed tree")
@@ -210,8 +230,13 @@ test "hydrate_subtree expands an elided branch without full refresh" {
 
   let elided = state
     .apply_edit(Collapse(node_id=right.id))
-    .refresh(Some(root), source_map)
-  let expanded = elided.expand_node(right.id, Some(root), source_map)
+    .refresh(@lambda_proj.lambda_ops, Some(root), source_map)
+  let expanded = elided.expand_node(
+    @lambda_proj.lambda_ops,
+    right.id,
+    Some(root),
+    source_map,
+  )
   let expanded_tree = match expanded.tree {
     Some(tree) => tree
     None => fail("expected hydrated tree")
@@ -235,7 +260,7 @@ test "apply_edit Expand is a no-op for elided branches" {
   let right = tree_editor_test_loaded_children(tree)[1]
   let elided = state
     .apply_edit(Collapse(node_id=right.id))
-    .refresh(Some(root), source_map)
+    .refresh(@lambda_proj.lambda_ops, Some(root), source_map)
   let expanded = elided.apply_edit(Expand(node_id=right.id))
   let expanded_tree = match expanded.tree {
     Some(tree) => tree
@@ -319,7 +344,7 @@ test "SelectRange ignores elided subtree endpoints" {
 
   let refreshed = state
     .apply_edit(Collapse(node_id=right_id))
-    .refresh(Some(root), source_map)
+    .refresh(@lambda_proj.lambda_ops, Some(root), source_map)
   // right_leaf_id is inside an elided subtree, so it is not in the lazy
   // preorder index. SelectRange returns empty => selection unchanged.
   let selected = refreshed.apply_edit(
@@ -362,7 +387,7 @@ test "Delete clears hidden descendant UI state when subtree is elided" {
     .apply_edit(Select(node_id=hidden_leaf_id))
     .apply_edit(StartEdit(node_id=hidden_leaf_id))
     .apply_edit(Collapse(node_id=right.id))
-    .refresh(Some(root), source_map)
+    .refresh(@lambda_proj.lambda_ops, Some(root), source_map)
   let deleted = collapsed.apply_edit(Delete(node_id=right.id))
 
   inspect(deleted.selection.length(), content="0")
@@ -425,7 +450,7 @@ test "DragOver allows elided descendant as drop target (lazy parent map)" {
   let descendant_id = lambda_body[0].id
   let refreshed = state
     .apply_edit(Collapse(node_id=tree.id))
-    .refresh(Some(root), source_map)
+    .refresh(@lambda_proj.lambda_ops, Some(root), source_map)
   let dragover = refreshed
     .apply_edit(StartDrag(node_id=tree.id))
     .apply_edit(DragOver(target=descendant_id, position=Inside))
@@ -458,7 +483,11 @@ test "refresh prunes stale ids from UI state" {
     drop_position: Some(After),
     collapsed_nodes: state.collapsed_nodes.insert(ids[0]).insert(stale_id),
   }
-  let refreshed = stale_state.refresh(Some(root), source_map)
+  let refreshed = stale_state.refresh(
+    @lambda_proj.lambda_ops,
+    Some(root),
+    source_map,
+  )
   inspect(refreshed.selection.length(), content="1")
   inspect(refreshed.selection[0] == ids[0], content="true")
   inspect(refreshed.editing_node is None, content="true")
@@ -500,13 +529,26 @@ test "refresh rebuilds structural indexes for updated projection" {
     tree_editor_test_source, "(1 + 2) + (3 + 4)",
   )
   let old_source_map = SourceMap::from_ast(old_root)
-  let state = TreeEditorState::from_projection(Some(old_root), old_source_map)
+  let state = TreeEditorState::from_projection(
+    @lambda_proj.lambda_ops,
+    Some(old_root),
+    old_source_map,
+  )
   let (new_root, _) = @lambda_proj.parse_to_proj_node(
     tree_editor_test_source, "(1 + 2) + (3 + 5)",
   )
-  let reconciled = @core.reconcile(old_root, new_root, Ref(1000))
+  let reconciled = @core.reconcile(
+    @lambda_proj.lambda_ops,
+    old_root,
+    new_root,
+    Ref(1000),
+  )
   let source_map = SourceMap::from_ast(reconciled)
-  let refreshed = state.refresh(Some(reconciled), source_map)
+  let refreshed = state.refresh(
+    @lambda_proj.lambda_ops,
+    Some(reconciled),
+    source_map,
+  )
   let ids = tree_editor_test_ids(refreshed.tree)
   let tree = match refreshed.tree {
     Some(tree) => tree
@@ -532,11 +574,20 @@ test "refresh builder reuses unchanged sibling subtree after unrelated leaf chan
     tree_editor_test_source, "(1 + 2) + (3 + 4)",
   )
   let old_source_map = SourceMap::from_ast(old_root)
-  let state = TreeEditorState::from_projection(Some(old_root), old_source_map)
+  let state = TreeEditorState::from_projection(
+    @lambda_proj.lambda_ops,
+    Some(old_root),
+    old_source_map,
+  )
   let (new_root, _) = @lambda_proj.parse_to_proj_node(
     tree_editor_test_source, "(1 + 2) + (3 + 5)",
   )
-  let reconciled = @core.reconcile(old_root, new_root, Ref(1000))
+  let reconciled = @core.reconcile(
+    @lambda_proj.lambda_ops,
+    old_root,
+    new_root,
+    Ref(1000),
+  )
   let source_map = SourceMap::from_ast(reconciled)
   let ui_state : TreeUIState = {
     collapsed_nodes: @immut/hashset.empty(),
@@ -644,7 +695,11 @@ test "TreeEditorState::refresh preserves unchanged sibling subtree through publi
     tree_editor_test_source, "(1 + 2) + (3 + 4)",
   )
   let old_source_map = SourceMap::from_ast(old_root)
-  let state = TreeEditorState::from_projection(Some(old_root), old_source_map)
+  let state = TreeEditorState::from_projection(
+    @lambda_proj.lambda_ops,
+    Some(old_root),
+    old_source_map,
+  )
   let old_tree = match state.tree {
     Some(tree) => tree
     None => fail("expected initial tree")
@@ -656,9 +711,18 @@ test "TreeEditorState::refresh preserves unchanged sibling subtree through publi
   let (new_root, _) = @lambda_proj.parse_to_proj_node(
     tree_editor_test_source, "(1 + 2) + (3 + 5)",
   )
-  let reconciled = @core.reconcile(old_root, new_root, Ref(1000))
+  let reconciled = @core.reconcile(
+    @lambda_proj.lambda_ops,
+    old_root,
+    new_root,
+    Ref(1000),
+  )
   let source_map = SourceMap::from_ast(reconciled)
-  let refreshed = state.refresh(Some(reconciled), source_map)
+  let refreshed = state.refresh(
+    @lambda_proj.lambda_ops,
+    Some(reconciled),
+    source_map,
+  )
   let refreshed_tree = match refreshed.tree {
     Some(tree) => tree
     None => fail("expected refreshed tree")
@@ -690,7 +754,7 @@ test "InteractiveTreeNode Show — depth-1 format with Renderable::kind_tag" {
     drop_target: false,
     text_range: Range::new(25, 27),
   }
-  inspect(node, content="#9 Int [25..27]")
+  inspect(node.summary(@lambda_proj.lambda_ops), content="#9 Int [25..27]")
 }
 
 ///|
@@ -720,7 +784,7 @@ test "InteractiveTreeNode Show — does not recurse into children or label" {
     drop_target: false,
     text_range: Range::new(0, 5),
   }
-  inspect(parent, content="#1 Lam [0..5]")
+  inspect(parent.summary(@lambda_proj.lambda_ops), content="#1 Lam [0..5]")
 }
 
 ///|

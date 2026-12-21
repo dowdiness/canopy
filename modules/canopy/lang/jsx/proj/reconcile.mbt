@@ -101,9 +101,11 @@ fn walk(
     @jsx.JsxNode::Element(tag~, attrs~, ..) => {
       reached.push(id)
       if is_new {
-        patches.push(DomPatch::MakeElement(parent_id, id, tag, attrs, idx))
+        patches.push(
+          DomPatch::MakeElement(parent_id, id, tag, attrs.iter().collect(), idx),
+        )
       } else {
-        patches.push(DomPatch::SetAttrs(id, attrs))
+        patches.push(DomPatch::SetAttrs(id, attrs.iter().collect()))
       }
       for i in 0..<node.children.length() {
         walk(node.children[i], id, i, existing, patches, reached)

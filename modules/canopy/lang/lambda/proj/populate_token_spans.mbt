@@ -32,13 +32,13 @@ fn collect_token_spans_source_file(
       let mut def_idx = 0
       let mut expr_seen = false
       for syn_child in syntax_children {
-        if @parser.LetDefView::cast(syn_child) is Some(v) {
+        if syntax_kind(syn_child) == @syntax.LetDef {
           if def_idx < defs.length() && def_idx < proj_root.children.length() {
             collect_token_spans_let_def(
               source_map,
               proj_root,
               def_idx,
-              v,
+              syn_child,
               proj_root.children[def_idx],
             )
           }
@@ -64,7 +64,7 @@ fn collect_token_spans_source_file(
       // The syntax_root is a SourceFile; find the first non-LetDef child.
       let syntax_children = syntax_root.children()
       for syn_child in syntax_children {
-        if @parser.LetDefView::cast(syn_child) is None {
+        if syntax_kind(syn_child) != @syntax.LetDef {
           collect_token_spans_expr(source_map, syn_child, proj_root)
           break
         }
@@ -78,10 +78,7 @@ fn direct_child_of_kind(
   node : @seam.SyntaxNode,
   kind : @syntax.SyntaxKind,
 ) -> @seam.SyntaxNode? {
-  node
-  .children()
-  .iter()
-  .find_first(child => @syntax.SyntaxKind::from_raw(child.kind()) == kind)
+  node.child(kind.to_raw())
 }
 
 ///|
@@ -94,7 +91,7 @@ fn set_syntax_node_span_role(
   source_map.set_token_span(
     node_id,
     role,
-    @loomcore.Range::new(syntax_node.start(), syntax_node.end()),
+    @core.Range::new(syntax_node.start(), syntax_node.end()),
   )
 }
 
@@ -106,14 +103,14 @@ fn set_fn_body_span_role(
 ) -> Unit {
   match
     (
-      body.find_token(@syntax.LBraceToken.to_raw()),
-      body.tokens_of_kind(@syntax.RBraceToken.to_raw()).last(),
+      body.token(@syntax.LBraceToken.to_raw()),
+      body.tokens_of(@syntax.RBraceToken.to_raw()).last(),
     ) {
     (Some(left), Some(right)) =>
       source_map.set_token_span(
         node_id,
         FN_BINDING_BODY_ROLE,
-        @loomcore.Range::new(left.start(), right.end()),
+        @core.Range::new(left.start(), right.end()),
       )
     _ => ()
   }
@@ -122,17 +119,16 @@ fn set_fn_body_span_role(
 ///|
 fn collect_token_spans_fn_binding(
   source_map : SourceMap,
-  def_view : @parser.LetDefView,
+  def_syn : @seam.SyntaxNode,
   let_def_node : ProjNode[@ast.Term],
 ) -> Unit {
-  let def_syn = def_view.syntax_node()
-  guard def_syn.find_token(@syntax.FnKeyword.to_raw()) is Some(fn_tok) else {
+  guard def_syn.token(@syntax.FnKeyword.to_raw()) is Some(fn_tok) else {
     return
   }
   source_map.set_token_span(
     let_def_node.id(),
     FN_BINDING_KEYWORD_ROLE,
-    @loomcore.Range::new(fn_tok.start(), fn_tok.end()),
+    @core.Range::new(fn_tok.start(), fn_tok.end()),
   )
   if direct_child_of_kind(def_syn, @syntax.ParamList) is Some(params) {
     set_syntax_node_span_role(
@@ -147,11 +143,11 @@ fn collect_token_spans_fn_binding(
       source_map.set_token_span(
         let_def_node.id(),
         FN_BINDING_PARAM_NAME_ROLE,
-        @loomcore.Range::new(first.start(), first.end()),
+        @core.Range::new(first.start(), first.end()),
       )
     [] => ()
   }
-  if def_view.init() is Some(body) {
+  if let_def_init(def_syn) is Some(body) {
     set_fn_body_span_role(source_map, let_def_node.id(), body)
   }
 }
@@ -164,10 +160,9 @@ fn collect_token_spans_let_def(
   source_map : SourceMap,
   module_node : ProjNode[@ast.Term],
   def_index : Int32,
-  def_view : @parser.LetDefView,
+  def_syn : @seam.SyntaxNode,
   let_def_node : ProjNode[@ast.Term],
 ) -> Unit {
-  let def_syn = def_view.syntax_node()
   source_map.set_span_from_token(
     let_def_node.id(),
     LET_DEF_NAME_ROLE,
@@ -180,8 +175,9 @@ fn collect_token_spans_let_def(
     def_syn,
     @syntax.IdentToken.to_raw(),
   )
-  collect_token_spans_fn_binding(source_map, def_view, let_def_node)
-  guard def_view.init() is Some(init_syn) && let_def_node.children.length() > 0 else {
+  collect_token_spans_fn_binding(source_map, def_syn, let_def_node)
+  guard let_def_init(def_syn) is Some(init_syn) &&
+    let_def_node.children.length() > 0 else {
     return
   }
   let init_proj = let_def_node.children[0]
@@ -262,7 +258,7 @@ fn param_ident_tokens(node : @seam.SyntaxNode) -> Array[@seam.SyntaxToken] {
     Some(params) => {
       let tokens : Array[@seam.SyntaxToken] = []
       let mut expect_param = true
-      for elem in params.all_children() {
+      for elem in params.elements() {
         match elem {
           @seam.SyntaxElement::Token(tok) => {
             let kind = @syntax.SyntaxKind::from_raw(tok.kind())
@@ -298,7 +294,7 @@ fn collect_token_spans_lambda_params(
     source_map.set_token_span(
       current.id(),
       PARAM_ROLE,
-      @loomcore.Range::new(tok.start(), tok.end()),
+      @core.Range::new(tok.start(), tok.end()),
     )
     if index + 1 < tokens.length() {
       guard current.children is [next, ..] else { break }
@@ -345,90 +341,101 @@ fn collect_token_spans_expr(
     }
     return
   }
-  if @parser.LambdaExprView::cast(syntax_node) is Some(v) {
-    collect_token_spans_lambda_params(source_map, syntax_node, proj_node)
-    if v.body() is Some(body_syn) {
-      match
-        lambda_body_proj(proj_node, param_ident_tokens(syntax_node).length()) {
-        Some(body_proj) =>
-          collect_token_spans_expr(source_map, body_syn, body_proj)
+  match syntax_kind(syntax_node) {
+    @syntax.LambdaExpr => {
+      collect_token_spans_lambda_params(source_map, syntax_node, proj_node)
+      if syntax_node.child(@syntax.LambdaBody.to_raw()) is Some(body_syn) {
+        match
+          lambda_body_proj(proj_node, param_ident_tokens(syntax_node).length()) {
+          Some(body_proj) =>
+            collect_token_spans_expr(source_map, body_syn, body_proj)
+          None => ()
+        }
+      }
+    }
+    @syntax.AppExpr =>
+      // AppExpr is flattened: syntax has [func, arg1, arg2, ...]
+      // ProjNode is nested: App(App(func, arg1), arg2)
+      match syntax_node.nth_child(0) {
+        Some(func_syn) => {
+          let args = syntax_node.children().drop(1).collect()
+          collect_token_spans_left_spine(
+            source_map,
+            func_syn,
+            args[:],
+            proj_node,
+          )
+        }
         None => ()
       }
-    }
-  } else if @parser.AppExprView::cast(syntax_node) is Some(v) {
-    // AppExpr is flattened: syntax has [func, arg1, arg2, ...]
-    // ProjNode is nested: App(App(func, arg1), arg2)
-    match v.func() {
-      Some(func_syn) =>
-        collect_token_spans_left_spine(
-          source_map,
-          func_syn,
-          v.args(),
-          proj_node,
-        )
-      None => ()
-    }
-  } else if @parser.BinaryExprView::cast(syntax_node) is Some(v) {
-    // BinaryExpr operands are flat in CST, nested in ProjNode.
-    match v.operands() {
-      [] => ()
-      [first, .. rest] =>
-        collect_token_spans_left_spine(source_map, first, rest, proj_node)
-    }
-  } else if @parser.IfExprView::cast(syntax_node) is Some(v) {
-    if v.condition() is Some(cond) && proj_node.children.length() > 0 {
-      collect_token_spans_expr(source_map, cond, proj_node.children[0])
-    }
-    if v.then_branch() is Some(then_) && proj_node.children.length() > 1 {
-      collect_token_spans_expr(source_map, then_, proj_node.children[1])
-    }
-    if v.else_branch() is Some(else_) && proj_node.children.length() > 2 {
-      collect_token_spans_expr(source_map, else_, proj_node.children[2])
-    }
-  } else if @parser.ParenExprView::cast(syntax_node) is Some(v) {
-    // ParenExpr unwraps: ProjNode reuses inner's node_id and children
-    if v.inner() is Some(inner) {
-      collect_token_spans_expr(source_map, inner, proj_node)
-    }
-  } else if @parser.BlockExprView::cast(syntax_node) is Some(v) {
-    match proj_node.kind {
-      Module(defs, _) => {
-        let mut def_idx = 0
-        for def_view in v.defs() {
-          if def_idx < defs.length() && def_idx < proj_node.children.length() {
-            collect_token_spans_let_def(
-              source_map,
-              proj_node,
-              def_idx,
-              def_view,
-              proj_node.children[def_idx],
-            )
-          }
-          def_idx = def_idx + 1
-        }
-        if v.body() is Some(body_syn) {
-          let body_idx = proj_node.children.length() - 1
-          if body_idx >= 0 {
-            collect_token_spans_expr(
-              source_map,
-              body_syn,
-              proj_node.children[body_idx],
-            )
-          }
-        }
+    @syntax.BinaryExpr => {
+      // BinaryExpr operands are flat in CST, nested in ProjNode.
+      let operands = syntax_node.children().collect()
+      match operands {
+        [] => ()
+        [first, .. rest] =>
+          collect_token_spans_left_spine(source_map, first, rest, proj_node)
       }
-      _ =>
-        if v.body() is Some(body_syn) {
-          collect_token_spans_expr(source_map, body_syn, proj_node)
-        }
     }
-  } else if @parser.VarRefView::cast(syntax_node) is Some(_) {
-    source_map.set_span_from_token(
-      proj_node.id(),
-      REFERENCE_NAME_ROLE,
-      syntax_node,
-      @syntax.IdentToken.to_raw(),
-    )
+    @syntax.IfExpr => {
+      if syntax_node.child(@syntax.IfCondition.to_raw()) is Some(cond) &&
+        proj_node.children.length() > 0 {
+        collect_token_spans_expr(source_map, cond, proj_node.children[0])
+      }
+      if syntax_node.child(@syntax.IfThen.to_raw()) is Some(then_) &&
+        proj_node.children.length() > 1 {
+        collect_token_spans_expr(source_map, then_, proj_node.children[1])
+      }
+      if syntax_node.child(@syntax.IfElse.to_raw()) is Some(else_) &&
+        proj_node.children.length() > 2 {
+        collect_token_spans_expr(source_map, else_, proj_node.children[2])
+      }
+    }
+    @syntax.ParenExpr =>
+      // ParenExpr unwraps: ProjNode reuses inner's node_id and children
+      if syntax_node.first_child() is Some(inner) {
+        collect_token_spans_expr(source_map, inner, proj_node)
+      }
+    @syntax.BlockExpr =>
+      match proj_node.kind {
+        Module(defs, _) => {
+          let mut def_idx = 0
+          for def_syn in block_defs(syntax_node) {
+            if def_idx < defs.length() && def_idx < proj_node.children.length() {
+              collect_token_spans_let_def(
+                source_map,
+                proj_node,
+                def_idx,
+                def_syn,
+                proj_node.children[def_idx],
+              )
+            }
+            def_idx = def_idx + 1
+          }
+          if block_body(syntax_node) is Some(body_syn) {
+            let body_idx = proj_node.children.length() - 1
+            if body_idx >= 0 {
+              collect_token_spans_expr(
+                source_map,
+                body_syn,
+                proj_node.children[body_idx],
+              )
+            }
+          }
+        }
+        _ =>
+          if block_body(syntax_node) is Some(body_syn) {
+            collect_token_spans_expr(source_map, body_syn, proj_node)
+          }
+      }
+    @syntax.VarRef =>
+      source_map.set_span_from_token(
+        proj_node.id(),
+        REFERENCE_NAME_ROLE,
+        syntax_node,
+        @syntax.IdentToken.to_raw(),
+      )
+    // IntLiteral and others: leaf node with no token spans to extract
+    _ => ()
   }
-  // IntLiteral: leaf node with no token spans to extract
 }

@@ -9,6 +9,7 @@ import {
   "dowdiness/canvas-spatial@0.1.0",
   "dowdiness/canvas-layout@0.1.0",
   "dowdiness/loom@0.1.0",
+  "dowdiness/text_change@0.2.0",
   "dowdiness/rabbita_codemirror@0.0.1",
   "dowdiness/incr@0.16.0",
   "dowdiness/dom_boundary@0.1.0",

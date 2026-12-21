@@ -19,7 +19,7 @@
 // decode at the transport boundary absorbs it. The risk that survives is
 // grapheme-splitting by a too-fine minimal diff, which is why the sub-line
 // splice delegates to the shared GRAPHEME-granular leaf
-// (@text_change.compute_text_change) and is driven through
+// (@editor.compute_edit) and is driven through
 // `apply_text_edit_exact`.
 
 ///|
@@ -49,31 +49,26 @@ pub fn unified_diff_to_intents(
     )
   }
   // Sub-line splice reuses the repository's shared, grapheme-aligned diff leaf
-  // (@text_change.compute_text_change — the same helper SyncEditor::set_text
+  // (@editor.compute_edit — the same helper SyncEditor::set_text
   // drives through), so future fixes to the centralized text-change logic reach
   // Codex lowering too. Its endpoints land on grapheme-cluster boundaries by
   // construction, which is what `apply_text_edit_exact` then re-checks.
-  match @text_change.compute_text_change(old_text, new_text) {
-    @text_change.TextChange::ReplaceRange(start~, delete_len~, inserted~) => {
-      let from = line_start + start
-      [
-        @protocol.UserIntent::TextEdit(
-          from~,
-          to=from + delete_len,
-          insert=inserted,
-        ),
-      ]
-    }
-    @text_change.TextChange::ReplaceAll(_) =>
-      abort("compute_text_change unexpectedly returned ReplaceAll")
-  }
+  let edit = @editor.compute_edit(old_text, new_text)
+  let from = line_start + edit.start
+  [
+    @protocol.UserIntent::TextEdit(
+      from~,
+      to=from + edit.deleted_length(),
+      insert=edit.text,
+    ),
+  ]
 }
 
 ///|
 /// Drive a single lowered intent into the editor under EXACT-boundary policy.
 /// Returns `false` (document unchanged) if the splice endpoints are not
 /// grapheme boundaries or are out of range — the load-bearing seatbelt.
-pub fn[T : Eq] apply_intent_exact(
+pub fn[T] apply_intent_exact(
   se : @editor.SyncEditor[T],
   intent : @protocol.UserIntent,
   timestamp_ms : Int32,

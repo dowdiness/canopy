@@ -67,7 +67,7 @@ pub fn scope_span(
   g : ScopeGraph,
   scope : ScopeId,
   source_map : @core.SourceMap,
-) -> @loomcore.Range? {
+) -> @core.Range? {
   let ScopeId(index) = scope
   g.scopes.get(index).bind(owner => source_map.get(owner.owner_node_id))
 }
@@ -104,7 +104,7 @@ pub fn binder_span(
   g : ScopeGraph,
   decl : Decl,
   source_map : @core.SourceMap,
-) -> @loomcore.Range? {
+) -> @core.Range? {
   match decl.kind {
     LamParam(lam_id~) =>
       source_map.get_token_span(lam_id, @lambda_proj.PARAM_ROLE)
@@ -150,7 +150,7 @@ pub fn go_to_definition(
   g : ScopeGraph,
   source_map : @core.SourceMap,
   position : Int32,
-) -> @loomcore.Range? {
+) -> @core.Range? {
   guard source_map.innermost_node_at(position) is Some(ref_id) else {
     return None
   }

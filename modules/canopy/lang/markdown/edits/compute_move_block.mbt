@@ -4,7 +4,7 @@
 /// Move a sibling block before or after another block.
 fn compute_move_block(
   source : String,
-  proj : ProjNode[@markdown.Block],
+  proj : ProjNode[@markdown.Node],
   source_map : SourceMap,
   source_id : NodeId,
   target_id : NodeId,
@@ -69,8 +69,8 @@ fn compute_move_block(
     _ => ()
   }
   let source_kind = source_siblings[source_idx].kind
-  if source_kind is @markdown.Block::UnorderedList(_) ||
-    source_kind is @markdown.Block::OrderedList(_, _) {
+  if source_kind.view()
+    is (@markdown.View::UnorderedList(..) | @markdown.View::OrderedList(..)) {
     raise @core.EditError::InvalidTarget(
       detail=list_payload_blocker("list container sources"),
     )
@@ -129,25 +129,21 @@ fn list_payload_blocker(blocked : String) -> String {
 /// Ordered-list item markers are intentionally ignored because supported moves
 /// renumber them during source-text lowering.
 fn move_block_payload_equal(
-  left : @markdown.Block,
-  right : @markdown.Block,
+  left : @markdown.Node,
+  right : @markdown.Node,
 ) -> Bool {
-  match (left, right) {
-    (OrderedListItem(left_inlines, _), OrderedListItem(right_inlines, _)) =>
-      left_inlines == right_inlines
-    _ => left == right
-  }
+  @md_proj.node_move_payload_eq(left, right)
 }
 
 ///|
 /// Return siblings after moving one entry before/after another same-container
 /// entry. The copy/remove/insert mutation is confined to this array transform.
 fn reordered_siblings(
-  siblings : Array[ProjNode[@markdown.Block]],
+  siblings : Array[ProjNode[@markdown.Node]],
   source_idx : Int32,
   target_idx : Int32,
   position : DropPosition,
-) -> Array[ProjNode[@markdown.Block]] {
+) -> Array[ProjNode[@markdown.Node]] {
   let reordered = siblings.copy()
   let source = reordered.remove(source_idx)
   let adjusted_target_idx = if source_idx < target_idx {
@@ -167,7 +163,7 @@ fn reordered_siblings(
 ///|
 fn compute_root_move_source(
   source : String,
-  siblings : Array[ProjNode[@markdown.Block]],
+  siblings : Array[ProjNode[@markdown.Node]],
   source_idx : Int32,
   target_idx : Int32,
   position : DropPosition,
@@ -215,7 +211,7 @@ fn compute_root_move_source(
 ///|
 fn compute_list_item_move_source(
   source : String,
-  siblings : Array[ProjNode[@markdown.Block]],
+  siblings : Array[ProjNode[@markdown.Node]],
   source_idx : Int32,
   target_idx : Int32,
   position : DropPosition,
@@ -239,8 +235,8 @@ fn compute_list_item_move_source(
       )
   }
   reject_loose_list_separators(source, siblings, source_map)
-  let ordered_seed = match siblings[0].kind {
-    @markdown.Block::OrderedListItem(_, _) =>
+  let ordered_seed = match siblings[0].kind.view() {
+    @markdown.View::OrderedListItem(..) =>
       ordered_list_marker_seed(source, siblings[0], source_map)
     _ => None
   }
@@ -285,7 +281,7 @@ fn compute_list_item_move_source(
 ///|
 fn reject_loose_list_separators(
   source : String,
-  siblings : Array[ProjNode[@markdown.Block]],
+  siblings : Array[ProjNode[@markdown.Node]],
   source_map : SourceMap,
 ) -> Unit raise @core.EditError {
   for idx in 0..<(siblings.length() - 1) {
@@ -338,7 +334,7 @@ fn separator_has_blank_line(separator : String) -> Bool {
 ///|
 fn ordered_list_marker_seed(
   source : String,
-  node : ProjNode[@markdown.Block],
+  node : ProjNode[@markdown.Node],
   source_map : SourceMap,
 ) -> String? {
   match ordered_list_marker_parts(source, node, source_map) {
@@ -350,7 +346,7 @@ fn ordered_list_marker_seed(
 ///|
 fn ordered_list_marker_parts(
   source : String,
-  node : ProjNode[@markdown.Block],
+  node : ProjNode[@markdown.Node],
   source_map : SourceMap,
 ) -> (String, Int32)? {
   let range = match source_map.get(node.id()) {
@@ -401,7 +397,7 @@ fn ordered_marker_for_content(marker : String, content : String) -> String {
 ///|
 fn ordered_list_item_content(
   source : String,
-  node : ProjNode[@markdown.Block],
+  node : ProjNode[@markdown.Node],
   source_map : SourceMap,
   marker : String,
 ) -> String raise @core.EditError {
@@ -478,7 +474,7 @@ fn leading_spaces_end(source : String, start : Int32) -> Int32 {
 ///|
 fn block_text_without_trailing_newlines(
   source : String,
-  node : ProjNode[@markdown.Block],
+  node : ProjNode[@markdown.Node],
   source_map : SourceMap,
 ) -> String raise @core.EditError {
   let range = match source_map.get(node.id()) {
@@ -512,7 +508,7 @@ fn block_text_end_without_trailing_newlines(
 
 ///|
 fn validate_no_unclosed_code_before_sibling(
-  nodes : Array[ProjNode[@markdown.Block]],
+  nodes : Array[ProjNode[@markdown.Node]],
   source_map : SourceMap,
 ) -> Unit raise @core.EditError {
   for idx in 0..<(nodes.length() - 1) {
@@ -526,10 +522,10 @@ fn validate_no_unclosed_code_before_sibling(
 
 ///|
 fn is_unclosed_fenced_code(
-  node : ProjNode[@markdown.Block],
+  node : ProjNode[@markdown.Node],
   source_map : SourceMap,
 ) -> Bool {
-  node.kind is CodeBlock(_, _) &&
+  node.kind.view() is @markdown.View::CodeBlock(..) &&
   source_map.get_token_span(node.id(), "fence_open") is Some(_) &&
   source_map.get_token_span(node.id(), "fence_close") is None
 }
@@ -537,9 +533,9 @@ fn is_unclosed_fenced_code(
 ///|
 fn separator_between_nodes(
   source : String,
-  siblings : Array[ProjNode[@markdown.Block]],
-  left : ProjNode[@markdown.Block],
-  right : ProjNode[@markdown.Block],
+  siblings : Array[ProjNode[@markdown.Node]],
+  left : ProjNode[@markdown.Node],
+  right : ProjNode[@markdown.Node],
   source_map : SourceMap,
 ) -> String raise @core.EditError {
   match original_adjacent_separator(source, siblings, left, right, source_map) {
@@ -551,9 +547,9 @@ fn separator_between_nodes(
 ///|
 fn original_adjacent_separator(
   source : String,
-  siblings : Array[ProjNode[@markdown.Block]],
-  left : ProjNode[@markdown.Block],
-  right : ProjNode[@markdown.Block],
+  siblings : Array[ProjNode[@markdown.Node]],
+  left : ProjNode[@markdown.Node],
+  right : ProjNode[@markdown.Node],
   source_map : SourceMap,
 ) -> String? raise @core.EditError {
   for idx in 0..<(siblings.length() - 1) {
@@ -586,13 +582,14 @@ fn original_adjacent_separator(
 }
 
 ///|
-fn separator_between(left : @markdown.Block, right : @markdown.Block) -> String {
-  match (left, right) {
-    (UnorderedListItem(_), UnorderedListItem(_))
-    | (OrderedListItem(_, _), OrderedListItem(_, _)) => "\n"
-    (Paragraph(_), Paragraph(_))
-    | (UnorderedList(_), _)
-    | (OrderedList(_, _), _) => "\n\n"
+fn separator_between(left : @markdown.Node, right : @markdown.Node) -> String {
+  match (left.view(), right.view()) {
+    (@markdown.View::ListItem(..), @markdown.View::ListItem(..))
+    | (@markdown.View::OrderedListItem(..), @markdown.View::OrderedListItem(..)) =>
+      "\n"
+    (@markdown.View::Paragraph, @markdown.View::Paragraph)
+    | (@markdown.View::UnorderedList(..), _)
+    | (@markdown.View::OrderedList(..), _) => "\n\n"
     _ =>
       // Default root siblings (heading/code/paragraph before non-paragraph)
       // use a single newline unless an original adjacent separator is reused.

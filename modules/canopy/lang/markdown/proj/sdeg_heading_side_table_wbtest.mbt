@@ -1,7 +1,7 @@
 ///| Whitebox side-table tests for the Stable Document Entity Graph Phase 0 idea.
 
 ///|
-let markdown_side_table_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let markdown_side_table_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:markdown-heading-side-table",
 )
 
@@ -37,7 +37,7 @@ fn synthetic_heading(
     id: @core.NodeId::from_int(id),
     level,
     text,
-    range: @loomcore.Range::new(start, start + text.length() + level + 1),
+    range: @core.Range::new(start, start + text.length() + level + 1),
     marker: None,
     text_span: None,
   }
@@ -207,11 +207,10 @@ test "sdeg phase0: NodeId side table preserves same-node matches before semantic
   let counter : Ref[Int32] = Ref(0)
   let source = "# A\n# B\n"
   let next_source = "# C\n# A\n"
-  let (initial_cst, _) = @markdown.parse_cst(
-    markdown_side_table_test_source, source,
-  )
+  let (initial_cst, _) = @md_cst.parse(markdown_side_table_test_source, source)
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_side_table_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for(source, initial)
@@ -248,11 +247,10 @@ test "sdeg phase0: NodeId side table records semantic drift on same-node reorder
   let counter : Ref[Int32] = Ref(0)
   let source = "# A\n# B\n"
   let next_source = "# B\n# A\n"
-  let (initial_cst, _) = @markdown.parse_cst(
-    markdown_side_table_test_source, source,
-  )
+  let (initial_cst, _) = @md_cst.parse(markdown_side_table_test_source, source)
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_side_table_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for(source, initial)
@@ -296,11 +294,12 @@ test "sdeg phase0: NodeId side table tombstone recovers delete-restore" {
   let initial_source = "# A\n# B\n"
   let deleted_source = "# B\n"
   let restored_source = "# A\n# B\n"
-  let (initial_cst, _) = @markdown.parse_cst(
+  let (initial_cst, _) = @md_cst.parse(
     markdown_side_table_test_source, initial_source,
   )
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_side_table_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for(initial_source, initial)
@@ -370,11 +369,12 @@ test "sdeg phase0: NodeId side table keeps duplicate restore ambiguous" {
   let initial_source = "# A\n# B\n"
   let deleted_source = "# B\n"
   let restored_source = "# A\n# A\n# B\n"
-  let (initial_cst, _) = @markdown.parse_cst(
+  let (initial_cst, _) = @md_cst.parse(
     markdown_side_table_test_source, initial_source,
   )
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_side_table_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for(initial_source, initial)
@@ -537,11 +537,10 @@ test "sdeg phase0: NodeId side table invariants hold across lifecycle states" {
   let source = "# A\n# B\n"
   let deleted_source = "# B\n"
   let restored_source = "# A\n# B\n"
-  let (initial_cst, _) = @markdown.parse_cst(
-    markdown_side_table_test_source, source,
-  )
+  let (initial_cst, _) = @md_cst.parse(markdown_side_table_test_source, source)
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_side_table_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for(source, initial)
@@ -843,10 +842,12 @@ fn completed_cell_label(
 
 ///|
 test "sdeg phase1: public projection memos force heading side table through source map" {
-  let parser = @loom.new_parser(
-    @loomcore.SourceId("canopy-test:markdown-heading-side-table:invalid-gap"),
+  let parser = @reactive.ReactiveParser(
     "# A\n",
-    @markdown.markdown_grammar,
+    @md_cst.language,
+    source_id=@diagnostic.SourceId(
+      "canopy-test:markdown-heading-side-table:invalid-gap",
+    ),
   )
   let runtime = parser.runtime()
   let completed_labels : Array[String] = []
@@ -856,7 +857,10 @@ test "sdeg phase1: public projection memos force heading side table through sour
       None => ()
     }
   })
-  let (_, _, source_map) = build_markdown_projection_memos(parser)
+  let (_, _, source_map) = build_markdown_projection_memos(
+    parser,
+    derive_markdown_ir(parser),
+  )
 
   let _ = source_map.read_or_abort()
   inspect(
@@ -865,7 +869,7 @@ test "sdeg phase1: public projection memos force heading side table through sour
   )
 
   completed_labels.clear()
-  parser.set_source("")
+  parser.replace_source("")
   let _ = source_map.read_or_abort()
   inspect(
     completed_labels.contains("markdown_heading_side_table"),
@@ -876,22 +880,27 @@ test "sdeg phase1: public projection memos force heading side table through sour
 
 ///|
 test "sdeg phase1: production side table memo treats valid delete as absence evidence" {
-  let parser = @loom.new_parser(
-    @loomcore.SourceId("canopy-test:markdown-heading-side-table:recovery"),
+  let parser = @reactive.ReactiveParser(
     "# A\n",
-    @markdown.markdown_grammar,
+    @md_cst.language,
+    source_id=@diagnostic.SourceId(
+      "canopy-test:markdown-heading-side-table:recovery",
+    ),
   )
-  let bundle = build_markdown_projection_memos_with_heading_side_table(parser)
+  let bundle = build_markdown_projection_memos_with_heading_side_table(
+    parser,
+    derive_markdown_ir(parser),
+  )
   let source_map = bundle.source_map_memo
   let side_table = bundle.heading_side_table_memo
   let initial = force_markdown_heading_side_table(side_table, source_map)
   let initial_row = initial.rows[0]
 
-  parser.set_source("")
+  parser.replace_source("")
   let missing = force_markdown_heading_side_table(side_table, source_map)
   let missing_row = find_side_table_row(missing, initial_row.last_live.id).unwrap()
 
-  parser.set_source("\n")
+  parser.replace_source("\n")
   let tombstoned = force_markdown_heading_side_table(side_table, source_map)
   let tombstoned_row = find_side_table_row(tombstoned, initial_row.last_live.id).unwrap()
 
@@ -904,22 +913,27 @@ test "sdeg phase1: production side table memo treats valid delete as absence evi
 
 ///|
 test "sdeg phase1: unmatched reference opener remains a live heading" {
-  let parser = @loom.new_parser(
-    @loomcore.SourceId("canopy-test:markdown-heading-side-table:error-node"),
+  let parser = @reactive.ReactiveParser(
     "# A\n",
-    @markdown.markdown_grammar,
+    @md_cst.language,
+    source_id=@diagnostic.SourceId(
+      "canopy-test:markdown-heading-side-table:error-node",
+    ),
   )
-  let bundle = build_markdown_projection_memos_with_heading_side_table(parser)
+  let bundle = build_markdown_projection_memos_with_heading_side_table(
+    parser,
+    derive_markdown_ir(parser),
+  )
   let source_map = bundle.source_map_memo
   let side_table = bundle.heading_side_table_memo
   let initial = force_markdown_heading_side_table(side_table, source_map)
   let initial_row = initial.rows[0]
 
-  parser.set_source("# [unclosed\n")
+  parser.replace_source("# [unclosed\n")
   let invalid = force_markdown_heading_side_table(side_table, source_map)
   let invalid_row = find_side_table_row(invalid, initial_row.last_live.id).unwrap()
 
-  parser.set_source("")
+  parser.replace_source("")
   let valid_missing = force_markdown_heading_side_table(side_table, source_map)
   let valid_missing_row = find_side_table_row(
     valid_missing,

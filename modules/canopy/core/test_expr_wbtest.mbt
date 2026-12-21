@@ -2,12 +2,10 @@
 //
 // This is the contract that enables multi-language support: JSON, Markdown,
 // and future editors share framework/core/ (ProjNode, SourceMap, reconcile)
-// by implementing TreeNode + Renderable for their AST types.
+// by supplying a `ProjKindOps` value for their AST types.
 //
 // If these tests break, the framework has acquired a hidden @ast dependency
 // and new language editors will not work.
-
-///|
 
 ///|
 #derive(Debug, Eq)
@@ -22,7 +20,7 @@ impl Show for TestExpr with fn output(self, logger) {
 }
 
 ///|
-impl @loomcore.TreeNode for TestExpr with fn children(self) {
+fn TestExpr::children(self : TestExpr) -> Array[TestExpr] {
   match self {
     Leaf(_) => []
     Branch(_, cs) => cs
@@ -30,8 +28,8 @@ impl @loomcore.TreeNode for TestExpr with fn children(self) {
 }
 
 ///|
-impl @loomcore.TreeNode for TestExpr with fn same_kind(self, other) {
-  match (self, other) {
+fn test_expr_same_kind(expr : TestExpr, other : TestExpr) -> Bool {
+  match (expr, other) {
     (Leaf(_), Leaf(_)) => true
     (Branch(_, _), Branch(_, _)) => true
     _ => false
@@ -39,34 +37,37 @@ impl @loomcore.TreeNode for TestExpr with fn same_kind(self, other) {
 }
 
 ///|
-impl @loomcore.Renderable for TestExpr with fn kind_tag(self) {
-  match self {
+fn test_expr_kind_tag(expr : TestExpr) -> String {
+  match expr {
     Leaf(_) => "Leaf"
     Branch(_, _) => "Branch"
   }
 }
 
 ///|
-impl @loomcore.Renderable for TestExpr with fn label(self) {
-  match self {
+fn test_expr_label(expr : TestExpr) -> String {
+  match expr {
     Leaf(s) => s
     Branch(tag, _) => tag
   }
 }
 
 ///|
-impl @loomcore.Renderable for TestExpr with fn placeholder(_self) {
-  "?"
+fn test_expr_unparse(expr : TestExpr) -> String {
+  match expr {
+    Leaf(s) => s
+    Branch(tag, cs) => tag + "(" + cs.map(test_expr_unparse).join(" ") + ")"
+  }
 }
 
 ///|
-impl @loomcore.Renderable for TestExpr with fn unparse(self) {
-  match self {
-    Leaf(s) => s
-    Branch(tag, cs) =>
-      tag + "(" + cs.map(c => @loomcore.Renderable::unparse(c)).join(" ") + ")"
-  }
-}
+let test_expr_ops : ProjKindOps[TestExpr] = ProjKindOps(
+  same_kind=test_expr_same_kind,
+  kind_tag=test_expr_kind_tag,
+  label=test_expr_label,
+  placeholder=_ => "?",
+  unparse=test_expr_unparse,
+)
 
 ///|
 impl ToJson for TestExpr with fn to_json(self) {
@@ -93,25 +94,23 @@ impl ToJson for TestExpr with fn to_json(self) {
 // "TestExpr fixture surface is frozen").
 test "TestExpr fixture surface is frozen (drift guard vs workspace/probe)" {
   let sample : TestExpr = Branch("f", [Leaf("x"), Leaf("y")])
-  inspect(Renderable::kind_tag(sample), content="Branch")
-  inspect(Renderable::label(sample), content="f")
-  inspect(Renderable::placeholder(sample), content="?")
-  inspect(Renderable::unparse(sample), content="f(x y)")
-  inspect(@loomcore.TreeNode::children(sample).length(), content="2")
+  inspect((test_expr_ops.kind_tag)(sample), content="Branch")
+  inspect((test_expr_ops.label)(sample), content="f")
+  inspect((test_expr_ops.placeholder)(sample), content="?")
+  inspect((test_expr_ops.unparse)(sample), content="f(x y)")
+  inspect(sample.children().length(), content="2")
   let leaf : TestExpr = Leaf("x")
-  inspect(Renderable::kind_tag(leaf), content="Leaf")
-  inspect(Renderable::label(leaf), content="x")
-  inspect(Renderable::unparse(leaf), content="x")
-  inspect(@loomcore.TreeNode::children(leaf).length(), content="0")
+  inspect((test_expr_ops.kind_tag)(leaf), content="Leaf")
+  inspect((test_expr_ops.label)(leaf), content="x")
+  inspect((test_expr_ops.unparse)(leaf), content="x")
+  inspect(leaf.children().length(), content="0")
 }
 
 ///|
 test "ProjNode::leaf allocates a fresh id from syntax span" {
-  let syntax_node = @seam.SyntaxNode::from_cst(
-    @seam.CstNode::new_unclassified(@seam.RawKind(1), [
-      @seam.CstElement::Token(
-        @seam.CstToken::CstToken(@seam.RawKind(2), "text"),
-      ),
+  let syntax_node = @seam.SyntaxNode(
+    @seam.CstNode(@seam.RawKind(1), [
+      @seam.CstElement::Token(@seam.CstToken(@seam.RawKind(2), "text")),
     ]),
   )
   let counter = Ref(7)
@@ -146,7 +145,7 @@ test "ProjNode::map transforms kinds recursively and preserves metadata" {
   let root = ProjNode(Branch("root", [Leaf("a"), Leaf("b")]), 0, 5, 10, [
     left, right,
   ])
-  let mapped = root.map(kind => Renderable::label(kind))
+  let mapped = root.map(test_expr_ops.label)
   inspect(mapped.node_id, content="10")
   inspect(mapped.kind, content="root")
   inspect(mapped.start, content="0")
@@ -180,16 +179,16 @@ test "ProjNode::map propagates raising callbacks" {
 }
 
 ///|
-test "ProjNode Show — depth-1 only, uses Renderable::kind_tag" {
+test "ProjNode summary — depth-1 only, uses ProjKindOps::kind_tag" {
   let leaf = ProjNode(Leaf("x"), 0, 1, 0, [])
-  inspect(leaf, content="#0 Leaf [0..1]")
+  inspect(leaf.summary(test_expr_ops), content="#0 Leaf [0..1]")
 }
 
 ///|
-test "ProjNode Show — Branch with children does not recurse into kind/children" {
+test "ProjNode summary — Branch with children does not recurse into kind/children" {
   let child = ProjNode(Leaf("a"), 0, 1, 1, [])
   let root = ProjNode(Branch("root", [Leaf("a")]), 0, 5, 7, [child])
-  inspect(root, content="#7 Branch [0..5]")
+  inspect(root.summary(test_expr_ops), content="#7 Branch [0..5]")
 }
 
 ///|
@@ -207,7 +206,7 @@ test "reconcile preserves IDs when kinds match" {
   let old = ProjNode(Leaf("x"), 0, 1, 42, [])
   let new_ = ProjNode(Leaf("y"), 0, 1, 99, [])
   let counter = Ref(100)
-  let result = reconcile(old, new_, counter)
+  let result = reconcile(test_expr_ops, old, new_, counter)
   // same_kind(Leaf, Leaf) is true → old ID preserved
   inspect(result.node_id, content="42")
   inspect(result.kind, content="Leaf(\"y\")")
@@ -218,7 +217,7 @@ test "reconcile assigns fresh IDs when kinds differ" {
   let old = ProjNode(Leaf("x"), 0, 1, 42, [])
   let new_ = ProjNode(Branch("b", []), 0, 3, 99, [])
   let counter = Ref(100)
-  let result = reconcile(old, new_, counter)
+  let result = reconcile(test_expr_ops, old, new_, counter)
   // same_kind(Leaf, Branch) is false → fresh ID
   inspect(result.node_id, content="100")
 }

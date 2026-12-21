@@ -24,7 +24,11 @@ fn populate_node(
   let id = proj_node.id()
   match proj_node.kind {
     Root(..) =>
-      populate_children(source_map, syntax_node.children(), proj_node.children)
+      populate_children(
+        source_map,
+        syntax_node.children().collect(),
+        proj_node.children,
+      )
     Element(..) => {
       populate_element_delimiters(source_map, syntax_node, id)
       populate_attrs(source_map, syntax_node, id)
@@ -36,13 +40,17 @@ fn populate_node(
     }
     Fragment(..) => {
       populate_fragment_delimiters(source_map, syntax_node, id)
-      populate_children(source_map, syntax_node.children(), proj_node.children)
+      populate_children(
+        source_map,
+        syntax_node.children().collect(),
+        proj_node.children,
+      )
     }
     Text(_) =>
       source_map.set_token_span(
         id,
         "text",
-        @loomcore.Range::new(syntax_node.start(), syntax_node.end()),
+        @core.Range::new(syntax_node.start(), syntax_node.end()),
       )
     ExprSpan(..) => populate_expr_raw(source_map, syntax_node, id, "expr_raw")
     Error(_) => ()
@@ -88,15 +96,12 @@ fn populate_element_delimiters(
     "tag_name",
     @syntax.SyntaxKind::TagNameToken,
   )
-  match
-    syntax_node.direct_token_of_kind(
-      @syntax.SyntaxKind::SelfCloseEndToken.to_raw(),
-    ) {
+  match syntax_node.token(@syntax.SyntaxKind::SelfCloseEndToken.to_raw()) {
     Some(tok) =>
       source_map.set_token_span(
         id,
         "close_bracket",
-        @loomcore.Range::new(tok.start(), tok.end()),
+        @core.Range::new(tok.start(), tok.end()),
       )
     None =>
       // A direct TagEndToken always includes the open tag's own `>`
@@ -104,13 +109,15 @@ fn populate_element_delimiters(
       // tag contributes a second one via emit_close_tag. One match means
       // the element is unclosed (Design B case 2): no close_bracket.
       match
-        syntax_node.tokens_of_kind(@syntax.SyntaxKind::TagEndToken.to_raw()) {
+        syntax_node
+        .tokens_of(@syntax.SyntaxKind::TagEndToken.to_raw())
+        .collect() {
         [_, ..] as toks if toks.length() >= 2 => {
           let last = toks[toks.length() - 1]
           source_map.set_token_span(
             id,
             "close_bracket",
-            @loomcore.Range::new(last.start(), last.end()),
+            @core.Range::new(last.start(), last.end()),
           )
         }
         _ => ()
@@ -148,12 +155,12 @@ fn set_optional_token_span(
   role : String,
   kind : @syntax.SyntaxKind,
 ) -> Unit {
-  match syntax_node.find_token(kind.to_raw()) {
+  match syntax_node.token(kind.to_raw()) {
     Some(tok) =>
       source_map.set_token_span(
         id,
         role,
-        @loomcore.Range::new(tok.start(), tok.end()),
+        @core.Range::new(tok.start(), tok.end()),
       )
     None => ()
   }
@@ -178,7 +185,7 @@ fn populate_attrs(
   id : @core.NodeId,
 ) -> Unit {
   let attr_kind = @syntax.SyntaxKind::AttrNode.to_raw()
-  let attrs = element_syntax_node.direct_children_of_kind(attr_kind)
+  let attrs = element_syntax_node.children_of(attr_kind).collect()
   for i, attr_node in attrs.iter2() {
     set_optional_token_span(
       source_map,
@@ -188,37 +195,31 @@ fn populate_attrs(
       @syntax.SyntaxKind::AttrNameToken,
     )
     let value_role = "attr_value:" + i.to_string()
-    match
-      attr_node.direct_token_of_kind(
-        @syntax.SyntaxKind::AttrStringLitToken.to_raw(),
-      ) {
+    match attr_node.token(@syntax.SyntaxKind::AttrStringLitToken.to_raw()) {
       Some(tok) =>
         source_map.set_token_span(
           id,
           value_role,
-          @loomcore.Range::new(tok.start(), tok.end()),
+          @core.Range::new(tok.start(), tok.end()),
         )
       None =>
         match
-          attr_node.direct_token_of_kind(
+          attr_node.token(
             @syntax.SyntaxKind::AttrStringLitUnterminatedToken.to_raw(),
           ) {
           Some(tok) =>
             source_map.set_token_span(
               id,
               value_role,
-              @loomcore.Range::new(tok.start(), tok.end()),
+              @core.Range::new(tok.start(), tok.end()),
             )
           None =>
-            match
-              attr_node.direct_child_of_kind(
-                @syntax.SyntaxKind::ExprSpanNode.to_raw(),
-              ) {
+            match attr_node.child(@syntax.SyntaxKind::ExprSpanNode.to_raw()) {
               Some(expr_node) =>
                 source_map.set_token_span(
                   id,
                   value_role,
-                  @loomcore.Range::new(expr_node.start(), expr_node.end()),
+                  @core.Range::new(expr_node.start(), expr_node.end()),
                 )
               None => ()
             }
@@ -238,12 +239,12 @@ fn populate_expr_raw(
   role : String,
 ) -> Unit {
   let content_start = match
-    syntax_node.find_token(@syntax.SyntaxKind::BraceOpenToken.to_raw()) {
+    syntax_node.token(@syntax.SyntaxKind::BraceOpenToken.to_raw()) {
     Some(tok) => tok.end()
     None => syntax_node.start()
   }
   let content_end = match
-    syntax_node.find_token(@syntax.SyntaxKind::BraceCloseToken.to_raw()) {
+    syntax_node.token(@syntax.SyntaxKind::BraceCloseToken.to_raw()) {
     Some(tok) => tok.start()
     None => syntax_node.end()
   }
@@ -251,7 +252,7 @@ fn populate_expr_raw(
     source_map.set_token_span(
       id,
       role,
-      @loomcore.Range::new(content_start, content_end),
+      @core.Range::new(content_start, content_end),
     )
   }
 }

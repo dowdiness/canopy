@@ -4,7 +4,7 @@
 #
 # Invariant: the egw version pinned by canopy's submodule matches the version
 # pinned by every workspace member that declares dowdiness/event-graph-walker,
-# including loom's examples/lambda which resolves egw from registry.
+# including loom's grammars/lambda which resolves egw from registry.
 #
 # After S5b (2026-07-05), loom's nested egw copy was removed — there is only
 # one gitlink to check. The guard focuses on version consistency: the
@@ -31,17 +31,17 @@ pinned_version=$(git -C deps/event-graph-walker show "${direct_sha}:moon.mod" \
 [ -n "${pinned_version}" ] \
   || fail "cannot extract version from event-graph-walker moon.mod at ${direct_sha}"
 
-# Extract loom's registry pin from examples/lambda/moon.mod
+# Extract loom's registry pin from grammars/lambda/moon.mod
 lam_version=$(sed -n 's/.*dowdiness\/event-graph-walker@\([^"]*\).*/\1/p' \
-  deps/loom/examples/lambda/moon.mod 2>/dev/null) \
-  || fail "cannot read moon.mod at deps/loom/examples/lambda/moon.mod"
+  deps/loom/grammars/lambda/moon.mod 2>/dev/null) \
+  || fail "cannot read moon.mod at deps/loom/grammars/lambda/moon.mod"
 [ -n "${lam_version}" ] \
-  || fail "deps/loom/examples/lambda/moon.mod does not declare dowdiness/event-graph-walker"
+  || fail "deps/loom/grammars/lambda/moon.mod does not declare dowdiness/event-graph-walker"
 
 if [ "${pinned_version}" != "${lam_version}" ]; then
   fail "version mismatch between canopy submodule and loom's registry pin:
     canopy submodule (HEAD:deps/event-graph-walker):    version ${pinned_version}
-    loom registry pin   (examples/lambda/moon.mod): version ${lam_version}
+    loom registry pin   (grammars/lambda/moon.mod): version ${lam_version}
   Both must agree. Bump order: egw submodule → loom moon.mod → canopy pointer."
 fi
 

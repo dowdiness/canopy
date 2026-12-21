@@ -149,7 +149,7 @@ async test "sticky parser failure stops requests and preserves editable text" {
     Request(Rename(node, "lfo"), Some(reply => replies.push(reply))),
   )
   // Inject the backing's real terminal latch, not a rejected syntax result.
-  graph.parser_failure = Some(Failure("test parser failure"))
+  graph.parser = Stopped(Failure("test parser failure"))
   let (command, stopped) = source_demo_update(emit, request, {
     ..initial,
     on_terminal: () => stops.val += 1,

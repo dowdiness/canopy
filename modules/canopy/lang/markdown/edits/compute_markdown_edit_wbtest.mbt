@@ -1,7 +1,7 @@
 ///| Whitebox tests for Markdown edit ops (pure compute, no SyncEditor).
 
 ///|
-let markdown_edit_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let markdown_edit_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:markdown-edits",
 )
 
@@ -10,19 +10,11 @@ fn compute_edit_result(
   source : String,
   op : MarkdownEditOp,
 ) -> (Array[SpanEdit], FocusHint)? raise {
-  let (proj, _) = @md_proj.parse_to_proj_node(markdown_edit_test_source, source) catch {
-    Failure::Failure(_) as failure => raise failure
-    @loomcore.LexError(msg) => raise @core.EditError::ParseFailed(detail=msg)
-    error => raise error
-  }
+  let (proj, _) = @md_proj.parse_to_proj_node(markdown_edit_test_source, source)
   let source_map = @core.SourceMap::from_ast(proj)
   // Re-parse to get the SyntaxNode for populate_token_spans
-  let (cst, _) = @markdown.parse_cst(markdown_edit_test_source, source) catch {
-    Failure::Failure(_) as failure => raise failure
-    @loomcore.LexError(msg) => raise @core.EditError::ParseFailed(detail=msg)
-    error => raise error
-  }
-  let syntax_root = @seam.SyntaxNode::from_cst(cst)
+  let (cst, _) = @md_cst.parse(markdown_edit_test_source, source)
+  let syntax_root = @seam.SyntaxNode(cst)
   @md_proj.populate_token_spans(source_map, syntax_root, proj)
   compute_markdown_edit(op, source, proj, source_map)
 }

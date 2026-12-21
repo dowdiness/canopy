@@ -2,7 +2,7 @@
 fn preview_cycle_fixture(
   block_count : Int32,
   interior~ : Bool,
-) -> (String, Array[(@text_change.TextChange, String)]) {
+) -> (String, Array[(@text_area.TextEdit, String)]) {
   let source = StringBuilder::StringBuilder()
   let positions : Array[Int32] = []
   let mut source_offset = 0
@@ -17,19 +17,24 @@ fn preview_cycle_fixture(
     source_offset += unit.length()
   }
   let initial = source.to_string()
-  let operations : Array[(@text_change.TextChange, String)] = []
+  let operations : Array[(@text_area.TextEdit, String)] = []
   let selected : Array[Int32] = Array::makei(16, index => {
     positions[index * positions.length() / 16]
   })
   let mut current = initial
   for position in selected {
     let inserted = if interior { "A" } else { "p" }
-    let change = @text_change.ReplaceRange(
-      start=position,
-      delete_len=1,
-      inserted~,
+    let change = @text_area.Changes(
+      @text_change.ChangeSet::replace(
+        old_length=current.length(),
+        start=position,
+        end=position + 1,
+        text=inserted,
+      ) catch {
+        _ => abort("benchmark forward change failed")
+      },
     )
-    guard change.apply(current) is Some(next) else {
+    guard change.apply(current) is Ok(next) else {
       abort("benchmark forward edit failed")
     }
     operations.push((change, next))
@@ -37,12 +42,17 @@ fn preview_cycle_fixture(
   }
   for index = selected.length() - 1; index >= 0; index = index - 1 {
     let inserted = if interior { "a" } else { "P" }
-    let change = @text_change.ReplaceRange(
-      start=selected[index],
-      delete_len=1,
-      inserted~,
+    let change = @text_area.Changes(
+      @text_change.ChangeSet::replace(
+        old_length=current.length(),
+        start=selected[index],
+        end=selected[index] + 1,
+        text=inserted,
+      ) catch {
+        _ => abort("benchmark reverse change failed")
+      },
     )
-    guard change.apply(current) is Some(next) else {
+    guard change.apply(current) is Ok(next) else {
       abort("benchmark reverse edit failed")
     }
     operations.push((change, next))

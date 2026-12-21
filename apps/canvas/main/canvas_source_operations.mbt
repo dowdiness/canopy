@@ -34,9 +34,7 @@ fn apply_canvas_source_request(
       ),
     )
   }
-  if graph.parser_failure is Some(failure) {
-    raise failure
-  }
+  graph.raise_if_stopped()
   let result = match request {
     Rename(node, name) => {
       let result = graph.apply_operation(GraphOperation(RenameNode(node, name)))

@@ -1,4 +1,7 @@
 ///|
+pub using @text_area {type TextEdit}
+
+///|
 /// A Markdown editing component. The host owns accepted text and the selected
 /// mode; this component owns native input and incremental preview work.
 pub struct MarkdownEditor {
@@ -64,7 +67,7 @@ pub fn MarkdownEditor::accepted(
   state : EditorState,
   generation : Int32,
   text : String,
-  change : @text_change.TextChange,
+  change : @text_area.TextEdit,
   emit : @rabbita.Emit[EditorEvent],
 ) -> (EditorState, @rabbita.Cmd) {
   let (preview, command) = accepted(
@@ -217,7 +220,7 @@ pub fn MarkdownEditor::restore(
 pub fn MarkdownEditor::admit(
   self : MarkdownEditor,
   edit : InputEdit,
-) -> @text_change.TextChange? {
+) -> @text_area.TextEdit? {
   self.area.admit(edit.input)
 }
 

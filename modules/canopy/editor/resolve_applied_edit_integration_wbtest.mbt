@@ -21,7 +21,8 @@ test "apply_local_text_change uses actual CRDT insertion for peer cursors" {
   editor.apply_local_text_change(
     old_source,
     new_source,
-    Some(@loom_core.Edit::insert(4, 1)),
+    { start: 4, end: 4, text: "X", },
+    before_version=editor.authority.doc.version(),
   )
   inspect(
     editor.interaction.cursor_view.get_cursor("before").unwrap().adjusted_cursor,
@@ -63,7 +64,8 @@ test "apply_local_text_change adjusts cursors inside a displaced replacement" {
   editor.apply_local_text_change(
     old_source,
     new_source,
-    Some(@loom_core.Edit::new(0, 1, 1)),
+    { start: 0, end: 1, text: "X", },
+    before_version=editor.authority.doc.version(),
   )
   inspect(
     editor.interaction.cursor_view.get_cursor("before").unwrap().adjusted_cursor,
@@ -96,10 +98,15 @@ test "apply_local_text_change reuses a valid ASCII insertion hint" {
   editor.authority.doc.insert(@text.Pos::at(item_start), "X")
   let new_source = editor.authority.doc.text()
   inspect(new_source, content="abXcd")
-  let hint = @loom_core.Edit::insert(2, 1)
+  let hint : @text_change.Edit = { start: 2, end: 2, text: "X", }
   assert_true(known_edit_matches_source_change(old_source, new_source, hint))
 
-  editor.apply_local_text_change(old_source, new_source, Some(hint))
+  editor.apply_local_text_change(
+    old_source,
+    new_source,
+    hint,
+    before_version=editor.authority.doc.version(),
+  )
   inspect(
     editor.interaction.cursor_view.get_cursor("after").unwrap().adjusted_cursor,
     content="5",
@@ -130,7 +137,8 @@ test "apply_local_text_change keeps same-character insertion ambiguity conservat
   editor.apply_local_text_change(
     old_source,
     new_source,
-    Some(@loom_core.Edit::insert(0, 1)),
+    { start: 0, end: 0, text: "x", },
+    before_version=editor.authority.doc.version(),
   )
   inspect(
     editor.interaction.cursor_view.get_cursor("peer").unwrap().adjusted_cursor,
@@ -156,7 +164,8 @@ test "apply_local_text_change uses actual CRDT deletion" {
   editor.apply_local_text_change(
     old_source,
     new_source,
-    Some(@loom_core.Edit::delete(0, 1)),
+    { start: 0, end: 1, text: "", },
+    before_version=editor.authority.doc.version(),
   )
   inspect(
     editor.interaction.cursor_view.get_cursor("before").unwrap().adjusted_cursor,
@@ -195,7 +204,8 @@ test "apply_local_text_change falls back for a combining grapheme" {
   editor.apply_local_text_change(
     old_source,
     new_source,
-    Some(@loom_core.Edit::new(1, 1, 0)),
+    { start: 1, end: 2, text: "", },
+    before_version=editor.authority.doc.version(),
   )
   inspect(
     editor.interaction.cursor_view.get_cursor("after").unwrap().adjusted_cursor,
@@ -225,7 +235,8 @@ test "apply_local_text_change falls back for a CRLF transition" {
   editor.apply_local_text_change(
     old_source,
     new_source,
-    Some(@loom_core.Edit::new(0, 1, 1)),
+    { start: 0, end: 1, text: "X", },
+    before_version=editor.authority.doc.version(),
   )
   inspect(
     editor.interaction.cursor_view.get_cursor("after").unwrap().adjusted_cursor,

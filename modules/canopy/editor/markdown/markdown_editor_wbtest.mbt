@@ -16,18 +16,8 @@ fn archive_open_limits(
 }
 
 ///|
-fn fresh_markdown_ir(source : String) -> @md_markdown.MarkdownIR raise {
-  let parser = @loom.new_parser(
-    @loom.SourceId("markdown-editor-semantic-fresh"),
-    source,
-    @md_markdown.markdown_grammar,
-  )
-  let snapshot = parser.snapshot().read_or_abort()
-  @md_markdown.experimental_markdown_ir_from_syntax_with_diagnostics(
-    parser.source_id(),
-    snapshot.syntax,
-    snapshot.diagnostics,
-  )
+fn fresh_markdown_ir(source : String) -> @md_markdown.Node {
+  @md_markdown.parse(source).root()
 }
 
 ///|
@@ -139,7 +129,10 @@ test "semantic attachment follows MarkdownEditor source commits" {
     source~,
   )
 
-  assert_eq(attachment.document(), fresh_markdown_ir(source))
+  assert_eq(
+    attachment.document_update().document().root(),
+    fresh_markdown_ir(source),
+  )
 
   let updated = "# Heading [ref]\n\nAfter\n\n[ref]: /two \"changed\"\n"
   match editor.commit(MarkdownEditRequest::ReplaceSource(updated)) {
@@ -151,8 +144,10 @@ test "semantic attachment follows MarkdownEditor source commits" {
   let snapshot = editor.snapshot()
   assert_eq(snapshot.source(), updated)
   assert_eq(snapshot.blocks().to_array()[1].text(), "After")
-  assert_eq(attachment.document(), fresh_markdown_ir(updated))
-  attachment.dispose()
+  assert_eq(
+    attachment.document_update().document().root(),
+    fresh_markdown_ir(updated),
+  )
 }
 
 /// #1075 behavioral boundary matrix
@@ -1004,7 +999,9 @@ test "commit receipt reports an accepted parser failure without replay" {
       assert_eq(evidence.after(), None)
       match issue {
         MarkdownPostCommitIssue::RuntimeFailure(detail~) =>
-          assert_true(detail.contains("injected parser publication failure"))
+          assert_true(
+            detail.contains("parser source diverged from the committed source"),
+          )
         _ => fail("expected typed runtime failure")
       }
     }
@@ -1853,7 +1850,10 @@ test "reopened semantic facade preserves history and continues editing" {
   )
   assert_eq(reopened.snapshot().source(), expected_source)
   assert_true(reopened.history_since() == history)
-  assert_eq(attachment.document(), fresh_markdown_ir(expected_source))
+  assert_eq(
+    attachment.document_update().document().root(),
+    fresh_markdown_ir(expected_source),
+  )
 
   assert_true(
     reopened.commit(
@@ -1862,10 +1862,9 @@ test "reopened semantic facade preserves history and continues editing" {
     is Ok(_),
   )
   assert_eq(
-    attachment.document(),
+    attachment.document_update().document().root(),
     fresh_markdown_ir(reopened.snapshot().source()),
   )
-  attachment.dispose()
 }
 
 ///|

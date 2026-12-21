@@ -62,13 +62,15 @@ let next_probe_source_identity : Ref[Int32] = { val: 0, }
 fn json_parser_on(
   rt : @incr.Runtime,
   source : String,
-) -> @loom.Parser[@_json_lang.JsonValue] raise {
+) -> @reactive.ReactiveParser {
   let identity = next_probe_source_identity.val
   next_probe_source_identity.val = identity + 1
-  @loom.new_parser(
-    @loomcore.SourceId("canopy-test:workspace-probe:" + identity.to_string()),
+  @reactive.ReactiveParser(
     source,
-    @_json_lang.json_grammar,
+    @_json_lang.json_language,
+    source_id=@diagnostic.SourceId(
+      "canopy-test:workspace-probe:" + identity.to_string(),
+    ),
     runtime=rt,
   )
 }
@@ -80,7 +82,7 @@ test "P0a gate #1 source identity is construction-scoped and stable" {
   let parser_b = json_parser_on(shared_rt, "[1]")
   let source_a = parser_a.source_id()
   inspect(source_a == parser_b.source_id(), content="false")
-  parser_a.set_source("[2]")
+  parser_a.replace_source("[2]")
   inspect(parser_a.source_id() == source_a, content="true")
 }
 
@@ -113,7 +115,7 @@ test "P0a gate #1 §A — set_on_change is single-slot; second registrar clobber
   shared_rt.set_on_change(fn() { count_b.val = count_b.val + 1 })
 
   // One revision bump.
-  parser_a.set_source("[11]")
+  parser_a.replace_source("[11]")
 
   // Verdict: single-slot semantics observed.
   //   fA was overwritten before parser_a's bump → never fired.
@@ -133,7 +135,7 @@ test "P0a gate #1 §A control — single registered callback fires once per bump
   let parser_a = json_parser_on(shared_rt, "[1]")
   let count : Ref[Int32] = { val: 0, }
   shared_rt.set_on_change(fn() { count.val = count.val + 1 })
-  parser_a.set_source("[11]")
+  parser_a.replace_source("[11]")
   inspect(count.val, content="1")
   shared_rt.clear_on_change()
 }
@@ -251,7 +253,7 @@ test "P0a gate #1 §C — rooting a cross-editor Memo transitively pins both inp
   inspect(shared_rt.cell_info(id_a) is Some(_), content="true")
   inspect(shared_rt.cell_info(id_b) is Some(_), content="true")
   // Live cross can still be read after gc.
-  parser_a.set_source("[11]")
+  parser_a.replace_source("[11]")
   inspect(cross.read_or_abort(), content="7")
   cross_watch.dispose()
 }

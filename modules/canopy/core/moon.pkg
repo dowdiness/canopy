@@ -1,6 +1,5 @@
 import {
   "dowdiness/incr",
-  "dowdiness/loom/core" @loomcore,
   "dowdiness/seam",
   "moonbitlang/core/cmp",
   "moonbitlang/core/debug",

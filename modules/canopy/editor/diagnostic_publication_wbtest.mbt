@@ -1,12 +1,12 @@
 ///|
-fn publication_fixture(message : String) -> @loom_core.DiagnosticSet {
-  @loom_core.DiagnosticSet::single(
-    @loom_core.Diagnostic(
+fn publication_fixture(message : String) -> @loom.DiagnosticSet {
+  @loom.DiagnosticSet([
+    @diagnostic.Diagnostic(
       origin=@diagnostic.DiagnosticOrigin("parser"),
       severity=@diagnostic.DiagnosticSeverity::Error,
       message~,
     ),
-  )
+  ])
 }
 
 ///|
@@ -40,39 +40,39 @@ fn with_source(
 }
 
 ///|
-fn messages(diagnostics : @loom_core.DiagnosticSet) -> Array[String] {
-  diagnostics.items().map(diagnostic => diagnostic.message())
+fn messages(diagnostics : @loom.DiagnosticSet) -> Array[String] {
+  diagnostics.iter().map(diagnostic => diagnostic.message).collect()
 }
 
 ///|
-fn rich_publication_fixture() -> @loom_core.DiagnosticSet {
-  let source = @loom_core.SourceId("A")
-  @loom_core.DiagnosticSet::single(
-    @loom_core.Diagnostic(
+fn rich_publication_fixture() -> @loom.DiagnosticSet {
+  let source = @diagnostic.SourceId("A")
+  @loom.DiagnosticSet([
+    @diagnostic.Diagnostic(
       origin=@diagnostic.DiagnosticOrigin("parser"),
       severity=@diagnostic.DiagnosticSeverity::Error,
-      code=Some(@loom_core.DiagnosticCode("fixture.rich")),
+      code=@diagnostic.DiagnosticCode("fixture.rich"),
       message="retained",
       labels=[
-        @loom_core.DiagnosticLabel(
-          @loom_core.LabelStyle::Primary,
-          @loom_core.SourceSpan(
+        @diagnostic.DiagnosticLabel(
+          @diagnostic.LabelStyle::Primary,
+          @diagnostic.SourceSpan(
             source,
-            try! @loom_core.TextRange::from_offsets(1, 3),
+            try! @diagnostic.TextRange::from_offsets(1, 3),
           ),
-          Some("primary"),
+          message="primary",
         ),
-        @loom_core.DiagnosticLabel(
-          @loom_core.LabelStyle::Secondary,
-          @loom_core.SourceSpan(
+        @diagnostic.DiagnosticLabel(
+          @diagnostic.LabelStyle::Secondary,
+          @diagnostic.SourceSpan(
             source,
-            try! @loom_core.TextRange::from_offsets(4, 5),
+            try! @diagnostic.TextRange::from_offsets(4, 5),
           ),
-          Some("secondary"),
+          message="secondary",
         ),
       ],
     ),
-  )
+  ])
 }
 
 ///|
@@ -413,7 +413,7 @@ fn FakePublicationShell::restart(
 fn FakePublicationShell::complete(
   self : FakePublicationShell,
   ticket : DiagnosticPublicationTicket,
-  diagnostics : @loom_core.DiagnosticSet,
+  diagnostics : @loom.DiagnosticSet,
 ) -> DiagnosticPublicationDecision {
   let (state, decision) = self.state.complete(ticket, diagnostics)
   self.state = state
@@ -512,7 +512,7 @@ test "producer and source identities remain independent across publications" {
 }
 
 ///|
-test "accepted diagnostics retain Loom values and own a defensive copy" {
+test "accepted diagnostics retain Loom values" {
   let parser = publication_channel("parser")
   let semantic = publication_channel("semantic")
   let state = with_source(publication_state(), "A", 0)
@@ -520,36 +520,21 @@ test "accepted diagnostics retain Loom values and own a defensive copy" {
   let (state, ticket, _) = state.issue(semantic, [source_revision("A", 0)], [])
   let (state, decision) = state.complete(ticket, produced)
   inspect(decision is DiagnosticPublicationDecision::Accepted, content="true")
-  produced.push(
-    @diagnostic.Diagnostic(
-      origin=@diagnostic.DiagnosticOrigin("parser"),
-      severity=@diagnostic.DiagnosticSeverity::Error,
-      message="late producer mutation",
-    ),
-  )
+  // `DiagnosticSet` is immutable, so neither the producer nor a display
+  // caller can mutate the published value after acceptance.
   let published = state.display(parser)
   guard published.items() is [diagnostic] else {
-    fail("expected one copied diagnostic")
+    fail("expected one retained diagnostic")
   }
-  inspect(diagnostic.message(), content="retained")
-  guard diagnostic.labels() is [primary, secondary] else {
+  inspect(diagnostic.message, content="retained")
+  guard diagnostic.labels is [primary, secondary] else {
     fail("expected both labels")
   }
-  inspect(primary.style() is @loom_core.LabelStyle::Primary, content="true")
-  inspect(secondary.style() is @loom_core.LabelStyle::Secondary, content="true")
-  inspect(
-    primary.span().source_id() == @loom_core.SourceId("A"),
-    content="true",
-  )
-  inspect(primary.span().range().start().value(), content="1")
-  inspect(primary.span().range().end().value(), content="3")
+  inspect(primary.style is @diagnostic.LabelStyle::Primary, content="true")
+  inspect(secondary.style is @diagnostic.LabelStyle::Secondary, content="true")
+  inspect(primary.span.source_id == @diagnostic.SourceId("A"), content="true")
+  inspect(primary.span.range.start.value, content="1")
+  inspect(primary.span.range.end.value, content="3")
   inspect(published.length(), content="1")
-  published.push(
-    @diagnostic.Diagnostic(
-      origin=@diagnostic.DiagnosticOrigin("parser"),
-      severity=@diagnostic.DiagnosticSeverity::Error,
-      message="late display mutation",
-    ),
-  )
   debug_inspect(messages(state.display(parser)), content="[\"retained\"]")
 }

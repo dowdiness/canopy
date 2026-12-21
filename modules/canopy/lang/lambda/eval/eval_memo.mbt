@@ -81,7 +81,7 @@ fn eval_term_cached(
 ///|
 /// Incrementally evaluate a Module with caching.
 fn eval_module_cached(
-  defs : Array[(@ast.VarName, @ast.Term)],
+  defs : ReadOnlyArray[(@ast.VarName, @ast.Term)],
   body : @ast.Term,
   prev_cache : Array[CachedDef],
 ) -> (Array[EvalResult], Array[CachedDef]) {
@@ -177,7 +177,7 @@ fn eval_module_cached(
 fn fill_suppressed(
   results : Array[EvalResult],
   cache : Array[CachedDef],
-  defs : Array[(@ast.VarName, @ast.Term)],
+  defs : ReadOnlyArray[(@ast.VarName, @ast.Term)],
   body : @ast.Term,
   from_index : Int32,
 ) -> Unit {
@@ -205,14 +205,15 @@ fn fill_suppressed(
 ///   is preserved, preventing downstream memos (escalation, projection) from
 ///   recomputing unnecessarily.
 pub fn build_eval_memo(
-  parser : @loom.Parser[@ast.Term],
+  parser : @reactive.ReactiveParser,
+  ast : @incr.Derived[@ast.Term],
 ) -> @incr.Derived[Array[EvalResult]] {
   let cache : Ref[Array[CachedDef]] = Ref([])
   @incr.Derived::Derived(
     parser.runtime(),
     fn() -> Array[EvalResult] {
-      let ast = parser.ast().get_or_abort()
-      let (results, new_cache) = eval_term_cached(ast, cache.val)
+      let term = ast.get_or_abort()
+      let (results, new_cache) = eval_term_cached(term, cache.val)
       cache.val = new_cache
       results
     },

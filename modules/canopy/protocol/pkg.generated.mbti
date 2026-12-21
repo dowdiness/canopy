@@ -2,6 +2,7 @@
 package "dowdiness/canopy/protocol"
 
 import {
+  "dowdiness/canopy/core",
   "dowdiness/pretty",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
@@ -10,7 +11,7 @@ import {
 // Values
 pub fn layout_to_view_tree(@pretty.Layout[@pretty.SyntaxCategory], width? : Int32) -> ViewNode
 
-pub fn[T : @dowdiness/loom/core.Renderable] proj_to_view_node(@dowdiness/canopy/core.ProjNode[T], @dowdiness/canopy/core.SourceMap, annotations? : Map[@dowdiness/canopy/core.NodeId, Array[ViewAnnotation]], source_text? : String?) -> ViewNode
+pub fn[T] proj_to_view_node(@core.ProjKindOps[T], @core.ProjNode[T], @core.SourceMap, annotations? : Map[@core.NodeId, Array[ViewAnnotation]], source_text? : String?) -> ViewNode
 
 // Errors
 
@@ -70,13 +71,13 @@ pub impl @json.ToJson for TokenSpan
 #derive(Eq, @debug.Debug)
 pub(all) enum UserIntent {
   TextEdit(from~ : Int32, to~ : Int32, insert~ : String)
-  StructuralEdit(node_id~ : @dowdiness/canopy/core.NodeId, op~ : String, params~ : Map[String, String])
-  SelectNode(node_id~ : @dowdiness/canopy/core.NodeId)
+  StructuralEdit(node_id~ : @core.NodeId, op~ : String, params~ : Map[String, String])
+  SelectNode(node_id~ : @core.NodeId)
   SetPmCursor(pm_tree_position~ : Int32)
   SetDocCursor(doc_code_unit_offset~ : Int32)
   Undo
   Redo
-  CommitEdit(node_id~ : @dowdiness/canopy/core.NodeId, value~ : String)
+  CommitEdit(node_id~ : @core.NodeId, value~ : String)
   ApplyDiagnosticFix(snapshot_id~ : Int32, diagnostic_id~ : Int32, fix_id~ : Int32)
 }
 pub impl Show for UserIntent
@@ -94,7 +95,7 @@ pub impl @json.ToJson for ViewAnnotation
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ViewNode {
-  id : @dowdiness/canopy/core.NodeId
+  id : @core.NodeId
   kind_tag : String
   label : String
   text : String?
@@ -105,21 +106,21 @@ pub(all) struct ViewNode {
   children : Array[ViewNode]
   annotations : Array[ViewAnnotation]
 }
-pub fn ViewNode::ViewNode(id~ : @dowdiness/canopy/core.NodeId, kind_tag~ : String, label~ : String, text? : String, text_range~ : (Int32, Int32), token_spans? : Array[TokenSpan], editable? : Bool, css_class? : String, children? : Array[Self], annotations? : Array[ViewAnnotation]) -> Self
+pub fn ViewNode::ViewNode(id~ : @core.NodeId, kind_tag~ : String, label~ : String, text? : String, text_range~ : (Int32, Int32), token_spans? : Array[TokenSpan], editable? : Bool, css_class? : String, children? : Array[Self], annotations? : Array[ViewAnnotation]) -> Self
 pub fn ViewNode::node_count(Self) -> Int32
 pub impl @json.ToJson for ViewNode
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ViewPatch {
   TextChange(from~ : Int32, to~ : Int32, insert~ : String)
-  ReplaceNode(node_id~ : @dowdiness/canopy/core.NodeId, node~ : ViewNode)
-  InsertChild(parent_id~ : @dowdiness/canopy/core.NodeId, index~ : Int32, child~ : ViewNode)
-  RemoveChild(parent_id~ : @dowdiness/canopy/core.NodeId, index~ : Int32, child_id~ : @dowdiness/canopy/core.NodeId)
-  UpdateNode(node_id~ : @dowdiness/canopy/core.NodeId, label~ : String, css_class~ : String, text~ : String?)
+  ReplaceNode(node_id~ : @core.NodeId, node~ : ViewNode)
+  InsertChild(parent_id~ : @core.NodeId, index~ : Int32, child~ : ViewNode)
+  RemoveChild(parent_id~ : @core.NodeId, index~ : Int32, child_id~ : @core.NodeId)
+  UpdateNode(node_id~ : @core.NodeId, label~ : String, css_class~ : String, text~ : String?)
   SetDecorations(decorations~ : Array[Decoration])
   SetDiagnostics(diagnostics~ : Array[Diagnostic])
   SetSelection(anchor~ : Int32, head~ : Int32)
-  SelectNode(node_id~ : @dowdiness/canopy/core.NodeId)
+  SelectNode(node_id~ : @core.NodeId)
   FullTree(root~ : ViewNode?)
 }
 pub impl @json.ToJson for ViewPatch

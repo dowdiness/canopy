@@ -1,7 +1,7 @@
 ///| Whitebox spike tests for the Stable Document Entity Graph Phase 0 idea.
 
 ///|
-let markdown_heading_spike_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let markdown_heading_spike_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:markdown-heading-spike",
 )
 
@@ -52,11 +52,11 @@ struct HeadingSemanticMatch {
 ///|
 fn source_map_for(
   source : String,
-  proj : @core.ProjNode[@markdown.Block],
-) -> @core.SourceMap raise {
+  proj : @core.ProjNode[@markdown.Node],
+) -> @core.SourceMap {
   let source_map = @core.SourceMap::from_ast(proj)
-  let (cst, _) = @markdown.parse_cst(markdown_heading_spike_test_source, source)
-  let syntax_root = @seam.SyntaxNode::from_cst(cst)
+  let (cst, _) = @md_cst.parse(markdown_heading_spike_test_source, source)
+  let syntax_root = @seam.SyntaxNode(cst)
   populate_token_spans(source_map, syntax_root, proj)
   source_map
 }
@@ -64,23 +64,28 @@ fn source_map_for(
 ///|
 fn project_source(
   source : String,
-) -> (@core.ProjNode[@markdown.Block], @core.SourceMap) raise {
+) -> (@core.ProjNode[@markdown.Node], @core.SourceMap) {
   let (proj, _) = parse_to_proj_node(markdown_heading_spike_test_source, source)
   (proj, source_map_for(source, proj))
 }
 
 ///|
 fn project_after_reconcile(
-  old : @core.ProjNode[@markdown.Block],
+  old : @core.ProjNode[@markdown.Node],
   next_source : String,
   counter : Ref[Int32],
-) -> (@core.ProjNode[@markdown.Block], @core.SourceMap) raise {
-  let (cst, _) = @markdown.parse_cst(
+) -> (@core.ProjNode[@markdown.Node], @core.SourceMap) {
+  let (cst, diagnostics) = @md_cst.parse(
     markdown_heading_spike_test_source, next_source,
   )
-  let syntax_root = @seam.SyntaxNode::from_cst(cst)
-  let raw = syntax_to_proj_node(syntax_root, counter)
-  let reconciled = @core.reconcile(old, raw, counter)
+  let syntax_root = @seam.SyntaxNode(cst)
+  let raw = syntax_to_proj_node(
+    markdown_heading_spike_test_source,
+    syntax_root,
+    counter,
+    diagnostics~,
+  )
+  let reconciled = @core.reconcile(markdown_ops, old, raw, counter)
   (reconciled, source_map_for(next_source, reconciled))
 }
 
@@ -93,63 +98,83 @@ fn find_heading(
 }
 
 ///|
-fn range_contains(outer : @loomcore.Range, inner : @loomcore.Range) -> Bool {
+fn range_contains(outer : @core.Range, inner : @core.Range) -> Bool {
   outer.start <= inner.start && inner.end <= outer.end
 }
 
 ///|
-fn heading_leaf(obs : HeadingObservation) -> @loomproj.ProjectionLeaf {
-  @loomproj.ProjectionLeaf::new(
-    obs.range.start,
-    obs.range.end,
-    heading_key(obs),
+fn heading_leaf(obs : HeadingObservation) -> @loomproj.LeafSpan raise {
+  @loomproj.LeafSpan(
+    range=@diagnostic.TextRange::from_offsets(obs.range.start, obs.range.end),
+    key=heading_key(obs),
   )
 }
 
 ///|
 fn stable_heading_leaf(
   obs : HeadingObservation,
-) -> @loomproj.StableProjectionLeaf[@core.NodeId] {
-  @loomproj.StableProjectionLeaf::new(
-    obs.range.start,
-    obs.range.end,
-    heading_key(obs),
-    obs.id,
+) -> @loomproj.IdentifiedLeaf[@core.NodeId] raise {
+  @loomproj.IdentifiedLeaf(
+    range=@diagnostic.TextRange::from_offsets(obs.range.start, obs.range.end),
+    key=heading_key(obs),
+    id=obs.id,
   )
 }
 
 ///|
 fn heading_baseline(
-  source : String,
   observations : Array[HeadingObservation],
-) -> @loomproj.ProjectionIdentityBaseline[@core.NodeId] {
-  @loomproj.ProjectionIdentityBaseline::new(
-    source,
-    observations.map(stable_heading_leaf),
-  )
+) -> @loomproj.IdentityBaseline[@core.NodeId] raise {
+  let leaves : Array[@loomproj.IdentifiedLeaf[@core.NodeId]] = []
+  for obs in observations {
+    leaves.push(stable_heading_leaf(obs))
+  }
+  @loomproj.IdentityBaseline(leaves[:])
 }
 
 ///|
-fn realign_headings_from_baseline(
-  baseline : @loomproj.ProjectionIdentityBaseline[@core.NodeId],
-  next_source : String,
+fn realign_headings_with_edits(
+  baseline : @loomproj.IdentityBaseline[@core.NodeId],
+  changes : ArrayView[@text_change.ChangeSet],
   observations : Array[HeadingObservation],
   fresh_start : Int32,
-) -> Array[HeadingObservation] {
+) -> Array[HeadingObservation] raise {
   let fresh_counter : Ref[Int32] = Ref(fresh_start)
-  @loomproj.realign_projection_items_with_optional_edit(
-    baseline,
-    next_source,
-    observations,
-    heading_leaf,
-    fn(obs, id) { { ..obs, id, } },
-    fn(_leaf) {
-      let id = @core.NodeId::from_int(fresh_counter.val)
-      fresh_counter.val = fresh_counter.val + 1
-      id
-    },
-    None,
-  )
+  let leaves : Array[@loomproj.LeafSpan] = []
+  for obs in observations {
+    leaves.push(heading_leaf(obs))
+  }
+  let realigned = baseline.follow_edits(changes, to=leaves[:], allocate=_ => {
+    let id = @core.NodeId::from_int(fresh_counter.val)
+    fresh_counter.val = fresh_counter.val + 1
+    id
+  })
+  Array::makei(observations.length(), i => {
+    ..observations[i],
+    id: realigned.leaves[i].id,
+  })
+}
+
+///|
+fn rematch_headings_by_unique_key(
+  baseline : @loomproj.IdentityBaseline[@core.NodeId],
+  observations : Array[HeadingObservation],
+  fresh_start : Int32,
+) -> Array[HeadingObservation] raise {
+  let fresh_counter : Ref[Int32] = Ref(fresh_start)
+  let leaves : Array[@loomproj.LeafSpan] = []
+  for obs in observations {
+    leaves.push(heading_leaf(obs))
+  }
+  let rematched = baseline.rematch_by_unique_key(to=leaves[:], allocate=_ => {
+    let id = @core.NodeId::from_int(fresh_counter.val)
+    fresh_counter.val = fresh_counter.val + 1
+    id
+  })
+  Array::makei(observations.length(), i => {
+    ..observations[i],
+    id: rematched.leaves[i].id,
+  })
 }
 
 ///|
@@ -242,11 +267,12 @@ test "sdeg phase0: heading observation is backed by SourceMap ranges" {
 ///|
 test "sdeg phase0: heading rename preserves session-local NodeId" {
   let counter : Ref[Int32] = Ref(0)
-  let (initial_cst, _) = @markdown.parse_cst(
+  let (initial_cst, _) = @md_cst.parse(
     markdown_heading_spike_test_source, "# Alpha\n",
   )
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_heading_spike_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for("# Alpha\n", initial)
@@ -264,11 +290,12 @@ test "sdeg phase0: heading rename preserves session-local NodeId" {
 ///|
 test "sdeg phase0: heading reorder is currently position-stable, not semantic-stable" {
   let counter : Ref[Int32] = Ref(0)
-  let (initial_cst, _) = @markdown.parse_cst(
+  let (initial_cst, _) = @md_cst.parse(
     markdown_heading_spike_test_source, "# A\n# B\n",
   )
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_heading_spike_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for("# A\n# B\n", initial)
@@ -307,45 +334,78 @@ test "sdeg phase0: ProjectionIdentityTracker does not solve heading reorder" {
   let counter : Ref[Int32] = Ref(0)
   let source = "# A\n# B\n"
   let next_source = "# B\n# A\n"
-  let (initial_cst, _) = @markdown.parse_cst(
+  let (initial_cst, _) = @md_cst.parse(
     markdown_heading_spike_test_source, source,
   )
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_heading_spike_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for(source, initial)
   let before = collect_heading_observations(initial, initial_map)
-  let baseline = heading_baseline(source, before)
+  let baseline = heading_baseline(before)
 
   let (reordered, reordered_map) = project_after_reconcile(
     initial, next_source, counter,
   )
   let after = collect_heading_observations(reordered, reordered_map)
-  let realigned = realign_headings_from_baseline(
-    baseline, next_source, after, 1000,
+  let cut_delete = @text_change.ChangeSet::delete(
+    old_length=source.length(),
+    start=4,
+    end=8,
+  )
+  let paste_insert = @text_change.ChangeSet::insert(
+    old_length=4,
+    at=0,
+    text="# B\n",
+  )
+  let cut_paste_realigned = realign_headings_with_edits(
+    baseline,
+    [cut_delete, paste_insert][:],
+    after,
+    1000,
   )
   let a_before = find_heading(before, "A").unwrap()
   let b_before = find_heading(before, "B").unwrap()
+  let a_cut_paste = find_heading(cut_paste_realigned, "A").unwrap()
+  let b_cut_paste = find_heading(cut_paste_realigned, "B").unwrap()
+
+  // Ordered cut/paste edits keep unedited shifted A, while moved B is deleted
+  // then reinserted and therefore allocates a fresh ID.
+  inspect(a_cut_paste.id == a_before.id, content="true")
+  inspect(b_cut_paste.id == b_before.id, content="false")
+
+  // In Loom main, `IdentityBaseline::follow_edits` projects old ranges onto a
+  // single replacement window and matches unique same-key overlaps, so unique
+  // keys inside one whole-window replacement keep their IDs.
+  let reorder_edit = @text_change.ChangeSet::replace(
+    old_length=source.length(),
+    start=0,
+    end=source.length(),
+    text=next_source,
+  )
+  let realigned = realign_headings_with_edits(
+    baseline,
+    [reorder_edit][:],
+    after,
+    2000,
+  )
   let a_realigned = find_heading(realigned, "A").unwrap()
   let b_realigned = find_heading(realigned, "B").unwrap()
-
-  // The existing ProjectionIdentityTracker/realign_projection_items algorithm is
-  // edit-window oriented. It is useful for malformed-input recovery and local
-  // replacement windows, but a pure sibling reorder falls into the changed
-  // window and receives fresh IDs rather than semantic move identities.
-  inspect(a_realigned.id == a_before.id, content="false")
-  inspect(b_realigned.id == b_before.id, content="false")
+  inspect(a_realigned.id == a_before.id, content="true")
+  inspect(b_realigned.id == b_before.id, content="true")
 }
 
 ///|
 test "sdeg phase0: matching evidence detects semantic reorder mismatch" {
   let counter : Ref[Int32] = Ref(0)
-  let (initial_cst, _) = @markdown.parse_cst(
+  let (initial_cst, _) = @md_cst.parse(
     markdown_heading_spike_test_source, "# A\n# B\n",
   )
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_heading_spike_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for("# A\n# B\n", initial)
@@ -379,11 +439,12 @@ test "sdeg phase0: matching evidence detects semantic reorder mismatch" {
 ///|
 test "sdeg phase0: semantic side-table matcher follows simple heading reorder" {
   let counter : Ref[Int32] = Ref(0)
-  let (initial_cst, _) = @markdown.parse_cst(
+  let (initial_cst, _) = @md_cst.parse(
     markdown_heading_spike_test_source, "# A\n# B\n",
   )
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_heading_spike_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for("# A\n# B\n", initial)
@@ -462,11 +523,12 @@ test "sdeg phase0: retained duplicate headings stay ambiguous after one remains"
 ///|
 test "sdeg phase0: delete and restore currently cannot recover the retired heading id" {
   let counter : Ref[Int32] = Ref(0)
-  let (initial_cst, _) = @markdown.parse_cst(
+  let (initial_cst, _) = @md_cst.parse(
     markdown_heading_spike_test_source, "# A\n# B\n",
   )
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_heading_spike_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for("# A\n# B\n", initial)
@@ -495,11 +557,12 @@ test "sdeg phase0: ProjectionIdentityTracker does not recover after committed de
   let initial_source = "# A\n# B\n"
   let deleted_source = "# B\n"
   let restored_source = "# A\n# B\n"
-  let (initial_cst, _) = @markdown.parse_cst(
+  let (initial_cst, _) = @md_cst.parse(
     markdown_heading_spike_test_source, initial_source,
   )
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_heading_spike_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for(initial_source, initial)
@@ -510,7 +573,7 @@ test "sdeg phase0: ProjectionIdentityTracker does not recover after committed de
     initial, deleted_source, counter,
   )
   let deleted_observations = collect_heading_observations(deleted, deleted_map)
-  let deleted_baseline = heading_baseline(deleted_source, deleted_observations)
+  let deleted_baseline = heading_baseline(deleted_observations)
 
   let (restored, restored_map) = project_after_reconcile(
     deleted, restored_source, counter,
@@ -518,8 +581,16 @@ test "sdeg phase0: ProjectionIdentityTracker does not recover after committed de
   let restored_observations = collect_heading_observations(
     restored, restored_map,
   )
-  let realigned = realign_headings_from_baseline(
-    deleted_baseline, restored_source, restored_observations, 2000,
+  let insert_edit = @text_change.ChangeSet::insert(
+    old_length=deleted_source.length(),
+    at=0,
+    text="# A\n",
+  )
+  let realigned = realign_headings_with_edits(
+    deleted_baseline,
+    [insert_edit][:],
+    restored_observations,
+    2000,
   )
   let a_realigned = find_heading(realigned, "A").unwrap()
 
@@ -532,11 +603,12 @@ test "sdeg phase0: ProjectionIdentityTracker does not recover after committed de
 ///|
 test "sdeg phase0: matching evidence detects delete-restore recovery candidate" {
   let counter : Ref[Int32] = Ref(0)
-  let (initial_cst, _) = @markdown.parse_cst(
+  let (initial_cst, _) = @md_cst.parse(
     markdown_heading_spike_test_source, "# A\n# B\n",
   )
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_heading_spike_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for("# A\n# B\n", initial)
@@ -563,11 +635,12 @@ test "sdeg phase0: matching evidence detects delete-restore recovery candidate" 
 ///|
 test "sdeg phase0: semantic side-table matcher finds delete-restore candidate" {
   let counter : Ref[Int32] = Ref(0)
-  let (initial_cst, _) = @markdown.parse_cst(
+  let (initial_cst, _) = @md_cst.parse(
     markdown_heading_spike_test_source, "# A\n# B\n",
   )
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_heading_spike_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for("# A\n# B\n", initial)
@@ -599,11 +672,12 @@ test "sdeg phase0: semantic side-table matcher finds delete-restore candidate" {
 test "sdeg phase0: inline malformed-to-recovered heading preserves heading NodeId" {
   let counter : Ref[Int32] = Ref(0)
   let malformed_source = "# **unclosed\n"
-  let (initial_cst, _) = @markdown.parse_cst(
+  let (initial_cst, _) = @md_cst.parse(
     markdown_heading_spike_test_source, malformed_source,
   )
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_heading_spike_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for(malformed_source, initial)
@@ -622,11 +696,12 @@ test "sdeg phase0: inline malformed-to-recovered heading preserves heading NodeI
 ///|
 test "sdeg phase0: format-like whitespace rewrite preserves heading NodeIds" {
   let counter : Ref[Int32] = Ref(0)
-  let (initial_cst, _) = @markdown.parse_cst(
+  let (initial_cst, _) = @md_cst.parse(
     markdown_heading_spike_test_source, "# A\n\n# B\n",
   )
   let initial = syntax_to_proj_node(
-    @seam.SyntaxNode::from_cst(initial_cst),
+    markdown_heading_spike_test_source,
+    @seam.SyntaxNode(initial_cst),
     counter,
   )
   let initial_map = source_map_for("# A\n\n# B\n", initial)
@@ -643,4 +718,39 @@ test "sdeg phase0: format-like whitespace rewrite preserves heading NodeIds" {
 
   inspect(a_after.id == a_before.id, content="true")
   inspect(b_after.id == b_before.id, content="true")
+}
+
+///|
+test "sdeg phase0: IdentityBaseline rematch_by_unique_key retains unique moved headings and freshens duplicates" {
+  let counter : Ref[Int32] = Ref(0)
+  let source = "# A\n# B\n# Dup\n# Dup\n"
+  let next_source = "# B\n# A\n# Dup\n# Dup\n"
+  let (initial_cst, _) = @md_cst.parse(
+    markdown_heading_spike_test_source, source,
+  )
+  let initial = syntax_to_proj_node(
+    markdown_heading_spike_test_source,
+    @seam.SyntaxNode(initial_cst),
+    counter,
+  )
+  let initial_map = source_map_for(source, initial)
+  let before = collect_heading_observations(initial, initial_map)
+  let baseline = heading_baseline(before)
+  let (reordered, reordered_map) = project_after_reconcile(
+    initial, next_source, counter,
+  )
+  let after = collect_heading_observations(reordered, reordered_map)
+  let rematched = rematch_headings_by_unique_key(baseline, after, 3000)
+
+  let a_before = find_heading(before, "A").unwrap()
+  let b_before = find_heading(before, "B").unwrap()
+  let a_after = find_heading(rematched, "A").unwrap()
+  let b_after = find_heading(rematched, "B").unwrap()
+
+  // Unique headings survive Lost/rematch_by_unique_key.
+  inspect(a_after.id == a_before.id, content="true")
+  inspect(b_after.id == b_before.id, content="true")
+  // Duplicate keys are ambiguous and must allocate fresh IDs.
+  inspect(rematched[2].id.0 >= 3000, content="true")
+  inspect(rematched[3].id.0 >= 3000, content="true")
 }

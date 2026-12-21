@@ -2,6 +2,7 @@
 package "dowdiness/canopy/projection"
 
 import {
+  "dowdiness/canopy/core",
   "moonbitlang/core/debug",
 }
 
@@ -18,7 +19,7 @@ pub enum InteractiveChildren[T] {
 
 #derive(@debug.Debug)
 pub struct InteractiveTreeNode[T] {
-  id : @dowdiness/canopy/core.NodeId
+  id : @core.NodeId
   kind : T
   label : String
   children : InteractiveChildren[T]
@@ -26,19 +27,19 @@ pub struct InteractiveTreeNode[T] {
   editing : Bool
   collapsed : Bool
   drop_target : Bool
-  text_range : @dowdiness/loom/core.Range
+  text_range : @core.Range
 }
-pub fn[T : @dowdiness/loom/core.Renderable] InteractiveTreeNode::from_term_node(@dowdiness/canopy/core.ProjNode[T], @dowdiness/canopy/core.SourceMap) -> Self[T]
-pub impl[T : @dowdiness/loom/core.Renderable] Show for InteractiveTreeNode[T]
+pub fn[T] InteractiveTreeNode::from_term_node(@core.ProjKindOps[T], @core.ProjNode[T], @core.SourceMap) -> Self[T]
+pub fn[T] InteractiveTreeNode::summary(Self[T], @core.ProjKindOps[T]) -> String
 
 type TreeEditorState[T]
-pub fn[T] TreeEditorState::apply_edit(Self[T], @dowdiness/canopy/core.GenericTreeOp) -> Self[T]
-pub fn[T : @dowdiness/loom/core.TreeNode + @dowdiness/loom/core.Renderable] TreeEditorState::expand_node(Self[T], @dowdiness/canopy/core.NodeId, @dowdiness/canopy/core.ProjNode[T]?, @dowdiness/canopy/core.SourceMap) -> Self[T]
-pub fn[T : @dowdiness/loom/core.TreeNode + @dowdiness/loom/core.Renderable] TreeEditorState::from_projection(@dowdiness/canopy/core.ProjNode[T]?, @dowdiness/canopy/core.SourceMap) -> Self[T]
-pub fn[T] TreeEditorState::get(Self[T], @dowdiness/canopy/core.NodeId) -> InteractiveTreeNode[T]?
-pub fn[T] TreeEditorState::is_collapsed(Self[T], @dowdiness/canopy/core.NodeId) -> Bool
+pub fn[T] TreeEditorState::apply_edit(Self[T], @core.GenericTreeOp) -> Self[T]
+pub fn[T] TreeEditorState::expand_node(Self[T], @core.ProjKindOps[T], @core.NodeId, @core.ProjNode[T]?, @core.SourceMap) -> Self[T]
+pub fn[T] TreeEditorState::from_projection(@core.ProjKindOps[T], @core.ProjNode[T]?, @core.SourceMap) -> Self[T]
+pub fn[T] TreeEditorState::get(Self[T], @core.NodeId) -> InteractiveTreeNode[T]?
+pub fn[T] TreeEditorState::is_collapsed(Self[T], @core.NodeId) -> Bool
 pub fn[T] TreeEditorState::new() -> Self[T]
-pub fn[T : @dowdiness/loom/core.TreeNode + @dowdiness/loom/core.Renderable] TreeEditorState::refresh(Self[T], @dowdiness/canopy/core.ProjNode[T]?, @dowdiness/canopy/core.SourceMap) -> Self[T]
+pub fn[T] TreeEditorState::refresh(Self[T], @core.ProjKindOps[T], @core.ProjNode[T]?, @core.SourceMap) -> Self[T]
 pub fn[T] TreeEditorState::tree(Self[T]) -> InteractiveTreeNode[T]?
 
 // Type aliases

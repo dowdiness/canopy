@@ -9,7 +9,8 @@
 ///|
 /// Default projection: the real JSON 3-memo pipeline, E = Unit.
 fn default_json_project(
-  parser : @loom.Parser[@djson.JsonValue],
+  parser : @reactive.ReactiveParser,
+  _ast : @incr.Derived[@djson.JsonValue],
   _hints : @core.IdentityHintConsumer,
 ) -> (
   @incr.Derived[@core.ProjNode[@djson.JsonValue]?],
@@ -26,7 +27,11 @@ fn default_json_project(
 /// with an always-None projection memo.
 fn stub_lang(
   edit : (String, @runtime.EditContext[@djson.JsonValue]) -> @runtime.EditResult raise @core.EditError,
-  project~ : (@loom.Parser[@djson.JsonValue], @core.IdentityHintConsumer) -> (
+  project~ : (
+    @reactive.ReactiveParser,
+    @incr.Derived[@djson.JsonValue],
+    @core.IdentityHintConsumer,
+  ) -> (
     @incr.Derived[@core.ProjNode[@djson.JsonValue]?],
     @incr.Derived[Map[@core.NodeId, @core.ProjNode[@djson.JsonValue]]],
     @incr.Derived[@core.SourceMap],
@@ -35,11 +40,18 @@ fn stub_lang(
 ) -> @runtime.Language[@djson.JsonValue, String, Unit] {
   @runtime.Language::Language(
     parse=(source_id, source, runtime) => {
-      @loom.new_parser(source_id, source, @djson.json_grammar, runtime?)
+      let parser = @reactive.ReactiveParser(
+        source,
+        @djson.json_language,
+        source_id~,
+        runtime?,
+      )
+      let ast = parser.derive_ast(@djson.json_fold_node)
+      (parser, ast)
     },
     project~,
     edit~,
-    capabilities=_e => @editor.LanguageCapabilities(),
+    capabilities=_e => @editor.LanguageCapabilities(@json_proj.json_ops),
   )
 }
 
@@ -53,7 +65,7 @@ test "apply_edit guard pin: None projection -> ProjectionUnavailable" {
         detail="edit must not be reached when projection is None",
       )
     },
-    project=fn(parser, _hints) {
+    project=fn(parser, _ast, _hints) {
       let (_proj, registry, source_map) = @json_proj.build_json_projection_memos(
         parser,
       )
@@ -139,8 +151,8 @@ test "apply_edit hint policy: only resolved InvalidTarget taints pending hints" 
         _ => raise @core.EditError::InvalidTarget(detail="illegal move")
       }
     },
-    project=fn(parser, identity_hints) {
-      let main = default_json_project(parser, identity_hints)
+    project=fn(parser, ast, identity_hints) {
+      let main = default_json_project(parser, ast, identity_hints)
       let hinted = @core.build_projection_memos_with_identity_hints(
         parser.runtime(),
         parser.syntax_tree(),
@@ -148,7 +160,7 @@ test "apply_edit hint policy: only resolved InvalidTarget taints pending hints" 
         @json_proj.populate_token_spans,
         (old, new_, counter, pending, trace_ref) => {
           recorded.val.push(pending)
-          @core.reconcile(old, new_, counter, trace_ref~)
+          @core.reconcile(@json_proj.json_ops, old, new_, counter, trace_ref~)
         },
         identity_hints~,
         label="runtime_hint_policy_probe",

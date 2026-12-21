@@ -1,7 +1,6 @@
 import {
   "dowdiness/rabbita_markdown/preview",
   "dowdiness/rabbita_markdown/text_area",
-  "dowdiness/text_change",
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",

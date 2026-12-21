@@ -6,8 +6,8 @@
 //   root := expr*                    -> Branch("", children)
 //
 // The lexer/parser/fold/projection are TOTAL over valid Unicode input: any
-// run that is not an identifier or paren becomes a gap (Whitespace trivia for
-// blank gaps, an Error token otherwise), and unparseable spans fold to an error
+// run that is not an identifier or paren becomes Whitespace trivia when blank
+// and a silent Error token otherwise, and unparseable spans fold to an error
 // Leaf. This matters because the editor unconditionally converts the syntax
 // tree to a ProjNode and assumes malformed/partial syntax still yields an AST
 // (e.g. sync_editor_text_wbtest inserts emoji / ZWJ). Malformed UTF-16 is
@@ -16,7 +16,7 @@
 // === Tokens ===
 
 ///|
-#derive(Eq)
+#derive(Eq, Debug)
 enum TestToken {
   Ident
   LParen
@@ -27,13 +27,8 @@ enum TestToken {
 }
 
 ///|
-impl @seam.IsTrivia for TestToken with fn is_trivia(self) {
-  self is Whitespace
-}
-
-///|
-impl @seam.IsEof for TestToken with fn is_eof(self) {
-  self is Eof
+impl Show for TestToken with fn output(self, logger) {
+  logger.write_string(@debug.to_string(self))
 }
 
 ///|
@@ -48,6 +43,21 @@ impl @seam.ToRawKind for TestToken with fn to_raw(self) {
       Eof => 5
     },
   )
+}
+
+///|
+impl @loom.TokenKinds for TestToken with fn eof() {
+  Eof
+}
+
+///|
+impl @loom.TokenKinds for TestToken with fn error() {
+  Error
+}
+
+///|
+impl @loom.TokenKinds for TestToken with fn trivia() {
+  [Whitespace]
 }
 
 // === Syntax kinds ===
@@ -101,84 +111,77 @@ impl @seam.FromRawKind for TestKind with fn from_raw(raw) {
   }
 }
 
-// === Lexer (total over arbitrary input) ===
-
 ///|
-fn is_ident_char(c : Char) -> Bool {
-  c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9' | '_')
+impl @loom.SyntaxKinds for TestKind with fn root() {
+  RootNode
 }
 
 ///|
-fn lex_test_expr(
-  source_id : @loomcore.SourceId,
-  source : String,
-) -> @loomcore.LexResult[TestToken] {
-  let located : Array[@loomcore.LocatedToken[TestToken]] = []
-  let n = source.length()
-  let mut i = 0
-  while i < n {
-    match source.code_unit_at(i).to_char() {
-      Some('(') => {
-        located.push(
-          @loomcore.LocatedToken::LocatedToken(LParen, start=i, end=i + 1),
-        )
-        i = i + 1
-      }
-      Some(')') => {
-        located.push(
-          @loomcore.LocatedToken::LocatedToken(RParen, start=i, end=i + 1),
-        )
-        i = i + 1
-      }
-      Some(c) if is_ident_char(c) => {
-        let start = i
-        i = i + 1
-        while i < n {
-          match source.code_unit_at(i).to_char() {
-            Some(c2) if is_ident_char(c2) => i = i + 1
-            _ => break
-          }
-        }
-        located.push(@loomcore.LocatedToken::LocatedToken(Ident, start~, end=i))
-      }
-      // whitespace, punctuation, garbage, or a lone surrogate half: skip and
-      // let from_located_tokens fill the gap (blank -> Whitespace trivia,
-      // non-blank -> Error token). This keeps the lexer total.
-      _ => i = i + 1
+impl @loom.SyntaxKinds for TestKind with fn error() {
+  ErrorNode
+}
+
+// === Lexer (total over arbitrary input) ===
+
+///|
+fn is_ident_unit(unit : UInt16) -> Bool {
+  unit is ('a'..<='z' | 'A'..<='Z' | '0'..<='9' | '_')
+}
+
+///|
+fn is_blank_unit(unit : UInt16) -> Bool {
+  unit is (' ' | '\t' | '\n' | '\r')
+}
+
+///|
+/// One token from the front of `rest`. A run of blanks is trivia and a run of
+/// anything else that is neither an identifier nor a paren is one silent
+/// Error token, so the lexer reports no diagnostic of its own.
+fn lex_test_step(rest : StringView) -> @loom.LexStep[TestToken] {
+  guard rest.length() > 0 else { return Done }
+  let run = (matches : (UInt16) -> Bool) => {
+    let mut len = 1
+    while len < rest.length() && matches(rest[len]) {
+      len += 1
     }
+    len
   }
-  located.push(@loomcore.LocatedToken::LocatedToken(Eof, start=n, end=n))
-  @loomcore.LexResult::from_located_tokens(
-    source_id,
-    source,
-    located,
-    gap_token=fn(_text, _start, _end) { Whitespace },
-    gap_error_token=fn(_text, _start, _end) { Error },
-    diagnose_nonblank_gaps=false,
-  )
+  match rest[0] {
+    '(' => Token(LParen, len=1)
+    ')' => Token(RParen, len=1)
+    unit if is_ident_unit(unit) => Token(Ident, len=run(is_ident_unit))
+    unit if is_blank_unit(unit) => Token(Whitespace, len=run(is_blank_unit))
+    _ =>
+      Token(
+        Error,
+        len=run(unit => {
+          !(unit is ('(' | ')')) && !is_ident_unit(unit) && !is_blank_unit(unit)
+        }),
+      )
+  }
 }
 
 // === Parser ===
 
 ///|
-fn test_parse_root(ctx : @loomcore.ParserContext[TestToken, TestKind]) -> Unit {
+fn test_parse_root(ctx : @loom.SyntaxContext[TestToken, TestKind]) -> Unit {
   while !ctx.at_eof() {
     if ctx.at(Ident) {
       parse_test_expr(ctx)
     } else {
-      ctx.bump_error()
+      ctx.bump_as_error()
     }
   }
 }
 
 ///|
 fn test_parse_empty_diagnostic_root(
-  ctx : @loomcore.ParserContext[TestToken, TestKind],
+  ctx : @loom.SyntaxContext[TestToken, TestKind],
 ) -> Unit {
   if ctx.at_eof() {
-    ctx.report_at_current(
-      message="empty source",
-      code=Some(@loomcore.DiagnosticCode::DiagnosticCode("test.empty-source")),
+    ctx.error_at_current(
+      "empty source",
+      code=@diagnostic.DiagnosticCode("test.empty-source"),
     )
   } else {
     test_parse_root(ctx)
@@ -186,53 +189,60 @@ fn test_parse_empty_diagnostic_root(
 }
 
 ///|
-fn parse_test_expr(ctx : @loomcore.ParserContext[TestToken, TestKind]) -> Unit {
-  if ctx.peek_nth(1) is LParen {
-    ctx.node(BranchNode, fn() {
-      ctx.emit_token(IdentToken)
-      ctx.emit_token(LParenToken)
-      while !ctx.at_eof() && !ctx.at(RParen) {
-        if ctx.at(Ident) {
-          parse_test_expr(ctx)
-        } else {
-          ctx.bump_error()
+fn parse_test_expr(ctx : @loom.SyntaxContext[TestToken, TestKind]) -> Unit {
+  if ctx.peek_ahead(1) is LParen {
+    ignore(
+      ctx.node(BranchNode, () => {
+        ctx.bump(IdentToken)
+        ctx.bump(LParenToken)
+        while !ctx.at_eof() && !ctx.at(RParen) {
+          if ctx.at(Ident) {
+            parse_test_expr(ctx)
+          } else {
+            ctx.bump_as_error()
+          }
         }
-      }
-      if ctx.at(RParen) {
-        ctx.emit_token(RParenToken)
-      } else {
-        // Unclosed '(' is the one structural error TestExpr reports, so the
-        // editor's generic "get_errors reflects diagnostics / clears on fix"
-        // contract is testable. Garbage chars stay silent (lexer gaps), so
-        // totality is unaffected.
-        ctx.report_at_current(message="unclosed '('")
-      }
-    })
+        if ctx.at(RParen) {
+          ctx.bump(RParenToken)
+        } else {
+          // Unclosed '(' is the one structural error TestExpr reports, so the
+          // editor's generic "get_errors reflects diagnostics / clears on fix"
+          // contract is testable. Garbage chars stay silent, so totality is
+          // unaffected.
+          ctx.error_at_current("unclosed '('")
+        }
+      }),
+    )
   } else {
-    ctx.node(LeafNode, fn() { ctx.emit_token(IdentToken) })
+    ignore(ctx.node(LeafNode, () => ctx.bump(IdentToken)))
   }
 }
 
 // === Fold (CST -> TestExpr) ===
 
 ///|
-fn test_node_ident(node : @seam.SyntaxNode) -> String {
-  match node.direct_token_of_kind(@seam.ToRawKind::to_raw(IdentToken)) {
-    Some(tok) => tok.text()
+fn test_cst_ident(node : @seam.CstNode) -> String {
+  match node.token(IdentToken) {
+    Some(token) => token.text().to_owned()
     None => ""
   }
 }
 
 ///|
 fn test_fold_node(
-  node : @seam.SyntaxNode,
-  recurse : (@seam.SyntaxNode) -> TestExpr,
+  node : @seam.CstNode,
+  recurse : (@seam.CstNode) -> TestExpr,
 ) -> TestExpr {
   let kind : TestKind = @seam.FromRawKind::from_raw(node.kind())
   match kind {
-    RootNode => Branch("", node.children().map(recurse))
-    BranchNode => Branch(test_node_ident(node), node.children().map(recurse))
-    LeafNode => Leaf(test_node_ident(node))
+    RootNode =>
+      Branch("", ReadOnlyArray::from_iter(node.children().map(recurse)))
+    BranchNode =>
+      Branch(
+        test_cst_ident(node),
+        ReadOnlyArray::from_iter(node.children().map(recurse)),
+      )
+    LeafNode => Leaf(test_cst_ident(node))
     ErrorNode => Leaf("<error>")
     _ => Leaf("<unknown>")
   }
@@ -241,42 +251,40 @@ fn test_fold_node(
 // === Grammar ===
 
 ///|
-let test_spec : @loomcore.LanguageSpec[TestToken, TestKind] = @loomcore.LanguageSpec::new(
-  WhitespaceToken,
-  ErrorNode,
-  RootNode,
-  Eof,
-  parse_root=test_parse_root,
-  reuse_size_threshold=0,
+let test_language : @loom.Language[TestToken, TestKind] = @loom.Language(
+  lexer=@loom.Lexer::Stateless(lex_test_step),
+  parse=test_parse_root,
+  reuse_threshold=0,
 )
 
 ///|
-let test_grammar : @loom.Grammar[TestToken, TestKind, TestExpr] = @loom.Grammar::new(
-  spec=test_spec,
-  lex=lex_test_expr,
-  fold_node=test_fold_node,
-  incremental_relex_enabled=false,
+let empty_diagnostic_test_language : @loom.Language[TestToken, TestKind] = @loom.Language(
+  lexer=@loom.Lexer::Stateless(lex_test_step),
+  parse=test_parse_empty_diagnostic_root,
+  reuse_threshold=0,
 )
 
 ///|
-let empty_diagnostic_test_spec : @loomcore.LanguageSpec[TestToken, TestKind] = @loomcore.LanguageSpec::new(
-  WhitespaceToken,
-  ErrorNode,
-  RootNode,
-  Eof,
-  parse_root=test_parse_empty_diagnostic_root,
-  reuse_size_threshold=0,
-)
-
-///|
-let empty_diagnostic_test_grammar : @loom.Grammar[TestToken, TestKind, TestExpr] = @loom.Grammar::new(
-  spec=empty_diagnostic_test_spec,
-  lex=lex_test_expr,
-  fold_node=test_fold_node,
-  incremental_relex_enabled=false,
-)
+/// The parser and its TestExpr AST over `language`.
+fn test_parser(
+  source_id : @diagnostic.SourceId,
+  source : String,
+  runtime : @incr.Runtime?,
+  language : @loom.Language[TestToken, TestKind],
+) -> (@reactive.ReactiveParser, @incr.Derived[TestExpr]) {
+  let parser = @reactive.ReactiveParser(source, language, source_id~, runtime?)
+  (parser, parser.derive_ast(test_fold_node))
+}
 
 // === Projection (SyntaxNode -> ProjNode[TestExpr]) ===
+
+///|
+fn test_node_ident(node : @seam.SyntaxNode) -> String {
+  match node.token(IdentToken) {
+    Some(token) => token.text().to_owned()
+    None => ""
+  }
+}
 
 ///|
 fn syntax_to_test_proj(
@@ -291,10 +299,13 @@ fn syntax_to_test_proj(
     // same way.
     BranchNode | RootNode => {
       let tag = if kind is RootNode { "" } else { test_node_ident(node) }
-      let kids = node.children().map(fn(c) { syntax_to_test_proj(c, counter) })
-      let values = kids.map(fn(k) { k.kind })
+      let kids : Array[@core.ProjNode[TestExpr]] = node
+        .children()
+        .map(child => syntax_to_test_proj(child, counter))
+        .collect()
+      let values : Array[TestExpr] = kids.map(kid => kid.kind)
       @core.ProjNode::branch(
-        Branch(tag, values),
+        Branch(tag, ReadOnlyArray::from_array(values)),
         node.start(),
         node.end(),
         kids,
@@ -311,7 +322,7 @@ fn syntax_to_test_proj(
 /// language-specific token sub-spans — the no-op filler leaves node ranges
 /// to the generic machinery).
 fn build_test_projection_memos(
-  parser : @loom.Parser[TestExpr],
+  parser : @reactive.ReactiveParser,
 ) -> (
   @incr.Derived[@core.ProjNode[TestExpr]?],
   @incr.Derived[Map[@core.NodeId, @core.ProjNode[TestExpr]]],
@@ -322,6 +333,9 @@ fn build_test_projection_memos(
     parser.syntax_tree(),
     syntax_to_test_proj,
     fn(_source_map, _syntax, _proj) {  },
+    reconcile_node=(old, new, counter, trace_ref) => {
+      @core.reconcile(test_expr_ops, old, new, counter, trace_ref~)
+    },
     label="testexpr",
   )
 }
@@ -330,7 +344,8 @@ fn build_test_projection_memos(
 /// Adapt the neutral projection pipeline to `SyncEditor::new_with_builder`.
 /// The probe language emits no identity hints and owns no companion extras.
 fn build_test_editor_parts(
-  parser : @loom.Parser[TestExpr],
+  parser : @reactive.ReactiveParser,
+  _ast : @incr.Derived[TestExpr],
   _identity_hints : @core.IdentityHintConsumer,
 ) -> (
   @incr.Derived[@core.ProjNode[TestExpr]?],
@@ -340,14 +355,14 @@ fn build_test_editor_parts(
   Unit,
 ) {
   let memos = build_test_projection_memos(parser)
-  (memos.0, memos.1, memos.2, @editor.LanguageCapabilities(), ())
+  (memos.0, memos.1, memos.2, @editor.LanguageCapabilities(test_expr_ops), ())
 }
 
 // === Editor factory ===
 
 ///|
 /// Construct a language-agnostic editor over the neutral TestExpr grammar,
-/// with all-None capabilities (no eval / decorations / annotations).
+/// with no eval / decorations / annotations capabilities.
 /// Raises `TextError::EmptyReplicaId` when `agent_id` is empty.
 pub fn new_test_editor(
   agent_id : String,
@@ -357,7 +372,7 @@ pub fn new_test_editor(
   let (editor, _) = @editor.SyncEditor::new_with_builder(
     agent_id,
     (source_id, source, runtime) => {
-      @loom.new_parser(source_id, source, test_grammar, runtime?)
+      test_parser(source_id, source, runtime, test_language)
     },
     build_test_editor_parts,
     capture_timeout_ms~,
@@ -376,12 +391,7 @@ pub fn new_empty_diagnostic_test_editor(
   let (editor, _) = @editor.SyncEditor::new_with_builder(
     agent_id,
     (source_id, source, runtime) => {
-      @loom.new_parser(
-        source_id,
-        source,
-        empty_diagnostic_test_grammar,
-        runtime?,
-      )
+      test_parser(source_id, source, runtime, empty_diagnostic_test_language)
     },
     build_test_editor_parts,
   )
@@ -389,34 +399,20 @@ pub fn new_empty_diagnostic_test_editor(
 }
 
 ///|
-/// Construct a parser whose initial parse succeeds and whose first incremental
-/// publication raises Failure after Loom has accepted the engine source. This
-/// is test infrastructure for Canopy's terminal-parser contract; production
-/// languages never expose a failure switch.
+/// Construct an editor whose parser mirror starts out of step with the text
+/// authority: the parser holds one blank while the document is empty. Both
+/// project to the empty document, so construction succeeds, and the first
+/// committed change cannot apply to the parser source, which is how a
+/// diverged mirror fails. A reseed from authority text heals the divergence.
+/// This is test infrastructure for Canopy's terminal-parser contract;
+/// production construction never diverges.
 pub fn new_parser_failure_test_editor(
   agent_id : String,
 ) -> @editor.SyncEditor[TestExpr] raise {
-  let full_parse = fn(
-    _source_id : @loomcore.SourceId,
-    _source : String,
-  ) raise Failure {
-    let cst = @seam.CstNode::new_unclassified(
-      @seam.ToRawKind::to_raw(RootNode),
-      [],
-    )
-    (@seam.SyntaxNode::from_cst(cst), @loomcore.DiagnosticSet::empty(), 0)
-  }
-  let language = @loom_incremental.ImperativeLanguage::new(
-    full_parse~,
-    incremental_parse=fn(_source_id, _source, _old, _edit) raise Failure {
-      fail("injected parser publication failure")
-    },
-    to_ast=_syntax => Branch("", []),
-  )
   let (editor, _) = @editor.SyncEditor::new_with_builder(
     agent_id,
-    (source_id, source, runtime) => {
-      @loom_pipeline.Parser::new(source_id, source, language, runtime?)
+    (source_id, _source, runtime) => {
+      test_parser(source_id, " ", runtime, test_language)
     },
     build_test_editor_parts,
   )

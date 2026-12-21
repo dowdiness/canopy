@@ -194,7 +194,9 @@ test "parser Failure preserves accepted text and terminalizes derived reads" {
     Err(_) => fail("expected parser publication Failure")
     Ok(_) => fail("expected parser publication Failure")
   }
-  assert_true(detail.contains("injected parser publication failure"))
+  assert_true(
+    detail.contains("parser source diverged from the committed source"),
+  )
   assert_eq(editor.get_text(), "accepted")
   assert_false(editor.is_parser_healthy())
 

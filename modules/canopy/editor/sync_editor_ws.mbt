@@ -15,9 +15,7 @@ fn[T] SyncEditor::sync_io(self : SyncEditor[T]) -> @sync_session.SyncIo {
 
 ///|
 /// Full dispatch host for `on_message`.
-fn[T : Eq] SyncEditor::sync_host(
-  self : SyncEditor[T],
-) -> @sync_session.SyncHost {
+fn[T] SyncEditor::sync_host(self : SyncEditor[T]) -> @sync_session.SyncHost {
   @sync_session.SyncHost::SyncHost(
     io=self.sync_io(),
     apply_sync=msg => self.apply_sync(msg),
@@ -52,10 +50,7 @@ fn InteractionState::ws_on_open(
 }
 
 ///|
-pub fn[T : Eq] SyncEditor::ws_on_message(
-  self : SyncEditor[T],
-  data : Bytes,
-) -> Unit {
+pub fn[T] SyncEditor::ws_on_message(self : SyncEditor[T], data : Bytes) -> Unit {
   self.interaction.ws_on_message(data, self.sync_host())
 }
 

@@ -1,13 +1,14 @@
 import {
   "dowdiness/canopy/core",
+  "dowdiness/diagnostic",
   "dowdiness/incr",
   "dowdiness/lambda" @parser,
   "dowdiness/lambda/ast",
   "dowdiness/lambda/syntax",
-  "dowdiness/loom",
-  "dowdiness/loom/core" @loomcore,
+  "dowdiness/loom/reactive",
   "dowdiness/seam",
   "moonbitlang/core/cmp",
+  "moonbitlang/core/debug",
 }
 
 import {

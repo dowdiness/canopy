@@ -1,5 +1,5 @@
 ///|
-let lambda_scope_edit_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let lambda_scope_edit_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:lambda-scope-edits",
 )
 

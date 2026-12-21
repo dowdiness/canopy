@@ -32,9 +32,7 @@ fn find_var(root : @core.ProjNode[@ast.Term], name : String) -> NodeId {
 /// Build the generic ProjNode/registry/SourceMap scope path for a source
 /// string and return the parsed root plus graph. Module binder identity comes
 /// from the LetDef nodes in the ProjNode tree.
-fn graph_of(
-  text : String,
-) -> (@core.ProjNode[@ast.Term], @scope.ScopeGraph) raise {
+fn graph_of(text : String) -> (@core.ProjNode[@ast.Term], @scope.ScopeGraph) {
   let (proj, g, _sm) = graph_and_sm_of(text)
   (proj, g)
 }
@@ -46,12 +44,12 @@ fn graph_of(
 /// a syntax tree to walk.
 fn graph_and_sm_of(
   text : String,
-) -> (@core.ProjNode[@ast.Term], @scope.ScopeGraph, SourceMap) raise {
+) -> (@core.ProjNode[@ast.Term], @scope.ScopeGraph, SourceMap) {
   let (cst, _errs) = @parser.parse_cst(
-    @loomcore.SourceId("canopy-test:lambda-scope-equivalence"),
+    @diagnostic.SourceId("canopy-test:lambda-scope-equivalence"),
     text,
   )
-  let syntax = @seam.SyntaxNode::from_cst(cst)
+  let syntax = @seam.SyntaxNode(cst)
   let proj = to_proj_node(syntax, Ref(0))
   let sm = SourceMap::from_ast(proj)
   populate_token_spans(sm, syntax, proj)
