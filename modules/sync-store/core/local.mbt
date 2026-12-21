@@ -224,7 +224,7 @@ pub fn Workspace::edit(
 }
 
 ///|
-pub fn Workspace::autosave_elapsed(
+fn Workspace::autosave_elapsed(
   self : Self,
   id : DocumentId,
   seq? : Int32,
@@ -294,7 +294,7 @@ fn Workspace::promote_staged(
 }
 
 ///|
-pub fn Workspace::save_completed(
+fn Workspace::save_completed(
   self : Self,
   req_id : Int32,
   id : DocumentId,
@@ -376,7 +376,7 @@ pub fn Workspace::save_completed(
 }
 
 ///|
-pub fn Workspace::fork_committed(
+fn Workspace::fork_committed(
   self : Self,
   req_id : Int32,
   original_id : DocumentId,
@@ -432,7 +432,7 @@ pub fn Workspace::delete(
 }
 
 ///|
-pub fn Workspace::delete_completed(
+fn Workspace::delete_completed(
   self : Self,
   _req_id : Int32,
   id : DocumentId,

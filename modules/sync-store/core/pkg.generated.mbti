@@ -222,47 +222,31 @@ pub struct Workspace {
   // private fields
 }
 pub fn Workspace::accept_remote(Self, @protocol.DocumentId) -> Transition
-pub fn Workspace::account_resolved(Self, AccountResult, ids~ : IdGen) -> Transition
 pub fn Workspace::apply_response(Self, Response, ids~ : IdGen) -> Transition
-pub fn Workspace::autosave_elapsed(Self, @protocol.DocumentId, seq? : Int32, ids~ : IdGen) -> Transition
 pub fn Workspace::begin_logout(Self) -> Transition
 pub fn Workspace::cancel_open(Self) -> Self
 pub fn Workspace::catalog_status(Self) -> CatalogStatus
-pub fn Workspace::committing_open(Self) -> (@protocol.DocumentId, Int32)?
 pub fn Workspace::create_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime) -> Transition
 pub fn Workspace::current_account(Self) -> @protocol.AccountId?
 pub fn Workspace::delete(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
-pub fn Workspace::delete_completed(Self, Int32, @protocol.DocumentId, Bool) -> Self
-pub fn Workspace::delivery_completed(Self, @protocol.AccountId, @protocol.DocumentId, @protocol.OperationId, DeliveryResult, ids~ : IdGen) -> Transition
-pub fn Workspace::discovery_completed(Self, @protocol.AccountId, DiscoveryResult) -> Transition
 pub fn Workspace::edit(Self, @protocol.DocumentId, String, @protocol.ChangeTime) -> Transition
 pub fn Workspace::empty() -> Self
-pub fn Workspace::failed_open_id(Self) -> @protocol.DocumentId?
 pub fn Workspace::find(Self, @protocol.DocumentId) -> Doc?
 pub fn Workspace::flush_all(Self, ids~ : IdGen) -> Transition
-pub fn Workspace::fork_committed(Self, Int32, @protocol.DocumentId, @protocol.DocumentId, Bool, ids~ : IdGen) -> Transition
 pub fn Workspace::has_any_docs(Self) -> Bool
 pub fn Workspace::import_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime, ids~ : IdGen) -> Transition
-pub fn Workspace::is_committing(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_listed(Self, @protocol.DocumentId) -> Bool
-pub fn Workspace::is_opening(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_rechecking(Self) -> Bool
 pub fn Workspace::is_remote_only(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_visible(Self, Doc) -> Bool
 pub fn Workspace::link_to_account(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
-pub fn Workspace::load_storage(Self, Array[Doc], ids~ : IdGen) -> Transition
 pub fn Workspace::local_durability(Self) -> LocalDurability
-pub fn Workspace::logout_completed(Self, Bool) -> Self
-pub fn Workspace::open_generation(Self) -> Int32
 pub fn Workspace::open_remote(Self, @protocol.DocumentId) -> Transition
-pub fn Workspace::opening_id(Self) -> @protocol.DocumentId?
 pub fn Workspace::recheck_account(Self) -> Transition
-pub fn Workspace::remote_fetched(Self, @protocol.AccountId, @protocol.DocumentId, RemoteResult, ids~ : IdGen) -> Transition
 pub fn Workspace::remote_open(Self) -> RemoteOpen
 pub fn Workspace::retry_account(Self) -> Transition
 pub fn Workspace::retry_save(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::retry_sync(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
-pub fn Workspace::save_completed(Self, Int32, @protocol.DocumentId, Bool, ids~ : IdGen) -> Transition
 pub fn Workspace::session(Self) -> Session
 pub fn Workspace::visible_docs(Self) -> Array[ListedDoc]
 

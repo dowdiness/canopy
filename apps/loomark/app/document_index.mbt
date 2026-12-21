@@ -91,8 +91,15 @@ fn index_seeds(
   model : Model,
   editing : EditingDocument,
 ) -> Array[@document_index.Seed[DocumentId]] {
-  let opening = model.workspace.opening_id()
-  let failed = model.workspace.failed_open_id()
+  let remote_open = model.workspace.remote_open()
+  let opening = match remote_open {
+    Fetching(id) | Committing(id, _) => Some(id)
+    Idle | Failed(_) => None
+  }
+  let failed = match remote_open {
+    Failed(id) => Some(id)
+    Idle | Fetching(_) | Committing(_, _) => None
+  }
   listed_rows(model, editing).map(row => {
     let (changed_at, seed) = row
     let id = seed.docid()
@@ -292,7 +299,7 @@ fn open_from_index(
   if model.workspace.find(id) is Some(doc) &&
     model.workspace.is_visible(doc) &&
     !doc.is_deleting() &&
-    !model.workspace.is_committing(id) {
+    !(model.workspace.remote_open() is Committing(cid, _) && cid == id) {
     return Forward(model.navigated().cancel_selection(), DocumentSelected(id))
   }
   request_card(model, browsing, id)
@@ -300,15 +307,14 @@ fn open_from_index(
 
 ///|
 fn request_card(model : Model, browsing : Browsing, id : DocumentId) -> Browse {
-  if model.workspace.failed_open_id() == Some(id) {
-    Forward(model, RetryOpen(id))
-  } else if model.workspace.is_opening(id) {
-    Handled(model, none)
-  } else {
-    Handled(
-      model.navigated().cancel_selection(),
-      browsing.position.navigate(document_href(model.workspace, id)),
-    )
+  match model.workspace.remote_open() {
+    Failed(fid) if fid == id => Forward(model, RetryOpen(id))
+    Fetching(oid) | Committing(oid, _) if oid == id => Handled(model, none)
+    _ =>
+      Handled(
+        model.navigated().cancel_selection(),
+        browsing.position.navigate(document_href(model.workspace, id)),
+      )
   }
 }
 
@@ -407,7 +413,7 @@ fn settle_screen(model : Model) -> (Model, Cmd) {
       (return_to_index(model, editing), none)
     (Writing(AtDocument(writing)), Editing(editing)) if writing !=
       editing.activation.id &&
-      model.workspace.opening_id() is None => {
+      !(model.workspace.remote_open() is (Fetching(_) | Committing(_, _))) => {
       let named = editing.activation.id
       (
         { ..model, screen: Writing(AtDocument(named)), },

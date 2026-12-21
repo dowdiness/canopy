@@ -49,7 +49,10 @@ fn sync_status_input(model : Model) -> SyncStatusInput {
     durability: document_durability(model),
     can_link,
     sync: doc.bind(d => d.sync_phase()),
-    open_failed: model.workspace.failed_open_id(),
+    open_failed: match model.workspace.remote_open() {
+      Failed(id) => Some(id)
+      _ => None
+    },
   }
 }
 

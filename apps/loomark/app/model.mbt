@@ -24,7 +24,7 @@ using @cmd {batch, none}
 #derive(Eq)
 priv enum Page {
   /// What to open when nothing is stored yet.
-  Loading(CreationIntent)
+  Loading(CreationIntent, DocumentId?)
   OpeningNew(EditorMode, Int32)
   Editing(EditingDocument)
   Recovery(OpenFailure)
@@ -135,7 +135,7 @@ fn EditorMode::engaged(self : Self, pane : ScrollPane) -> EditorMode {
 fn Model::active_doc(self : Self) -> Doc? {
   match self.page {
     Editing(editing) => self.workspace.find(editing.activation.id)
-    Loading(_) | OpeningNew(_, _) | Recovery(_) => None
+    Loading(_, _) | OpeningNew(_, _) | Recovery(_) => None
   }
 }
 
@@ -178,7 +178,6 @@ priv enum CreationIntent {
 ///|
 priv enum Msg {
   Notify(String)
-  StorageOpened(Result[Array[Doc], OpenFailure], DocumentId?)
   Sync(@sync_store.Msg)
   NotificationFocusReturn
   AuthenticationReturned(Bool)

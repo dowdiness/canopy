@@ -85,7 +85,7 @@ fn boot_empty(
   let (model, _) = initial_state(emit, false, first_document, screen)
   let (model, _) = update(
     model,
-    StorageOpened(Ok([]), None),
+    Sync(@sync_store.Msg::from_response(Opened(Ok([])))),
     emit,
     editor,
     fresh_id=() => Some(test_id(1)),
@@ -112,7 +112,7 @@ test "startup with storage unavailable enters recovery screen" {
   let (model, _) = initial_state(emit, false, NewDocument, Embedded)
   let (model, _) = update(
     model,
-    StorageOpened(Err(StorageUnavailable), None),
+    Sync(@sync_store.Msg::from_response(Opened(Err(StorageUnavailable)))),
     emit,
     editor,
   )
@@ -643,7 +643,7 @@ test "Opened preserves SignedIn when AccountResolved arrives first" {
   assert_true(model.workspace.session() is SignedIn(a, "Writer") && a == acct)
   let (model, _) = update(
     model,
-    StorageOpened(Ok([]), None),
+    Sync(@sync_store.Msg::from_response(Opened(Ok([])))),
     emit,
     editor,
     fresh_id=() => Some(test_id(1)),
@@ -661,7 +661,7 @@ test "allocation failure enters OpeningNew on final deletion and RetryOpeningNew
   let existing = Doc::stored_local(test_id(1), "Note 1", test_time(1000.0))
   let (model, _) = update(
     model,
-    StorageOpened(Ok([existing]), None),
+    Sync(@sync_store.Msg::from_response(Opened(Ok([existing])))),
     emit,
     editor,
     fresh_id=() => Some(test_id(1)),
@@ -748,7 +748,7 @@ test "LogoutCompleted keeps active replica mounted" {
   )
   let (model, _) = update(
     model,
-    StorageOpened(Ok([]), None),
+    Sync(@sync_store.Msg::from_response(Opened(Ok([])))),
     emit,
     editor,
     fresh_id=() => Some(replica_id),
@@ -849,7 +849,7 @@ test "missing source link settles immediately on Opened without waiting for acco
   let (model, _) = initial_state(emit, false, NewDocument, screen)
   let (model, _) = update(
     model,
-    StorageOpened(Ok([replica]), None),
+    Sync(@sync_store.Msg::from_response(Opened(Ok([replica])))),
     emit,
     editor,
     fresh_id=() => Some(test_id(2)),

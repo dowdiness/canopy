@@ -1,5 +1,25 @@
 ///|
-const EDITING_HINT_KEY : String = "editing-document"
+const EDITING_HINT_KEY : String = "loomark:editing-document"
+
+///|
+extern "js" fn ffi_local_storage_get(key : String) -> String =
+  #| (key) => { try { const v = globalThis.localStorage?.getItem(key); return typeof v === "string" ? v : ""; } catch { return ""; } }
+
+///|
+extern "js" fn ffi_local_storage_set(key : String, value : String) -> Unit =
+  #| (key, value) => { try { globalThis.localStorage?.setItem(key, value); } catch {} }
+
+///|
+fn read_editing_hint() -> DocumentId? {
+  let raw = ffi_local_storage_get(EDITING_HINT_KEY)
+  if raw.is_empty() {
+    None
+  } else {
+    Some(@sync_core.DocumentId::parse(raw)) catch {
+      _ => None
+    }
+  }
+}
 
 ///|
 pub fn app() -> Val[Html] {
@@ -18,13 +38,8 @@ pub fn app() -> Val[Html] {
   let font_faces = @browser.document_font_faces(@dom.document())
   let fonts = @browser.document_fonts(@dom.document())
   let origin = @base_uri.origin_of_base_uri(window.current_url())
-  let storage = @sync_browser.IndexedDbStorage(
-    db_name="loomark",
-    db_version=3,
-    reset_before_version=3,
-  )
   let store = @sync_store.Store(
-    storage~,
+    storage=@sync_browser.IndexedDbStorage(db_name="loomark", db_version=3),
     transport=@sync_browser.FetchTransport(
       origin~,
       account_header="X-Loomark-Account",
@@ -33,9 +48,7 @@ pub fn app() -> Val[Html] {
     autosave_delay_ms=AUTOSAVE_IDLE_MS,
   )
   let remember_hint : (DocumentId) -> Cmd = id => {
-    @cmd.effect(async fn() noraise {
-      let _ = storage.put_entry(EDITING_HINT_KEY, id.value())
-    })
+    @cmd.effect(() => ffi_local_storage_set(EDITING_HINT_KEY, id.value()))
   }
   // Loomark opens on the Document index, or on the document its URL names; a
   // page that embeds it opens the Editor.
@@ -68,28 +81,13 @@ pub fn app() -> Val[Html] {
       let (model, emit) = @rabbita.create_state_with_init(
         init=emit => {
           let (model, cmd) = initial_state(
-            emit, initial_compact, first_document, screen,
+            emit,
+            initial_compact,
+            first_document,
+            screen,
+            initial_hint=read_editing_hint(),
           )
-          let open_cmd = @cmd.perform(
-            (pair : (Result[Array[Doc], OpenFailure], DocumentId?)) => {
-              emit(StorageOpened(pair.0, pair.1))
-            },
-            async fn() noraise {
-              let docs = @sync_core.StorageDriver::open(storage)
-              let hint = match docs {
-                Ok(_) =>
-                  match storage.get_entry(EDITING_HINT_KEY) {
-                    Some(raw) =>
-                      Some(@sync_core.DocumentId::parse(raw)) catch {
-                        _ => None
-                      }
-                    None => None
-                  }
-                Err(_) => None
-              }
-              (docs, hint)
-            },
-          )
+          let open_cmd = store.open(emit.map(m => Sync(m)))
           (model, batch([cmd, open_cmd]))
         },
         update=(model, msg, emit) => {

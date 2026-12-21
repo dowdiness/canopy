@@ -23,7 +23,7 @@ fn view(
           preview: editing.preview,
           japanese,
         })
-      Loading(_) | OpeningNew(_, _) | Recovery(_) => None
+      Loading(_, _) | OpeningNew(_, _) | Recovery(_) => None
     }
   })
   let editor_panes = build_editor_view(editor_input, compact, editor, emit)
@@ -36,13 +36,13 @@ fn view(
   let recent_seeds = model.map(m => {
     match m.page {
       Editing(editing) => recent_document_seeds(m, editing)
-      Loading(_) | OpeningNew(_, _) | Recovery(_) => @vector.Vector([])
+      Loading(_, _) | OpeningNew(_, _) | Recovery(_) => @vector.Vector([])
     }
   })
   let delete_confirmation = page.map(p => {
     match p {
       Editing(editing) => editing.delete_target
-      Loading(_) | OpeningNew(_, _) | Recovery(_) => None
+      Loading(_, _) | OpeningNew(_, _) | Recovery(_) => None
     }
   })
   let sidebar_state = @sidebar.SidebarProviderState::SidebarProviderState(true)
@@ -124,7 +124,7 @@ fn view(
   })
   let phase = page.map(p => {
     match p {
-      Loading(_) => LoadingScreen
+      Loading(_, _) => LoadingScreen
       OpeningNew(_, _) => OpeningNewScreen
       Recovery(failure) => RecoveryScreen(failure)
       Editing(_) => EditingScreen

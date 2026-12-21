@@ -170,10 +170,11 @@ fn initial_state(
   compact : Bool,
   first_document : CreationIntent,
   screen : Screen,
+  initial_hint~ : DocumentId? = None,
 ) -> (Model, Cmd) {
   (
     {
-      page: Loading(first_document),
+      page: Loading(first_document, initial_hint),
       compact,
       workspace: Workspace::empty(),
       screen,
@@ -208,7 +209,7 @@ fn create_document(
   let (mode, next_gen, was_editing) = match model.page {
     Editing(editing) if editing.can_activate(model.workspace) =>
       (editing.mode, editing.activation.generation + 1, true)
-    Loading(_) => (EditorMode::Text, 0, false)
+    Loading(_, _) => (EditorMode::Text, 0, false)
     OpeningNew(mode, gen) => (mode, gen, false)
     _ => return (model, none)
   }
@@ -216,7 +217,7 @@ fn create_document(
     return match model.page {
       Editing(_) =>
         (model, emit(Notify("A new document could not be created.")))
-      Loading(_) | OpeningNew(_, _) =>
+      Loading(_, _) | OpeningNew(_, _) =>
         ({ ..model, page: OpeningNew(mode, next_gen), }, none)
       Recovery(_) => (model, none)
     }
@@ -414,48 +415,6 @@ fn reduce(
     _ => msg
   }
   match msg {
-    StorageOpened(Ok(docs), hint) if model.page is Loading(first_document) => {
-      let (model, load_cmd) = apply_ws(
-        model,
-        model.workspace.apply_response(Opened(Ok(docs)), ids~),
-        io,
-        remember_hint,
-      )
-      let workspace = model.workspace
-      let (model, page_cmd) = match initial_doc(workspace, hint) {
-        Some(id) =>
-          mount_doc(
-            model,
-            id,
-            workspace.find(id).map_or("", doc => doc.text),
-            Text,
-            0,
-            emit,
-            editor,
-          )
-        None => {
-          let intent = if workspace.has_any_docs() {
-            NewDocument
-          } else {
-            first_document
-          }
-          create_document(model, intent, emit, editor, fresh_id~, now~, io)
-        }
-      }
-      (
-        model,
-        batch([
-          page_cmd,
-          load_cmd,
-          {
-            io.push(ResolveAccount)
-            none
-          },
-        ]),
-      )
-    }
-    StorageOpened(Err(failure), _) if model.page is Loading(_) =>
-      ({ ..model, page: Recovery(failure), }, none)
     Sync(sync_msg) => {
       let resp = sync_msg.response()
       let transition = model.workspace.apply_response(resp, ids~)
@@ -463,6 +422,41 @@ fn reduce(
       let (model, ws_cmd) = apply_ws(model, transition, io, remember_hint)
       for event in events {
         match event {
+          Opened(Ok(_)) if model.page is Loading(first_document, hint) => {
+            let workspace = model.workspace
+            let (model, page_cmd) = match initial_doc(workspace, hint) {
+              Some(id) =>
+                mount_doc(
+                  model,
+                  id,
+                  workspace.find(id).map_or("", doc => doc.text),
+                  Text,
+                  0,
+                  emit,
+                  editor,
+                )
+              None => {
+                let intent = if workspace.has_any_docs() {
+                  NewDocument
+                } else {
+                  first_document
+                }
+                create_document(
+                  model,
+                  intent,
+                  emit,
+                  editor,
+                  fresh_id~,
+                  now~,
+                  io,
+                )
+              }
+            }
+            io.push(ResolveAccount)
+            return (model, batch([page_cmd, ws_cmd]))
+          }
+          Opened(Err(failure)) if model.page is Loading(_, _) =>
+            return ({ ..model, page: Recovery(failure), }, ws_cmd)
           RemoteOpened(id) =>
             if model.workspace.find(id) is Some(_) &&
               model.page is Editing(editing) &&
@@ -778,7 +772,7 @@ fn reduce(
       apply_ws(model, model.workspace.retry_sync(id, ids~), io, remember_hint)
     RetrySave(id) =>
       apply_ws(model, model.workspace.retry_save(id, ids~), io, remember_hint)
-    RetryOpen(id) if model.workspace.failed_open_id() == Some(id) =>
+    RetryOpen(id) if model.workspace.remote_open() is Failed(fid) && fid == id =>
       apply_ws(model, model.workspace.open_remote(id), io, remember_hint)
     DocumentSelected(id) =>
       select_document(model, id, emit, editor, io, remember_hint)

@@ -56,7 +56,7 @@ pub fn Workspace::remote_open(self : Self) -> RemoteOpen {
 }
 
 ///|
-pub fn Workspace::load_storage(
+fn Workspace::load_storage(
   self : Self,
   stored_docs : Array[Doc],
   ids~ : IdGen,
@@ -95,12 +95,7 @@ pub fn Workspace::load_storage(
 }
 
 ///|
-pub fn Workspace::open_generation(self : Self) -> Int32 {
-  self.open_seq
-}
-
-///|
-pub fn Workspace::opening_id(self : Self) -> DocumentId? {
+fn Workspace::opening_id(self : Self) -> DocumentId? {
   match self.remote_open {
     Fetching(id) | Committing(id, _) => Some(id)
     Idle | Failed(_) => None
@@ -108,29 +103,13 @@ pub fn Workspace::opening_id(self : Self) -> DocumentId? {
 }
 
 ///|
-pub fn Workspace::failed_open_id(self : Self) -> DocumentId? {
-  match self.remote_open {
-    Failed(id) => Some(id)
-    Idle | Fetching(_) | Committing(_, _) => None
-  }
-}
-
-///|
-pub fn Workspace::is_opening(self : Self, id : DocumentId) -> Bool {
+fn Workspace::is_opening(self : Self, id : DocumentId) -> Bool {
   self.opening_id() == Some(id)
 }
 
 ///|
-pub fn Workspace::is_committing(self : Self, id : DocumentId) -> Bool {
+fn Workspace::is_committing(self : Self, id : DocumentId) -> Bool {
   self.remote_open is Committing(cid, _) && cid == id
-}
-
-///|
-pub fn Workspace::committing_open(self : Self) -> (DocumentId, Int32)? {
-  match self.remote_open {
-    Committing(id, req_id) => Some((id, req_id))
-    Idle | Fetching(_) | Failed(_) => None
-  }
 }
 
 ///|

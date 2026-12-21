@@ -90,7 +90,7 @@ pub fn Workspace::recheck_account(self : Self) -> Transition {
 }
 
 ///|
-pub fn Workspace::account_resolved(
+fn Workspace::account_resolved(
   self : Self,
   result : AccountResult,
   ids~ : IdGen,
@@ -154,7 +154,7 @@ pub fn Workspace::begin_logout(self : Self) -> Transition {
 }
 
 ///|
-pub fn Workspace::logout_completed(self : Self, ok : Bool) -> Workspace {
+fn Workspace::logout_completed(self : Self, ok : Bool) -> Workspace {
   match self.session {
     SigningOut(acc, name) =>
       if ok {
@@ -172,7 +172,7 @@ pub fn Workspace::logout_completed(self : Self, ok : Bool) -> Workspace {
 }
 
 ///|
-pub fn Workspace::discovery_completed(
+fn Workspace::discovery_completed(
   self : Self,
   account : AccountId,
   result : DiscoveryResult,
@@ -231,7 +231,7 @@ pub fn Workspace::discovery_completed(
 }
 
 ///|
-pub fn Workspace::delivery_completed(
+fn Workspace::delivery_completed(
   self : Self,
   account : AccountId,
   id : DocumentId,
