@@ -1,0 +1,13 @@
+{
+  "put-ack-persist-failed": [
+    "fail"
+  ],
+  "put-ack-persist-failed-retry": [
+    "fail",
+    "pass"
+  ],
+  "put-response-lost-then-persist-failed-retry": [
+    "fail",
+    "pass"
+  ]
+}

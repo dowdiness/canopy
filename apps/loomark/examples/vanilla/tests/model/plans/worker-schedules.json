@@ -23,5 +23,9 @@
   "put-reject-then-response-lost": [
     "lose-response",
     "pass"
+  ],
+  "put-response-lost-then-persist-failed-retry": [
+    "lose-response",
+    "pass"
   ]
 }

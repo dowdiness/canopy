@@ -2,7 +2,7 @@
 /**
  * Model-check `sync_faults.qnt` and compile its Quint witness traces into
  * committed chaosbringer `FaultPlan` JSON files + derived Worker post-commit
- * response-loss schedules under `plans/`.
+ * response-loss schedules and browser IndexedDB persistence schedules under `plans/`.
  *
  * Modes:
  *   node tests/model/compile-plans.mjs          # verify + regenerate plans/
@@ -23,6 +23,8 @@ const quintBin =
   join(repoRoot, "tools/verification/sync_session/node_modules/.bin/quint")
 const plansDir = join(here, "plans")
 const WORKER_SCHEDULES_FILE = "worker-schedules.json"
+const PERSIST_SCHEDULES_FILE = "persist-schedules.json"
+const AUX_FILES = new Set([WORKER_SCHEDULES_FILE, PERSIST_SCHEDULES_FILE])
 
 function decodeClientState(client) {
   if (!client || typeof client !== "object" || typeof client.tag !== "string") {
@@ -82,6 +84,7 @@ try {
 
   const generated = new Map()
   const workerSchedules = {}
+  const persistSchedules = {}
 
   for (const file of traceFiles) {
     const rawName = file.replace(/\.itf\.json$/, "").replace(/Test$/, "")
@@ -96,6 +99,7 @@ try {
       name: planName,
       spec: "tests/model/sync_faults.qnt",
       actionOutcomes: { loseResponse: "pass" },
+      ignoreActions: ["init", "start", "stutter", "noop", "unchanged", "persistFail", "persistOk"],
       stateVars: ["serverRevision"],
       callsVars: { put: "putAttempts" },
     })
@@ -124,27 +128,37 @@ try {
     validatePlan(plan)
     generated.set(`${planName}.plan.json`, `${JSON.stringify(plan, null, 2)}\n`)
 
+    const log = Array.isArray(last.vars.log) ? last.vars.log : []
+
     // Derive server-side post-commit response-loss decisions directly from the Quint log.
     // Pre-commit failures (`status`, `reject`, `abort`) are intercepted before the Worker,
     // so only `loseResponse` and `fulfil` PUT events reach the Worker.
-    const log = Array.isArray(last.vars.log) ? last.vars.log : []
     const serverPutDecisions = log
       .filter((entry) => entry && entry.op === "put" && (entry.kind === "loseResponse" || entry.kind === "fulfil"))
       .map((entry) => (entry.kind === "loseResponse" ? "lose-response" : "pass"))
     if (serverPutDecisions.includes("lose-response")) {
       workerSchedules[planName] = serverPutDecisions
     }
+
+    // Derive browser-side IndexedDB receipt-persistence schedules directly from the Quint log.
+    const persistDecisions = log
+      .filter((entry) => entry && entry.op === "persist" && (entry.kind === "persistFail" || entry.kind === "persistOk"))
+      .map((entry) => (entry.kind === "persistFail" ? "fail" : "pass"))
+    if (persistDecisions.includes("fail")) {
+      persistSchedules[planName] = persistDecisions
+    }
   }
 
-  const sortedSchedules = Object.fromEntries(
-    Object.entries(workerSchedules).sort(([a], [b]) => a.localeCompare(b)),
-  )
-  generated.set(WORKER_SCHEDULES_FILE, `${JSON.stringify(sortedSchedules, null, 2)}\n`)
+  const sortObject = (obj) =>
+    Object.fromEntries(Object.entries(obj).sort(([a], [b]) => a.localeCompare(b)))
+
+  generated.set(WORKER_SCHEDULES_FILE, `${JSON.stringify(sortObject(workerSchedules), null, 2)}\n`)
+  generated.set(PERSIST_SCHEDULES_FILE, `${JSON.stringify(sortObject(persistSchedules), null, 2)}\n`)
 
   if (checkOnly) {
     const existing = existsSync(plansDir)
       ? readdirSync(plansDir)
-          .filter((file) => file.endsWith(".plan.json") || file === WORKER_SCHEDULES_FILE)
+          .filter((file) => file.endsWith(".plan.json") || AUX_FILES.has(file))
           .sort()
       : []
     const expected = [...generated.keys()].sort()
@@ -158,7 +172,7 @@ try {
       }
     }
     console.log(
-      `verified ${generated.size - 1} committed plans + ${WORKER_SCHEDULES_FILE} match sync_faults.qnt with zero drift`,
+      `verified ${generated.size - AUX_FILES.size} committed plans + ${WORKER_SCHEDULES_FILE} + ${PERSIST_SCHEDULES_FILE} match sync_faults.qnt with zero drift`,
     )
   } else {
     rmSync(plansDir, { recursive: true, force: true })

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 import {
   aggregateCoverage,
   formatModelCoverage,
@@ -29,12 +29,99 @@ import {
 const here = dirname(fileURLToPath(import.meta.url))
 
 type WorkerMutationFault = "pass" | "lose-response"
+type PersistFault = "pass" | "fail"
 
 interface WorkerFaultStatus {
   scheduled: number
   consumed: number
   fired: { "lose-response": number; "d1-error": number }
   remaining: number
+}
+
+interface PersistFaultStatus {
+  scheduled: number
+  consumed: number
+  fired: { fail: number; pass: number }
+  remaining: number
+}
+
+/**
+ * Installs a deterministic, occurrence-indexed fault schedule on IndexedDB
+ * receipt-acknowledgement writes (`replica/` records transitioning to
+ * `live` + `ready` + `baseline: present`), leaving initial `source` and
+ * `Sending` replica writes untouched.
+ */
+async function installAckPersistSchedule(page: Page, faults: readonly PersistFault[]): Promise<void> {
+  await page.evaluate((scheduledFaults: readonly PersistFault[]) => {
+    const state = globalThis as typeof globalThis & {
+      __loomarkPersistFault?: {
+        scheduled: number
+        consumed: number
+        fired: { fail: number; pass: number }
+        remaining: number
+      }
+      __loomarkPersistPutOriginal?: typeof IDBObjectStore.prototype.put
+    }
+    const prototype = IDBObjectStore.prototype as unknown as {
+      put: typeof IDBObjectStore.prototype.put
+    }
+    const originalPut = state.__loomarkPersistPutOriginal ?? prototype.put
+    state.__loomarkPersistPutOriginal = originalPut
+
+    const queue = [...scheduledFaults]
+    const status = {
+      scheduled: queue.length,
+      consumed: 0,
+      fired: { fail: 0, pass: 0 },
+      remaining: queue.length,
+    }
+    state.__loomarkPersistFault = status
+
+    const isAckReplicaWrite = (recordKey: IDBValidKey | undefined, value: unknown): boolean => {
+      if (typeof recordKey !== "string" || !recordKey.startsWith("replica/")) return false
+      if (typeof value !== "string" || !value.startsWith("loomark-replica\n")) return false
+      const lengthStart = "loomark-replica\n".length
+      const lengthEnd = value.indexOf("\n", lengthStart)
+      if (lengthEnd < 0) return false
+      const headerLength = Number(value.slice(lengthStart, lengthEnd))
+      if (!Number.isSafeInteger(headerLength) || headerLength < 0) return false
+      const headerStart = lengthEnd + 1
+      if (headerStart + headerLength > value.length) return false
+      try {
+        const header = JSON.parse(value.slice(headerStart, headerStart + headerLength)) as {
+          state?: { kind?: string; phase?: { kind?: string }; baseline?: { kind?: string } }
+        }
+        return (
+          header?.state?.kind === "live"
+          && header?.state?.phase?.kind === "ready"
+          && header?.state?.baseline?.kind === "present"
+        )
+      } catch {
+        return false
+      }
+    }
+
+    prototype.put = function(this: IDBObjectStore, value: unknown, recordKey?: IDBValidKey) {
+      if (isAckReplicaWrite(recordKey, value)) {
+        const next = queue.shift() ?? "pass"
+        status.consumed += 1
+        status.remaining = queue.length
+        if (next === "fail") {
+          status.fired.fail += 1
+          throw new DOMException("full", "QuotaExceededError")
+        }
+        status.fired.pass += 1
+      }
+      return originalPut.call(this, value, recordKey)
+    }
+  }, faults)
+}
+
+async function readAckPersistStatus(page: Page): Promise<PersistFaultStatus | undefined> {
+  return page.evaluate(() => {
+    const state = globalThis as typeof globalThis & { __loomarkPersistFault?: PersistFaultStatus }
+    return state.__loomarkPersistFault
+  })
 }
 
 export function registerSyncModelTests(): void {
@@ -54,6 +141,11 @@ export function registerSyncModelTests(): void {
     const workerSchedulesPath = join(plansDir, "worker-schedules.json")
     const workerSchedules: Record<string, WorkerMutationFault[]> = existsSync(workerSchedulesPath)
       ? (JSON.parse(readFileSync(workerSchedulesPath, "utf8")) as Record<string, WorkerMutationFault[]>)
+      : {}
+
+    const persistSchedulesPath = join(plansDir, "persist-schedules.json")
+    const persistSchedules: Record<string, PersistFault[]> = existsSync(persistSchedulesPath)
+      ? (JSON.parse(readFileSync(persistSchedulesPath, "utf8")) as Record<string, PersistFault[]>)
       : {}
 
     const typedText = "# Model-driven sync proof\nVerified by Quint + chaosbringer\n"
@@ -79,9 +171,14 @@ export function registerSyncModelTests(): void {
         expect(scheduleRes.status).toBe(200)
       }
 
+      const persistFaults = persistSchedules[plan.name] ?? []
+      const expectedPersistFailCount = persistFaults.filter(d => d === "fail").length
+      let lastPersistStatus: PersistFaultStatus | undefined
+
       // Derive retry clicks and expected wire-level PUT observations directly from the FaultPlan.
       const plannedPutCalls = plan.expect.calls?.put ?? 0
       const retryClicks = Math.max(0, plannedPutCalls - 1)
+      const persistRetries = Math.max(0, persistFaults.length - 1)
       // Runtime-layer faults (`reject`, `abort`) fail inside window.fetch before Chromium emits
       // a network request, whereas `status` and `pass` steps emit real HTTP PUTs observed by Playwright.
       const expectedNetworkPutCount = plan.schedule.filter(
@@ -121,6 +218,10 @@ export function registerSyncModelTests(): void {
           await editor.fill(typedText)
           await expect(editor).toHaveValue(typedText)
 
+          if (persistFaults.length > 0) {
+            await installAckPersistSchedule(page, persistFaults)
+          }
+
           await openActions(page)
           const menu = page.locator("#loomark-more-actions-content")
           const syncButton = menu.getByRole("button", { name: "Sync", exact: true })
@@ -135,6 +236,21 @@ export function registerSyncModelTests(): void {
             await retry.click()
             await retry.waitFor({ state: "hidden", timeout: 800 }).then(() => undefined, () => undefined)
           }
+
+          for (let attempt = 0; attempt < persistRetries; attempt += 1) {
+            await expect.poll(
+              async () => (await readAckPersistStatus(page))?.consumed ?? 0,
+              { timeout: 5_000 },
+            ).toBeGreaterThanOrEqual(attempt + 1)
+            await expect(page.locator(".loomark-footer")).toHaveAttribute("data-attention", "true", { timeout: 5_000 })
+            // Trigger Loomark's visibility-return recovery (`VisibilityChanged(false)` -> `settle_account(..., retry_failed=true)`),
+            // which retries the failed IndexedDB receipt write without issuing another network PUT.
+            await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+            await expect.poll(
+              async () => (await readAckPersistStatus(page))?.consumed ?? 0,
+              { timeout: 5_000 },
+            ).toBeGreaterThanOrEqual(attempt + 2)
+          }
         },
         uiProbe: async (page) => {
           const footer = page.locator(".loomark-footer")
@@ -148,7 +264,9 @@ export function registerSyncModelTests(): void {
           const menu = page.locator("#loomark-more-actions-content")
           const menuAttention = (await menu.locator(".loomark-menu-attention").textContent()) ?? ""
           if (menuAttention.includes("Sync paused")) return "paused"
-          if (menuAttention.includes("Not saved")) return "unsaved"
+          if (menuAttention.includes("Not saved") || menuAttention.includes("not saved on this device")) {
+            return "unsaved"
+          }
           if (await menu.getByRole("button", { name: "Retry sync", exact: true }).isVisible()) {
             return "retrying"
           }
@@ -159,6 +277,9 @@ export function registerSyncModelTests(): void {
           return syncPending ? "local-only" : "synced"
         },
         stateProbe: async (page) => {
+          if (persistFaults.length > 0) {
+            lastPersistStatus = await readAckPersistStatus(page)
+          }
           const d1 = await fetch(`${ORIGIN}/__e2e__/state?account=primary`).then(r => r.json()) as WorkerStateSnapshot
           const records = await scanStoreRecords(page)
           return projectSyncState({
@@ -200,6 +321,21 @@ export function registerSyncModelTests(): void {
           status.consumed,
           `plan "${plan.name}": expected all ${workerFaults.length} Worker fault entries to be consumed, got ${status.consumed}`,
         ).toBe(workerFaults.length)
+      }
+
+      if (persistFaults.length > 0) {
+        expect(
+          lastPersistStatus,
+          `plan "${plan.name}": expected IndexedDB persistence fault status to be observed`,
+        ).toBeDefined()
+        expect(
+          lastPersistStatus!.fired.fail,
+          `plan "${plan.name}": expected ${expectedPersistFailCount} IndexedDB persistence failure(s), got ${lastPersistStatus!.fired.fail}`,
+        ).toBe(expectedPersistFailCount)
+        expect(
+          lastPersistStatus!.consumed,
+          `plan "${plan.name}": expected all ${persistFaults.length} IndexedDB persistence entries to be consumed, got ${lastPersistStatus!.consumed}`,
+        ).toBe(persistFaults.length)
       }
 
       results.push(result)

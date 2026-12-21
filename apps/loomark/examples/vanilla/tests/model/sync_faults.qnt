@@ -347,7 +347,7 @@ module sync_faults {
     sentOpIds' = sentOpIds,
     putAttempts' = putAttempts,
     ui' = "unsaved",
-    log' = log,
+    log' = log.append({ kind: "persistFail", op: "persist" }),
   }
 
   // Client retries the failed IndexedDB receipt write (`replication.mbt:retry_save`)
@@ -383,7 +383,7 @@ module sync_faults {
     sentOpIds' = sentOpIds,
     putAttempts' = putAttempts,
     ui' = "synced",
-    log' = log,
+    log' = log.append({ kind: "persistOk", op: "persist" }),
   }
 
   action stutter = all {
@@ -713,5 +713,58 @@ module sync_faults {
         safety and ui == "retrying" and serverSaved and serverRevision == 1 and
         receiptCount == 1 and not(clientAcknowledged) and pendingOperation and
         distinctOperationIds == 1 and putAttempts == 3
+      )
+
+  // --- IndexedDB receipt persistence failure witness runs ----------------
+  run putAckPersistFailedTest =
+    init
+      .then(accountFulfil)
+      .then(discoverFulfil)
+      .then(userTypes)
+      .then(beginPut)
+      .then(serverCommit)
+      .then(acceptReceipt)
+      .then(persistFails)
+      .expect(
+        safety and ui == "unsaved" and serverSaved and serverRevision == 1 and
+        receiptCount == 1 and not(clientAcknowledged) and pendingOperation and
+        distinctOperationIds == 1 and putAttempts == 1
+      )
+
+  run putAckPersistFailedRetryTest =
+    init
+      .then(accountFulfil)
+      .then(discoverFulfil)
+      .then(userTypes)
+      .then(beginPut)
+      .then(serverCommit)
+      .then(acceptReceipt)
+      .then(persistFails)
+      .then(retryPersist)
+      .then(persistAcknowledgement)
+      .expect(
+        safety and ui == "synced" and serverSaved and serverRevision == 1 and
+        receiptCount == 1 and clientAcknowledged and not(pendingOperation) and
+        distinctOperationIds == 1 and putAttempts == 1
+      )
+
+  run putResponseLostThenPersistFailedRetryTest =
+    init
+      .then(accountFulfil)
+      .then(discoverFulfil)
+      .then(userTypes)
+      .then(beginPut)
+      .then(serverCommit)
+      .then(responseLost)
+      .then(retryPut)
+      .then(replayReceipt)
+      .then(acceptReceipt)
+      .then(persistFails)
+      .then(retryPersist)
+      .then(persistAcknowledgement)
+      .expect(
+        safety and ui == "synced" and serverSaved and serverRevision == 1 and
+        receiptCount == 1 and clientAcknowledged and not(pendingOperation) and
+        distinctOperationIds == 1 and putAttempts == 2
       )
 }
