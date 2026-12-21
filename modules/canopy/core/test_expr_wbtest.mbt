@@ -8,8 +8,6 @@
 // and new language editors will not work.
 
 ///|
-
-///|
 #derive(Debug, Eq)
 priv enum TestExpr {
   Leaf(String)
@@ -30,8 +28,8 @@ fn TestExpr::children(self : TestExpr) -> Array[TestExpr] {
 }
 
 ///|
-fn test_expr_same_kind(self : TestExpr, other : TestExpr) -> Bool {
-  match (self, other) {
+fn test_expr_same_kind(expr : TestExpr, other : TestExpr) -> Bool {
+  match (expr, other) {
     (Leaf(_), Leaf(_)) => true
     (Branch(_, _), Branch(_, _)) => true
     _ => false
@@ -39,24 +37,24 @@ fn test_expr_same_kind(self : TestExpr, other : TestExpr) -> Bool {
 }
 
 ///|
-fn test_expr_kind_tag(self : TestExpr) -> String {
-  match self {
+fn test_expr_kind_tag(expr : TestExpr) -> String {
+  match expr {
     Leaf(_) => "Leaf"
     Branch(_, _) => "Branch"
   }
 }
 
 ///|
-fn test_expr_label(self : TestExpr) -> String {
-  match self {
+fn test_expr_label(expr : TestExpr) -> String {
+  match expr {
     Leaf(s) => s
     Branch(tag, _) => tag
   }
 }
 
 ///|
-fn test_expr_unparse(self : TestExpr) -> String {
-  match self {
+fn test_expr_unparse(expr : TestExpr) -> String {
+  match expr {
     Leaf(s) => s
     Branch(tag, cs) => tag + "(" + cs.map(test_expr_unparse).join(" ") + ")"
   }
