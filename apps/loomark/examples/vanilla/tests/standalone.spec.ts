@@ -840,12 +840,15 @@ function fixtureDocumentId(value: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
-/** A local doc record: identity, text, and the Change time of that text. */
-function isSourceSchema(record: object): boolean {
-  return JSON.stringify(Object.keys(record).sort())
+/** A local doc record derived by MoonBit `#derive(ToJson, FromJson)`: `["Local", { id, text, changed_at }]`. */
+function isSourceSchema(record: unknown): boolean {
+  if (!Array.isArray(record) || record.length !== 2 || record[0] !== "Local") return false
+  const body: unknown = record[1]
+  if (body === null || typeof body !== "object" || Array.isArray(body)) return false
+  return JSON.stringify(Object.keys(body).sort())
       === JSON.stringify(["changed_at", "id", "text"])
-    && "changed_at" in record
-    && Number.isSafeInteger(record.changed_at)
+    && "changed_at" in body
+    && Number.isSafeInteger(body.changed_at)
 }
 
 function decodeStoredDocument(key: IDBValidKey, value: unknown): StoredDocument | null {
@@ -854,17 +857,14 @@ function decodeStoredDocument(key: IDBValidKey, value: unknown): StoredDocument 
   }
   try {
     const parsed: unknown = JSON.parse(value)
+    if (!isSourceSchema(parsed) || !Array.isArray(parsed)) return null
+    const body = parsed[1] as { id?: unknown; text?: unknown }
     if (
-      parsed === null
-      || typeof parsed !== "object"
-      || !isSourceSchema(parsed)
-      || !("id" in parsed)
-      || typeof parsed.id !== "string"
-      || parsed.id !== key.slice(SOURCE_KEY_PREFIX.length)
-      || !("text" in parsed)
-      || typeof parsed.text !== "string"
+      typeof body.id !== "string"
+      || body.id !== key.slice(SOURCE_KEY_PREFIX.length)
+      || typeof body.text !== "string"
     ) return null
-    return { document_id: parsed.id, text: parsed.text }
+    return { document_id: body.id, text: body.text }
   } catch (_) {
     return null
   }
@@ -924,36 +924,40 @@ function encodeReadyReplica(
   accountId: string,
   document: StoredDocument,
 ): string {
-  return JSON.stringify({
-    id: document.document_id,
-    text: document.text,
-    changed_at: 0,
-    deleting: false,
-    replica: {
-      account: accountId,
-      baseline: null,
-      pending: null,
+  return JSON.stringify([
+    "Synced",
+    {
+      id: document.document_id,
+      text: document.text,
+      changed_at: 0,
+      deleting: false,
+      replica: {
+        account: accountId,
+        baseline: "Missing",
+      },
     },
-  })
+  ])
 }
 
 function replicaCurrentText(value: unknown): string | null {
   if (typeof value !== "string") return null
   try {
-    const parsed = JSON.parse(value) as {
+    const parsed: unknown = JSON.parse(value)
+    if (!Array.isArray(parsed) || parsed.length !== 2 || parsed[0] !== "Synced") return null
+    const body = parsed[1] as {
       text?: unknown
       deleting?: unknown
       replica?: unknown
     }
     if (
-      parsed === null
-      || typeof parsed !== "object"
-      || parsed.deleting !== false
-      || typeof parsed.text !== "string"
-      || parsed.replica === null
-      || typeof parsed.replica !== "object"
+      body === null
+      || typeof body !== "object"
+      || body.deleting !== false
+      || typeof body.text !== "string"
+      || body.replica === null
+      || typeof body.replica !== "object"
     ) return null
-    return parsed.text
+    return body.text
   } catch (_) {
     return null
   }
@@ -980,16 +984,19 @@ async function expectStoredDocument(
   await expect.poll(async () => {
     const raw = await readStoredDocumentRaw(page, sourceKey(document.document_id))
     if (typeof raw !== "string") return null
-    const parsed = JSON.parse(raw) as Record<string, unknown>
-    return parsed.id === document.document_id && parsed.text === document.text
+    const parsed: unknown = JSON.parse(raw)
+    if (!isSourceSchema(parsed) || !Array.isArray(parsed)) return null
+    const body = parsed[1] as Record<string, unknown>
+    return body.id === document.document_id && body.text === document.text
       ? parsed
       : null
   }).not.toBeNull()
   const raw = await readStoredDocumentRaw(page, sourceKey(document.document_id))
   if (typeof raw !== "string") throw new Error("stored Source missing")
-  const parsed = JSON.parse(raw) as Record<string, unknown>
+  const parsed: unknown = JSON.parse(raw)
   expect(isSourceSchema(parsed)).toBe(true)
-  expect({ document_id: parsed.id, text: parsed.text }).toEqual(document)
+  const body = (parsed as [string, Record<string, unknown>])[1]
+  expect({ document_id: body.id, text: body.text }).toEqual(document)
 }
 
 declare global {
@@ -2292,11 +2299,14 @@ test("opening and saving persist only authoritative Source records", async ({ pa
   await page.reload()
   await expect(text).toHaveValue("# Source only\n")
   const savedRaw = await readStoredDocumentRaw(page, sourceKey(baseline.document_id))
-  expect(JSON.parse(savedRaw as string)).toEqual({
-    id: baseline.document_id,
-    text: "# Source only\n",
-    changed_at: expect.any(Number),
-  })
+  expect(JSON.parse(savedRaw as string)).toEqual([
+    "Local",
+    {
+      id: baseline.document_id,
+      text: "# Source only\n",
+      changed_at: expect.any(Number),
+    },
+  ])
 })
 
 test("Sync transfers the current document while preserving native selection and Undo", async ({ page }) => {

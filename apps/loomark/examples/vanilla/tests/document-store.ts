@@ -112,5 +112,5 @@ export async function replaceStoreRecords(page: Page, records: StoreRecord[]): P
  * Change time, so by default they list in Document ID order.
  */
 export function encodeStoredDocument(document: StoredDocument, changedAt = 0): string {
-  return JSON.stringify({ id: document.document_id, text: document.text, changed_at: changedAt })
+  return JSON.stringify(["Local", { id: document.document_id, text: document.text, changed_at: changedAt }])
 }

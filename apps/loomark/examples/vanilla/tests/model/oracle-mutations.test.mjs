@@ -38,7 +38,7 @@ function makePut(overrides = {}) {
   }
 }
 
-/** Encodes a replica record in the exact `modules/sync-store/core/codec.mbt` JSON format. */
+/** Encodes a replica record in the exact MoonBit `#derive(ToJson, FromJson)` `StoredDoc::Synced` format. */
 function encodeReplicaRecord({
   storageKey,
   accountId = ACCOUNT_ID,
@@ -48,49 +48,47 @@ function encodeReplicaRecord({
   phase = { kind: "ready" },
   misplacedStateOperation,
 }) {
+  const encodeContent = (op) => {
+    if (op.kind === "delete") return "Delete"
+    if (op.kind === "save") {
+      const changedAt = "changed_at" in op ? op.changed_at : CHANGED_AT
+      return ["Save", op.text, changedAt]
+    }
+    return op.kind
+  }
   const encodeOp = (op) => ({
-    ...(op.kind !== undefined ? { kind: op.kind } : {}),
     ...(op.operation_id !== undefined ? { id: op.operation_id } : {}),
     ...(op.base_revision !== undefined ? { base_revision: op.base_revision } : {}),
-    ...(op.text !== undefined ? { text: op.text } : {}),
-    ...("changed_at" in op
-      ? (op.changed_at !== undefined ? { changed_at: op.changed_at } : {})
-      : { changed_at: CHANGED_AT }),
+    ...(op.kind !== undefined ? { content: encodeContent(op) } : {}),
   })
 
   let encodedBaseline = undefined
   if (baseline !== null) {
     if (baseline.kind === "missing") {
-      encodedBaseline = null
+      encodedBaseline = "Missing"
     } else if (baseline.kind === "present") {
-      encodedBaseline = {
-        revision: baseline.revision,
-        text: baseline.text,
-        changed_at: baseline.changed_at ?? CHANGED_AT,
-      }
+      encodedBaseline = ["Present", baseline.revision, baseline.text, baseline.changed_at ?? CHANGED_AT]
     } else {
-      encodedBaseline = { kind: baseline.kind }
+      encodedBaseline = baseline.kind
     }
   }
 
-  const encodedPending = phase.operation !== undefined ? encodeOp(phase.operation) : null
+  const replica = {
+    account: accountId,
+    ...(encodedBaseline !== undefined ? { baseline: encodedBaseline } : {}),
+    ...(phase.operation !== undefined ? { pending: encodeOp(phase.operation) } : {}),
+  }
 
-  const doc = {
+  const body = {
     id: documentId,
     text: currentText,
     changed_at: CHANGED_AT,
     deleting: false,
-    replica: {
-      account: accountId,
-      ...(encodedBaseline !== undefined ? { baseline: encodedBaseline } : {}),
-      pending: encodedPending,
-    },
+    replica,
+    ...(misplacedStateOperation !== undefined ? { operation: encodeOp(misplacedStateOperation) } : {}),
   }
   const key = storageKey ?? expectedReplicaKey(accountId, documentId)
-  if (misplacedStateOperation !== undefined) {
-    return { key, value: JSON.stringify({ ...doc, operation: encodeOp(misplacedStateOperation) }) }
-  }
-  return { key, value: JSON.stringify(doc) }
+  return { key, value: JSON.stringify(["Synced", body]) }
 }
 
 function evaluateScenario(planName, { ui, observedPuts, d1, records }) {

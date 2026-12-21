@@ -21,22 +21,26 @@ function resolveInternedText(index, texts) {
 }
 
 /**
- * Decodes the JSON replica format written by `modules/sync-store/core/codec.mbt`.
+ * Decodes the MoonBit `#derive(ToJson, FromJson)` `StoredDoc::Synced` record:
+ * `["Synced", { id, text, changed_at, deleting, replica: { account, baseline, pending? } }]`
  *
  * Enforces key-to-record identity parity (`replica/<len>/<account>/<id>`)
  * and rejects legacy or malformed structures.
  */
 export function decodeStoredReplica(key, value) {
   if (typeof value !== "string") return null
-  let parsed
+  let envelope
   try {
-    parsed = JSON.parse(value)
+    envelope = JSON.parse(value)
   } catch {
     return null
   }
+  if (!Array.isArray(envelope) || envelope.length !== 2 || envelope[0] !== "Synced") return null
+  const parsed = envelope[1]
   if (
     !parsed
     || typeof parsed !== "object"
+    || Array.isArray(parsed)
     || typeof parsed.id !== "string"
     || parsed.id.length === 0
     || typeof parsed.text !== "string"
@@ -44,12 +48,13 @@ export function decodeStoredReplica(key, value) {
     || typeof parsed.deleting !== "boolean"
     || !parsed.replica
     || typeof parsed.replica !== "object"
+    || Array.isArray(parsed.replica)
     || typeof parsed.replica.account !== "string"
     || parsed.replica.account.length === 0
   ) return null
+  if ("operation" in parsed || "operation" in parsed.replica) return null
 
   const expectedKey = expectedReplicaKey(parsed.replica.account, parsed.id)
-  if ("operation" in parsed || "operation" in parsed.replica) return null
   const keyMatchesHeader = key === expectedKey
 
   let baselineKind = null
@@ -57,21 +62,22 @@ export function decodeStoredReplica(key, value) {
   let baselineText = null
   let baselineChangedAt = null
   const baseline = parsed.replica.baseline
-  if (baseline === null) {
+  if (baseline === "Missing") {
     baselineKind = "missing"
   } else if (
-    baseline
-    && typeof baseline === "object"
-    && typeof baseline.revision === "number"
-    && Number.isSafeInteger(baseline.revision)
-    && baseline.revision >= 1
-    && typeof baseline.text === "string"
-    && isValidChangeTime(baseline.changed_at)
+    Array.isArray(baseline)
+    && baseline.length === 4
+    && baseline[0] === "Present"
+    && typeof baseline[1] === "number"
+    && Number.isSafeInteger(baseline[1])
+    && baseline[1] >= 1
+    && typeof baseline[2] === "string"
+    && isValidChangeTime(baseline[3])
   ) {
     baselineKind = "present"
-    baselineRevision = baseline.revision
-    baselineText = baseline.text
-    baselineChangedAt = baseline.changed_at
+    baselineRevision = baseline[1]
+    baselineText = baseline[2]
+    baselineChangedAt = baseline[3]
   } else {
     return null
   }
@@ -83,26 +89,35 @@ export function decodeStoredReplica(key, value) {
   let pendingOperationText = null
   let pendingChangedAt = null
   const pending = parsed.replica.pending
-  if (pending === null) {
+  if (pending === undefined || pending === null) {
     phaseKind = "ready"
   } else if (
     pending
     && typeof pending === "object"
+    && !Array.isArray(pending)
     && typeof pending.id === "string"
     && pending.id.length > 0
     && typeof pending.base_revision === "number"
     && Number.isSafeInteger(pending.base_revision)
     && pending.base_revision >= 0
-    && (pending.kind === "save" || pending.kind === "delete")
   ) {
     phaseKind = "pending"
-    pendingOperationKind = pending.kind
     pendingOperationId = pending.id
     pendingBaseRevision = pending.base_revision
-    if (pending.kind === "save") {
-      if (typeof pending.text !== "string" || !isValidChangeTime(pending.changed_at)) return null
-      pendingOperationText = pending.text
-      pendingChangedAt = pending.changed_at
+    if (pending.content === "Delete") {
+      pendingOperationKind = "delete"
+    } else if (
+      Array.isArray(pending.content)
+      && pending.content.length === 3
+      && pending.content[0] === "Save"
+      && typeof pending.content[1] === "string"
+      && isValidChangeTime(pending.content[2])
+    ) {
+      pendingOperationKind = "save"
+      pendingOperationText = pending.content[1]
+      pendingChangedAt = pending.content[2]
+    } else {
+      return null
     }
   } else {
     return null
@@ -150,7 +165,9 @@ export function selectLocalDocument(records, accountId, documentId) {
       replicas.push(replica)
     } else if (record.key.startsWith(SOURCE_KEY_PREFIX)) {
       const parsed = JSON.parse(record.value)
-      if (typeof parsed.text === "string") sourceTexts.push(parsed.text)
+      if (Array.isArray(parsed) && parsed[0] === "Local" && typeof parsed[1]?.text === "string") {
+        sourceTexts.push(parsed[1].text)
+      }
     }
   }
 
