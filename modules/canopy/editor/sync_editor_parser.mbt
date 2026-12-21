@@ -129,7 +129,7 @@ fn[T] SyncEditor::sync_parser_from_changes(
   editor_perf_measure("documentVersionUpdate", () => {
     self.projection.set_document_version(self.authority.doc.version())
   })
-  editor_perf_measure("parserApplyChanges", () => {
+  editor_perf_measure("parserApply", () => {
     self.projection.apply_parser_changes(changes, new_source)
   })
   self.projection.mark_projection_dirty()
