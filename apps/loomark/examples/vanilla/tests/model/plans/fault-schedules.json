@@ -1,0 +1,60 @@
+{
+  "put-ack-persist-failed": {
+    "persist": [
+      "fail"
+    ]
+  },
+  "put-ack-persist-failed-retry": {
+    "persist": [
+      "fail",
+      "pass"
+    ]
+  },
+  "put-commit-response-lost": {
+    "worker": [
+      "lose-response"
+    ]
+  },
+  "put-commit-response-lost-exhausted": {
+    "worker": [
+      "lose-response",
+      "lose-response",
+      "lose-response"
+    ]
+  },
+  "put-commit-response-lost-repeated": {
+    "worker": [
+      "lose-response",
+      "lose-response",
+      "pass"
+    ]
+  },
+  "put-commit-response-lost-retry": {
+    "worker": [
+      "lose-response",
+      "pass"
+    ]
+  },
+  "put-precommit-failure-then-response-lost": {
+    "worker": [
+      "lose-response",
+      "pass"
+    ]
+  },
+  "put-reject-then-response-lost": {
+    "worker": [
+      "lose-response",
+      "pass"
+    ]
+  },
+  "put-response-lost-then-persist-failed-retry": {
+    "worker": [
+      "lose-response",
+      "pass"
+    ],
+    "persist": [
+      "fail",
+      "pass"
+    ]
+  }
+}

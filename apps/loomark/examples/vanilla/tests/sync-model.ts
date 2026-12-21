@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 import {
   aggregateCoverage,
   formatModelCoverage,
@@ -8,11 +8,13 @@ import {
   type FaultPlan,
   type PlanRunResult,
 } from "chaosbringer"
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { scanStoreRecords } from "./document-store"
 import {
+  REPLICA_FRAME_PREFIX,
+  REPLICA_KEY_PREFIX,
   projectSyncState,
   type ObservedPut,
   type WorkerStateSnapshot,
@@ -29,12 +31,111 @@ import {
 const here = dirname(fileURLToPath(import.meta.url))
 
 type WorkerMutationFault = "pass" | "lose-response"
+type PersistFault = "pass" | "fail"
+
+interface PlanFaultSchedule {
+  worker?: WorkerMutationFault[]
+  persist?: PersistFault[]
+}
 
 interface WorkerFaultStatus {
   scheduled: number
   consumed: number
   fired: { "lose-response": number; "d1-error": number }
   remaining: number
+}
+
+interface PersistFaultStatus {
+  scheduled: number
+  consumed: number
+  fired: { fail: number; pass: number }
+  remaining: number
+}
+
+/**
+ * Installs a deterministic, occurrence-indexed fault schedule on IndexedDB
+ * receipt-acknowledgement writes (`replica/` records transitioning to
+ * `live` + `ready` + `baseline: present`), leaving initial `source` and
+ * `Sending` replica writes untouched.
+ */
+async function installAckPersistSchedule(page: Page, faults: readonly PersistFault[]): Promise<void> {
+  await page.evaluate(
+    ({ scheduledFaults, keyPrefix, framePrefix }) => {
+      const state = globalThis as typeof globalThis & {
+        __loomarkPersistFault?: {
+          scheduled: number
+          consumed: number
+          fired: { fail: number; pass: number }
+          remaining: number
+        }
+        __loomarkPersistPutOriginal?: typeof IDBObjectStore.prototype.put
+      }
+      const prototype = IDBObjectStore.prototype as unknown as {
+        put: typeof IDBObjectStore.prototype.put
+      }
+      const originalPut = state.__loomarkPersistPutOriginal ?? prototype.put
+      state.__loomarkPersistPutOriginal = originalPut
+
+      const queue = [...scheduledFaults]
+      const status = {
+        scheduled: queue.length,
+        consumed: 0,
+        fired: { fail: 0, pass: 0 },
+        remaining: queue.length,
+      }
+      state.__loomarkPersistFault = status
+
+      const isAckReplicaWrite = (recordKey: IDBValidKey | undefined, value: unknown): boolean => {
+        if (typeof recordKey !== "string" || !recordKey.startsWith(keyPrefix)) return false
+        if (typeof value !== "string" || !value.startsWith(framePrefix)) return false
+        const lengthStart = framePrefix.length
+        const lengthEnd = value.indexOf("\n", lengthStart)
+        if (lengthEnd < 0) return false
+        const headerLength = Number(value.slice(lengthStart, lengthEnd))
+        if (!Number.isSafeInteger(headerLength) || headerLength < 0) return false
+        const headerStart = lengthEnd + 1
+        if (headerStart + headerLength > value.length) return false
+        try {
+          const header = JSON.parse(value.slice(headerStart, headerStart + headerLength)) as {
+            state?: { kind?: string; phase?: { kind?: string }; baseline?: { kind?: string } }
+          }
+          return (
+            header?.state?.kind === "live"
+            && header?.state?.phase?.kind === "ready"
+            && header?.state?.baseline?.kind === "present"
+          )
+        } catch {
+          return false
+        }
+      }
+
+      prototype.put = function(this: IDBObjectStore, value: unknown, recordKey?: IDBValidKey) {
+        if (isAckReplicaWrite(recordKey, value)) {
+          const next = queue.shift() ?? "pass"
+          status.consumed += 1
+          status.remaining = queue.length
+          if (next === "fail") {
+            status.fired.fail += 1
+            throw new DOMException("full", "QuotaExceededError")
+          }
+          status.fired.pass += 1
+        }
+        return originalPut.call(this, value, recordKey)
+      }
+    },
+    {
+      scheduledFaults: faults,
+      keyPrefix: REPLICA_KEY_PREFIX,
+      framePrefix: REPLICA_FRAME_PREFIX,
+    },
+  )
+}
+
+async function readAckPersistStatus(page: Page): Promise<PersistFaultStatus | undefined> {
+  return page.evaluate(() => {
+    const state = globalThis as typeof globalThis & { __loomarkPersistFault?: PersistFaultStatus }
+    return state.__loomarkPersistFault
+  })
 }
 
 export function registerSyncModelTests(): void {
@@ -51,10 +152,9 @@ export function registerSyncModelTests(): void {
       })
     expect(plans.length).toBeGreaterThan(0)
 
-    const workerSchedulesPath = join(plansDir, "worker-schedules.json")
-    const workerSchedules: Record<string, WorkerMutationFault[]> = existsSync(workerSchedulesPath)
-      ? (JSON.parse(readFileSync(workerSchedulesPath, "utf8")) as Record<string, WorkerMutationFault[]>)
-      : {}
+    const faultSchedules = JSON.parse(
+      readFileSync(join(plansDir, "fault-schedules.json"), "utf8"),
+    ) as Record<string, PlanFaultSchedule>
 
     const typedText = "# Model-driven sync proof\nVerified by Quint + chaosbringer\n"
     const results: PlanRunResult[] = []
@@ -68,7 +168,8 @@ export function registerSyncModelTests(): void {
       expect(resetRes.status).toBe(200)
       const { id: primaryAccountId } = await resetRes.json() as { id: string }
 
-      const workerFaults = workerSchedules[plan.name] ?? []
+      const schedule = faultSchedules[plan.name]
+      const workerFaults = schedule?.worker ?? []
       const expectedLostCount = workerFaults.filter(d => d === "lose-response").length
       if (workerFaults.length > 0) {
         const scheduleRes = await fetch(`${ORIGIN}/__e2e__/mutation-faults`, {
@@ -79,9 +180,13 @@ export function registerSyncModelTests(): void {
         expect(scheduleRes.status).toBe(200)
       }
 
+      const persistFaults = schedule?.persist ?? []
+      const expectedPersistFailCount = persistFaults.filter(d => d === "fail").length
+
       // Derive retry clicks and expected wire-level PUT observations directly from the FaultPlan.
       const plannedPutCalls = plan.expect.calls?.put ?? 0
       const retryClicks = Math.max(0, plannedPutCalls - 1)
+      const persistRetries = Math.max(0, persistFaults.length - 1)
       // Runtime-layer faults (`reject`, `abort`) fail inside window.fetch before Chromium emits
       // a network request, whereas `status` and `pass` steps emit real HTTP PUTs observed by Playwright.
       const expectedNetworkPutCount = plan.schedule.filter(
@@ -121,19 +226,42 @@ export function registerSyncModelTests(): void {
           await editor.fill(typedText)
           await expect(editor).toHaveValue(typedText)
 
+          if (persistFaults.length > 0) {
+            await installAckPersistSchedule(page, persistFaults)
+          }
+
           await openActions(page)
           const menu = page.locator("#loomark-more-actions-content")
           const syncButton = menu.getByRole("button", { name: "Sync", exact: true })
-          const canSync = await syncButton.waitFor({ state: "visible", timeout: 2_000 }).then(() => true, () => false)
-          if (!canSync) return
-
+          if (plannedPutCalls === 0) {
+            await expect(syncButton).toBeHidden()
+            return
+          }
+          await expect(syncButton).toBeVisible({ timeout: 2_000 })
           await syncButton.click()
+
           const retry = page.locator(".loomark-footer").getByRole("button", { name: "Retry sync" })
           for (let attempt = 0; attempt < retryClicks; attempt += 1) {
-            const retryAppeared = await retry.waitFor({ state: "visible", timeout: 2_000 }).then(() => true, () => false)
-            if (!retryAppeared) break
+            await expect(retry).toBeVisible({ timeout: 2_000 })
             await retry.click()
             await retry.waitFor({ state: "hidden", timeout: 800 }).then(() => undefined, () => undefined)
+          }
+
+          for (let attempt = 0; attempt < persistRetries; attempt += 1) {
+            await expect.poll(
+              async () => (await readAckPersistStatus(page))?.consumed ?? 0,
+              { timeout: 5_000 },
+            ).toBeGreaterThanOrEqual(attempt + 1)
+            // Retry the failed IndexedDB receipt write via Loomark's user-facing `Retry save`
+            // control (`RetrySave(id)` -> `Workspace::retry_save`) without issuing another PUT.
+            await openActions(page)
+            const retrySave = menu.getByRole("button", { name: "Retry save", exact: true })
+            await expect(retrySave).toBeVisible({ timeout: 5_000 })
+            await retrySave.click()
+            await expect.poll(
+              async () => (await readAckPersistStatus(page))?.consumed ?? 0,
+              { timeout: 5_000 },
+            ).toBeGreaterThanOrEqual(attempt + 2)
           }
         },
         uiProbe: async (page) => {
@@ -183,6 +311,23 @@ export function registerSyncModelTests(): void {
               : local.texts.includes(typedText)
             if (!persistedOk) {
               failures.push(`local ${local.kind} storage does not contain exact typedText`)
+            }
+            if (persistFaults.length > 0) {
+              const persistStatus = await readAckPersistStatus(page)
+              if (!persistStatus) {
+                failures.push("IndexedDB persistence fault status was not observed")
+              } else {
+                if (persistStatus.fired.fail !== expectedPersistFailCount) {
+                  failures.push(
+                    `expected ${expectedPersistFailCount} IndexedDB persistence failure(s), got ${persistStatus.fired.fail}`,
+                  )
+                }
+                if (persistStatus.consumed !== persistFaults.length) {
+                  failures.push(
+                    `expected all ${persistFaults.length} IndexedDB persistence entries to be consumed, got ${persistStatus.consumed}`,
+                  )
+                }
+              }
             }
             return failures.length > 0 ? failures.join("; ") : undefined
           },

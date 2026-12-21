@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Model-check `sync_faults.qnt` and compile its Quint witness traces into
- * committed chaosbringer `FaultPlan` JSON files + derived Worker post-commit
- * response-loss schedules under `plans/`.
+ * committed chaosbringer `FaultPlan` JSON files + a single derived non-HTTP
+ * fault schedule manifest (`plans/fault-schedules.json`) covering Worker
+ * post-commit response loss and browser IndexedDB persistence failures.
  *
  * Modes:
  *   node tests/model/compile-plans.mjs          # verify + regenerate plans/
@@ -22,7 +23,7 @@ const quintBin =
   process.env.QUINT_BIN ??
   join(repoRoot, "tools/verification/sync_session/node_modules/.bin/quint")
 const plansDir = join(here, "plans")
-const WORKER_SCHEDULES_FILE = "worker-schedules.json"
+const FAULT_SCHEDULES_FILE = "fault-schedules.json"
 
 function decodeClientState(client) {
   if (!client || typeof client !== "object" || typeof client.tag !== "string") {
@@ -81,7 +82,7 @@ try {
   }
 
   const generated = new Map()
-  const workerSchedules = {}
+  const faultSchedules = {}
 
   for (const file of traceFiles) {
     const rawName = file.replace(/\.itf\.json$/, "").replace(/Test$/, "")
@@ -94,8 +95,8 @@ try {
 
     const plan = compilePlan(trace, {
       name: planName,
-      spec: "tests/model/sync_faults.qnt",
       actionOutcomes: { loseResponse: "pass" },
+      ignoreActions: ["init", "start", "stutter", "noop", "unchanged", "persistFail", "persistOk"],
       stateVars: ["serverRevision"],
       callsVars: { put: "putAttempts" },
     })
@@ -124,27 +125,35 @@ try {
     validatePlan(plan)
     generated.set(`${planName}.plan.json`, `${JSON.stringify(plan, null, 2)}\n`)
 
-    // Derive server-side post-commit response-loss decisions directly from the Quint log.
-    // Pre-commit failures (`status`, `reject`, `abort`) are intercepted before the Worker,
-    // so only `loseResponse` and `fulfil` PUT events reach the Worker.
     const log = Array.isArray(last.vars.log) ? last.vars.log : []
+
+    // Derive non-HTTP fault schedules directly from the Quint log:
+    // - `worker`: post-commit response-loss decisions for PUTs reaching the Worker.
+    // - `persist`: browser IndexedDB receipt-acknowledgement write decisions.
     const serverPutDecisions = log
       .filter((entry) => entry && entry.op === "put" && (entry.kind === "loseResponse" || entry.kind === "fulfil"))
       .map((entry) => (entry.kind === "loseResponse" ? "lose-response" : "pass"))
-    if (serverPutDecisions.includes("lose-response")) {
-      workerSchedules[planName] = serverPutDecisions
+    const persistDecisions = log
+      .filter((entry) => entry && entry.op === "persist" && (entry.kind === "persistFail" || entry.kind === "persistOk"))
+      .map((entry) => (entry.kind === "persistFail" ? "fail" : "pass"))
+
+    const entry = {}
+    if (serverPutDecisions.includes("lose-response")) entry.worker = serverPutDecisions
+    if (persistDecisions.includes("fail")) entry.persist = persistDecisions
+    if (Object.keys(entry).length > 0) {
+      faultSchedules[planName] = entry
     }
   }
 
   const sortedSchedules = Object.fromEntries(
-    Object.entries(workerSchedules).sort(([a], [b]) => a.localeCompare(b)),
+    Object.entries(faultSchedules).sort(([a], [b]) => a.localeCompare(b)),
   )
-  generated.set(WORKER_SCHEDULES_FILE, `${JSON.stringify(sortedSchedules, null, 2)}\n`)
+  generated.set(FAULT_SCHEDULES_FILE, `${JSON.stringify(sortedSchedules, null, 2)}\n`)
 
   if (checkOnly) {
     const existing = existsSync(plansDir)
       ? readdirSync(plansDir)
-          .filter((file) => file.endsWith(".plan.json") || file === WORKER_SCHEDULES_FILE)
+          .filter((file) => file.endsWith(".plan.json") || file === FAULT_SCHEDULES_FILE)
           .sort()
       : []
     const expected = [...generated.keys()].sort()
@@ -158,7 +167,7 @@ try {
       }
     }
     console.log(
-      `verified ${generated.size - 1} committed plans + ${WORKER_SCHEDULES_FILE} match sync_faults.qnt with zero drift`,
+      `verified ${generated.size - 1} committed plans + ${FAULT_SCHEDULES_FILE} match sync_faults.qnt with zero drift`,
     )
   } else {
     rmSync(plansDir, { recursive: true, force: true })

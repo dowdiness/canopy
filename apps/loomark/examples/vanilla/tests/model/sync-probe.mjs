@@ -5,6 +5,7 @@
  */
 
 export const REPLICA_KEY_PREFIX = "replica/"
+export const REPLICA_FRAME_PREFIX = "loomark-replica\n"
 export const SOURCE_KEY_PREFIX = "source/v1/"
 
 export function expectedReplicaKey(accountId, documentId) {
@@ -21,15 +22,15 @@ function resolveInternedText(index, texts) {
 }
 
 /**
- * Decodes the length-prefixed replica format written by `sync_codec.mbt`:
+ * Decodes the length-prefixed replica format written by `internal/workspace/storage.mbt`:
  * `loomark-replica\n<headerLen>\n<JSON header><concatenated interned texts>`
  *
  * Enforces key-to-header identity parity (`replica/<len>/<account_id>/<document_id>`)
- * and structural layout matching production `sync_codec.mbt`.
+ * and structural layout matching production `internal/workspace/storage.mbt`.
  */
 export function decodeStoredReplica(key, value) {
-  if (typeof value !== "string" || !value.startsWith("loomark-replica\n")) return null
-  const lengthStart = "loomark-replica\n".length
+  if (typeof value !== "string" || !value.startsWith(REPLICA_FRAME_PREFIX)) return null
+  const lengthStart = REPLICA_FRAME_PREFIX.length
   const lengthEnd = value.indexOf("\n", lengthStart)
   if (lengthEnd < 0) return null
   const headerLength = Number(value.slice(lengthStart, lengthEnd))
@@ -51,7 +52,7 @@ export function decodeStoredReplica(key, value) {
     || !header.text_lengths.every((length) => Number.isSafeInteger(length) && length >= 0)
   ) return null
 
-  // Production `sync_codec.mbt` stores pending operations strictly under `state.phase.operation`,
+  // Production `internal/workspace/storage.mbt` stores pending operations strictly under `state.phase.operation`,
   // never directly on `state.operation`.
   if ("operation" in header.state) return null
 
@@ -265,7 +266,7 @@ export function projectSyncState({
   }
 
   // Validate `Sending` pending operation completeness and wire-payload parity
-  // (mirrors `sync_codec.mbt` and server request_hash `[id, base_revision, text, changed_at]`).
+  // (mirrors `internal/workspace/storage.mbt` and server request_hash `[id, base_revision, text, changed_at]`).
   let pendingOperation = false
   if (replica) {
     if (replica.phaseKind === "sending") {
