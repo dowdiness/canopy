@@ -18,6 +18,7 @@ fn handle_structural(
           let hydrate_after_expand = can_hydrate_tree_node(model, node_id)
           let outline_state = if hydrate_after_expand {
             model.outline_state.expand_node(
+              @lambda_proj.lambda_ops,
               node_id,
               model.editor.get_proj_node(),
               model.editor.get_source_map(),

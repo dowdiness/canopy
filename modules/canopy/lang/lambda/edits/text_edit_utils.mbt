@@ -24,7 +24,7 @@ fn is_space_code(code : UInt16) -> Bool {
 ///|
 fn first_non_space_in_range(
   source_text : String,
-  range : @loomcore.Range,
+  range : @core.Range,
 ) -> Int32? {
   for pos = range.start; pos < range.end; pos = pos + 1 {
     if !is_space_code(source_text[pos]) {
@@ -57,15 +57,28 @@ fn binding_delete_range(
   binding_end : Int32,
   prefer_leading~ : Bool = false,
 ) -> (Int32, Int32) {
-  if prefer_leading && let_start > 0 && source_text[let_start - 1] == '\n' {
-    (let_start - 1, binding_end - let_start + 1)
+  let mut indent_start = let_start
+  while indent_start > 0 &&
+        (
+          source_text[indent_start - 1] == ' ' ||
+          source_text[indent_start - 1] == '\t'
+        ) {
+    indent_start = indent_start - 1
+  }
+  let start = if indent_start == 0 || source_text[indent_start - 1] == '\n' {
+    indent_start
+  } else {
+    let_start
+  }
+  if prefer_leading && start > 0 && source_text[start - 1] == '\n' {
+    (start - 1, binding_end - start + 1)
   } else if binding_end < source_text.length() &&
     source_text[binding_end] == '\n' {
-    (let_start, binding_end - let_start + 1)
-  } else if let_start > 0 && source_text[let_start - 1] == '\n' {
-    (let_start - 1, binding_end - let_start + 1)
+    (start, binding_end - start + 1)
+  } else if start > 0 && source_text[start - 1] == '\n' {
+    (start - 1, binding_end - start + 1)
   } else {
-    (let_start, binding_end - let_start)
+    (start, binding_end - start)
   }
 }
 

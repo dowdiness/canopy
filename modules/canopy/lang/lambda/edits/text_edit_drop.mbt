@@ -72,7 +72,7 @@ fn compute_drop(
       target,
       target_range,
       position,
-      @loomcore.Renderable::placeholder(source_node.kind),
+      (@lambda_proj.lambda_ops.placeholder)(source_node.kind),
       " ",
     )
     Some((edits, focus_hint))
@@ -82,8 +82,8 @@ fn compute_drop(
 ///|
 fn is_row_immediately_after(
   source_text : String,
-  previous_range : @loomcore.Range,
-  next_range : @loomcore.Range,
+  previous_range : @core.Range,
+  next_range : @core.Range,
 ) -> Bool {
   guard next_range.start > previous_range.end else { return false }
   for pos = previous_range.end; pos < next_range.start; pos = pos + 1 {

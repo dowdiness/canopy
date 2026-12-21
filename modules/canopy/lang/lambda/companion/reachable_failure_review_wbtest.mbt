@@ -118,7 +118,7 @@ test "reviewing CommitEdit recomputes scope failures after the delegated edit" {
     1,
     review_attribution(),
   ).unwrap()
-  inspect(editor.get_text(), content="(x) =>y")
+  inspect(editor.get_text(), content="(x) => y")
   inspect(report.attribution().edit_id, content="edit-42")
   let diff = report.diff()
   inspect(diff.resolved.length(), content="0")

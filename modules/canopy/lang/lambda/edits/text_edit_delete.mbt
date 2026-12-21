@@ -2,7 +2,7 @@
 using @core {type EditError}
 
 ///|
-fn replace_range(range : @loomcore.Range, inserted : String) -> EditResult {
+fn replace_range(range : @core.Range, inserted : String) -> EditResult {
   Some(
     (
       [{ start: range.start, delete_len: range.end - range.start, inserted, }],

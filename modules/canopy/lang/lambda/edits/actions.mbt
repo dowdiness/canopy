@@ -19,9 +19,6 @@ using @lambda_proj {
 }
 
 ///|
-using @loomcore {trait Renderable}
-
-///|
 pub using @core {type DropPosition, type FocusHint}
 
 ///|

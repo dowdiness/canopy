@@ -43,6 +43,7 @@ fn reconcile_module_child_hinted(
       match old_children.get(i) {
         Some(old_child) =>
           @core.reconcile_hinted(
+            lambda_ops,
             old_child,
             new_child,
             counter,
@@ -69,14 +70,28 @@ fn reconcile_lambda_projection_hinted(
   match (old.kind, new_.kind) {
     (Module(old_defs, _), Module(new_defs, _)) => {
       guard old.children.get(old_defs.length()) is Some(old_body) else {
-        return @core.reconcile_hinted(old, new_, counter, hints, trace_ref~)
+        return @core.reconcile_hinted(
+          lambda_ops,
+          old,
+          new_,
+          counter,
+          hints,
+          trace_ref~,
+        )
       }
       guard new_.children.get(new_defs.length()) is Some(new_body) else {
-        return @core.reconcile_hinted(old, new_, counter, hints, trace_ref~)
+        return @core.reconcile_hinted(
+          lambda_ops,
+          old,
+          new_,
+          counter,
+          hints,
+          trace_ref~,
+        )
       }
       let new_matched = module_key_match(
-        old_defs.map(def => def.0),
-        new_defs.map(def => def.0),
+        old_defs.iter().map(def => def.0).collect(),
+        new_defs.iter().map(def => def.0).collect(),
       )
       let children : Array[@core.ProjNode[@ast.Term]] = [
         for j in 0..<new_defs.length() => {
@@ -91,11 +106,19 @@ fn reconcile_lambda_projection_hinted(
         }
       ]
       children.push(
-        @core.reconcile_hinted(old_body, new_body, counter, hints, trace_ref~),
+        @core.reconcile_hinted(
+          lambda_ops,
+          old_body,
+          new_body,
+          counter,
+          hints,
+          trace_ref~,
+        ),
       )
       @core.ProjNode(new_.kind, new_.start, new_.end, old.node_id, children)
     }
-    _ => @core.reconcile_hinted(old, new_, counter, hints, trace_ref~)
+    _ =>
+      @core.reconcile_hinted(lambda_ops, old, new_, counter, hints, trace_ref~)
   }
 }
 
@@ -109,7 +132,7 @@ fn reconcile_lambda_projection_hinted(
 /// reconcile (T4). When omitted by isolated callers, an empty hint batch
 /// degrades to ordinary Lambda reconciliation.
 pub fn build_lambda_projection_memos(
-  parser : @loom.Parser[@ast.Term],
+  parser : @reactive.ReactiveParser,
   identity_hints? : @core.IdentityHintConsumer,
   trace_ref~ : Ref[Array[@core.ReconcileTraceEvent]]? = None,
 ) -> (
@@ -189,7 +212,7 @@ fn reconcile_module_child(
     Some(i) =>
       match old_children.get(i) {
         Some(old_child) =>
-          @core.reconcile(old_child, new_child, counter, trace_ref~)
+          @core.reconcile(lambda_ops, old_child, new_child, counter, trace_ref~)
         None => @core.assign_fresh_ids(new_child, counter)
       }
     None => @core.assign_fresh_ids(new_child, counter)
@@ -211,14 +234,14 @@ fn reconcile_lambda_projection(
   match (old.kind, new_.kind) {
     (Module(old_defs, _), Module(new_defs, _)) => {
       guard old.children.get(old_defs.length()) is Some(old_body) else {
-        return @core.reconcile(old, new_, counter, trace_ref~)
+        return @core.reconcile(lambda_ops, old, new_, counter, trace_ref~)
       }
       guard new_.children.get(new_defs.length()) is Some(new_body) else {
-        return @core.reconcile(old, new_, counter, trace_ref~)
+        return @core.reconcile(lambda_ops, old, new_, counter, trace_ref~)
       }
       let new_matched = module_key_match(
-        old_defs.map(def => def.0),
-        new_defs.map(def => def.0),
+        old_defs.iter().map(def => def.0).collect(),
+        new_defs.iter().map(def => def.0).collect(),
       )
       let children : Array[@core.ProjNode[@ast.Term]] = [
         for j in 0..<new_defs.length() => {
@@ -231,9 +254,11 @@ fn reconcile_lambda_projection(
           )
         }
       ]
-      children.push(@core.reconcile(old_body, new_body, counter, trace_ref~))
+      children.push(
+        @core.reconcile(lambda_ops, old_body, new_body, counter, trace_ref~),
+      )
       @core.ProjNode(new_.kind, new_.start, new_.end, old.node_id, children)
     }
-    _ => @core.reconcile(old, new_, counter, trace_ref~)
+    _ => @core.reconcile(lambda_ops, old, new_, counter, trace_ref~)
   }
 }

@@ -26,7 +26,7 @@
 /// long-lived Deriveds). The anchor reads terminal memos inside a tracked
 /// closure so one Watch can root the chain if a test later forces GC.
 struct LevelBStack {
-  parser : @loom.Parser[@ast.Term]
+  parser : @reactive.ReactiveParser
   cached_proj_node : @incr.Derived[@core.ProjNode[@ast.Term]?]
   registry_memo : @incr.Derived[Map[@core.NodeId, @core.ProjNode[@ast.Term]]]
   source_map_memo : @incr.Derived[@core.SourceMap]
@@ -35,10 +35,14 @@ struct LevelBStack {
 
 ///|
 fn LevelBStack::LevelBStack(
-  source_id : @loomcore.SourceId,
+  source_id : @diagnostic.SourceId,
   source : String,
-) -> LevelBStack raise {
-  let parser = @loom.new_parser(source_id, source, @parser.lambda_grammar)
+) -> LevelBStack {
+  let parser = @reactive.ReactiveParser(
+    source,
+    @parser.lambda_language,
+    source_id~,
+  )
   let (cached_proj_node, registry_memo, source_map_memo) = @lambda_proj.build_lambda_projection_memos(
     parser,
   )
@@ -68,15 +72,15 @@ fn LevelBStack::apply(
   old : String,
   new : String,
 ) -> Unit raise {
-  self.parser.apply_edit(lb_minimal_edit(old, new), new)
+  self.parser.apply_changes(lb_minimal_edit(old, new))
 }
 
 ///|
 /// Minimal single-region replacement turning `old` into `new`, via common prefix
 /// + common suffix. Offsets are UTF-16 code units (`code_unit_at` / `length`);
 /// callers pass ASCII only, where code unit == byte == char, so the coordinates
-/// handed to `apply_edit` are unambiguous.
-fn lb_minimal_edit(old : String, new : String) -> @loomcore.Edit {
+/// handed to `apply_changes` are unambiguous.
+fn lb_minimal_edit(old : String, new : String) -> @text_change.ChangeSet {
   let ol = old.length()
   let nl = new.length()
   let cap = if ol < nl { ol } else { nl }
@@ -89,22 +93,27 @@ fn lb_minimal_edit(old : String, new : String) -> @loomcore.Edit {
         old.code_unit_at(ol - 1 - s) == new.code_unit_at(nl - 1 - s) {
     s = s + 1
   }
-  @loomcore.Edit::new(p, ol - p - s, nl - p - s)
+  try! @text_change.ChangeSet::replace(
+    old_length=ol,
+    start=p,
+    end=ol - s,
+    text=new[p:nl - s].to_owned(),
+  )
 }
 
 ///|
 /// Fresh generic projection rebuild used as the oracle for the live memo stack.
 fn fresh_generic_graph_of(
-  source_id : @loomcore.SourceId,
+  source_id : @diagnostic.SourceId,
   text : String,
 ) -> (
   @core.ProjNode[@ast.Term],
   Map[@core.NodeId, @core.ProjNode[@ast.Term]],
   @scope.ScopeGraph,
   @core.SourceMap,
-) raise {
+) {
   let (cst, _diags) = @parser.parse_cst(source_id, text)
-  let syntax = @seam.SyntaxNode::from_cst(cst)
+  let syntax = @seam.SyntaxNode(cst)
   let counter = Ref(0)
   let proj = @lambda_proj.to_proj_node(syntax, counter)
   let sm = @core.SourceMap::from_ast(proj)
@@ -169,7 +178,7 @@ fn assert_level_b_agrees(
 fn lb_run_sequence(sources : Array[String]) -> Unit raise {
   guard sources.length() >= 1 else { fail("lb_run_sequence needs >=1 source") }
   let stack = LevelBStack(
-    @loomcore.SourceId("canopy-test:lambda-level-b-sequence"),
+    @diagnostic.SourceId("canopy-test:lambda-level-b-sequence"),
     sources[0],
   )
   assert_level_b_agrees(stack, sources[0], "init:\{sources[0]}")
@@ -184,7 +193,7 @@ fn lb_run_sequence(sources : Array[String]) -> Unit raise {
 test "level-B generic: resolution-visible def-init edit agrees with fresh rebuild" {
   let s0 = "let x = 1\nlet y = 2\nx"
   let stack = LevelBStack(
-    @loomcore.SourceId("canopy-test:lambda-level-b-resolution-edit"),
+    @diagnostic.SourceId("canopy-test:lambda-level-b-resolution-edit"),
     s0,
   )
   assert_level_b_agrees(stack, s0, "init")
@@ -198,7 +207,7 @@ test "level-B generic: resolution-visible def-init edit agrees with fresh rebuil
 test "level-B generic: skipped registry reads still agree after later edits" {
   let s0 = "let a = 1\nlet b = 2\nb"
   let stack = LevelBStack(
-    @loomcore.SourceId("canopy-test:lambda-level-b-skipped-reads"),
+    @diagnostic.SourceId("canopy-test:lambda-level-b-skipped-reads"),
     s0,
   )
   ignore(stack.registry_memo.read_or_abort())

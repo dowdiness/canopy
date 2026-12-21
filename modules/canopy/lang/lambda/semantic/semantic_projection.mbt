@@ -54,8 +54,8 @@ pub fn build_semantic_projection(
 /// source snapshot. The returned range is half-open UTF-16.
 fn semantic_text_range(
   source : String,
-  range : @loomcore.Range,
-) -> @loomcore.TextRange raise SemanticDiagnosticError {
+  range : @core.Range,
+) -> @diagnostic.TextRange raise SemanticDiagnosticError {
   let source_length = source.length()
   if range.start < 0 || range.end < range.start || range.end > source_length {
     raise InvalidSourceRange(range.start, range.end, source_length)
@@ -63,26 +63,26 @@ fn semantic_text_range(
   guard source.get_view(start=range.start, end=range.end) is Some(_) else {
     raise InvalidUtf16Boundary(range.start, range.end)
   }
-  @loomcore.TextRange::from_offsets(range.start, range.end) catch {
+  @diagnostic.TextRange::from_offsets(range.start, range.end) catch {
     _ => raise InvalidSourceRange(range.start, range.end, source_length)
   }
 }
 
 ///|
 fn semantic_label(
-  source_id : @loomcore.SourceId,
+  source_id : @diagnostic.SourceId,
   source : String,
-  range : @loomcore.Range,
-  style : @loomcore.LabelStyle,
+  range : @core.Range,
+  style : @diagnostic.LabelStyle,
   message : String,
-) -> @loomcore.DiagnosticLabel raise SemanticDiagnosticError {
-  @loomcore.DiagnosticLabel::DiagnosticLabel(
+) -> @diagnostic.DiagnosticLabel raise SemanticDiagnosticError {
+  @diagnostic.DiagnosticLabel::DiagnosticLabel(
     style,
-    @loomcore.SourceSpan::SourceSpan(
+    @diagnostic.SourceSpan::SourceSpan(
       source_id,
       semantic_text_range(source, range),
     ),
-    Some(message),
+    message~,
   )
 }
 
@@ -91,7 +91,7 @@ fn semantic_label(
 /// Source text is used only for boundary validation and is never stored in the
 /// returned diagnostics.
 pub fn build_semantic_diagnostics(
-  source_id : @loomcore.SourceId,
+  source_id : @diagnostic.SourceId,
   source : String,
   root : @core.ProjNode[@ast.Term],
   source_map : @core.SourceMap,
@@ -99,7 +99,7 @@ pub fn build_semantic_diagnostics(
   let registry : Map[@core.NodeId, @core.ProjNode[@ast.Term]] = Map([])
   @core.collect_registry(root, registry)
   let graph = @lambda_scope.build(registry, source_map)
-  let diagnostics = @loomcore.DiagnosticSet::empty()
+  let diagnostics : Array[@diagnostic.Diagnostic] = []
   for failure in @lambda_scope.failures(graph, source_map) {
     guard failure.location is Some(range) else { continue }
     let labels = [
@@ -107,7 +107,7 @@ pub fn build_semantic_diagnostics(
         source_id,
         source,
         range,
-        @loomcore.LabelStyle::Primary,
+        @diagnostic.LabelStyle::Primary,
         "unresolved identifier",
       ),
     ]
@@ -120,7 +120,7 @@ pub fn build_semantic_diagnostics(
               source_id,
               source,
               scope_range,
-              @loomcore.LabelStyle::Secondary,
+              @diagnostic.LabelStyle::Secondary,
               "searched lexical scope",
             ),
           )
@@ -128,22 +128,19 @@ pub fn build_semantic_diagnostics(
       }
     })
     diagnostics.push(
-      @loomcore.Diagnostic::Diagnostic(
+      @diagnostic.Diagnostic::Diagnostic(
         origin=@diagnostic.DiagnosticOrigin("lambda.semantic"),
-        // Imported enum variants are read-only; `all()` is the public value factory.
-        severity=@loomcore.DiagnosticSeverity::all()[1],
+        severity=@diagnostic.DiagnosticSeverity::Warning,
         message="Free variable '" + failure.name + "'",
-        code=Some(
-          @loomcore.DiagnosticCode::DiagnosticCode(
-            "lambda.unresolved_reference",
-          ),
+        code=@diagnostic.DiagnosticCode::DiagnosticCode(
+          "lambda.unresolved_reference",
         ),
-        labels~,
-        notes~,
+        labels=labels[:],
+        notes=notes[:],
       ),
     )
   }
-  diagnostics
+  @loomcore.DiagnosticSet(diagnostics)
 }
 
 ///|
@@ -183,7 +180,7 @@ fn analyze_node(
 fn analyze_module(
   node : @core.ProjNode[@ast.Term],
   source_map : @core.SourceMap,
-  defs : Array[(@ast.VarName, @ast.Term)],
+  defs : ReadOnlyArray[(@ast.VarName, @ast.Term)],
   env : Array[String],
   projection : SemanticProjection,
 ) -> Unit {

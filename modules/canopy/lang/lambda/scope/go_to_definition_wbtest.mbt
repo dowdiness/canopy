@@ -7,16 +7,12 @@
 
 ///|
 /// Build a scope graph and a token-span-populated SourceMap from source.
-fn build_fixture_with_spans(
-  text : String,
-) -> (ScopeGraph, @core.SourceMap) raise {
+fn build_fixture_with_spans(text : String) -> (ScopeGraph, @core.SourceMap) {
   let (cst, _) = @parser.parse_cst(
-    @loomcore.SourceId("canopy-test:lambda-go-to-definition"),
+    @diagnostic.SourceId("canopy-test:lambda-go-to-definition"),
     text,
-  ) catch {
-    _ => fail("parse failed")
-  }
-  let syntax = @seam.SyntaxNode::from_cst(cst)
+  )
+  let syntax = @seam.SyntaxNode(cst)
   let proj = @lambda_proj.to_proj_node(syntax, Ref(0))
   let source_map = @core.SourceMap::from_ast(proj)
   @lambda_proj.populate_token_spans(source_map, syntax, proj)
@@ -103,7 +99,7 @@ test "binder_span: None when token spans were not populated" {
   // A SourceMap built via from_ast without populate_token_spans has no token
   // spans — binder_span must degrade to None, never a wrong location.
   let (proj, _errs) = @lambda_proj.parse_to_proj_node(
-    @loomcore.SourceId("canopy-test:lambda-binder-span-no-tokens"),
+    @diagnostic.SourceId("canopy-test:lambda-binder-span-no-tokens"),
     "let x = 1\nx",
   )
   let source_map = @core.SourceMap::from_ast(proj)

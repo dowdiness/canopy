@@ -160,7 +160,9 @@ fn refresh(model : Model) -> Model raise {
   let source_map = model.editor.get_source_map()
   js_perf_end("getSourceMap")
   js_perf_begin("treeEditorRefresh")
-  let outline_state = model.outline_state.refresh(proj_node, source_map)
+  let outline_state = model.outline_state.refresh(
+    @lambda_proj.lambda_ops, proj_node, source_map,
+  )
   js_perf_end("treeEditorRefresh")
   // Build scope_map from current projection
   js_perf_begin("buildScopeMap")

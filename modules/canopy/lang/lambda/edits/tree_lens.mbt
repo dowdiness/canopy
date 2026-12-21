@@ -157,8 +157,8 @@ pub fn TreeEditOp::to_identity_transform(
 }
 
 ///|
-fn[T : Renderable] placeholder_text_for_kind(kind : T) -> String {
-  T::placeholder(kind)
+fn placeholder_text_for_kind(kind : @ast.Term) -> String {
+  (@lambda_proj.lambda_ops.placeholder)(kind)
 }
 
 ///|

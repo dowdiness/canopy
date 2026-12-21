@@ -186,7 +186,10 @@ fn reify_module(
     next_env[binder.id] = name
     push_unique(next_used, name)
   }
-  @ast.Term::Module(out_defs, reify_with(body, policy, next_env, next_used))
+  @ast.Term::Module(
+    ReadOnlyArray::from_array(out_defs),
+    reify_with(body, policy, next_env, next_used),
+  )
 }
 
 ///|

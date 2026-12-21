@@ -11,7 +11,7 @@ pub struct LambdaCompanion {
   // construction-time Ref side-channels.
   priv cached_proj_node : @incr.Derived[@core.ProjNode[@ast.Term]?]
   priv source_map_memo : @incr.Derived[@core.SourceMap]
-  priv parser : @loom.Parser[@ast.Term]
+  priv parser : @reactive.ReactiveParser
   // Escalation memo merges Tier 1 (direct) + Tier 2 (egglog) results.
   // Falls back to Tier 1 results when no definitions are Suppressed.
   priv escalation_memo : @incr.Derived[Array[@lambda_eval.EvalResult]]
@@ -33,9 +33,16 @@ let lambda_language : @lang_runtime.Language[
   LambdaCompanion,
 ] = @lang_runtime.Language::Language(
   parse=(source_id, source, runtime) => {
-    @loom.new_parser(source_id, source, @parser.lambda_grammar, runtime?)
+    let parser = @reactive.ReactiveParser(
+      source,
+      @parser.lambda_language,
+      source_id~,
+      runtime?,
+    )
+    let ast = parser.derive_ast(@parser.lambda_fold_node)
+    (parser, ast)
   },
-  project=(parser, hints) => {
+  project=(parser, ast, hints) => {
     let analysis_projection = AnalysisProjection::new()
     let trace_ref : Ref[Array[@core.ReconcileTraceEvent]] = Ref([])
     let (cached_proj_node, registry_memo, source_map_memo) = @lambda_proj.build_lambda_projection_memos(
@@ -44,8 +51,10 @@ let lambda_language : @lang_runtime.Language[
       trace_ref=Some(trace_ref),
     )
     let analysis = @parser.attach_lambda_analysis(parser)
-    let eval_memo = @lambda_eval.build_eval_memo(parser)
-    let escalation_memo = @lambda_eval.build_escalation_memo(parser, eval_memo)
+    let eval_memo = @lambda_eval.build_eval_memo(parser, ast)
+    let escalation_memo = @lambda_eval.build_escalation_memo(
+      parser, ast, eval_memo,
+    )
     let companion : LambdaCompanion = {
       cached_proj_node,
       source_map_memo,
@@ -223,6 +232,7 @@ fn build_lambda_capabilities(
   companion : LambdaCompanion,
 ) -> @editor.LanguageCapabilities[@ast.Term] {
   @editor.LanguageCapabilities(
+    @lambda_proj.lambda_ops,
     get_annotations=fn() {
       let eval_results = companion.escalation_memo.read_or_abort()
       let proj_node = companion.cached_proj_node.read_or_abort()
@@ -254,16 +264,16 @@ fn build_lambda_capabilities(
       companion.analysis_projection.decorations(semantic_decorations)
     },
     get_diagnostics=fn() {
-      let snapshot = companion.parser.snapshot().read_or_abort()
+      let source = companion.parser.source().read_or_abort()
       guard companion.cached_proj_node.read_or_abort() is Some(root) else {
         return None
       }
       Some(
         (
-          snapshot.source,
+          source,
           @lambda_semantic.build_semantic_diagnostics(
             companion.parser.source_id(),
-            snapshot.source,
+            source,
             root,
             companion.source_map_memo.read_or_abort(),
           ),

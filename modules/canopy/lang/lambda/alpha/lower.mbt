@@ -91,18 +91,21 @@ fn lower_let_def_child(
 ///|
 fn lower_module(
   node : @core.ProjNode[@ast.Term],
-  defs : Array[(String, @ast.Term)],
+  defs : ReadOnlyArray[(String, @ast.Term)],
   graph : @scope.ScopeGraph,
   binders : Map[@core.NodeId, Binder],
 ) -> AlphaTerm {
-  let lowered_defs : Array[(Binder, AlphaTerm)] = defs.mapi((i, def) => {
-    node.children
-    .get(i)
-    .map_or(
-      (generated_binder(def.0, i), Error("missing module definition child")),
-      child => lower_let_def_child(child, graph, binders, def.0),
+  let lowered_defs : Array[(Binder, AlphaTerm)] = []
+  for i, def in defs {
+    lowered_defs.push(
+      node.children
+      .get(i)
+      .map_or(
+        (generated_binder(def.0, i), Error("missing module definition child")),
+        child => lower_let_def_child(child, graph, binders, def.0),
+      ),
     )
-  })
+  }
   let body = lower_child_or_error(
     node,
     graph,

@@ -1,5 +1,5 @@
 ///|
-let lambda_semantic_projection_test_source : @loomcore.SourceId = @loomcore.SourceId(
+let lambda_semantic_projection_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:lambda-semantic-projection",
 )
 
@@ -22,11 +22,9 @@ impl @diagnostic.SourceResolver for SemanticDiagnosticSourceResolver with fn res
 }
 
 ///|
-fn parse_fixture(
-  text : String,
-) -> (@core.ProjNode[@ast.Term], @core.SourceMap) raise {
+fn parse_fixture(text : String) -> (@core.ProjNode[@ast.Term], @core.SourceMap) {
   let (cst, _) = @parser.parse_cst(lambda_semantic_projection_test_source, text)
-  let syntax = @seam.SyntaxNode::from_cst(cst)
+  let syntax = @seam.SyntaxNode(cst)
   let root = @lambda_proj.to_proj_node(syntax, Ref(0))
   let source_map = @core.SourceMap::from_ast(root)
   @lambda_proj.populate_token_spans(source_map, syntax, root)
@@ -99,7 +97,7 @@ test "free-variable diagnostic in a module def is scope-sourced" {
     lambda_semantic_projection_test_source, "let a = z\na", root, source_map,
   )
   inspect(diagnostics.length(), content="1")
-  inspect(diagnostics.items()[0].message(), content="Free variable 'z'")
+  inspect(diagnostics.items()[0].message, content="Free variable 'z'")
 }
 
 ///|
@@ -162,7 +160,7 @@ fn assert_classifiers_agree(program : String) -> Unit raise {
 }
 
 ///|
-fn scope_free_names(program : String) -> Array[String] raise {
+fn scope_free_names(program : String) -> Array[String] {
   let (root, source_map) = parse_fixture(program)
   let registry : Map[@core.NodeId, @core.ProjNode[@ast.Term]] = Map([])
   @core.collect_registry(root, registry)
@@ -216,34 +214,30 @@ test "semantic diagnostics preserve neutral warning labels and identities" {
   let text = "(x) => y"
   let diagnostics = semantic_diagnostics_fixture(text)
   let diagnostic = diagnostics.items()[0]
-  debug_inspect(diagnostic.severity(), content="Warning")
+  debug_inspect(diagnostic.severity, content="Warning")
+  inspect(diagnostic.code.unwrap().0, content="lambda.unresolved_reference")
+  inspect(diagnostic.message, content="Free variable 'y'")
+  inspect(diagnostic.origin.0, content="lambda.semantic")
   inspect(
-    diagnostic.code().unwrap().value(),
-    content="lambda.unresolved_reference",
-  )
-  inspect(diagnostic.message(), content="Free variable 'y'")
-  inspect(diagnostic.origin().name(), content="lambda.semantic")
-  inspect(
-    diagnostic.origin().name() == lambda_semantic_projection_test_source.value(),
+    diagnostic.origin.0 == lambda_semantic_projection_test_source.0,
     content="false",
   )
-  let labels = diagnostic.labels()
+  let labels = diagnostic.labels
   inspect(labels.length() >= 2, content="true")
-  debug_inspect(labels[0].style(), content="Primary")
-  debug_inspect(labels[0].message(), content="Some(\"unresolved identifier\")")
+  debug_inspect(labels[0].style, content="Primary")
+  debug_inspect(labels[0].message, content="Some(\"unresolved identifier\")")
   inspect(
-    labels[0].span().source_id().value(),
+    labels[0].span.source_id.0,
     content="canopy-test:lambda-semantic-projection",
   )
-  inspect(labels[0].span().range().start().value(), content="7")
-  inspect(labels[0].span().range().end().value(), content="8")
+  inspect(labels[0].span.range.start.value, content="7")
+  inspect(labels[0].span.range.end.value, content="8")
   inspect(
-    labels
-    .get_view(start=1)
-    .unwrap()
+    labels[1:]
+    .iter()
     .all(label => {
-      label.style() == @loomcore.LabelStyle::Secondary &&
-      label.message() == Some("searched lexical scope")
+      label.style == @diagnostic.LabelStyle::Secondary &&
+      label.message == Some("searched lexical scope")
     }),
     content="true",
   )
@@ -266,11 +260,11 @@ test "semantic diagnostics keep missing witness locations as notes" {
   let diagnostic = @semantic.build_semantic_diagnostics(
       lambda_semantic_projection_test_source, text, root, sparse_source_map,
     ).items()[0]
-  inspect(diagnostic.labels().length(), content="1")
-  inspect(diagnostic.notes().length() >= 1, content="true")
+  inspect(diagnostic.labels.length(), content="1")
+  inspect(diagnostic.notes.length() >= 1, content="true")
   inspect(
-    diagnostic
-    .notes()
+    diagnostic.notes
+    .iter()
     .all(note => note == "searched lexical scope without source span"),
     content="true",
   )
@@ -296,35 +290,24 @@ test "semantic diagnostic boundary rejects invalid source ranges" {
       _ => true
     }
   }
-  inspect(rejected(@loomcore.Range::new(-1, 1), text), content="true")
-  inspect(rejected(@loomcore.Range::new(2, 1), text), content="true")
-  inspect(rejected(@loomcore.Range::new(7, 9), text), content="true")
-  inspect(rejected(@loomcore.Range::new(7, 8), "123456😀"), content="true")
+  inspect(rejected(@core.Range::new(-1, 1), text), content="true")
+  inspect(rejected(@core.Range::new(2, 1), text), content="true")
+  inspect(rejected(@core.Range::new(7, 9), text), content="true")
+  inspect(rejected(@core.Range::new(7, 8), "123456😀"), content="true")
 }
 
 ///|
-test "semantic diagnostics are defensive copies and render from one neutral value" {
+test "semantic diagnostics are immutable and render from one neutral value" {
   let text = "(x) => y"
   let diagnostics = semantic_diagnostics_fixture(text)
-  let exposed = diagnostics.items()
-  let exposed_labels = exposed[0].labels()
-  let exposed_notes = exposed[0].notes()
-  exposed.clear()
-  exposed_labels.clear()
-  exposed_notes.push("mutated")
   inspect(diagnostics.length(), content="1")
-  inspect(diagnostics.items()[0].labels().length() >= 2, content="true")
-  inspect(diagnostics.items()[0].notes().contains("mutated"), content="false")
+  inspect(diagnostics.items()[0].labels.length() >= 2, content="true")
   let resolver = SemanticDiagnosticSourceResolver::{
     source_id: lambda_semantic_projection_test_source,
-    snapshot: @diagnostic.SourceSnapshot(
-      "lambda.mbt",
-      text,
-      @diagnostic.LineIndex::new(text),
-    ),
+    snapshot: @diagnostic.SourceSnapshot("lambda.mbt", text),
   }
   inspect(
-    diagnostics.items()[0].render_plain(resolver).contains("Free variable 'y'"),
+    (try! diagnostics.items()[0].render(resolver)).contains("Free variable 'y'"),
     content="true",
   )
 }

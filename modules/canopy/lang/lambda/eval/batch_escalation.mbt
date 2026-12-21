@@ -30,7 +30,8 @@ priv struct DefState {
 /// returns Tier 1 results directly (fast path). Otherwise, runs
 /// batch egglog evaluation for suppressed definitions.
 pub fn build_escalation_memo(
-  parser : @loom.Parser[@ast.Term],
+  parser : @reactive.ReactiveParser,
+  ast : @incr.Derived[@ast.Term],
   eval_memo : @incr.Derived[Array[EvalResult]],
 ) -> @incr.Derived[Array[EvalResult]] {
   @incr.Derived::Derived(
@@ -41,8 +42,8 @@ pub fn build_escalation_memo(
       guard tier1_results.iter().any(fn(r) { r == Suppressed }) else {
         return tier1_results
       }
-      let ast = parser.ast().get_or_abort()
-      escalate_suppressed(ast, tier1_results)
+      let term = ast.get_or_abort()
+      escalate_suppressed(term, tier1_results)
     },
     label="escalation_memo",
   )
@@ -87,7 +88,7 @@ fn escalate_suppressed(
 /// - If Tier 1 result is Stuck: mark name as blocked (shadows earlier bindings)
 /// - If Tier 1 result is Suppressed: record for escalation
 fn build_def_states(
-  defs : Array[(@ast.VarName, @ast.Term)],
+  defs : ReadOnlyArray[(@ast.VarName, @ast.Term)],
   body : @ast.Term?,
   tier1_results : Array[EvalResult],
 ) -> Array[DefState] {

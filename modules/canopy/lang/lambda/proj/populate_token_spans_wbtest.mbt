@@ -1,14 +1,12 @@
 ///|
 fn parse_proj_with_token_spans(
   text : String,
-) -> (ProjNode[@ast.Term], SourceMap) raise {
+) -> (ProjNode[@ast.Term], SourceMap) {
   let (cst, _) = @parser.parse_cst(
-    @loomcore.SourceId("canopy-test:lambda-token-spans"),
+    @diagnostic.SourceId("canopy-test:lambda-token-spans"),
     text,
-  ) catch {
-    _ => fail("parse failed")
-  }
-  let syntax = @seam.SyntaxNode::from_cst(cst)
+  )
+  let syntax = @seam.SyntaxNode(cst)
   let proj = to_proj_node(syntax, Ref(0))
   let source_map = SourceMap::from_ast(proj)
   populate_token_spans(source_map, syntax, proj)
