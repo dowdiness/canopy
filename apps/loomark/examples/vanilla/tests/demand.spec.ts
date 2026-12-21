@@ -44,7 +44,7 @@ async function seed(page: Page, documents: Document[]) {
       for (const document of documents) {
         tx.objectStore("documents").put(
           JSON.stringify({ ...document, changed_at: 0 }),
-          `source/v1/${document.document_id}`,
+          `doc/${document.document_id}`,
         )
       }
       tx.oncomplete = () => resolve()
@@ -67,7 +67,7 @@ async function waitForSavedText(page: Page, documentId: string, text: string): P
       request.onsuccess = () => {
         const db = request.result
         const get = db.transaction("documents", "readonly").objectStore("documents")
-          .get(`source/v1/${documentId}`)
+          .get(`doc/${documentId}`)
         get.onsuccess = () => {
           db.close()
           const value = typeof get.result === "string" ? JSON.parse(get.result) : null
@@ -87,7 +87,7 @@ async function readStoredDocument(page: Page, documentId: string): Promise<unkno
       request.onsuccess = () => {
         const db = request.result
         const transaction = db.transaction("documents", "readonly")
-        const get = transaction.objectStore("documents").get(`source/v1/${documentId}`)
+        const get = transaction.objectStore("documents").get(`doc/${documentId}`)
         let value: unknown
         get.onsuccess = () => { value = get.result }
         transaction.oncomplete = () => {
@@ -207,7 +207,7 @@ test("pending deletion survives hiding Recent documents and does not resurrect B
       }
       return request
     }
-  }, `source/v1/${docs[1].document_id}`)
+  }, `doc/${docs[1].document_id}`)
   await page.reload()
   await openEditor(page)
   await page.getByRole("button", { name: "Toggle documents" }).click()

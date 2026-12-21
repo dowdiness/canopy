@@ -5,7 +5,7 @@
  */
 
 export const REPLICA_KEY_PREFIX = "replica/"
-export const SOURCE_KEY_PREFIX = "source/v1/"
+export const SOURCE_KEY_PREFIX = "doc/"
 
 export function expectedReplicaKey(accountId, documentId) {
   return `${REPLICA_KEY_PREFIX}${accountId.length}/${accountId}/${documentId}`
@@ -21,112 +21,100 @@ function resolveInternedText(index, texts) {
 }
 
 /**
- * Decodes the length-prefixed replica format written by `sync_codec.mbt`:
- * `loomark-replica\n<headerLen>\n<JSON header><concatenated interned texts>`
+ * Decodes the JSON replica format written by `modules/sync-store/core/codec.mbt`.
  *
- * Enforces key-to-header identity parity (`replica/<len>/<account_id>/<document_id>`)
- * and structural layout matching production `sync_codec.mbt`.
+ * Enforces key-to-record identity parity (`replica/<len>/<account>/<id>`)
+ * and rejects legacy or malformed structures.
  */
 export function decodeStoredReplica(key, value) {
-  if (typeof value !== "string" || !value.startsWith("loomark-replica\n")) return null
-  const lengthStart = "loomark-replica\n".length
-  const lengthEnd = value.indexOf("\n", lengthStart)
-  if (lengthEnd < 0) return null
-  const headerLength = Number(value.slice(lengthStart, lengthEnd))
-  if (!Number.isSafeInteger(headerLength) || headerLength < 0) return null
-  const headerStart = lengthEnd + 1
-  if (headerStart + headerLength > value.length) return null
-
-  const header = JSON.parse(value.slice(headerStart, headerStart + headerLength))
+  if (typeof value !== "string") return null
+  let parsed
+  try {
+    parsed = JSON.parse(value)
+  } catch {
+    return null
+  }
   if (
-    !header
-    || typeof header.account_id !== "string"
-    || header.account_id.length === 0
-    || typeof header.document_id !== "string"
-    || header.document_id.length === 0
-    || !header.state
-    || typeof header.state !== "object"
-    || typeof header.state.kind !== "string"
-    || !Array.isArray(header.text_lengths)
-    || !header.text_lengths.every((length) => Number.isSafeInteger(length) && length >= 0)
+    !parsed
+    || typeof parsed !== "object"
+    || typeof parsed.id !== "string"
+    || parsed.id.length === 0
+    || typeof parsed.text !== "string"
+    || !isValidChangeTime(parsed.changed_at)
+    || typeof parsed.deleting !== "boolean"
+    || !parsed.replica
+    || typeof parsed.replica !== "object"
+    || typeof parsed.replica.account !== "string"
+    || parsed.replica.account.length === 0
   ) return null
 
-  // Production `sync_codec.mbt` stores pending operations strictly under `state.phase.operation`,
-  // never directly on `state.operation`.
-  if ("operation" in header.state) return null
-
-  const expectedKey = expectedReplicaKey(header.account_id, header.document_id)
+  const expectedKey = expectedReplicaKey(parsed.replica.account, parsed.id)
+  if ("operation" in parsed || "operation" in parsed.replica) return null
   const keyMatchesHeader = key === expectedKey
 
-  const texts = []
-  let offset = headerStart + headerLength
-  for (const length of header.text_lengths) {
-    if (offset + length > value.length) return null
-    texts.push(value.slice(offset, offset + length))
-    offset += length
-  }
-  if (offset !== value.length) return null
-
-  const currentText = header.state.kind === "live"
-    ? resolveInternedText(header.state.current, texts)
-    : null
-
-  const baseline = header.state.baseline
   let baselineKind = null
   let baselineRevision = 0
   let baselineText = null
   let baselineChangedAt = null
-
-  if (header.state.kind === "live" || header.state.kind === "deleting") {
-    if (!baseline || typeof baseline !== "object" || typeof baseline.kind !== "string") {
-      return null
-    }
-    if (baseline.kind === "missing") {
-      if (Object.keys(baseline).length !== 1) return null
-      baselineKind = "missing"
-    } else if (baseline.kind === "present") {
-      if (
-        typeof baseline.revision !== "number"
-        || !Number.isSafeInteger(baseline.revision)
-        || baseline.revision < 1
-        || !isValidChangeTime(baseline.changed_at)
-      ) return null
-      const resolvedBaselineText = resolveInternedText(baseline.text, texts)
-      if (resolvedBaselineText === null) return null
-      baselineKind = "present"
-      baselineRevision = baseline.revision
-      baselineText = resolvedBaselineText
-      baselineChangedAt = baseline.changed_at
-    } else {
-      return null
-    }
+  const baseline = parsed.replica.baseline
+  if (baseline === null) {
+    baselineKind = "missing"
+  } else if (
+    baseline
+    && typeof baseline === "object"
+    && typeof baseline.revision === "number"
+    && Number.isSafeInteger(baseline.revision)
+    && baseline.revision >= 1
+    && typeof baseline.text === "string"
+    && isValidChangeTime(baseline.changed_at)
+  ) {
+    baselineKind = "present"
+    baselineRevision = baseline.revision
+    baselineText = baseline.text
+    baselineChangedAt = baseline.changed_at
+  } else {
+    return null
   }
 
-  const phase = header.state.phase
-  const phaseKind = typeof phase?.kind === "string" ? phase.kind : null
-  const pendingOp = phase && typeof phase === "object" && "operation" in phase ? phase.operation : undefined
-  const pendingOperationKind = typeof pendingOp?.kind === "string" ? pendingOp.kind : null
-  const pendingOperationId =
-    typeof pendingOp?.operation_id === "string" && pendingOp.operation_id.length > 0
-      ? pendingOp.operation_id
-      : null
-  const pendingBaseRevision =
-    typeof pendingOp?.base_revision === "number" && Number.isSafeInteger(pendingOp.base_revision)
-      ? pendingOp.base_revision
-      : null
-  const pendingOperationText =
-    pendingOperationKind === "save"
-      ? resolveInternedText(pendingOp?.text, texts)
-      : null
-  const pendingChangedAt = isValidChangeTime(pendingOp?.changed_at) ? pendingOp.changed_at : null
+  let phaseKind = "ready"
+  let pendingOperationKind = null
+  let pendingOperationId = null
+  let pendingBaseRevision = null
+  let pendingOperationText = null
+  let pendingChangedAt = null
+  const pending = parsed.replica.pending
+  if (pending === null) {
+    phaseKind = "ready"
+  } else if (
+    pending
+    && typeof pending === "object"
+    && typeof pending.id === "string"
+    && pending.id.length > 0
+    && typeof pending.base_revision === "number"
+    && Number.isSafeInteger(pending.base_revision)
+    && pending.base_revision >= 0
+    && (pending.kind === "save" || pending.kind === "delete")
+  ) {
+    phaseKind = "pending"
+    pendingOperationKind = pending.kind
+    pendingOperationId = pending.id
+    pendingBaseRevision = pending.base_revision
+    if (pending.kind === "save") {
+      if (typeof pending.text !== "string" || !isValidChangeTime(pending.changed_at)) return null
+      pendingOperationText = pending.text
+      pendingChangedAt = pending.changed_at
+    }
+  } else {
+    return null
+  }
 
   return {
     key,
     expectedKey,
     keyMatchesHeader,
-    accountId: header.account_id,
-    documentId: header.document_id,
-    stateKind: header.state.kind,
+    accountId: parsed.replica.account,
+    documentId: parsed.id,
+    stateKind: parsed.deleting ? "deleting" : "live",
     phaseKind,
     baselineKind,
     baselineRevision,
@@ -137,7 +125,7 @@ export function decodeStoredReplica(key, value) {
     pendingBaseRevision,
     pendingOperationText,
     pendingChangedAt,
-    currentText,
+    currentText: parsed.deleting ? null : parsed.text,
   }
 }
 
@@ -268,7 +256,7 @@ export function projectSyncState({
   // (mirrors `sync_codec.mbt` and server request_hash `[id, base_revision, text, changed_at]`).
   let pendingOperation = false
   if (replica) {
-    if (replica.phaseKind === "sending") {
+    if (replica.phaseKind === "pending") {
       if (replica.pendingOperationId === null) {
         throw new Error(`plan "${planName}": Sending replica is missing pending operationId`)
       }

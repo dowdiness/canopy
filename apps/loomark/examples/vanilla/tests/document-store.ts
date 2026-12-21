@@ -3,9 +3,9 @@ import type { Page } from "@playwright/test"
 // Loomark's IndexedDB document store, as tests seed and read it.
 
 export const DOCUMENT_DATABASE_NAME = "loomark"
-export const DOCUMENT_DATABASE_VERSION = 2
+export const DOCUMENT_DATABASE_VERSION = 3
 export const DOCUMENT_STORE_NAME = "documents"
-export const SOURCE_KEY_PREFIX = "source/v1/"
+export const SOURCE_KEY_PREFIX = "doc/"
 
 export type StoredDocument = {
   document_id: string
@@ -108,9 +108,9 @@ export async function replaceStoreRecords(page: Page, records: StoreRecord[]): P
 }
 
 /**
- * A stored Source document. Fixtures are changed at the epoch unless given a
+ * A stored local document. Fixtures are changed at the epoch unless given a
  * Change time, so by default they list in Document ID order.
  */
 export function encodeStoredDocument(document: StoredDocument, changedAt = 0): string {
-  return JSON.stringify({ ...document, changed_at: changedAt })
+  return JSON.stringify({ id: document.document_id, text: document.text, changed_at: changedAt })
 }

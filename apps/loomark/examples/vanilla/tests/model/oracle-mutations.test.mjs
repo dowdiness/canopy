@@ -38,7 +38,7 @@ function makePut(overrides = {}) {
   }
 }
 
-/** Encodes a replica record in the exact `sync_codec.mbt` wire format. */
+/** Encodes a replica record in the exact `modules/sync-store/core/codec.mbt` JSON format. */
 function encodeReplicaRecord({
   storageKey,
   accountId = ACCOUNT_ID,
@@ -48,68 +48,49 @@ function encodeReplicaRecord({
   phase = { kind: "ready" },
   misplacedStateOperation,
 }) {
-  const texts = []
-  const intern = (text) => {
-    const existing = texts.indexOf(text)
-    if (existing >= 0) return existing
-    texts.push(text)
-    return texts.length - 1
-  }
-
   const encodeOp = (op) => ({
     ...(op.kind !== undefined ? { kind: op.kind } : {}),
-    ...(op.operation_id !== undefined ? { operation_id: op.operation_id } : {}),
+    ...(op.operation_id !== undefined ? { id: op.operation_id } : {}),
     ...(op.base_revision !== undefined ? { base_revision: op.base_revision } : {}),
-    ...(op.text !== undefined ? { text: intern(op.text) } : {}),
+    ...(op.text !== undefined ? { text: op.text } : {}),
     ...("changed_at" in op
       ? (op.changed_at !== undefined ? { changed_at: op.changed_at } : {})
       : { changed_at: CHANGED_AT }),
   })
 
-  let encodedBaseline
+  let encodedBaseline = undefined
   if (baseline !== null) {
-    encodedBaseline =
-      baseline.kind === "present"
-        ? {
-            kind: "present",
-            revision: baseline.revision,
-            text: intern(baseline.text),
-            changed_at: baseline.changed_at ?? CHANGED_AT,
-          }
-        : { kind: baseline.kind }
-  }
-
-  let encodedPhase = { kind: phase.kind }
-  if (phase.operation !== undefined) {
-    encodedPhase = {
-      kind: phase.kind,
-      operation: encodeOp(phase.operation),
+    if (baseline.kind === "missing") {
+      encodedBaseline = null
+    } else if (baseline.kind === "present") {
+      encodedBaseline = {
+        revision: baseline.revision,
+        text: baseline.text,
+        changed_at: baseline.changed_at ?? CHANGED_AT,
+      }
+    } else {
+      encodedBaseline = { kind: baseline.kind }
     }
   }
 
-  const state = {
-    kind: "live",
-    current: intern(currentText),
-    changed_at: CHANGED_AT,
-    ...(encodedBaseline !== undefined ? { baseline: encodedBaseline } : {}),
-    phase: encodedPhase,
-    ...(misplacedStateOperation !== undefined ? { operation: encodeOp(misplacedStateOperation) } : {}),
-  }
+  const encodedPending = phase.operation !== undefined ? encodeOp(phase.operation) : null
 
-  const header = {
-    account_id: accountId,
-    document_id: documentId,
-    generation: 1,
-    recovery_document_id: null,
-    text_lengths: texts.map((t) => t.length),
-    state,
+  const doc = {
+    id: documentId,
+    text: currentText,
+    changed_at: CHANGED_AT,
+    deleting: false,
+    replica: {
+      account: accountId,
+      ...(encodedBaseline !== undefined ? { baseline: encodedBaseline } : {}),
+      pending: encodedPending,
+    },
   }
-  const headerJson = JSON.stringify(header)
   const key = storageKey ?? expectedReplicaKey(accountId, documentId)
-  return {
-    key,
-    value: `loomark-replica\n${headerJson.length}\n${headerJson}${texts.join("")}`,
+  if (misplacedStateOperation !== undefined) {
+    return { key, value: JSON.stringify({ ...doc, operation: encodeOp(misplacedStateOperation) }) }
   }
+  return { key, value: JSON.stringify(doc) }
 }
 
 function evaluateScenario(planName, { ui, observedPuts, d1, records }) {
@@ -313,7 +294,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
         }),
       ],
     })
-    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("missing pending operationId")))
+    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("Malformed replica record")))
   })
 
   it("rejects Sending replica with missing operation object (P1)", () => {
@@ -328,7 +309,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
         }),
       ],
     })
-    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("missing pending operationId")))
+    assert.ok(mismatches.some((m) => m.field === "state" && m.detail.includes("pendingOperation=true")))
   })
 
   it("rejects Sending replica whose pending operation text mutated (P1)", () => {
@@ -416,7 +397,7 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
         }),
       ],
     })
-    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("missing valid pending changed_at")))
+    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("Malformed replica record")))
   })
 
   it("rejects Sending replica whose pending changed_at diverges from wire PUT (P2)", () => {
