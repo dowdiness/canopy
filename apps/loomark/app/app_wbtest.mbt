@@ -174,7 +174,7 @@ test "creating new document discards untouched ephemeral doc and switches" {
 }
 
 ///|
-test "first edit promotes Draft target to Saved while preserving generation" {
+test "first edit promotes Draft target to Registered while preserving generation" {
   let editor = test_editor()
   let emit = test_emit()
   let model = boot_empty()
@@ -191,7 +191,7 @@ test "first edit promotes Draft target to Saved while preserving generation" {
     editor,
   )
   guard model.page is Editing(after) else { abort("expected Editing") }
-  assert_true(after.target == Saved(test_id(1)))
+  assert_true(after.target == Registered(test_id(1)))
   assert_eq(after.generation, before.generation)
   assert_eq(model.active_text(), "hello")
 }

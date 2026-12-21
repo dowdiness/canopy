@@ -134,7 +134,7 @@ fn EditorMode::engaged(self : Self, pane : ScrollPane) -> EditorMode {
 ///|
 fn Model::active_doc(self : Self) -> Doc? {
   match self.page {
-    Editing({ target: Saved(id), .. }) => self.workspace.find(id)
+    Editing({ target: Registered(id), .. }) => self.workspace.find(id)
     Editing({ target: Draft(_), .. })
     | Loading(_, _)
     | OpeningNew(_, _)
@@ -153,13 +153,13 @@ priv enum EditingTarget {
   /// An untouched blank document not yet registered in `Workspace`.
   Draft(DocumentId)
   /// A document registered in `Workspace`.
-  Saved(DocumentId)
+  Registered(DocumentId)
 }
 
 ///|
 fn EditingTarget::id(self : Self) -> DocumentId {
   match self {
-    Draft(id) | Saved(id) => id
+    Draft(id) | Registered(id) => id
   }
 }
 

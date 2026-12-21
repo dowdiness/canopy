@@ -48,9 +48,9 @@ fn apply_ws(
   for event in events {
     if event is Forked(original_id, recovery_id) &&
       next.page is Editing(editing) &&
-      editing.target is Saved(id) &&
+      editing.target is Registered(id) &&
       id == original_id {
-      let repointed = { ..editing, target: Saved(recovery_id), }
+      let repointed = { ..editing, target: Registered(recovery_id), }
       let next_screen = match next.screen {
         Writing(AtDocument(wid)) if wid == original_id => {
           extra_cmds.push(
@@ -93,7 +93,7 @@ fn EditingDocument::deletion_blocks_document_changes(
 ) -> Bool {
   match self.target {
     Draft(_) => false
-    Saved(id) =>
+    Registered(id) =>
       (workspace.find(id) is Some(doc) && doc.is_deleting()) ||
       self.delete_target == Some(id)
   }
@@ -151,7 +151,7 @@ fn activate_doc(
   guard model.workspace.find(id) is Some(doc) else { return (model, none) }
   let (next, surface) = mount_doc(
     model,
-    Saved(id),
+    Registered(id),
     doc.text,
     editing.mode,
     editing.generation + 1,
@@ -224,7 +224,7 @@ fn create_document(
     NewDocument => (model.workspace, [], "", EditingTarget::Draft(id))
     Example(content) => {
       let t = model.workspace.create_doc(id, content, now())
-      (t.workspace, t.io, content, EditingTarget::Saved(id))
+      (t.workspace, t.io, content, EditingTarget::Registered(id))
     }
   }
   let (next, surface) = mount_doc(
@@ -263,7 +263,7 @@ fn Model::reconcile_active(
   remember_hint : (DocumentId) -> Cmd,
   fresh_id~ : () -> DocumentId? = @sync_browser.fresh_document_id,
 ) -> (Self, Cmd) {
-  guard self.page is Editing(editing) && editing.target is Saved(active_id) else {
+  guard self.page is Editing(editing) && editing.target is Registered(active_id) else {
     return (self, none)
   }
   if self.workspace.find(active_id) is Some(doc) &&
@@ -419,7 +419,7 @@ fn reduce(
               Some(id) =>
                 mount_doc(
                   model,
-                  Saved(id),
+                  Registered(id),
                   workspace.find(id).map_or("", doc => doc.text),
                   Text,
                   0,
@@ -513,9 +513,12 @@ fn reduce(
       let ({ workspace, io: ws_effects, .. }, next_target) = match
         editing.target {
         Draft(id) =>
-          (model.workspace.create_doc(id, text, time), EditingTarget::Saved(id))
-        Saved(id) =>
-          (model.workspace.edit(id, text, time), EditingTarget::Saved(id))
+          (
+            model.workspace.create_doc(id, text, time),
+            EditingTarget::Registered(id),
+          )
+        Registered(id) =>
+          (model.workspace.edit(id, text, time), EditingTarget::Registered(id))
       }
       let (preview, render) = editor.accepted(
         editing.preview,

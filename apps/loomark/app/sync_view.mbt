@@ -31,7 +31,7 @@ fn doc_durability(doc : Doc) -> LocalDurability {
 fn document_durability(model : Model) -> LocalDurability? {
   match model.page {
     Editing({ target: Draft(_), .. }) => Some(NotStarted)
-    Editing({ target: Saved(id), .. }) =>
+    Editing({ target: Registered(id), .. }) =>
       model.workspace.find(id).map(doc_durability)
     Loading(_, _) | OpeningNew(_, _) | Recovery(_) => None
   }
