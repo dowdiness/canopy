@@ -147,3 +147,116 @@ test "tracking stays disabled across admission until explicitly enabled" {
   assert_true(writer.undo())
   assert_eq(writer.get_text(), "ab")
 }
+
+///|
+test "typing uses a strict rolling capture window and indivisible commands" {
+  let editor = @probe.new_test_editor("timeout")
+  editor.insert_and_record("a", 1000)
+  editor.insert_and_record("b", 1499)
+  editor.insert_and_record("cd", 1999)
+  assert_true(editor.undo())
+  assert_eq(editor.get_text(), "ab")
+  assert_true(editor.undo())
+  assert_eq(editor.get_text(), "")
+  let separate = @probe.new_test_editor("zero", capture_timeout_ms=0)
+  separate.insert_and_record("ab", 1000)
+  separate.insert_and_record("cd", 1000)
+  assert_true(separate.undo())
+  assert_eq(separate.get_text(), "ab")
+  assert_true(separate.undo())
+  assert_eq(separate.get_text(), "")
+}
+
+///|
+test "unrecorded and remote writes close capture, duplicate delivery keeps it open" {
+  let editor = @probe.new_test_editor("local")
+  let peer = @probe.new_test_editor("peer")
+  editor.insert_and_record("a", 1000)
+  editor.insert("!")
+  editor.insert_and_record("b", 1001)
+  peer.apply_sync(editor.export_all())
+  peer.insert_at(3, "?", 1002)
+  let message = peer.export_all()
+  editor.apply_sync(message)
+  editor.insert_at(4, "c", 1003)
+  editor.apply_sync(message)
+  assert_true(editor.apply_text_edit_exact(5, 0, "", 1004))
+  editor.insert_at(5, "d", 1005)
+  assert_true(editor.undo())
+  assert_eq(editor.get_text(), "a!b?")
+  assert_true(editor.undo())
+  assert_eq(editor.get_text(), "a!?")
+  editor.insert("z")
+  assert_true(editor.can_redo())
+  assert_true(editor.undo())
+  assert_eq(editor.get_text(), "!?z")
+}
+
+///|
+test "all-stale history has no export or revision and partial compensation stays selective" {
+  for source in ["a", "ab"] {
+    let editor = @probe.new_test_editor("writer")
+    let peer = @probe.new_test_editor("deleter")
+    editor.insert_and_record("a", 1000)
+    if source == "ab" {
+      editor.insert_and_record("b", 1001)
+    }
+    peer.apply_sync(editor.export_all())
+    assert_true(peer.delete_at(0, 1002))
+    editor.apply_sync(peer.export_all())
+    let version = editor.get_version()
+    let revision = editor.parser_snapshot().read_or_abort().revision
+    if source == "a" {
+      assert_true(editor.undo_and_export() is None)
+      assert_false(editor.can_redo())
+      assert_eq(editor.get_version(), version)
+      assert_eq(editor.parser_snapshot().read_or_abort().revision, revision)
+    } else {
+      assert_true(editor.undo())
+      assert_eq(editor.get_text(), "")
+      assert_true(editor.redo())
+      assert_eq(editor.get_text(), "b")
+    }
+  }
+}
+
+///|
+test "pending history and refused input leave the current capture open" {
+  let writer = @probe.new_test_editor("typing")
+  let peer = @probe.new_test_editor("delayed")
+  peer.set_text("a")
+  let cut = peer.get_version()
+  peer.insert("b")
+  writer.insert_and_record("x", 1000)
+  let base = writer.get_version()
+  let report = writer.admit(peer.export_since(cut))
+  assert_eq(report.pending_operations(), 1)
+  assert_eq(writer.get_version(), base)
+  let malformed = Bytes::from_array([0x00, 0xD8]).to_unchecked_string()
+  assert_false(writer.apply_text_edit_exact(0, 0, malformed, 1498))
+  assert_eq(writer.get_cursor(), 1)
+  writer.insert_and_record("y", 1499)
+  assert_true(writer.undo())
+  assert_eq(writer.get_text(), "")
+}
+
+///|
+test "a structural batch fences typing on each side" {
+  let editor = @probe.new_test_editor("isolated")
+  editor.insert_and_record("ab", 1000)
+  editor.apply_span_edits(
+    [
+      { start: 0, delete_len: 0, inserted: "x", },
+      { start: 2, delete_len: 0, inserted: "y", },
+    ],
+    MoveCursor(position=4),
+    1001,
+  )
+  editor.insert_and_record("!", 1002)
+  assert_true(editor.undo())
+  assert_eq(editor.get_text(), "xaby")
+  assert_true(editor.undo())
+  assert_eq(editor.get_text(), "ab")
+  assert_true(editor.undo())
+  assert_eq(editor.get_text(), "")
+}
