@@ -18,7 +18,12 @@ struct SourceNodePosition {
 
 ///|
 struct SourceBackedGraph {
+  source_id : @core.SourceId
   attachment : @graph_dsl.GraphAttachment
+  /// Ordered source transitions; the continuity witness for reviewed edits.
+  journal : SourceJournal
+  /// Session-owned review state for reviewed numeric edits.
+  review : ReviewSession
   mut parser_failure : Failure?
   mut source : String
   mut viewport : Viewport
@@ -40,7 +45,10 @@ fn SourceBackedGraph::SourceBackedGraph(
   source : String,
 ) -> SourceBackedGraph raise Failure {
   {
+    source_id,
     attachment: @graph_dsl.GraphAttachment::GraphAttachment(source_id, source),
+    journal: SourceJournal::new(),
+    review: ReviewSession::new(),
     parser_failure: None,
     source,
     viewport: default_source_graph_viewport(),
@@ -74,6 +82,48 @@ fn SourceBackedGraph::apply_attachment_mutation(
       raise failure
     }
   }
+}
+
+///|
+/// Apply one positional editor or lowered edit to the attachment and record it
+/// in the session journal. The journal entry is recorded before publication:
+/// the source text is canonical even if parser publication later fails.
+fn SourceBackedGraph::attachment_apply_edit(
+  self : SourceBackedGraph,
+  edit : @core.Edit,
+  new_source : String,
+) -> Unit raise Failure {
+  self.journal.record(Edited(edit))
+  self.apply_attachment_mutation(() => {
+    self.attachment.apply_edit(edit, new_source)
+  })
+  self.observe_settled_identity()
+}
+
+///|
+/// Record which bindings own which binding spans after a graph-valid settle.
+fn SourceBackedGraph::observe_settled_identity(
+  self : SourceBackedGraph,
+) -> Unit {
+  match self.attachment.current_result() {
+    Ok(doc) =>
+      self.journal.observe_settled(
+        doc.nodes().map(node => (node.binding(), binding_span_of(node))),
+      )
+    Err(_) => ()
+  }
+}
+
+///|
+/// Replace the attachment source as a whole. No positional lineage survives a
+/// reset, even when the text is unchanged.
+fn SourceBackedGraph::attachment_reset(
+  self : SourceBackedGraph,
+  new_source : String,
+) -> Unit raise Failure {
+  self.journal.record(Reset)
+  self.apply_attachment_mutation(() => self.attachment.set_source(new_source))
+  self.observe_settled_identity()
 }
 
 ///|
@@ -536,26 +586,16 @@ fn SourceBackedGraph::apply_source_edit(
     ExactLoweredEdit(edit) =>
       match edit.incremental_edit() {
         Some(incremental_edit) =>
-          self.apply_attachment_mutation(() => {
-            self.attachment.apply_edit(incremental_edit, new_source)
-          })
-        None =>
-          self.apply_attachment_mutation(() => {
-            self.attachment.set_source(new_source)
-          })
+          self.attachment_apply_edit(incremental_edit, new_source)
+        None => self.attachment_reset(new_source)
       }
-    WholeSourceReplacement(_) =>
-      self.apply_attachment_mutation(() => {
-        self.attachment.set_source(new_source)
-      })
+    WholeSourceReplacement(_) => self.attachment_reset(new_source)
   }
   match self.attachment.current_result() {
     Ok(doc) => Ok(doc)
     Err(message) => {
       self.source = old_source
-      self.apply_attachment_mutation(() => {
-        self.attachment.set_source(old_source)
-      })
+      self.attachment_reset(old_source)
       Err(message)
     }
   }
@@ -590,9 +630,7 @@ fn SourceBackedGraph::apply_codemirror_changes(
   // parser publication so a terminal Failure cannot leave stale/partial text.
   self.source = expected_doc
   for edit, new_source in Iter2(edits.iter()) {
-    self.apply_attachment_mutation(() => {
-      self.attachment.apply_edit(edit, new_source)
-    })
+    self.attachment_apply_edit(edit, new_source)
     attachment_source = new_source
   }
   // Stale-editor guard: the deltas are expressed against the editor's
@@ -600,9 +638,7 @@ fn SourceBackedGraph::apply_codemirror_changes(
   // editor's authoritative post-transaction text, the adapter had diverged
   // from the editor. Reparse the editor's text so the keystroke wins.
   if attachment_source != expected_doc {
-    self.apply_attachment_mutation(() => {
-      self.attachment.set_source(expected_doc)
-    })
+    self.attachment_reset(expected_doc)
   }
   match source_graph_current_doc(self) {
     Ok(doc) => {
@@ -1246,7 +1282,7 @@ fn set_source_graph_source_checked(
       )
   }
   graph.source = source
-  graph.apply_attachment_mutation(() => graph.attachment.set_source(source))
+  graph.attachment_reset(source)
   match source_graph_current_doc(graph) {
     Ok(doc) => {
       // Reset/init path: tokens survive content-preserving edits but a reorder
