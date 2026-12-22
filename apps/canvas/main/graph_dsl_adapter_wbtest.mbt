@@ -275,7 +275,7 @@ test "SetParam lowers to an exact source edit and preserves graph ids" {
   let lowered = ok_lowered(
     before.set_number(node="osc", param="freq", value="880"),
   )
-  guard lowered.replacements() is [_] else {
+  guard lowered.change_set().iter().collect() is [_] else {
     abort("expected one exact incremental edit")
   }
   attachment.attachment_apply_changes(

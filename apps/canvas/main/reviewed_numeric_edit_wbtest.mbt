@@ -351,7 +351,7 @@ test "reviewed edit: a multi-range lowered edit keeps continuity of untouched ra
     Some(lowered) => lowered
     None => abort("expected rename lowering")
   }
-  inspect(lowered.replacements().length(), content="2")
+  inspect(lowered.change_set().iter().collect().length(), content="2")
   match graph.apply_source_edit(ExactLoweredEdit(lowered)) {
     Ok(_) => ()
     Err(message) => abort("rename failed: " + message)
