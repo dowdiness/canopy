@@ -136,7 +136,7 @@ test "JSX sessions own distinct stable source identities" {
   let session_b = new_live_session("<div />", container)
   let source_a = session_a.parser.source_id()
   inspect(source_a == session_b.parser.source_id(), content="false")
-  session_a.parser.replace_source("<span />")
+  ignore(session_a.parser.replace_source("<span />"))
   inspect(session_a.parser.source_id() == source_a, content="true")
   close_live_session(session_a)
   close_live_session(session_b)
@@ -398,18 +398,6 @@ fn wbtest_js_tree_element(
 }
 
 ///|
-fn wbtest_projection_texts(
-  node : @canopy_core.ProjNode[@jsx_ast.JsxNode],
-) -> Array[String] {
-  match node.kind {
-    @jsx_ast.JsxNode::Text(value) => [value]
-    _ => node.children.map(wbtest_projection_texts).flatten()
-  }
-}
-
-///|
-
-///|
 test "exhausted revision rejects source before parser or DOM work" {
   install_session_test_document()
   let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
@@ -424,13 +412,13 @@ test "exhausted revision rejects source before parser or DOM work" {
   assert_false(rejected.get("success").cast())
   assert_eq(rejected.get("revision").cast(), MAX_SESSION_REVISION)
   assert_eq(rejected.get("error").get("code").to_str(), "RevisionExhausted")
-  assert_eq(session.committed_source, "<div>initial</div>")
+  assert_eq(session.parser.snapshot().source, "<div>initial</div>")
   assert_eq(session_test_nested_texts("session-root-a"), "initial")
   close_session(handle)
 }
 
 ///|
-test "source projection failure after candidate restores and recovers" {
+test "failed source render after candidate leaves parser uncommitted and recovers" {
   install_session_test_document()
   let (handle, _) = session_test_create("<div>initial</div>", "session-root-a")
   let tree = wbtest_js_tree_element("div", [("data-genui-kind", "stack")], [
@@ -443,43 +431,29 @@ test "source projection failure after candidate restores and recovers" {
   )
   let session = session_test_live(handle)
   let candidate_mounted_ids = session.mounted_ids.copy()
+  let parser_rev_before = session.parser.snapshot().revision
+  let next_id_before = session.next_node_id
 
-  let permit = match begin_render(session.baseline) {
-    Ok(p) => p
-    Err(_) => abort("expected render permit")
-  }
-  session.parser.replace_source("<div>uncommitted</div>")
-  let failed = finish_source_render(
-    session,
-    permit,
-    "<div>uncommitted</div>",
-    read_source_diagnostics(session),
-    Failed,
-  ).to_js()
+  // DOM failure during previewed source render never commits to the parser.
+  set_session_test_append_failure(true)
+  let failed = render_session(handle, "<div>uncommitted</div>")
+  set_session_test_append_failure(false)
   assert_false(failed.get("success").cast())
   assert_eq(failed.get("revision").cast(), 2)
-  assert_eq(failed.get("error").get("code").to_str(), "ProjectionError")
+  assert_eq(failed.get("error").get("code").to_str(), "DomApplyError")
   assert_true(session.mounted_ids == candidate_mounted_ids)
   assert_true(session.baseline.mounted_origin == Projected)
-  assert_false(session.baseline.dirty)
-  assert_eq(session.committed_source, "<div>initial</div>")
-  assert_eq(session_test_nested_texts("session-root-a"), "candidate")
-  assert_eq(
-    session_test_root_child_identity("session-root-a"),
-    candidate_root_identity,
-  )
-  match read_source_projection(session) {
-    Available(projection) =>
-      assert_true(wbtest_projection_texts(projection) == ["initial"])
-    _ => abort("restored source projection must be available")
-  }
+  assert_true(session.baseline.dirty)
+  assert_eq(session.parser.snapshot().source, "<div>initial</div>")
+  assert_eq(session.parser.snapshot().revision, parser_rev_before)
+  assert_eq(session.next_node_id, next_id_before)
 
   let recovered = render_session(handle, "<div>recovered</div>")
   assert_true(recovered.get("success").cast())
   assert_eq(recovered.get("revision").cast(), 3)
   assert_true(session.baseline.mounted_origin == Source)
   assert_false(session.baseline.dirty)
-  assert_eq(session.committed_source, "<div>recovered</div>")
+  assert_eq(session.parser.snapshot().source, "<div>recovered</div>")
   assert_eq(session_test_nested_texts("session-root-a"), "recovered")
   assert_true(
     session_test_root_child_identity("session-root-a") !=

@@ -2,11 +2,10 @@ import {
   "dowdiness/canopy/core" @canopy_core,
   "dowdiness/diagnostic",
   "dowdiness/js_ffi" @js,
-  "dowdiness/incr",
   "dowdiness/canopy/lang/jsx/proj" @jsx_proj,
   "dowdiness/jsx" @jsx_ast,
   "dowdiness/loom",
-  "dowdiness/loom/reactive",
+  "dowdiness/text_change",
 }
 
 import {

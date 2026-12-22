@@ -16,27 +16,19 @@ priv enum SessionState {
 
 ///|
 /// Owned state for an active session. Every session has a private incremental
-/// parser, projection memos, and DOM element registry so sessions never share
-/// internal NodeId mappings.
+/// parser and DOM element registry so sessions never share internal NodeId
+/// mappings. Source renders evaluate candidates via `Parser::preview_changes`
+/// and commit `Parser::apply_changes` only after DOM application succeeds, so
+/// `parser.snapshot().source` is always the last DOM-committed source.
 priv struct LiveSession {
-  parser : @reactive.ReactiveParser
-  proj_memo : @incr.Derived[@canopy_core.ProjNode[@jsx_ast.JsxNode]?]
-  proj_watch : @incr.Watch[@canopy_core.ProjNode[@jsx_ast.JsxNode]?]
-  diagnostics_watch : @incr.Watch[@loom.DiagnosticSet]
+  parser : @loom.Parser
   registry : @js.Any
   container : @js.Any
-  mut committed_source : String
   mut baseline : SessionBaseline
   mut mounted_ids : Array[Int32]
   mut last_proj : @canopy_core.ProjNode[@jsx_ast.JsxNode]?
+  mut next_node_id : Int32
   mut dry_run_model : @jsx_proj.DryRunModel
-}
-
-///|
-priv enum SourceProjectionRead {
-  Available(@canopy_core.ProjNode[@jsx_ast.JsxNode])
-  Unavailable
-  Failed
 }
 
 ///|
@@ -101,25 +93,19 @@ fn closed_session_error_js() -> @js.Any {
 
 ///|
 fn new_live_session(source : String, container : @js.Any) -> LiveSession {
-  let parser = @reactive.ReactiveParser(
+  let parser = @loom.Parser(
     source,
     @jsx_ast.jsx_language,
     source_id=allocate_jsx_source_id(),
   )
-  let proj_memo = @jsx_proj.build_jsx_projection_memo(parser)
-  let proj_watch = proj_memo.watch()
-  let diagnostics_watch = parser.diagnostics().watch()
   {
     parser,
-    proj_memo,
-    proj_watch,
-    diagnostics_watch,
     registry: new_element_registry(),
     container,
-    committed_source: source,
     baseline: SessionBaseline::initial(),
     mounted_ids: [],
     last_proj: None,
+    next_node_id: 0,
     dry_run_model: @jsx_proj.DryRunModel::empty(),
   }
 }
@@ -136,31 +122,16 @@ fn has_mount_boundary_transition(
     ) => if old_tag != new_tag { return true }
     _ => ()
   }
-  let len = old.children.length().min(new.children.length())
-  for i in 0..<len {
-    if has_mount_boundary_transition(old.children[i], new.children[i]) {
-      return true
+  for xs = old.children[:], ys = new.children[:] {
+    match (xs, ys) {
+      ([x, .. x_tail], [y, .. y_tail]) =>
+        if has_mount_boundary_transition(x, y) {
+          break true
+        } else {
+          continue x_tail, y_tail
+        }
+      _ => break false
     }
-  }
-  false
-}
-
-///|
-/// Return the parser to the last DOM-committed source after a rejected source
-/// render. Mounted truth remains in `last_proj`, so projection failure preserves
-/// the baseline's existing dirty state.
-fn restore_committed_source(session : LiveSession) -> Unit {
-  session.parser.replace_source(session.committed_source)
-}
-
-///|
-fn apply_session_baseline_effect(
-  session : LiveSession,
-  effect : SessionBaselineEffect,
-) -> Unit {
-  match effect {
-    NoEffect => ()
-    RestoreCommittedSource => restore_committed_source(session)
   }
 }
 
@@ -176,23 +147,8 @@ fn revision_exhausted_result(session : LiveSession) -> JsxSessionResult {
 }
 
 ///|
-fn finish_projection_failure(
-  session : LiveSession,
-  plan : RenderPlan,
-  diagnostics : Array[String],
-  code : String,
-  message : String,
-) -> JsxSessionResult {
-  let (baseline, effect) = finish_render(plan, ProjectionFail)
-  session.baseline = baseline
-  apply_session_baseline_effect(session, effect)
-  JsxSessionResult::err(
-    session.baseline.revision,
-    session.mounted_ids,
-    diagnostics,
-    code,
-    message,
-  )
+fn diagnostic_messages(diagnostics : @loom.DiagnosticSet) -> Array[String] {
+  diagnostics.iter().map(diagnostic => diagnostic.message).collect()
 }
 
 ///|
@@ -201,7 +157,7 @@ fn commit_projection(
   plan : RenderPlan,
   proj : @canopy_core.ProjNode[@jsx_ast.JsxNode],
   diagnostics : Array[String],
-  source_to_commit : String?,
+  pending_source_commit : (@text_change.ChangeSet?, Int32)?,
 ) -> JsxSessionResult {
   let existing = if plan.must_remount { [] } else { session.mounted_ids.copy() }
   let (patches, next_mounted_ids) = @jsx_proj.reconcile(proj, existing)
@@ -212,9 +168,7 @@ fn commit_projection(
   }
   match dry_run_base.apply(patches) {
     Err(message) => {
-      let (baseline, effect) = finish_render(plan, DryRunFail)
-      session.baseline = baseline
-      apply_session_baseline_effect(session, effect)
+      session.baseline = finish_render(plan, DryRunFail)
       JsxSessionResult::err(
         session.baseline.revision,
         session.mounted_ids,
@@ -234,16 +188,21 @@ fn commit_projection(
           session.registry,
         ) {
         Ok(_) => {
-          let (baseline, effect) = finish_render(plan, Success)
-          session.baseline = baseline
-          apply_session_baseline_effect(session, effect)
+          match pending_source_commit {
+            Some((Some(changes), next_node_id)) => {
+              ignore(session.parser.apply_changes(changes)) catch {
+                @loom.SourceMismatch =>
+                  abort("previewed changes no longer match live parser")
+              }
+              session.next_node_id = next_node_id
+            }
+            Some((None, next_node_id)) => session.next_node_id = next_node_id
+            None => ()
+          }
+          session.baseline = finish_render(plan, Success)
           session.mounted_ids = next_mounted_ids
           session.last_proj = Some(proj)
           session.dry_run_model = dry_run_model
-          match source_to_commit {
-            Some(source) => session.committed_source = source
-            None => ()
-          }
           JsxSessionResult::ok(
             session.baseline.revision,
             session.mounted_ids,
@@ -251,9 +210,7 @@ fn commit_projection(
           )
         }
         Err(message) => {
-          let (baseline, effect) = finish_render(plan, DomFail)
-          session.baseline = baseline
-          apply_session_baseline_effect(session, effect)
+          session.baseline = finish_render(plan, DomFail)
           JsxSessionResult::err(
             session.baseline.revision,
             session.mounted_ids,
@@ -270,66 +227,6 @@ fn commit_projection(
 ///|
 fn close_live_session(session : LiveSession) -> Unit {
   clear_element_registry(session.registry)
-  // Dependents must go first. The parser-owned views are then collectable
-  // after the session references disappear.
-  session.diagnostics_watch.dispose()
-  session.proj_watch.dispose()
-  session.proj_memo.dispose()
-  session.parser.runtime().gc()
-}
-
-///|
-fn read_source_projection(session : LiveSession) -> SourceProjectionRead {
-  match session.proj_watch.read() {
-    Ok(Some(proj)) => Available(proj)
-    Ok(None) => Unavailable
-    Err(_) => Failed
-  }
-}
-
-///|
-fn read_source_diagnostics(session : LiveSession) -> Array[String] {
-  match session.diagnostics_watch.read() {
-    Ok(diagnostics) =>
-      diagnostics.iter().map(diagnostic => diagnostic.message).collect()
-    Err(_) => []
-  }
-}
-
-///|
-fn finish_source_render(
-  session : LiveSession,
-  permit : RenderPermit,
-  source : String,
-  diagnostics : Array[String],
-  projection_read : SourceProjectionRead,
-) -> JsxSessionResult {
-  match projection_read {
-    Available(proj) => {
-      let transition = match session.last_proj {
-        Some(old) => has_mount_boundary_transition(old, proj)
-        None => false
-      }
-      let plan = plan_render(permit, Source, transition)
-      commit_projection(session, plan, proj, diagnostics, Some(source))
-    }
-    Unavailable =>
-      finish_projection_failure(
-        session,
-        plan_render(permit, Source, false),
-        diagnostics,
-        "ProjectionUnavailable",
-        "projection produced no root",
-      )
-    Failed =>
-      finish_projection_failure(
-        session,
-        plan_render(permit, Source, false),
-        diagnostics,
-        "ProjectionError",
-        "projection evaluation failed",
-      )
-  }
 }
 
 ///|
@@ -338,22 +235,53 @@ fn render_live_session(
   source : String,
   update_source : Bool,
 ) -> JsxSessionResult {
-  match begin_render(session.baseline) {
-    Err(RevisionExhausted) => revision_exhausted_result(session)
-    Ok(permit) => {
-      if update_source {
-        session.parser.replace_source(source)
-      }
-      let diagnostics = read_source_diagnostics(session)
-      finish_source_render(
-        session,
-        permit,
-        source,
-        diagnostics,
-        read_source_projection(session),
-      )
-    }
+  guard begin_render(session.baseline) is Some(permit) else {
+    return revision_exhausted_result(session)
   }
+  let (syntax, diagnostics, pending_changes) = if update_source {
+    let old_length = session.parser.snapshot().source.length()
+    let changes = @text_change.ChangeSet::replace_all(old_length~, text=source) catch {
+      err =>
+        return JsxSessionResult::err(
+          session.baseline.revision,
+          session.mounted_ids,
+          [],
+          "InvalidOptions",
+          "invalid source text: \{err}",
+        )
+    }
+    let preview = session.parser.preview_changes(changes) catch {
+      @loom.SourceMismatch =>
+        return JsxSessionResult::err(
+          session.baseline.revision,
+          session.mounted_ids,
+          [],
+          "SourceMismatch",
+          "live parser source diverged during preview",
+        )
+    }
+    (preview.syntax, diagnostic_messages(preview.diagnostics), Some(changes))
+  } else {
+    let snapshot = session.parser.snapshot()
+    (snapshot.syntax, diagnostic_messages(snapshot.diagnostics), None)
+  }
+  let (proj, next_node_id) = @jsx_proj.project_jsx_syntax(
+    syntax,
+    session.last_proj,
+    session.next_node_id,
+  )
+  let transition = match session.last_proj {
+    Some(old) => has_mount_boundary_transition(old, proj)
+    None => false
+  }
+  let plan = plan_render(permit, Source, transition)
+  commit_projection(
+    session,
+    plan,
+    proj,
+    diagnostics,
+    Some((pending_changes, next_node_id)),
+  )
 }
 
 ///|
@@ -448,13 +376,11 @@ fn commit_live_projection(
       "candidate base revision does not match the session revision",
     )
   }
-  match begin_render(live.baseline) {
-    Err(RevisionExhausted) => revision_exhausted_result(live)
-    Ok(permit) => {
-      let plan = plan_render(permit, Projected, false)
-      commit_projection(live, plan, projection, [], None)
-    }
+  guard begin_render(live.baseline) is Some(permit) else {
+    return revision_exhausted_result(live)
   }
+  let plan = plan_render(permit, Projected, false)
+  commit_projection(live, plan, projection, [], None)
 }
 
 ///|

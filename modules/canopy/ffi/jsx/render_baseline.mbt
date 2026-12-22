@@ -9,11 +9,12 @@ priv enum RenderKind {
 
 ///|
 /// Application cap below the signed 32-bit edge. Planning rejects the next
-/// render at this revision before any dry-run or DOM work can begin.
+/// render at this revision before any preview, dry-run, or DOM work can begin.
 const MAX_SESSION_REVISION : Int32 = 2147483646
 
 ///|
 /// The logical state committed only after a successful DOM application.
+#valtype
 priv struct SessionBaseline {
   mounted_origin : RenderKind
   dirty : Bool
@@ -36,30 +37,18 @@ fn SessionBaseline::initial() -> SessionBaseline {
 
 ///|
 /// Evidence that the baseline admitted one render before imperative work.
+#valtype
 priv struct RenderPermit {
   baseline : SessionBaseline
 }
 
 ///|
-fn RenderPermit::RenderPermit(baseline~ : SessionBaseline) -> RenderPermit {
-  { baseline, }
-}
-
-///|
 /// A render decision derived before dry-run or DOM effects occur.
+#valtype
 priv struct RenderPlan {
   baseline : SessionBaseline
   kind : RenderKind
   must_remount : Bool
-}
-
-///|
-fn RenderPlan::RenderPlan(
-  baseline~ : SessionBaseline,
-  kind~ : RenderKind,
-  must_remount~ : Bool,
-) -> RenderPlan {
-  { baseline, kind, must_remount, }
 }
 
 ///|
@@ -69,28 +58,12 @@ priv enum RenderOutcome {
   Success
   DryRunFail
   DomFail
-  ProjectionFail
 }
 
 ///|
-priv enum SessionBaselineEffect {
-  NoEffect
-  RestoreCommittedSource
-}
-
-///|
-priv enum RenderPlanningError {
-  RevisionExhausted
-}
-
-///|
-fn begin_render(
-  baseline : SessionBaseline,
-) -> Result[RenderPermit, RenderPlanningError] {
-  guard baseline.revision < MAX_SESSION_REVISION else {
-    return Err(RevisionExhausted)
-  }
-  Ok(RenderPermit(baseline~))
+fn begin_render(baseline : SessionBaseline) -> RenderPermit? {
+  guard baseline.revision < MAX_SESSION_REVISION else { return None }
+  Some({ baseline, })
 }
 
 ///|
@@ -100,45 +73,31 @@ fn plan_render(
   structural_transition : Bool,
 ) -> RenderPlan {
   let baseline = permit.baseline
-  RenderPlan(
-    baseline~,
-    kind~,
-    must_remount=kind == Projected ||
-      baseline.mounted_origin == Projected ||
-      baseline.dirty ||
-      structural_transition,
-  )
+  {
+    baseline,
+    kind,
+    must_remount: kind == Projected ||
+    baseline.mounted_origin == Projected ||
+    baseline.dirty ||
+    structural_transition,
+  }
 }
 
 ///|
-fn finish_render(
-  plan : RenderPlan,
-  outcome : RenderOutcome,
-) -> (SessionBaseline, SessionBaselineEffect) {
+fn finish_render(plan : RenderPlan, outcome : RenderOutcome) -> SessionBaseline {
   let baseline = plan.baseline
-  let failure_effect = match plan.kind {
-    Source => RestoreCommittedSource
-    Projected => NoEffect
-  }
   match outcome {
     Success =>
-      (
-        SessionBaseline(
-          mounted_origin=plan.kind,
-          dirty=false,
-          revision=baseline.revision + 1,
-        ),
-        NoEffect,
+      SessionBaseline(
+        mounted_origin=plan.kind,
+        dirty=false,
+        revision=baseline.revision + 1,
       )
     DryRunFail | DomFail =>
-      (
-        SessionBaseline(
-          mounted_origin=baseline.mounted_origin,
-          dirty=true,
-          revision=baseline.revision,
-        ),
-        failure_effect,
+      SessionBaseline(
+        mounted_origin=baseline.mounted_origin,
+        dirty=true,
+        revision=baseline.revision,
       )
-    ProjectionFail => (baseline, failure_effect)
   }
 }

@@ -205,16 +205,20 @@ pub fn build_jsx_projection_memos(
 }
 
 ///|
-/// Build only the `ProjNode[JsxNode]?` projection memo for callers (such as
-/// stateful DOM sessions) that do not need a registry or source-map memo.
-pub fn build_jsx_projection_memo(
-  parser : @reactive.ReactiveParser,
-) -> @incr.Derived[@core.ProjNode[@jsx.JsxNode]?] {
-  @core.build_projection_memo(
-    parser.runtime(),
-    parser.syntax_tree(),
-    syntax_to_proj_node,
-    reconcile_node=reconcile_jsx_projection,
-    label="jsx",
-  )
+/// Project a parsed JSX syntax tree into a `ProjNode`, reconciling node
+/// identities against `prev` when present. Pure with respect to `next_id`:
+/// returns the projected tree and the updated next node id without mutating
+/// caller state, so callers can discard failed previews cleanly.
+pub fn project_jsx_syntax(
+  syntax : @seam.SyntaxNode,
+  prev : @core.ProjNode[@jsx.JsxNode]?,
+  next_id : Int32,
+) -> (@core.ProjNode[@jsx.JsxNode], Int32) {
+  let counter = Ref(next_id)
+  let fresh = syntax_to_proj_node(syntax, counter)
+  let proj = match prev {
+    Some(old) => reconcile_jsx_projection(old, fresh, counter, None)
+    None => fresh
+  }
+  (proj, counter.val)
 }
