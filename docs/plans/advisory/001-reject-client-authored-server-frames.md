@@ -263,9 +263,8 @@ Existing tests must continue to cover:
 - unknown future v3 types pass through.
 
 The CI-equivalent release workspace suite must run through
-`scripts/check-test-baseline.sh`; bare `moon test` is not the repository's
-machine-checkable full-suite gate because known vendored failures are tracked
-separately. Rebuild JS because `apps/relay-server` consumes relay through
+`scripts/check-test-baseline.sh` with a ceiling of 0, the same command CI
+runs. Rebuild JS because `apps/relay-server` consumes relay through
 `ffi/lambda`. No snapshot updates are allowed.
 
 ## Done criteria
