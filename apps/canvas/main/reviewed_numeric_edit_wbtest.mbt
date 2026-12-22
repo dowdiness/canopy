@@ -833,16 +833,61 @@ test "reviewed edit: candidate preview rejects SourceMismatch without mutating l
 }
 
 ///|
-test "reviewed edit: graph_docs_match rejects vacuous numeric overrides" {
-  let (handle, graph) = review_fixture(REVIEW_SOURCE)
-  defer destroy_source_graph(handle)
-  let doc = ok_current_graph_doc(graph.current_result())
-  assert_true(graph_docs_match(doc, doc))
+test "reviewed edit: graph_docs_match enforces single numeric override semantics" {
+  let parse = fn(source : String) -> @graph_dsl.GraphDoc {
+    match
+      @graph_dsl.project_graph_source(
+        @diagnostic.SourceId("canopy-test:canvas:graph-docs-match"),
+        source,
+      ) {
+      Ok(doc) => doc
+      Err(messages) => abort(messages.join("; "))
+    }
+  }
+  let base = parse(REVIEW_SOURCE)
+  assert_true(graph_docs_match(base, base))
+  // Vacuous overrides (missing binding or parameter) are rejected.
   assert_false(
-    graph_docs_match(doc, doc, numeric_override=("missing", "freq", "880")),
+    graph_docs_match(base, base, numeric_override=("missing", "freq", "880")),
   )
   assert_false(
-    graph_docs_match(doc, doc, numeric_override=("osc", "missing", "880")),
+    graph_docs_match(base, base, numeric_override=("osc", "missing", "880")),
+  )
+  // Only osc.freq changed (440 -> 880).
+  let only_osc = parse(
+    "osc = sine(freq: 880Hz)\nsub = sine(freq: 440Hz)\nbus = lowpass(input: osc, cutoff: 1800Hz) -> audio",
+  )
+  assert_true(
+    graph_docs_match(base, only_osc, numeric_override=("osc", "freq", "880")),
+  )
+  // Both osc.freq and sub.freq changed to 880.
+  let both_osc_and_sub = parse(
+    "osc = sine(freq: 880Hz)\nsub = sine(freq: 880Hz)\nbus = lowpass(input: osc, cutoff: 1800Hz) -> audio",
+  )
+  assert_false(
+    graph_docs_match(
+      base,
+      both_osc_and_sub,
+      numeric_override=("osc", "freq", "880"),
+    ),
+  )
+  // osc.freq changed to 880 alongside bus.input change.
+  let osc_and_bus = parse(
+    "osc = sine(freq: 880Hz)\nsub = sine(freq: 440Hz)\nbus = lowpass(input: sub, cutoff: 1800Hz) -> audio",
+  )
+  assert_false(
+    graph_docs_match(base, osc_and_bus, numeric_override=("osc", "freq", "880")),
+  )
+  // Different digit width (440 -> 1200) shifts downstream offsets but matches structurally.
+  let wider_number = parse(
+    "osc = sine(freq: 1200Hz)\nsub = sine(freq: 440Hz)\nbus = lowpass(input: osc, cutoff: 1800Hz) -> audio",
+  )
+  assert_true(
+    graph_docs_match(
+      base,
+      wider_number,
+      numeric_override=("osc", "freq", "1200"),
+    ),
   )
 }
 
