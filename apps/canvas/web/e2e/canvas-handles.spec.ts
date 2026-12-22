@@ -1063,12 +1063,14 @@ test('canvas context menu supports headless keyboard navigation and dismissal', 
   await expect(canvasRoot).toBeFocused();
 
   await openBackgroundContextMenu(page);
+  await expect(items.nth(0)).toBeFocused();
   await searchInput.focus();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(canvasRoot).toBeFocused();
 
   await openBackgroundContextMenu(page);
+  await expect(items.nth(0)).toBeFocused();
   await searchInput.click();
   await expect(menu).toBeHidden();
   await expect(searchInput).toBeFocused();
