@@ -122,5 +122,6 @@ pub let jsx_ops : @core.ProjKindOps[@jsx.JsxNode] = @core.ProjKindOps(
   label=jsx_label,
   placeholder=_ => "...",
   unparse=jsx_unparse,
-  is_error=node => node is Error(_),
+  // The parser reports an empty document as missing input.
+  is_error=node => node is (Error(_) | Root(children=[])),
 )
