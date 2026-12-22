@@ -125,17 +125,23 @@ fn Workspace::persist_raw(self : Self, doc : Doc) -> Transition {
 }
 
 ///|
+/// Whether `id` is already occupied in local docs (including tombstones) or the
+/// remote catalog.
+pub fn Workspace::contains_id(self : Self, id : DocumentId) -> Bool {
+  self.docs.contains(id) || self.remote_catalog.contains(id)
+}
+
+///|
 /// Create a new live local document with initial text and schedule an autosave.
-/// Returns a pure no-op transition if `id` is already present in local docs or
-/// the remote catalog.
+/// Returns `None` if `id` is already present in local docs or the remote catalog.
 pub fn Workspace::create_doc(
   self : Self,
   id : DocumentId,
   text : String,
   now : ChangeTime,
-) -> Transition {
-  if self.docs.contains(id) || self.remote_catalog.contains(id) {
-    return Transition::pure(self)
+) -> Transition? {
+  if self.contains_id(id) {
+    return None
   }
   let doc : Doc = {
     id,
@@ -147,22 +153,21 @@ pub fn Workspace::create_doc(
     lifecycle: Live,
     edit_seq: 1,
   }
-  Transition::of(self.with_doc(doc), io=[ScheduleAutosave(id, 1)])
+  Some(Transition::of(self.with_doc(doc), io=[ScheduleAutosave(id, 1)]))
 }
 
 ///|
 /// Create a new live local document and persist it to local storage immediately.
-/// Returns a pure no-op transition if `id` is already present in local docs or
-/// the remote catalog.
+/// Returns `None` if `id` is already present in local docs or the remote catalog.
 pub fn Workspace::import_doc(
   self : Self,
   id : DocumentId,
   text : String,
   now : ChangeTime,
   ids~ : IdGen,
-) -> Transition {
-  if self.docs.contains(id) || self.remote_catalog.contains(id) {
-    return Transition::pure(self)
+) -> Transition? {
+  if self.contains_id(id) {
+    return None
   }
   let doc : Doc = {
     id,
@@ -174,7 +179,7 @@ pub fn Workspace::import_doc(
     lifecycle: Live,
     edit_seq: 0,
   }
-  self.persist_doc(doc, ids~)
+  Some(self.persist_doc(doc, ids~))
 }
 
 ///|

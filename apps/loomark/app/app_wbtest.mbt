@@ -197,6 +197,108 @@ test "first edit promotes Draft target to Registered while preserving generation
 }
 
 ///|
+test "duplicate ID is rejected at Draft creation and on DiscoveryCompleted race" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let existing_id = test_id(1)
+  let race_id = test_id(2)
+  let acct = test_account(1)
+  let model = boot_empty(first_document=Example("Existing body"))
+  // 1. Duplicate local ID is rejected before mounting a Draft
+  let (dup_local, _) = update(
+    model,
+    CreateRequested,
+    emit,
+    editor,
+    fresh_id=() => Some(existing_id),
+    now=() => test_time(2000.0),
+  )
+  guard dup_local.page is Editing(ed_local) else { abort("expected Editing") }
+  assert_true(ed_local.target == Registered(existing_id))
+  assert_eq(dup_local.active_text(), "Existing body")
+  // 2. Runtime race: Draft(race_id) mounts while unused, then DiscoveryCompleted
+  // introduces a remote-only doc with race_id before first edit
+  let (signed_in, _) = update(
+    model,
+    Sync(
+      @sync_store.Msg::from_response(AccountResolved(Resolved(acct, "Alice"))),
+    ),
+    emit,
+    editor,
+  )
+  let (drafted, _) = update(
+    signed_in,
+    CreateRequested,
+    emit,
+    editor,
+    fresh_id=() => Some(race_id),
+    now=() => test_time(2000.0),
+  )
+  let (raced, _) = update(
+    drafted,
+    Sync(
+      @sync_store.Msg::from_response(
+        DiscoveryCompleted(
+          acct,
+          Discovered([
+            Present(race_id, test_rev(1.0), "Remote body", test_time(1500.0)),
+          ]),
+        ),
+      ),
+    ),
+    emit,
+    editor,
+  )
+  guard raced.page is Editing(before_race) else { abort("expected Editing") }
+  assert_true(before_race.target == Draft(race_id))
+  // 2a. When retry ID generation fails, Draft stays unpromoted and remote stays intact
+  let (blocked, _) = update(
+    raced,
+    TextChanged(
+      before_race.generation,
+      @text_change.TextChange::ReplaceAll("Shadow"),
+      test_time(2500.0),
+    ),
+    emit,
+    editor,
+    fresh_id=() => None,
+  )
+  guard blocked.page is Editing(ed_blocked) else { abort("expected Editing") }
+  assert_true(ed_blocked.target == Draft(race_id))
+  assert_eq(blocked.active_doc(), None)
+  assert_true(blocked.workspace.is_remote_only(race_id))
+  // 2b. When a fresh retry ID is available, Draft recovers with new ID, same generation, and updated URL
+  let retry_id = test_id(3)
+  let raced_writing = { ..raced, screen: Writing(AtDocument(race_id)), }
+  let (recovered, cmd) = update(
+    raced_writing,
+    TextChanged(
+      before_race.generation,
+      @text_change.TextChange::ReplaceAll("Recovered text"),
+      test_time(2500.0),
+    ),
+    emit,
+    editor,
+    fresh_id=() => Some(retry_id),
+  )
+  guard recovered.page is Editing(ed_recovered) else {
+    abort("expected Editing")
+  }
+  assert_true(ed_recovered.target == Registered(retry_id))
+  assert_eq(ed_recovered.generation, before_race.generation)
+  assert_eq(recovered.active_text(), "Recovered text")
+  assert_true(recovered.workspace.is_remote_only(race_id))
+  assert_true(recovered.screen == Writing(AtDocument(retry_id)))
+  assert_true(
+    @debug.to_string(cmd).contains(
+      @debug.to_string(
+        @browser.replace_document(document_href(recovered.workspace, retry_id)),
+      ),
+    ),
+  )
+}
+
+///|
 test "deleting last document reconciles to a fresh empty document" {
   let editor = test_editor()
   let emit = test_emit()
@@ -756,6 +858,14 @@ test "LogoutCompleted keeps active replica mounted" {
   let emit = test_emit()
   let acct = test_account(1)
   let replica_id = test_id(55)
+  let replica_text = "# Synced replica"
+  let replica = @sync_core.Doc::stored_replica(
+    replica_id,
+    acct,
+    replica_text,
+    test_time(1000.0),
+    baseline=Present(test_rev(1.0), replica_text, test_time(1000.0)),
+  )
   let (model, _) = initial_state(emit, false, NewDocument, Embedded)
   let (model, _) = update(
     model,
@@ -767,20 +877,25 @@ test "LogoutCompleted keeps active replica mounted" {
   )
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(Opened(Ok([])))),
+    Sync(@sync_store.Msg::from_response(Opened(Ok([replica])))),
     emit,
     editor,
-    fresh_id=() => Some(replica_id),
-    now=() => test_time(2000.0),
   )
+  guard model.page is Editing(before) else { abort("expected Editing") }
+  assert_true(before.target == Registered(replica_id))
+  assert_eq(model.active_text(), replica_text)
+  let (model, _) = update(model, LogoutRequested, emit, editor)
   let (model, _) = update(
     model,
     Sync(@sync_store.Msg::from_response(LogoutCompleted(true))),
     emit,
     editor,
   )
-  guard model.page is Editing(editing) else { abort("expected Editing") }
-  assert_eq(editing.id(), replica_id)
+  assert_true(model.workspace.session() is SignedOut)
+  guard model.page is Editing(after) else { abort("expected Editing") }
+  assert_true(after.target == Registered(replica_id))
+  assert_eq(after.generation, before.generation)
+  assert_eq(model.active_text(), replica_text)
 }
 
 ///|
