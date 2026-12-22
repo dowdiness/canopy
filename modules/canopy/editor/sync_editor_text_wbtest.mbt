@@ -1468,7 +1468,7 @@ test "quarantine keeps the cause of an invalidating edit error" {
   let failure = editor.quarantine_projection_failure(
     @text.EditError::Engine(@text.TextError::InvalidPosition(pos=7, len=3)),
   )
-  guard failure is Failure(detail) else { fail("expected a Failure") }
+  let Failure(detail) = failure
   assert_true(
     detail.contains("Invalid position: 7 is out of bounds for text of length 3"),
   )
