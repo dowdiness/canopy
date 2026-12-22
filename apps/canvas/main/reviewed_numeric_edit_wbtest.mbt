@@ -48,9 +48,8 @@ fn osc_proposal(
   graph : SourceBackedGraph,
   purpose : ProposalPurpose,
 ) -> NumericEditProposal {
-  match graph.propose_numeric_edit("osc", "freq", "880", purpose) {
-    Ok(proposal) => proposal
-    Err(reason) => abort("expected proposal: " + reason.describe())
+  graph.propose_numeric_edit("osc", "freq", "880", purpose) catch {
+    reason => abort("expected proposal: " + reason.describe())
   }
 }
 
@@ -354,9 +353,8 @@ test "reviewed edit: a binding renamed away and restored byte-for-byte cannot re
 test "reviewed edit: a multi-range lowered edit keeps continuity of untouched ranges" {
   let (handle, graph) = review_fixture(REVIEW_SOURCE)
   let osc = osc_proposal(graph, FieldOnly)
-  let sub = match graph.propose_numeric_edit("sub", "freq", "880", FieldOnly) {
-    Ok(proposal) => proposal
-    Err(reason) => abort("expected proposal: " + reason.describe())
+  let sub = graph.propose_numeric_edit("sub", "freq", "880", FieldOnly) catch {
+    reason => abort("expected proposal: " + reason.describe())
   }
   // Renaming osc replaces its binding and the bus input reference: two ranges.
   let doc = ok_current_graph_doc(graph.current_result())
@@ -430,10 +428,13 @@ test "reviewed edit: duplicate freq parameter blocks" {
     blocked(graph.evaluate_proposal(proposal)),
     ParameterCount(2),
   )
-  @debug.assert_eq(
-    graph.propose_numeric_edit("osc", "freq", "880", FieldOnly),
-    Err(ParameterCount(2)),
-  )
+  let err = try {
+    ignore(graph.propose_numeric_edit("osc", "freq", "880", FieldOnly))
+    None
+  } catch {
+    reason => Some(reason)
+  }
+  @debug.assert_eq(err, Some(ParameterCount(2)))
   destroy_source_graph(handle)
 }
 
@@ -569,15 +570,15 @@ test "reviewed edit: range pin follows unrelated edits and fails closed when los
 test "reviewed edit: domain pin protects osc.freq wherever it moves" {
   let (handle, graph) = review_fixture(REVIEW_SOURCE)
   let proposal = osc_proposal(graph, FieldOnly)
-  @debug.assert_eq(graph.pin_field("sub", "freq"), Ok(()))
-  @debug.assert_eq(graph.pin_field("osc", "wave"), Ok(()))
+  graph.pin_field("sub", "freq")
+  graph.pin_field("osc", "wave")
   ignore(ready(graph.evaluate_proposal(proposal)))
-  @debug.assert_eq(graph.pin_field("osc", "freq"), Ok(()))
+  graph.pin_field("osc", "freq")
   editor_edit(graph, [change(0, 0, "lfo = sine(freq: 2Hz)\n\n")])
   @debug.assert_eq(blocked(graph.evaluate_proposal(proposal)), DomainPinned(2))
   // Losing the pinned node's continuity keeps the pin blocking.
   graph.review.clear_pins()
-  @debug.assert_eq(graph.pin_field("sub", "freq"), Ok(()))
+  graph.pin_field("sub", "freq")
   set_source_graph_source(handle, graph.source) catch {
     error => abort(error.to_string())
   }
@@ -782,10 +783,12 @@ test "reviewed edit: isolated candidate agrees with a fresh live attachment" {
   let (handle, graph) = review_fixture(REVIEW_SOURCE)
   let proposal = osc_proposal(graph, feeding_bus())
   let review = ready(graph.evaluate_proposal(proposal))
-  let isolated = match
-    isolated_projection(graph.source_id, review.lowered.new_source()) {
-    Ok(doc) => doc
-    Err(message) => abort(message)
+  let preview_state = graph.live.preview_changes(review.lowered.change_set()) catch {
+    err => abort((err : Error).to_string())
+  }
+  let isolated = match preview_state {
+    Current(doc) => doc
+    Rejected(reason~, ..) => abort(graph_rejection_messages(reason).join("; "))
   }
   let reference = SourceBackedGraph(
     @diagnostic.SourceId("canopy-test:canvas:review-reference"),
@@ -810,10 +813,13 @@ test "reviewed edit: isolated candidate agrees with a fresh live attachment" {
 ///|
 test "reviewed edit: proposing the current value is refused, so accept adds no empty Undo step" {
   let (handle, graph) = review_fixture(REVIEW_SOURCE)
-  @debug.assert_eq(
-    graph.propose_numeric_edit("osc", "freq", "440", FieldOnly),
-    Err(NoChange),
-  )
+  let err = try {
+    ignore(graph.propose_numeric_edit("osc", "freq", "440", FieldOnly))
+    None
+  } catch {
+    reason => Some(reason)
+  }
+  @debug.assert_eq(err, Some(NoChange))
   let proposal = osc_proposal(graph, FieldOnly)
   let (review_id, _) = open_review(graph, proposal)
   inspect(

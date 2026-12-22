@@ -1,6 +1,7 @@
 ///|
 /// A UTF-16 source range tracked by the session across accepted source
 /// transitions. Spans are half-open `[start, end)` and never empty.
+#valtype
 #derive(Eq, Debug)
 priv struct TrackedSpan {
   start : Int32

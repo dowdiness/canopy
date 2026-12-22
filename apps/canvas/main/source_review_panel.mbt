@@ -83,18 +83,17 @@ fn source_review_prepare(
   guard source_graph_by_handle(handle) is Some(graph) else {
     return { ..ReviewPanel::empty(), message: "source graph handle not found", }
   }
-  match
-    graph.propose_numeric_edit(
+  try {
+    let proposal = graph.propose_numeric_edit(
       REVIEW_BINDING,
       REVIEW_PARAMETER,
       REVIEW_PROPOSED,
       purpose,
-    ) {
-    Ok(proposal) => {
-      graph.set_pending_proposal(Some(proposal))
-      review_panel_for(graph.preview_pending_proposal())
-    }
-    Err(reason) => {
+    )
+    graph.set_pending_proposal(Some(proposal))
+    review_panel_for(graph.preview_pending_proposal())
+  } catch {
+    reason => {
       graph.set_pending_proposal(None)
       review_panel_for(Some(Err(reason)))
     }
