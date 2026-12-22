@@ -167,3 +167,73 @@ test "span tracking: a span outside the changed document has no successor" {
   let span : TrackedSpan = { start: 95, end: 105, }
   @debug.assert_eq(span.through(test_edit(0, 0, 1)), None)
 }
+
+///|
+test "source journal preserves stepwise boundary where compose collapses it" {
+  // Counterexample from text_change README §2:
+  // insert "x" before "a" (a), then replace "a" with "y" (b).
+  let a = @text_change.ChangeSet::insert(old_length=2, at=0, text="x") catch {
+    error => abort("invalid change a: \{error}")
+  }
+  let b = @text_change.ChangeSet::replace(
+    old_length=3,
+    start=1,
+    end=2,
+    text="y",
+  ) catch {
+    error => abort("invalid change b: \{error}")
+  }
+  let composed = a.compose(b) catch {
+    error => abort("compose failed: \{error}")
+  }
+  // Offset 0 with After bias disagrees between stepwise projection (1) and
+  // composed projection (0) because compose merged the adjacent replacement.
+  let step_after_a = a.project_offset(0, bias=After) catch {
+    error => abort("project a failed: \{error}")
+  }
+  let step_after_b = b.project_offset(step_after_a, bias=After) catch {
+    error => abort("project b failed: \{error}")
+  }
+  let composed_after = composed.project_offset(0, bias=After) catch {
+    error => abort("project composed failed: \{error}")
+  }
+  @debug.assert_eq(step_after_b, 1)
+  @debug.assert_eq(composed_after, 0)
+
+  // SourceJournal keeps transitions ordered and uncomposed:
+  // a span on the trailing "z" ([1, 2) in "az") survives both edits at [2, 3),
+  // while a span on "a" ([0, 1)) is marked RangeEdited by b.
+  let journal = SourceJournal::new()
+  journal.record(Edited(a))
+  journal.record(Edited(b))
+  @debug.assert_eq(
+    journal.project({ start: 1, end: 2, }, 0),
+    Ok({ start: 2, end: 3, }),
+  )
+  @debug.assert_eq(journal.project({ start: 0, end: 1, }, 0), Err(RangeEdited))
+}
+
+///|
+test "source journal handles empty deltas and evicted resets" {
+  let journal = SourceJournal::new()
+  let span = boundary_span()
+  let empty = @text_change.ChangeSet::empty(TEST_DOC_LENGTH) catch {
+    error => abort("invalid empty change: \{error}")
+  }
+  journal.record(Edited(empty))
+  @debug.assert_eq(journal.project(span, 0), Ok(span))
+
+  // A Reset inside the retained window returns SourceReset.
+  journal.record(Reset)
+  @debug.assert_eq(journal.project(span, 0), Err(SourceReset))
+  @debug.assert_eq(journal.project(span, 1), Err(SourceReset))
+
+  // Once the Reset falls out of the retained window, older bases fail closed
+  // with UnknownBasis rather than replaying or misreporting SourceReset.
+  for _ in 0..<(SOURCE_JOURNAL_CAPACITY + 1) {
+    journal.record(Edited(empty))
+  }
+  @debug.assert_eq(journal.project(span, 0), Err(UnknownBasis))
+  @debug.assert_eq(journal.project(span, 1), Err(UnknownBasis))
+  @debug.assert_eq(journal.project(span, journal.first_retained), Ok(span))
+}
