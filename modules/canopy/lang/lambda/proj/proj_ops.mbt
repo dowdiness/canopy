@@ -86,4 +86,5 @@ pub let lambda_ops : @core.ProjKindOps[@ast.Term] = @core.ProjKindOps(
   label=lambda_label,
   placeholder=lambda_placeholder,
   unparse=@ast.print_term,
+  is_error=term => term is Error(_),
 )

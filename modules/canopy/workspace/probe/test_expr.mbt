@@ -82,6 +82,7 @@ pub let test_expr_ops : @core.ProjKindOps[TestExpr] = @core.ProjKindOps(
   },
   placeholder=_ => "?",
   unparse=test_expr_unparse,
+  is_error=_ => false,
 )
 
 ///|

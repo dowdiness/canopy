@@ -122,4 +122,5 @@ pub let jsx_ops : @core.ProjKindOps[@jsx.JsxNode] = @core.ProjKindOps(
   label=jsx_label,
   placeholder=_ => "...",
   unparse=jsx_unparse,
+  is_error=node => node is Error(_),
 )

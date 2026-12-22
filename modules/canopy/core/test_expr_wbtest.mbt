@@ -67,6 +67,7 @@ let test_expr_ops : ProjKindOps[TestExpr] = ProjKindOps(
   label=test_expr_label,
   placeholder=_ => "?",
   unparse=test_expr_unparse,
+  is_error=_ => false,
 )
 
 ///|

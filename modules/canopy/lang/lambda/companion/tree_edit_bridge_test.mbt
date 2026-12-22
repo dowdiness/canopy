@@ -302,3 +302,30 @@ test "apply_tree_edit - tree edits are undoable" {
   inspect(editor.undo(), content="true")
   inspect(editor.get_text(), content="42")
 }
+
+///|
+test "deleting an omitted Unit body leaves the source unchanged" {
+  for source in ["", "{}", "{ let x = 1 }", "fn f() {}\nf"] {
+    let (editor, _) = setup_bridge(source)
+    guard editor.get_proj_node() is Some(root) else {
+      fail("expected tree root")
+    }
+    let mut deleted = 0
+    fn visit(node : @core.ProjNode[@ast.Term]) -> Unit raise {
+      if node.kind is Unit {
+        guard editor.delete_node(node.id(), 1) is Ok(_) else {
+          fail("delete failed")
+        }
+        deleted += 1
+      }
+      for child in node.children {
+        visit(child)
+      }
+    }
+
+    visit(root)
+    assert_eq(deleted, 1)
+    assert_eq(editor.get_text(), source)
+    assert_false(editor.can_undo())
+  }
+}

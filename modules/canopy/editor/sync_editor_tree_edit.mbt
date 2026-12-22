@@ -66,7 +66,9 @@ fn[T] SyncEditor::submit_node_edit(
 ///|
 /// Delete a node by replacing its source span with the node's placeholder text.
 /// Uses the language's placeholder for `node.kind` so deletion leaves a
-/// parseable hole.
+/// parseable hole. A complete node without source text, such as an omitted
+/// Unit body, has nothing to delete; an error node without source text is a
+/// gap, which the placeholder fills.
 ///
 /// Example: deleting `(f x)` in lambda → leaves `?`
 // Result is ordinary data here; preserve the existing caller contract.
@@ -91,8 +93,17 @@ pub fn[T] SyncEditor::delete_node(
       )
     Some(n) => n
   }
-  let placeholder = (self.projection.capabilities.ops.placeholder)(node.kind)
-  self.submit_node_edit(base, range, placeholder, timestamp_ms, Preserve)
+  let ops = self.projection.capabilities.ops
+  if range.start == range.end && !(ops.is_error)(node.kind) {
+    return Ok(())
+  }
+  self.submit_node_edit(
+    base,
+    range,
+    (ops.placeholder)(node.kind),
+    timestamp_ms,
+    Preserve,
+  )
 }
 
 ///|
