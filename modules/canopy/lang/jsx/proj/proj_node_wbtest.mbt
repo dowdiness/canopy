@@ -166,3 +166,48 @@ test "jsx_ops.is_error covers malformed and missing input only" {
   assert_false(is_error(Root(children=[Text("a")])))
   assert_false(is_error(Fragment(children=[])))
 }
+
+///|
+fn collect_proj_node_ids(
+  node : @core.ProjNode[@jsx.JsxNode],
+  ids : Array[Int32],
+) -> Unit {
+  ids.push(node.node_id)
+  for child in node.children {
+    collect_proj_node_ids(child, ids)
+  }
+}
+
+///|
+test "project_jsx_syntax preserves div id and keeps all NodeIds unique on child replacement" {
+  let (before_cst, _) = @jsx.parse_cst(
+    jsx_projection_test_source, "<div><a/><b/><c/></div>",
+  )
+  let (before, next_id) = project_jsx_syntax(
+    @seam.SyntaxNode(before_cst),
+    next_id=0,
+  )
+  let before_div_id = before.children[0].node_id
+
+  let (after_cst, _) = @jsx.parse_cst(
+    jsx_projection_test_source, "<div>X</div>",
+  )
+  let (after, after_next_id) = project_jsx_syntax(
+    @seam.SyntaxNode(after_cst),
+    prev=before,
+    next_id~,
+  )
+  let after_div = after.children[0]
+  assert_eq(after_div.node_id, before_div_id)
+  assert_eq(after_div.children.length(), 1)
+  assert_true(after_div.children[0].node_id != after_div.node_id)
+
+  let ids : Array[Int32] = []
+  collect_proj_node_ids(after, ids)
+  let seen : Map[Int32, Bool] = Map([])
+  for id in ids {
+    assert_false(seen.contains(id))
+    seen[id] = true
+    assert_true(id < after_next_id)
+  }
+}

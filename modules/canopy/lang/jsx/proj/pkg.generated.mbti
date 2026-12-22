@@ -23,7 +23,7 @@ pub fn parse_to_proj_node(@diagnostic.SourceId, String) -> (@core.ProjNode[@jsx.
 
 pub fn populate_token_spans(@core.SourceMap, @seam.SyntaxNode, @core.ProjNode[@jsx.JsxNode]) -> Unit
 
-pub fn project_jsx_syntax(@seam.SyntaxNode, prev? : @core.ProjNode[@jsx.JsxNode], next_id? : Int32) -> (@core.ProjNode[@jsx.JsxNode], Int32)
+pub fn project_jsx_syntax(@seam.SyntaxNode, prev? : @core.ProjNode[@jsx.JsxNode], next_id~ : Int32) -> (@core.ProjNode[@jsx.JsxNode], Int32)
 
 pub fn reconcile(@core.ProjNode[@jsx.JsxNode], Array[Int32]) -> (Array[DomPatch], Array[Int32])
 

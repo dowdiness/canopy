@@ -212,7 +212,7 @@ pub fn build_jsx_projection_memos(
 pub fn project_jsx_syntax(
   syntax : @seam.SyntaxNode,
   prev? : @core.ProjNode[@jsx.JsxNode],
-  next_id~ : Int32 = 0,
+  next_id~ : Int32,
 ) -> (@core.ProjNode[@jsx.JsxNode], Int32) {
   let counter = Ref(next_id)
   let fresh = syntax_to_proj_node(syntax, counter)
