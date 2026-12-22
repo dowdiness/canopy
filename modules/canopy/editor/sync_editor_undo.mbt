@@ -53,8 +53,6 @@ fn[T] SyncEditor::apply_history(
 }
 
 ///|
-
-///|
 fn[T] SyncEditor::apply_history_and_export(
   self : SyncEditor[T],
   action : HistoryAction,

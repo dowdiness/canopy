@@ -162,6 +162,10 @@ fn InteractionState::place_cursor(
 }
 
 ///|
+/// Settlement checks report a parser that no longer mirrors committed text.
+const PARSER_DIVERGED : String = "parser source diverged from the committed source"
+
+///|
 priv enum ProjectionContinuation {
   SourceUnchanged
   Replay(@text_change.ChangeSet)
@@ -180,7 +184,7 @@ fn projection_continuation(
     error => fail("publication does not apply to the parser source: \{error}")
   }
   if expected is Some(text) && result != text {
-    fail("parser source diverged from the committed source")
+    fail(PARSER_DIVERGED)
   }
   if result == base {
     return (result, SourceUnchanged)
@@ -197,7 +201,7 @@ fn[T] ProjectionState::verify_parser_base(
   self.ensure_parser_healthy()
   let live = self.parser.current_snapshot()
   guard live.revision == self.settled_parser_revision && live.source == source else {
-    fail("parser source diverged from the committed source")
+    fail(PARSER_DIVERGED)
   }
 }
 
@@ -210,11 +214,10 @@ fn[T] ProjectionState::apply_parser_changes(
 ) -> Unit raise Failure {
   self.verify_parser_base(base)
   self.parser.apply_changes(changes) catch {
-    @loom.SourceMismatch =>
-      fail("parser source diverged from the committed source")
+    @loom.SourceMismatch => fail(PARSER_DIVERGED)
   }
   guard self.parser.current_snapshot().source == expected else {
-    fail("parser source diverged from the committed source")
+    fail(PARSER_DIVERGED)
   }
 }
 

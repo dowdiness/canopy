@@ -960,7 +960,7 @@ pub fn[T] SyncEditor::apply_span_edits_with_trace(
     is Some(_) else {
     fail("authority rejected a validated span batch")
   }
-  trace.iter().collect()
+  trace
 }
 
 // ── Sync / export ────────────────────────────────────────────────────────

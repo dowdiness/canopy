@@ -25,6 +25,15 @@ priv enum Capture {
 }
 
 ///|
+/// A cursor command joins typing history only when the host supplies a time.
+fn Capture::from_timestamp(timestamp_ms : Int32?) -> Capture {
+  match timestamp_ms {
+    Some(time) => Typing(time)
+    None => Unrecorded
+  }
+}
+
+///|
 fn capture_policy(
   tracking : Bool,
   timeout : Int32,
@@ -149,10 +158,7 @@ fn[T] SyncEditor::insert_at_cursor(
 ) -> Unit raise {
   let base = self.begin_edit()
   let start = @moji.prev_grapheme_boundary(base.text, self.get_cursor())
-  let capture : Capture = match timestamp_ms {
-    Some(time) => Typing(time)
-    None => Unrecorded
-  }
+  let capture = Capture::from_timestamp(timestamp_ms)
   let outcome = self.authority.session.edit(
     base.version,
     { start, end: start, text, },
@@ -188,10 +194,7 @@ fn[T] SyncEditor::delete_at_cursor(
     Forward => ForwardDelete(cursor)
     Backward => EditEnd(edit.start)
   }
-  let capture : Capture = match timestamp_ms {
-    Some(time) => Typing(time)
-    None => Unrecorded
-  }
+  let capture = Capture::from_timestamp(timestamp_ms)
   self.submit_splice(base, edit, capture, intent) is Some(_)
 }
 
@@ -363,7 +366,7 @@ fn snap_splice(
 fn plan_span_changes(
   source : String,
   spans : ArrayView[@core.SpanEdit],
-) -> (@text_change.ChangeSet, ReadOnlyArray[@core.SpanEdit]) raise @text_change.ChangeError {
+) -> (@text_change.ChangeSet, Array[@core.SpanEdit]) raise @text_change.ChangeError {
   let edits = spans.map(span => {
     guard splice_in_bounds(source.length(), span.start, span.delete_len) else {
       raise @text_change.ChangeError::InvalidLength
@@ -376,7 +379,7 @@ fn plan_span_changes(
     delete_len: e.deleted_length(),
     inserted: e.text,
   })
-  (changes, ReadOnlyArray::from_array(trace))
+  (changes, trace)
 }
 
 ///|
