@@ -663,15 +663,15 @@ fn SourceBackedGraph::evaluate_proposal(
     is Some(lowered) else {
     raise LoweringFailed
   }
-  guard lowered.replacements() is [replacement] else {
+  let changes = lowered.change_set()
+  guard changes.iter().collect() is [edit] else {
     raise CandidateRejected("source diff has several ranges")
   }
-  guard replacement.start() == number_token.start() &&
-    replacement.old_end() == number_token.end() &&
-    replacement.new_text() == proposal.proposed_number else {
+  guard edit.start == number_token.start() &&
+    edit.end == number_token.end() &&
+    edit.text == proposal.proposed_number else {
     raise CandidateRejected("source diff is not the target token")
   }
-  let changes = lowered.change_set()
   check_pins(
     self.journal,
     doc,
@@ -687,9 +687,9 @@ fn SourceBackedGraph::evaluate_proposal(
     protection_generation: self.review.protection_generation,
     source_before: doc.source(),
     change: {
-      from: replacement.start(),
-      to: replacement.old_end(),
-      insert: replacement.new_text(),
+      from: edit.start,
+      to: edit.end,
+      insert: edit.text,
       source_after: lowered.new_source(),
     },
     target_node_id: node.id(),
