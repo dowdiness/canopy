@@ -22,17 +22,8 @@ priv struct SessionBaseline {
 }
 
 ///|
-fn SessionBaseline::SessionBaseline(
-  mounted_origin~ : RenderKind,
-  dirty~ : Bool,
-  revision~ : Int32,
-) -> SessionBaseline {
-  { mounted_origin, dirty, revision, }
-}
-
-///|
 fn SessionBaseline::initial() -> SessionBaseline {
-  SessionBaseline(mounted_origin=Source, dirty=false, revision=0)
+  { mounted_origin: Source, dirty: false, revision: 0, }
 }
 
 ///|
@@ -61,18 +52,18 @@ priv enum RenderOutcome {
 }
 
 ///|
-fn begin_render(baseline : SessionBaseline) -> RenderPermit? {
-  guard baseline.revision < MAX_SESSION_REVISION else { return None }
-  Some({ baseline, })
+fn SessionBaseline::begin_render(self : SessionBaseline) -> RenderPermit? {
+  guard self.revision < MAX_SESSION_REVISION else { return None }
+  Some({ baseline: self, })
 }
 
 ///|
-fn plan_render(
-  permit : RenderPermit,
+fn RenderPermit::plan(
+  self : RenderPermit,
   kind : RenderKind,
-  structural_transition : Bool,
+  structural_transition~ : Bool = false,
 ) -> RenderPlan {
-  let baseline = permit.baseline
+  let baseline = self.baseline
   {
     baseline,
     kind,
@@ -84,20 +75,18 @@ fn plan_render(
 }
 
 ///|
-fn finish_render(plan : RenderPlan, outcome : RenderOutcome) -> SessionBaseline {
-  let baseline = plan.baseline
+fn RenderPlan::finish(
+  self : RenderPlan,
+  outcome : RenderOutcome,
+) -> SessionBaseline {
+  let baseline = self.baseline
   match outcome {
     Success =>
-      SessionBaseline(
-        mounted_origin=plan.kind,
-        dirty=false,
-        revision=baseline.revision + 1,
-      )
-    DryRunFail | DomFail =>
-      SessionBaseline(
-        mounted_origin=baseline.mounted_origin,
-        dirty=true,
-        revision=baseline.revision,
-      )
+      {
+        mounted_origin: self.kind,
+        dirty: false,
+        revision: baseline.revision + 1,
+      }
+    DryRunFail | DomFail => { ..baseline, dirty: true, }
   }
 }

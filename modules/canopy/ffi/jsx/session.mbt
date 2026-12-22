@@ -15,6 +15,13 @@ priv enum SessionState {
 }
 
 ///|
+priv enum PendingCommit {
+  InitialSource(next_node_id~ : Int32)
+  UpdatedSource(changes~ : @text_change.ChangeSet, next_node_id~ : Int32)
+  Projected
+}
+
+///|
 /// Owned state for an active session. Every session has a private incremental
 /// parser and DOM element registry so sessions never share internal NodeId
 /// mappings. Source renders evaluate candidates via `Parser::preview_changes`
@@ -29,6 +36,43 @@ priv struct LiveSession {
   mut last_proj : @canopy_core.ProjNode[@jsx_ast.JsxNode]?
   mut next_node_id : Int32
   mut dry_run_model : @jsx_proj.DryRunModel
+}
+
+///|
+fn LiveSession::new(source : String, container : @js.Any) -> LiveSession {
+  let parser = @loom.Parser(
+    source,
+    @jsx_ast.jsx_language,
+    source_id=allocate_jsx_source_id(),
+  )
+  {
+    parser,
+    registry: new_element_registry(),
+    container,
+    baseline: SessionBaseline::initial(),
+    mounted_ids: [],
+    last_proj: None,
+    next_node_id: 0,
+    dry_run_model: @jsx_proj.DryRunModel::empty(),
+  }
+}
+
+///|
+fn LiveSession::close(self : LiveSession) -> Unit {
+  clear_element_registry(self.registry)
+}
+
+///|
+fn LiveSession::run_js(
+  self : LiveSession,
+  action : () -> Array[String] raise SessionError,
+) -> @js.Any {
+  try action() catch {
+    err => session_err_js(self.baseline.revision, self.mounted_ids, err)
+  } noraise {
+    diagnostics =>
+      session_ok_js(self.baseline.revision, self.mounted_ids, diagnostics)
+  }
 }
 
 ///|
@@ -64,21 +108,8 @@ fn inspect_session_js(session : JsxSession) -> @js.Any {
 }
 
 ///|
-fn created_session_js(
-  session : JsxSession,
-  result : JsxSessionResult,
-) -> @js.Any {
-  let envelope = result.to_js()
-  envelope.set("session", session_handle_js(session))
-  envelope
-}
-
-///|
-fn create_session_error_js(
-  code : String,
-  message : String,
-  diagnostics : Array[String],
-) -> @js.Any {
+fn create_session_error_js(err : SessionError) -> @js.Any {
+  let (code, message, diagnostics) = err.parts()
   let res = api_error_js(code, message)
   if !diagnostics.is_empty() {
     res.set("diagnostics", string_array_to_js(diagnostics))
@@ -92,35 +123,14 @@ fn closed_session_error_js() -> @js.Any {
 }
 
 ///|
-fn new_live_session(source : String, container : @js.Any) -> LiveSession {
-  let parser = @loom.Parser(
-    source,
-    @jsx_ast.jsx_language,
-    source_id=allocate_jsx_source_id(),
-  )
-  {
-    parser,
-    registry: new_element_registry(),
-    container,
-    baseline: SessionBaseline::initial(),
-    mounted_ids: [],
-    last_proj: None,
-    next_node_id: 0,
-    dry_run_model: @jsx_proj.DryRunModel::empty(),
-  }
-}
-
-///|
 fn has_mount_boundary_transition(
   old : @canopy_core.ProjNode[@jsx_ast.JsxNode],
   new : @canopy_core.ProjNode[@jsx_ast.JsxNode],
 ) -> Bool {
-  match (old.kind, new.kind) {
-    (
-      @jsx_ast.JsxNode::Element(tag=old_tag, ..),
-      @jsx_ast.JsxNode::Element(tag=new_tag, ..),
-    ) => if old_tag != new_tag { return true }
-    _ => ()
+  if (old.kind, new.kind)
+    is (Element(tag=old_tag, ..), Element(tag=new_tag, ..)) &&
+    old_tag != new_tag {
+    return true
   }
   for xs = old.children[:], ys = new.children[:] {
     match (xs, ys) {
@@ -136,171 +146,116 @@ fn has_mount_boundary_transition(
 }
 
 ///|
-fn revision_exhausted_result(session : LiveSession) -> JsxSessionResult {
-  JsxSessionResult::err(
-    session.baseline.revision,
-    session.mounted_ids,
-    [],
-    "RevisionExhausted",
-    "session revision is exhausted",
-  )
-}
-
-///|
 fn diagnostic_messages(diagnostics : @loom.DiagnosticSet) -> Array[String] {
   diagnostics.iter().map(diagnostic => diagnostic.message).collect()
 }
 
 ///|
-fn commit_projection(
-  session : LiveSession,
+fn LiveSession::commit_projection(
+  self : LiveSession,
   plan : RenderPlan,
   proj : @canopy_core.ProjNode[@jsx_ast.JsxNode],
   diagnostics : Array[String],
-  pending_source_commit : (@text_change.ChangeSet?, Int32)?,
-) -> JsxSessionResult {
-  let existing = if plan.must_remount { [] } else { session.mounted_ids.copy() }
+  pending : PendingCommit,
+) -> Array[String] raise SessionError {
+  let existing = if plan.must_remount { [] } else { self.mounted_ids.copy() }
   let (patches, next_mounted_ids) = @jsx_proj.reconcile(proj, existing)
   let dry_run_base = if plan.must_remount {
     @jsx_proj.DryRunModel::empty()
   } else {
-    session.dry_run_model
+    self.dry_run_model
   }
-  match dry_run_base.apply(patches) {
+  let dry_run_model = match dry_run_base.apply(patches) {
+    Ok(model) => model
     Err(message) => {
-      session.baseline = finish_render(plan, DryRunFail)
-      JsxSessionResult::err(
-        session.baseline.revision,
-        session.mounted_ids,
-        diagnostics,
-        "DryRunError",
-        message,
-      )
-    }
-    Ok(dry_run_model) => {
-      if plan.must_remount {
-        clear_element_registry(session.registry)
-      }
-      match
-        apply_patches_with_registry(
-          patches,
-          session.container,
-          session.registry,
-        ) {
-        Ok(_) => {
-          match pending_source_commit {
-            Some((Some(changes), next_node_id)) => {
-              ignore(session.parser.apply_changes(changes)) catch {
-                @loom.SourceMismatch =>
-                  abort("previewed changes no longer match live parser")
-              }
-              session.next_node_id = next_node_id
-            }
-            Some((None, next_node_id)) => session.next_node_id = next_node_id
-            None => ()
-          }
-          session.baseline = finish_render(plan, Success)
-          session.mounted_ids = next_mounted_ids
-          session.last_proj = Some(proj)
-          session.dry_run_model = dry_run_model
-          JsxSessionResult::ok(
-            session.baseline.revision,
-            session.mounted_ids,
-            diagnostics,
-          )
-        }
-        Err(message) => {
-          session.baseline = finish_render(plan, DomFail)
-          JsxSessionResult::err(
-            session.baseline.revision,
-            session.mounted_ids,
-            diagnostics,
-            "DomApplyError",
-            message,
-          )
-        }
-      }
+      self.baseline = plan.finish(DryRunFail)
+      raise DryRunError(message~, diagnostics~)
     }
   }
+  if plan.must_remount {
+    clear_element_registry(self.registry)
+  }
+  apply_patches_with_registry(patches, self.container, self.registry) catch {
+    DomApplyFailure(message) => {
+      self.baseline = plan.finish(DomFail)
+      raise DomApplyError(message~, diagnostics~)
+    }
+  }
+  match pending {
+    UpdatedSource(changes~, next_node_id~) => {
+      ignore(self.parser.apply_changes(changes)) catch {
+        @loom.SourceMismatch =>
+          abort("previewed changes no longer match live parser")
+      }
+      self.next_node_id = next_node_id
+    }
+    InitialSource(next_node_id~) => self.next_node_id = next_node_id
+    Projected => ()
+  }
+  self.baseline = plan.finish(Success)
+  self.mounted_ids = next_mounted_ids
+  self.last_proj = Some(proj)
+  self.dry_run_model = dry_run_model
+  diagnostics
 }
 
 ///|
-fn close_live_session(session : LiveSession) -> Unit {
-  clear_element_registry(session.registry)
-}
-
-///|
-fn render_live_session(
-  session : LiveSession,
-  source : String,
-  update_source : Bool,
-) -> JsxSessionResult {
-  guard begin_render(session.baseline) is Some(permit) else {
-    return revision_exhausted_result(session)
+fn LiveSession::render_source(
+  self : LiveSession,
+  source : String?,
+) -> Array[String] raise SessionError {
+  guard self.baseline.begin_render() is Some(permit) else {
+    raise RevisionExhausted
   }
-  let (syntax, diagnostics, pending_changes) = if update_source {
-    let old_length = session.parser.snapshot().source.length()
-    let changes = @text_change.ChangeSet::replace_all(old_length~, text=source) catch {
-      err =>
-        return JsxSessionResult::err(
-          session.baseline.revision,
-          session.mounted_ids,
-          [],
-          "InvalidOptions",
-          "invalid source text: \{err}",
-        )
+  let (syntax, diagnostics, pending_changes) = match source {
+    Some(next_source) => {
+      let old_length = self.parser.snapshot().source.length()
+      let changes = @text_change.ChangeSet::replace_all(
+        old_length~,
+        text=next_source,
+      ) catch {
+        err => raise InvalidOptions("invalid source text: \{err}")
+      }
+      let preview = self.parser.preview_changes(changes) catch {
+        @loom.SourceMismatch => raise SourceMismatch
+      }
+      (preview.syntax, diagnostic_messages(preview.diagnostics), Some(changes))
     }
-    let preview = session.parser.preview_changes(changes) catch {
-      @loom.SourceMismatch =>
-        return JsxSessionResult::err(
-          session.baseline.revision,
-          session.mounted_ids,
-          [],
-          "SourceMismatch",
-          "live parser source diverged during preview",
-        )
+    None => {
+      let snapshot = self.parser.snapshot()
+      (snapshot.syntax, diagnostic_messages(snapshot.diagnostics), None)
     }
-    (preview.syntax, diagnostic_messages(preview.diagnostics), Some(changes))
-  } else {
-    let snapshot = session.parser.snapshot()
-    (snapshot.syntax, diagnostic_messages(snapshot.diagnostics), None)
   }
   let (proj, next_node_id) = @jsx_proj.project_jsx_syntax(
     syntax,
-    session.last_proj,
-    session.next_node_id,
+    prev?=self.last_proj,
+    next_id=self.next_node_id,
   )
-  let transition = match session.last_proj {
-    Some(old) => has_mount_boundary_transition(old, proj)
-    None => false
+  let transition = self.last_proj is Some(old) &&
+    has_mount_boundary_transition(old, proj)
+  let plan = permit.plan(Source, structural_transition=transition)
+  let pending = match pending_changes {
+    Some(changes) => UpdatedSource(changes~, next_node_id~)
+    None => InitialSource(next_node_id~)
   }
-  let plan = plan_render(permit, Source, transition)
-  commit_projection(
-    session,
-    plan,
-    proj,
-    diagnostics,
-    Some((pending_changes, next_node_id)),
-  )
+  self.commit_projection(plan, proj, diagnostics, pending)
 }
 
 ///|
 /// Create a session and perform its initial render. On failure, any partially
-/// created DOM nodes are cleaned up and `Err((code, message, diagnostics))` is
-/// returned without synthetic session state.
+/// created DOM nodes are cleaned up via `errdefer` and `SessionError` is raised
+/// without publishing session state.
 fn create_session_raw(
   source : String,
   container : @js.Any,
-) -> Result[(JsxSession, JsxSessionResult), (String, String, Array[String])] {
-  let live = new_live_session(source, container)
-  let result = render_live_session(live, source, false)
-  match result {
-    Ok(..) => Ok(({ state: Open(live), }, result))
-    Err(diagnostics~, error~, ..) => {
-      close_live_session(live)
-      Err((error.code, error.message, diagnostics))
-    }
-  }
+) -> (JsxSession, @js.Any) raise SessionError {
+  let live = LiveSession::new(source, container)
+  errdefer live.close()
+  let diagnostics = live.render_source(None)
+  (
+    { state: Open(live), },
+    session_ok_js(live.baseline.revision, live.mounted_ids, diagnostics),
+  )
 }
 
 ///|
@@ -322,37 +277,26 @@ pub fn create_session(options : @js.Any) -> @js.Any {
     )
   }
   let source : String = source_val.cast()
-  match create_session_raw(source, container) {
-    Ok((session, result)) => created_session_js(session, result)
-    Err((code, message, diagnostics)) =>
-      create_session_error_js(code, message, diagnostics)
-  }
-}
-
-///|
-/// Render a new source through a live session.
-fn render_session(session : JsxSession, source : String) -> @js.Any {
-  match session.state {
-    Open(live) => render_live_session(live, source, true).to_js()
-    Closed => closed_session_error_js()
+  try create_session_raw(source, container) catch {
+    err => create_session_error_js(err)
+  } noraise {
+    (session, envelope) => {
+      envelope.set("session", session_handle_js(session))
+      envelope
+    }
   }
 }
 
 ///|
 fn render_session_js(session : JsxSession, source : @js.Any) -> @js.Any {
   match session.state {
-    Open(live) => {
-      if source.is_nullish() || source.type_of() != "string" {
-        return JsxSessionResult::err(
-          live.baseline.revision,
-          live.mounted_ids,
-          [],
-          "InvalidOptions",
-          "source must be a string",
-        ).to_js()
-      }
-      render_session(session, source.cast())
-    }
+    Open(live) =>
+      live.run_js(() => {
+        if source.is_nullish() || source.type_of() != "string" {
+          raise InvalidOptions("source must be a string")
+        }
+        live.render_source(Some(source.cast()))
+      })
     Closed => closed_session_error_js()
   }
 }
@@ -361,26 +305,19 @@ fn render_session_js(session : JsxSession, source : @js.Any) -> @js.Any {
 /// Commit one typed projected JSX tree through the same dry-run and DOM commit
 /// boundary as a regular JSX session render. The base revision is checked
 /// before the parser or DOM is touched.
-fn commit_live_projection(
-  _session : JsxSession,
-  live : LiveSession,
+fn LiveSession::commit_projected_tree(
+  self : LiveSession,
   base_revision : Int32,
   projection : @canopy_core.ProjNode[@jsx_ast.JsxNode],
-) -> JsxSessionResult {
-  if live.baseline.revision != base_revision {
-    return JsxSessionResult::err(
-      live.baseline.revision,
-      live.mounted_ids,
-      [],
-      "BaseRevisionMismatch",
-      "candidate base revision does not match the session revision",
-    )
+) -> Array[String] raise SessionError {
+  guard self.baseline.revision == base_revision else {
+    raise BaseRevisionMismatch
   }
-  guard begin_render(live.baseline) is Some(permit) else {
-    return revision_exhausted_result(live)
+  guard self.baseline.begin_render() is Some(permit) else {
+    raise RevisionExhausted
   }
-  let plan = plan_render(permit, Projected, false)
-  commit_projection(live, plan, projection, [], None)
+  let plan = permit.plan(Projected)
+  self.commit_projection(plan, projection, [], Projected)
 }
 
 ///|
@@ -403,29 +340,13 @@ fn commit_js_tree_to_session(
 ) -> @js.Any {
   match session.state {
     Open(live) =>
-      match parse_js_int32(base_revision_js) {
-        None =>
-          JsxSessionResult::err(
-            live.baseline.revision,
-            live.mounted_ids,
-            [],
-            "InvalidOptions",
-            "baseRevision must be a 32-bit integer",
-          ).to_js()
-        Some(base_revision) =>
-          match js_tree_to_projection(tree) {
-            Ok(projection) =>
-              commit_live_projection(session, live, base_revision, projection).to_js()
-            Err(message) =>
-              JsxSessionResult::err(
-                live.baseline.revision,
-                live.mounted_ids,
-                [],
-                "InvalidTree",
-                message,
-              ).to_js()
-          }
-      }
+      live.run_js(() => {
+        guard parse_js_int32(base_revision_js) is Some(base_revision) else {
+          raise InvalidOptions("baseRevision must be a 32-bit integer")
+        }
+        let projection = js_tree_to_projection(tree)
+        live.commit_projected_tree(base_revision, projection)
+      })
     Closed => closed_session_error_js()
   }
 }
@@ -436,7 +357,7 @@ fn close_session(session : JsxSession) -> Unit {
   match session.state {
     Open(live) => {
       session.state = Closed
-      close_live_session(live)
+      live.close()
     }
     Closed => ()
   }

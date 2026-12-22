@@ -1,16 +1,22 @@
 ///| Apply typed DomPatch values directly to real DOM elements via js_ffi Any.
 
 ///|
+priv suberror DomApplyFailure {
+  DomApplyFailure(String)
+}
+
+///|
 /// JavaScript exceptions are not represented as MoonBit `raise` effects by
 /// `Any::call`. Catch them at the JavaScript boundary so a DOM failure can
 /// become the session's structured `DomApplyError` and dirty-state path. Raw
 /// exception text stays inside this boundary and is never returned publicly.
-extern "js" fn catch_js(callback : @js.Any) -> @js.Any =
+extern "js" fn catch_js(callback : @js.Any) -> Bool =
   #|(callback) => {
   #|  try {
-  #|    return { ok: true, value: callback() };
+  #|    callback();
+  #|    return true;
   #|  } catch (_error) {
-  #|    return { ok: false };
+  #|    return false;
   #|  }
   #|}
 
@@ -44,16 +50,21 @@ fn apply_patches_with_registry(
   patches : Array[@jsx_proj.DomPatch],
   container : @js.Any,
   registry : @js.Any,
-) -> Result[Unit, String] {
-  let outcome = catch_js(
+) -> Unit raise DomApplyFailure {
+  let mut failure : String? = None
+  let ok = catch_js(
     @js.fn0(fn() {
-      @js.any(apply_patches_unchecked(patches, container, registry))
+      apply_patches_unchecked(patches, container, registry) catch {
+        DomApplyFailure(message) => failure = Some(message)
+      }
+      @js.undefined()
     }),
   )
-  if !outcome.get("ok").cast() {
-    Err("DOM patch application failed")
-  } else {
-    outcome.get("value").cast()
+  if !ok {
+    raise DomApplyFailure("DOM patch application failed")
+  }
+  if failure is Some(message) {
+    raise DomApplyFailure(message)
   }
 }
 
@@ -62,10 +73,10 @@ fn apply_patches_unchecked(
   patches : Array[@jsx_proj.DomPatch],
   container : @js.Any,
   registry : @js.Any,
-) -> Result[Unit, String] {
+) -> Unit raise DomApplyFailure {
   let document = container.get("ownerDocument")
   if document.is_nullish() {
-    return Err("document is unavailable")
+    raise DomApplyFailure("document is unavailable")
   }
   // Release first so projected insertion indexes are evaluated against the
   // post-removal sibling list.
@@ -90,7 +101,7 @@ fn apply_patches_unchecked(
         apply_attrs(el, attrs)
         let parent = resolve_parent(container, registry, parent_id)
         if parent.is_nullish() {
-          return Err("missing parent node: " + parent_id.to_string())
+          raise DomApplyFailure("missing parent node: \{parent_id}")
         }
         insert_child(parent, el, index)
       }
@@ -99,38 +110,38 @@ fn apply_patches_unchecked(
         stash_element(registry, node_id, el)
         let parent = resolve_parent(container, registry, parent_id)
         if parent.is_nullish() {
-          return Err("missing parent node: " + parent_id.to_string())
+          raise DomApplyFailure("missing parent node: \{parent_id}")
         }
         insert_child(parent, el, index)
       }
       MakeExprSpan(parent_id, node_id, raw, index) => {
         let el = document.call("createElement", [@js.any("span")])
         stash_element(registry, node_id, el)
-        el.set("textContent", @js.any("{" + raw + "}"))
+        el.set("textContent", @js.any("{\{raw}}"))
         let parent = resolve_parent(container, registry, parent_id)
         if parent.is_nullish() {
-          return Err("missing parent node: " + parent_id.to_string())
+          raise DomApplyFailure("missing parent node: \{parent_id}")
         }
         insert_child(parent, el, index)
       }
       SetText(node_id, text) => {
         let el = retrieve_element(registry, node_id)
         if el.is_nullish() {
-          return Err("missing node: " + node_id.to_string())
+          raise DomApplyFailure("missing node: \{node_id}")
         }
         el.set("textContent", @js.any(text))
       }
       SetExpr(node_id, raw) => {
         let el = retrieve_element(registry, node_id)
         if el.is_nullish() {
-          return Err("missing node: " + node_id.to_string())
+          raise DomApplyFailure("missing node: \{node_id}")
         }
-        el.set("textContent", @js.any("{" + raw + "}"))
+        el.set("textContent", @js.any("{\{raw}}"))
       }
       SetAttrs(node_id, attrs) => {
         let el = retrieve_element(registry, node_id)
         if el.is_nullish() {
-          return Err("missing node: " + node_id.to_string())
+          raise DomApplyFailure("missing node: \{node_id}")
         }
         apply_attrs(el, attrs)
       }
@@ -139,7 +150,6 @@ fn apply_patches_unchecked(
         ()
     }
   }
-  Ok(())
 }
 
 // ── Element registry helpers ────────────────────────────────────────────
