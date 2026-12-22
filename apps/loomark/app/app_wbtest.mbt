@@ -256,7 +256,7 @@ test "duplicate ID is rejected at Draft creation and on DiscoveryCompleted race"
     raced,
     TextChanged(
       before_race.generation,
-      @text_change.TextChange::ReplaceAll("Shadow"),
+      @editor.TextEdit::ReplaceAll("Shadow"),
       test_time(2500.0),
     ),
     emit,
@@ -274,7 +274,7 @@ test "duplicate ID is rejected at Draft creation and on DiscoveryCompleted race"
     raced_writing,
     TextChanged(
       before_race.generation,
-      @text_change.TextChange::ReplaceAll("Recovered text"),
+      @editor.TextEdit::ReplaceAll("Recovered text"),
       test_time(2500.0),
     ),
     emit,
