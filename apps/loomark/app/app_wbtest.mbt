@@ -251,7 +251,8 @@ test "duplicate ID is rejected at Draft creation and on DiscoveryCompleted race"
   )
   guard raced.page is Editing(before_race) else { abort("expected Editing") }
   assert_true(before_race.target == Draft(race_id))
-  let (after_race, _) = update(
+  // 2a. When retry ID generation fails, Draft stays unpromoted and remote stays intact
+  let (blocked, _) = update(
     raced,
     TextChanged(
       before_race.generation,
@@ -260,11 +261,41 @@ test "duplicate ID is rejected at Draft creation and on DiscoveryCompleted race"
     ),
     emit,
     editor,
+    fresh_id=() => None,
   )
-  guard after_race.page is Editing(ed_race) else { abort("expected Editing") }
-  assert_true(ed_race.target == Draft(race_id))
-  assert_eq(after_race.active_doc(), None)
-  assert_true(after_race.workspace.is_remote_only(race_id))
+  guard blocked.page is Editing(ed_blocked) else { abort("expected Editing") }
+  assert_true(ed_blocked.target == Draft(race_id))
+  assert_eq(blocked.active_doc(), None)
+  assert_true(blocked.workspace.is_remote_only(race_id))
+  // 2b. When a fresh retry ID is available, Draft recovers with new ID, same generation, and updated URL
+  let retry_id = test_id(3)
+  let raced_writing = { ..raced, screen: Writing(AtDocument(race_id)), }
+  let (recovered, cmd) = update(
+    raced_writing,
+    TextChanged(
+      before_race.generation,
+      @text_change.TextChange::ReplaceAll("Recovered text"),
+      test_time(2500.0),
+    ),
+    emit,
+    editor,
+    fresh_id=() => Some(retry_id),
+  )
+  guard recovered.page is Editing(ed_recovered) else {
+    abort("expected Editing")
+  }
+  assert_true(ed_recovered.target == Registered(retry_id))
+  assert_eq(ed_recovered.generation, before_race.generation)
+  assert_eq(recovered.active_text(), "Recovered text")
+  assert_true(recovered.workspace.is_remote_only(race_id))
+  assert_true(recovered.screen == Writing(AtDocument(retry_id)))
+  assert_true(
+    @debug.to_string(cmd).contains(
+      @debug.to_string(
+        @browser.replace_document(document_href(recovered.workspace, retry_id)),
+      ),
+    ),
+  )
 }
 
 ///|

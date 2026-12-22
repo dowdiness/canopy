@@ -516,7 +516,13 @@ fn reduce(
         Draft(id) =>
           match model.workspace.create_doc(id, text, time) {
             Some(t) => (t, EditingTarget::Registered(id))
-            None => return (model, editor.restore(before))
+            None => {
+              guard fresh_id() is Some(retry_id) &&
+                model.workspace.create_doc(retry_id, text, time) is Some(t) else {
+                return (model, editor.restore(before))
+              }
+              (t, EditingTarget::Registered(retry_id))
+            }
           }
         Registered(id) =>
           (model.workspace.edit(id, text, time), EditingTarget::Registered(id))
