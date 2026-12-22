@@ -107,7 +107,7 @@ fn compute_insert_child(
   if index < 0 {
     raise Invariant(detail="Negative index")
   }
-  let { source_map, registry, .. } = ctx
+  let { source_text, source_map, registry, .. } = ctx
   let placeholder = placeholder_text_for_kind(kind)
   guard registry.get(parent) is Some(parent_node) else {
     raise NodeNotFound(action="Wrap", node_id=parent)
@@ -122,8 +122,9 @@ fn compute_insert_child(
       let body_index = children.length() - 1
       let edit : SpanEdit = if index >= body_index &&
         body_index > 0 &&
-        children[body_index].kind is Unit {
-        // A Unit body has no source text, so append after the last definition.
+        source_map.get(children[body_index].id()) is Some(body_range) &&
+        body_range.start == body_range.end {
+        // The body has no source text, so append after the last definition.
         let previous = children[body_index - 1].id()
         guard source_map.get(previous) is Some(range) else {
           raise NodeNotInSourceMap(action="Insert after", node_id=previous)
@@ -131,10 +132,16 @@ fn compute_insert_child(
         { start: range.end, delete_len: 0, inserted: "\n" + definition, }
       } else {
         let next = children[@cmp.minimum(index, body_index)].id()
-        let start = match source_map.get(next) {
-          Some(range) if range.start < parent_range.end => range.start
-          // The implicit body of an empty block: stay inside its braces.
-          _ => parent_range.end - 1
+        guard source_map.get(next) is Some(range) else {
+          raise NodeNotInSourceMap(action="Insert before", node_id=next)
+        }
+        // An empty block's omitted body sits at the end of the block, after
+        // the closing brace if there is one.
+        let start = if children is [{ kind: Unit, .. }] &&
+          source_text[:range.start] is [.., '}'] {
+          range.start - 1
+        } else {
+          range.start
         }
         { start, delete_len: 0, inserted: definition + "\n", }
       }
