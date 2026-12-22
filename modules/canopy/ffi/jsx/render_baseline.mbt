@@ -43,15 +43,6 @@ priv struct RenderPlan {
 }
 
 ///|
-#derive(Debug)
-#warnings("-unused_value")
-priv enum RenderOutcome {
-  Success
-  DryRunFail
-  DomFail
-}
-
-///|
 fn SessionBaseline::begin_render(self : SessionBaseline) -> RenderPermit? {
   guard self.revision < MAX_SESSION_REVISION else { return None }
   Some({ baseline: self, })
@@ -75,18 +66,15 @@ fn RenderPermit::plan(
 }
 
 ///|
-fn RenderPlan::finish(
-  self : RenderPlan,
-  outcome : RenderOutcome,
-) -> SessionBaseline {
-  let baseline = self.baseline
-  match outcome {
-    Success =>
-      {
-        mounted_origin: self.kind,
-        dirty: false,
-        revision: baseline.revision + 1,
-      }
-    DryRunFail | DomFail => { ..baseline, dirty: true, }
+fn RenderPlan::commit(self : RenderPlan) -> SessionBaseline {
+  {
+    mounted_origin: self.kind,
+    dirty: false,
+    revision: self.baseline.revision + 1,
   }
+}
+
+///|
+fn RenderPlan::fail(self : RenderPlan) -> SessionBaseline {
+  { ..self.baseline, dirty: true, }
 }

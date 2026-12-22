@@ -155,17 +155,13 @@ fn open_whitebox_session(
   source : String,
   root_id : String,
 ) -> (@js.Any, LiveSession) {
-  let (session, _) = create_session_raw(source, session_test_container(root_id)) catch {
+  let (live, _) = create_live_session(source, session_test_container(root_id)) catch {
     err => {
       let (code, message, _) = err.parts()
-      abort("unexpected create_session_raw failure: \{code}: \{message}")
+      abort("unexpected create_live_session failure: \{code}: \{message}")
     }
   }
-  let live = match session.state {
-    Open(live) | Rendering(live) => live
-    Closed => abort("expected open session")
-  }
-  (session_handle_js(session), live)
+  (session_handle_js({ state: Open(live), }), live)
 }
 
 ///|

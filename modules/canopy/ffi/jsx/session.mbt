@@ -23,6 +23,14 @@ priv enum PendingCommit {
 }
 
 ///|
+fn PendingCommit::kind(self : PendingCommit) -> RenderKind {
+  match self {
+    InitialSource(..) | UpdatedSource(..) => Source
+    Projected => Projected
+  }
+}
+
+///|
 /// Owned state for an active session. Every session has a private incremental
 /// parser and DOM element registry so sessions never share internal NodeId
 /// mappings. Source renders evaluate candidates via `Parser::preview_changes`
@@ -34,7 +42,7 @@ priv struct LiveSession {
   container : @js.Any
   mut baseline : SessionBaseline
   mut mounted_ids : Array[Int32]
-  mut last_proj : @canopy_core.ProjNode[@jsx_ast.JsxNode]?
+  mut last_source_proj : @canopy_core.ProjNode[@jsx_ast.JsxNode]?
   mut next_node_id : Int32
   mut dry_run_model : @jsx_proj.DryRunModel
 }
@@ -52,7 +60,7 @@ fn LiveSession::new(source : String, container : @js.Any) -> LiveSession {
     container,
     baseline: SessionBaseline::initial(),
     mounted_ids: [],
-    last_proj: None,
+    last_source_proj: None,
     next_node_id: 0,
     dry_run_model: @jsx_proj.DryRunModel::empty(),
   }
@@ -173,13 +181,34 @@ fn diagnostic_messages(diagnostics : @loom.DiagnosticSet) -> Array[String] {
 }
 
 ///|
+fn LiveSession::commit_source(
+  self : LiveSession,
+  permit : RenderPermit,
+  proj : @canopy_core.ProjNode[@jsx_ast.JsxNode],
+  diagnostics : @loom.DiagnosticSet,
+  pending : PendingCommit,
+) -> Array[String] raise SessionError {
+  let transition = self.last_source_proj is Some(old) &&
+    has_mount_boundary_transition(old, proj)
+  self.commit_projection(
+    permit,
+    proj,
+    diagnostic_messages(diagnostics),
+    pending,
+    structural_transition=transition,
+  )
+}
+
+///|
 fn LiveSession::commit_projection(
   self : LiveSession,
-  plan : RenderPlan,
+  permit : RenderPermit,
   proj : @canopy_core.ProjNode[@jsx_ast.JsxNode],
   diagnostics : Array[String],
   pending : PendingCommit,
+  structural_transition~ : Bool = false,
 ) -> Array[String] raise SessionError {
+  let plan = permit.plan(pending.kind(), structural_transition~)
   let existing = if plan.must_remount { [] } else { self.mounted_ids.copy() }
   let (patches, next_mounted_ids) = @jsx_proj.reconcile(proj, existing)
   let dry_run_base = if plan.must_remount {
@@ -190,7 +219,7 @@ fn LiveSession::commit_projection(
   let dry_run_model = match dry_run_base.apply(patches) {
     Ok(model) => model
     Err(message) => {
-      self.baseline = plan.finish(DryRunFail)
+      self.baseline = plan.fail()
       raise DryRunError(message~, diagnostics~)
     }
   }
@@ -201,7 +230,7 @@ fn LiveSession::commit_projection(
     remount=plan.must_remount,
   ) catch {
     DomApplyFailure(message) => {
-      self.baseline = plan.finish(DomFail)
+      self.baseline = plan.fail()
       raise DomApplyError(message~, diagnostics~)
     }
   }
@@ -212,81 +241,84 @@ fn LiveSession::commit_projection(
           abort("previewed changes no longer match live parser")
       }
       self.next_node_id = next_node_id
+      self.last_source_proj = Some(proj)
     }
-    InitialSource(next_node_id~) => self.next_node_id = next_node_id
-    Projected => ()
+    InitialSource(next_node_id~) => {
+      self.next_node_id = next_node_id
+      self.last_source_proj = Some(proj)
+    }
+    Projected => self.last_source_proj = None
   }
-  self.baseline = plan.finish(Success)
+  self.baseline = plan.commit()
   self.mounted_ids = next_mounted_ids
-  self.last_proj = Some(proj)
   self.dry_run_model = dry_run_model
   diagnostics
 }
 
 ///|
-fn LiveSession::render_source(
+fn LiveSession::render_initial(
   self : LiveSession,
-  source : String?,
 ) -> Array[String] raise SessionError {
   guard self.baseline.begin_render() is Some(permit) else {
     raise RevisionExhausted
   }
-  let (syntax, diagnostics, pending_changes) = match source {
-    Some(next_source) => {
-      let old_length = self.parser.snapshot().source.length()
-      let changes = @text_change.ChangeSet::replace_all(
-        old_length~,
-        text=next_source,
-      ) catch {
-        err => raise InvalidOptions("invalid source text: \{err}")
-      }
-      let preview = self.parser.preview_changes(changes) catch {
-        @loom.SourceMismatch => raise SourceMismatch
-      }
-      (preview.syntax, diagnostic_messages(preview.diagnostics), Some(changes))
-    }
-    None => {
-      let snapshot = self.parser.snapshot()
-      (snapshot.syntax, diagnostic_messages(snapshot.diagnostics), None)
-    }
-  }
-  // Only reconcile against a prior source-backed projection; following a
-  // Projected commit the baseline always remounts, so resetting `prev` avoids
-  // leaking synthetic negative NodeIds into source-backed trees.
-  let prev = if self.baseline.mounted_origin == Source {
-    self.last_proj
-  } else {
-    None
-  }
+  let snapshot = self.parser.snapshot()
   let (proj, next_node_id) = @jsx_proj.project_jsx_syntax(
-    syntax,
-    prev?,
+    snapshot.syntax,
+    prev?=self.last_source_proj,
     next_id=self.next_node_id,
   )
-  let transition = prev is Some(old) && has_mount_boundary_transition(old, proj)
-  let plan = permit.plan(Source, structural_transition=transition)
-  let pending = match pending_changes {
-    Some(changes) => UpdatedSource(changes~, next_node_id~)
-    None => InitialSource(next_node_id~)
+  self.commit_source(
+    permit,
+    proj,
+    snapshot.diagnostics,
+    InitialSource(next_node_id~),
+  )
+}
+
+///|
+fn LiveSession::render_source(
+  self : LiveSession,
+  next_source : String,
+) -> Array[String] raise SessionError {
+  guard self.baseline.begin_render() is Some(permit) else {
+    raise RevisionExhausted
   }
-  self.commit_projection(plan, proj, diagnostics, pending)
+  let old_length = self.parser.snapshot().source.length()
+  let changes = @text_change.ChangeSet::replace_all(
+    old_length~,
+    text=next_source,
+  ) catch {
+    err => raise InvalidOptions("invalid source text: \{err}")
+  }
+  let preview = self.parser.preview_changes(changes) catch {
+    @loom.SourceMismatch => raise SourceMismatch
+  }
+  let (proj, next_node_id) = @jsx_proj.project_jsx_syntax(
+    preview.syntax,
+    prev?=self.last_source_proj,
+    next_id=self.next_node_id,
+  )
+  self.commit_source(
+    permit,
+    proj,
+    preview.diagnostics,
+    UpdatedSource(changes~, next_node_id~),
+  )
 }
 
 ///|
 /// Create a session and perform its initial render. On failure, any partially
 /// created DOM nodes are cleaned up via `errdefer` and `SessionError` is raised
 /// without publishing session state.
-fn create_session_raw(
+fn create_live_session(
   source : String,
   container : @js.Any,
-) -> (JsxSession, @js.Any) raise SessionError {
+) -> (LiveSession, Array[String]) raise SessionError {
   let live = LiveSession::new(source, container)
   errdefer live.close()
-  let diagnostics = live.render_source(None)
-  (
-    { state: Open(live), },
-    session_ok_js(live.baseline.revision, live.mounted_ids, diagnostics),
-  )
+  let diagnostics = live.render_initial()
+  (live, diagnostics)
 }
 
 ///|
@@ -307,11 +339,17 @@ pub fn create_session(options : @js.Any) -> @js.Any {
       raise InvalidOptions("option 'container' must be a DOM Element")
     }
     let source : String = source_val.cast()
-    create_session_raw(source, container)
+    create_live_session(source, container)
   } catch {
     err => create_session_error_js(err)
   } noraise {
-    (session, envelope) => {
+    (live, diagnostics) => {
+      let session : JsxSession = { state: Open(live), }
+      let envelope = session_ok_js(
+        live.baseline.revision,
+        live.mounted_ids,
+        diagnostics,
+      )
       envelope.set("session", session_handle_js(session))
       envelope
     }
@@ -324,7 +362,7 @@ fn render_session_js(session : JsxSession, source : @js.Any) -> @js.Any {
     if source.is_nullish() || source.type_of() != "string" {
       raise InvalidOptions("source must be a string")
     }
-    live.render_source(Some(source.cast()))
+    live.render_source(source.cast())
   })
 }
 
@@ -343,8 +381,7 @@ fn LiveSession::commit_projected_tree(
   guard self.baseline.begin_render() is Some(permit) else {
     raise RevisionExhausted
   }
-  let plan = permit.plan(Projected)
-  self.commit_projection(plan, projection, [], Projected)
+  self.commit_projection(permit, projection, [], Projected)
 }
 
 ///|

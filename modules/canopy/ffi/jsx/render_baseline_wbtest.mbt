@@ -4,7 +4,7 @@ fn baseline_after_success(
   kind : RenderKind,
   structural_transition~ : Bool = false,
 ) -> SessionBaseline {
-  plan_or_abort(baseline, kind, structural_transition~).finish(Success)
+  plan_or_abort(baseline, kind, structural_transition~).commit()
 }
 
 ///|
@@ -29,7 +29,7 @@ test "render baseline: initial source success preserves clean source origin" {
   let initial = SessionBaseline::initial()
   let plan = plan_or_abort(initial, Source)
   assert_false(plan.must_remount)
-  let next = plan.finish(Success)
+  let next = plan.commit()
   assert_true(next.mounted_origin == Source)
   assert_false(next.dirty)
   assert_eq(next.revision, 1)
@@ -40,7 +40,7 @@ test "render baseline: candidate success always remounts" {
   let initial = SessionBaseline::initial()
   let plan = plan_or_abort(initial, Projected)
   assert_true(plan.must_remount)
-  let next = plan.finish(Success)
+  let next = plan.commit()
   assert_true(next.mounted_origin == Projected)
   assert_false(next.dirty)
   assert_eq(next.revision, 1)
@@ -51,27 +51,17 @@ test "render baseline: source success following candidate remounts" {
   let candidate = baseline_after_success(SessionBaseline::initial(), Projected)
   let plan = plan_or_abort(candidate, Source)
   assert_true(plan.must_remount)
-  let next = plan.finish(Success)
+  let next = plan.commit()
   assert_true(next.mounted_origin == Source)
   assert_false(next.dirty)
   assert_eq(next.revision, 2)
 }
 
 ///|
-test "render baseline: dry-run failure retains origin and marks dirty" {
+test "render baseline: failure retains origin and marks dirty" {
   let initial = SessionBaseline::initial()
   let plan = plan_or_abort(initial, Source)
-  let next = plan.finish(DryRunFail)
-  assert_true(next.mounted_origin == Source)
-  assert_true(next.dirty)
-  assert_eq(next.revision, 0)
-}
-
-///|
-test "render baseline: DOM failure retains origin and marks dirty" {
-  let initial = SessionBaseline::initial()
-  let plan = plan_or_abort(initial, Source)
-  let next = plan.finish(DomFail)
+  let next = plan.fail()
   assert_true(next.mounted_origin == Source)
   assert_true(next.dirty)
   assert_eq(next.revision, 0)
@@ -85,7 +75,7 @@ test "render baseline: final permitted success reaches cap then rejects" {
     revision: MAX_SESSION_REVISION - 1,
   }
   let plan = plan_or_abort(before_cap, Source)
-  let exhausted = plan.finish(Success)
+  let exhausted = plan.commit()
   assert_true(exhausted.mounted_origin == Source)
   assert_false(exhausted.dirty)
   assert_eq(exhausted.revision, MAX_SESSION_REVISION)
@@ -97,7 +87,7 @@ test "render baseline: final permitted success reaches cap then rejects" {
 struct BaselineEvent {
   kind : RenderKind
   structural_transition : Bool
-  outcome : RenderOutcome
+  succeeded : Bool
 }
 
 ///|
@@ -105,12 +95,8 @@ fn generate_baseline_event(rs : @splitmix.RandomState) -> BaselineEvent {
   let bits = rs.next_positive_int()
   let kind = if bits % 2 == 0 { Source } else { Projected }
   let structural_transition = bits / 2 % 2 == 0
-  let outcome = match bits / 4 % 3 {
-    0 => Success
-    1 => DryRunFail
-    _ => DomFail
-  }
-  { kind, structural_transition, outcome, }
+  let succeeded = bits / 4 % 2 == 0
+  { kind, structural_transition, succeeded, }
 }
 
 ///|
@@ -141,7 +127,7 @@ fn prop_baseline_preserves_reachable_lifecycle_invariants(
           event.kind,
           structural_transition=event.structural_transition,
         )
-        let next = plan.finish(event.outcome)
+        let next = if event.succeeded { plan.commit() } else { plan.fail() }
         let candidate_attempt_remounts = event.kind != Projected ||
           plan.must_remount
         let dirty_baseline_remounts = !baseline.dirty || plan.must_remount
@@ -149,15 +135,14 @@ fn prop_baseline_preserves_reachable_lifecycle_invariants(
           Projected ||
           event.kind != Source ||
           plan.must_remount
-        let outcome_is_consistent = match event.outcome {
-          Success =>
-            next.revision == baseline.revision + 1 &&
-            next.mounted_origin == event.kind &&
-            !next.dirty
-          DryRunFail | DomFail =>
-            next.revision == baseline.revision &&
-            next.mounted_origin == baseline.mounted_origin &&
-            next.dirty
+        let outcome_is_consistent = if event.succeeded {
+          next.revision == baseline.revision + 1 &&
+          next.mounted_origin == event.kind &&
+          !next.dirty
+        } else {
+          next.revision == baseline.revision &&
+          next.mounted_origin == baseline.mounted_origin &&
+          next.dirty
         }
         if !(candidate_attempt_remounts &&
           dirty_baseline_remounts &&
