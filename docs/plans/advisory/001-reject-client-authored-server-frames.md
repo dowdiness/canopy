@@ -98,7 +98,7 @@ old-version frames remain dropped.
 | Baseline relay tests | `NEW_MOON_MOD=0 moon test modules/canopy/relay` | `Total tests: 46, passed: 46, failed: 0` before edits |
 | Targeted relay tests | `NEW_MOON_MOD=0 moon test modules/canopy/relay` | 48 tests pass after adding two regressions |
 | Strict lint | `NEW_MOON_MOD=0 ./scripts/check-strict.sh` | exits 0 |
-| CI-equivalent full tests | `NEW_MOON_MOD=0 ./scripts/check-test-baseline.sh 7 moon test --release` | exits 0; no non-vendored failure and at most seven known vendored failures |
+| CI-equivalent full tests | `NEW_MOON_MOD=0 ./scripts/check-test-baseline.sh 0 moon test --release` | exits 0; no test fails |
 | JS integration build | `NEW_MOON_MOD=0 ./scripts/build-js.sh` | exits 0 and rebuilds the relay consumer in `ffi/lambda` |
 | Format/interfaces | `NEW_MOON_MOD=0 moon info && NEW_MOON_MOD=0 moon fmt` | exits 0; no relay `.mbti` change |
 
@@ -233,7 +233,7 @@ NEW_MOON_MOD=0 moon info
 NEW_MOON_MOD=0 moon fmt
 NEW_MOON_MOD=0 ./scripts/check-strict.sh
 NEW_MOON_MOD=0 moon test modules/canopy/relay
-NEW_MOON_MOD=0 ./scripts/check-test-baseline.sh 7 moon test --release
+NEW_MOON_MOD=0 ./scripts/check-test-baseline.sh 0 moon test --release
 NEW_MOON_MOD=0 ./scripts/build-js.sh
 
 git diff --check
@@ -263,9 +263,8 @@ Existing tests must continue to cover:
 - unknown future v3 types pass through.
 
 The CI-equivalent release workspace suite must run through
-`scripts/check-test-baseline.sh`; bare `moon test` is not the repository's
-machine-checkable full-suite gate because known vendored failures are tracked
-separately. Rebuild JS because `apps/relay-server` consumes relay through
+`scripts/check-test-baseline.sh` with a ceiling of 0, the same command CI
+runs. Rebuild JS because `apps/relay-server` consumes relay through
 `ffi/lambda`. No snapshot updates are allowed.
 
 ## Done criteria

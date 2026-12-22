@@ -14,7 +14,7 @@
 # known vendored-submodule failures.
 #
 # Example:
-#   check-test-baseline.sh 7 moon test --release
+#   check-test-baseline.sh 0 moon test --release
 
 set -euo pipefail
 
