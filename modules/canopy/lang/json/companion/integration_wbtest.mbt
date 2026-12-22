@@ -389,3 +389,16 @@ test "RenameKey on object" {
     None => fail("expected projection")
   }
 }
+
+///|
+test "deleting a missing member value fills it in" {
+  let editor = try! new_json_editor("missing-value")
+  editor.set_text("{\"a\":}")
+  guard editor.get_proj_node() is Some({ children: [value], .. }) else {
+    fail("expected one member value")
+  }
+  guard editor.delete_node(value.id(), 1) is Ok(_) else {
+    fail("delete failed")
+  }
+  assert_eq(editor.get_text(), "{\"a\":null}")
+}
