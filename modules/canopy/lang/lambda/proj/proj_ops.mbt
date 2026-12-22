@@ -71,7 +71,7 @@ fn lambda_placeholder(term : @ast.Term) -> String {
     If(_, _, _) => "if 0 then 0 else 0"
     LetDef(_, _) => "let x = 0"
     Module(_, _) => "let x = 0"
-    Unit => "()"
+    Unit => "{}"
     Unbound(_) => "x"
     Error(_) => "?"
     Hole(_) => "_"

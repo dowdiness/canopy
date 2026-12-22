@@ -14,7 +14,7 @@ fn cstfold_shallow_first_child(source : String) -> @ast.Term raise {
   let (cst, _) = @parser.parse_cst(lambda_cstfold_test_source, source)
   let root = @seam.SyntaxNode(cst)
   match root.children().collect() {
-    [expr, ..] => cstfold_projection_compatible_shallow_kind(expr)
+    [expr, ..] => cstfold_shallow_kind(expr)
     [] => fail("expected expression child for " + source)
   }
 }
@@ -69,22 +69,6 @@ fn assert_projection_fold_classification(
 }
 
 ///|
-fn assert_projection_matches_compatible_fold(source : String) -> Unit raise {
-  let (proj, errors) = parse_to_proj_node(lambda_cstfold_test_source, source)
-  if !errors.is_empty() {
-    fail(
-      "expected clean parse for " + source + ", got " + @debug.to_string(errors),
-    )
-  }
-  let folded = cstfold_projection_compatible_term(cstfold_term(source))
-  assert_term_equal(
-    "expected projection/CstFold compatibility for " + source,
-    folded,
-    proj.kind,
-  )
-}
-
-///|
 fn assert_projection_metadata(
   context : String,
   proj : ProjNode[@ast.Term],
@@ -126,14 +110,14 @@ fn assert_leaf_projection_metadata(
       "expected clean parse for " + source + ", got " + @debug.to_string(errors),
     )
   }
-  let folded = cstfold_projection_compatible_term(cstfold_term(source))
+  let folded = cstfold_term(source)
   assert_term_equal(
-    "sample should pin CstFold-compatible leaf kind for " + source,
+    "sample should pin CstFold leaf kind for " + source,
     expected_kind,
     folded,
   )
   assert_term_equal(
-    "leaf kind should come from CstFold-compatible term for " + source,
+    "leaf kind should come from CstFold term for " + source,
     folded,
     proj.kind,
   )
@@ -178,7 +162,7 @@ test "cstfold-backed branch shape does not fold nested if children" {
   assert_term_equal(
     "recursive fold should still see the nested if",
     If(Var("x"), If(Var("y"), Int(1), Int(2)), Int(3)),
-    cstfold_projection_compatible_term(cstfold_term(source)),
+    cstfold_term(source),
   )
   assert_term_equal(
     "shallow IfExpr parent shape should use placeholders for children",
@@ -196,9 +180,9 @@ test "cstfold-backed if projection preserves branch metadata" {
       "expected clean parse for " + source + ", got " + @debug.to_string(errors),
     )
   }
-  let folded = cstfold_projection_compatible_term(cstfold_term(source))
+  let folded = cstfold_term(source)
   assert_term_equal(
-    "if parent kind should come from CstFold-compatible term",
+    "if parent kind should come from CstFold term",
     folded,
     proj.kind,
   )
@@ -223,14 +207,14 @@ test "cstfold-backed if projection preserves recovered child kind" {
   if errors.is_empty() {
     fail("expected recovery diagnostics for " + source)
   }
-  let folded = cstfold_projection_compatible_term(cstfold_term(source))
+  let folded = cstfold_term(source)
   if folded == proj.kind {
     fail(
       "expected legacy recovered child kind to differ from raw CstFold child",
     )
   }
   assert_term_equal(
-    "if parent should rebuild CstFold-compatible shape from projected children",
+    "if parent should rebuild CstFold shape from projected children",
     rebuild_kind(folded, proj.children),
     proj.kind,
   )
@@ -254,7 +238,7 @@ test "cstfold-backed flat app and bop shallow shapes do not fold nested children
   assert_term_equal(
     "recursive fold should still see the nested app argument",
     App(App(Var("f"), App(Var("g"), Var("x"))), Var("y")),
-    cstfold_projection_compatible_term(cstfold_term(app_source)),
+    cstfold_term(app_source),
   )
   assert_term_equal(
     "shallow AppExpr parent shape should use placeholders for flat children",
@@ -265,7 +249,7 @@ test "cstfold-backed flat app and bop shallow shapes do not fold nested children
   assert_term_equal(
     "recursive fold should still see the nested bop operand",
     Bop(Plus, Bop(Plus, Int(1), Bop(Minus, Int(2), Int(3))), Int(4)),
-    cstfold_projection_compatible_term(cstfold_term(bop_source)),
+    cstfold_term(bop_source),
   )
   assert_term_equal(
     "shallow BinaryExpr parent shape should use placeholders for flat operands",
@@ -320,12 +304,12 @@ test "app projection preserves recovered argument child" {
   if errors.is_empty() {
     fail("expected recovery diagnostics for " + source)
   }
-  let folded = cstfold_projection_compatible_term(cstfold_term(source))
+  let folded = cstfold_term(source)
   if folded == proj.kind {
     fail("expected recovered app argument to differ from raw CstFold child")
   }
   assert_term_equal(
-    "app parent should rebuild CstFold-compatible shape from projected children",
+    "app parent should rebuild CstFold shape from projected children",
     rebuild_kind(folded, proj.children),
     proj.kind,
   )
@@ -391,12 +375,12 @@ test "bop projection preserves recovered rhs child metadata" {
   if errors.is_empty() {
     fail("expected recovery diagnostics for " + source)
   }
-  let folded = cstfold_projection_compatible_term(cstfold_term(source))
+  let folded = cstfold_term(source)
   if folded == proj.kind {
     fail("expected recovered bop rhs to differ from raw CstFold child")
   }
   assert_term_equal(
-    "bop parent should rebuild CstFold-compatible shape from projected children",
+    "bop parent should rebuild CstFold shape from projected children",
     rebuild_kind(folded, proj.children),
     proj.kind,
   )
@@ -424,34 +408,23 @@ test "cstfold parity: valid module and fn sources agree" {
 }
 
 ///|
-test "cstfold parity: block projection agrees with cstfold; empty-block divergence stays behind adapter" {
-  // Non-empty-body blocks: canopy projection now matches Loom CstFold directly.
+test "cstfold parity: block projection agrees with cstfold" {
+  // Blocks without definitions stay explicit; a missing body is Unit.
   assert_projection_fold_classification(
     "{ 1 }",
     Module([], Int(1)),
     Module([], Int(1)),
   )
-  // Empty block: canopy gives Module([], Unit), Loom gives Error("empty block").
-  // The compatibility adapter bridges this remaining divergence.
   assert_projection_fold_classification(
     "{ }",
     Module([], Unit),
-    Error("empty block"),
+    Module([], Unit),
   )
-  assert_term_equal(
-    "empty block compatibility normalization",
-    Unit,
-    cstfold_projection_compatible_term(Error("empty block")),
-  )
-  assert_term_equal(
-    "nested empty block compatibility normalization",
-    Module([("x", Unit)], Var("x")),
-    cstfold_projection_compatible_term(
-      Module([("x", Error("empty block"))], Var("x")),
-    ),
-  )
-  assert_projection_matches_compatible_fold("{ 1 }")
-  assert_projection_matches_compatible_fold("{ { 1 } }")
+  assert_clean_projection_kind_matches_fold("{}")
+  assert_clean_projection_kind_matches_fold("(x) => {}")
+  assert_clean_projection_kind_matches_fold("fn f(x) {}\nf")
+  assert_clean_projection_kind_matches_fold("{ 1 }")
+  assert_clean_projection_kind_matches_fold("{ { 1 } }")
   // Double-nested empty-def block in let-def init position: Loom's
   // convert_let_def calls convert_function_body on the init expression, which
   // transparently unwraps an outer empty-def block (defs empty → return body).
@@ -464,7 +437,7 @@ test "cstfold parity: block projection agrees with cstfold; empty-block divergen
     Module([("x", Module([], Module([], Int(1))))], Var("x")),
     Module([("x", Module([], Int(1)))], Var("x")),
   )
-  assert_projection_matches_compatible_fold("{ let x = 1; { x } }")
+  assert_clean_projection_kind_matches_fold("{ let x = 1; { x } }")
 }
 
 ///|

@@ -59,7 +59,7 @@ fn cstfold_left_spine_step(
 }
 
 ///|
-/// Candidate existing APIs checked: `cstfold_projection_compatible_shallow_kind`
+/// Candidate existing APIs checked: `cstfold_shallow_kind`
 /// produces the whole flat AppExpr parent shape without folding descendants, but
 /// AppExpr projection still allocates one nested `ProjNode` per argument.
 /// `@ast.rebuild_from`/`rebuild_kind` can rebuild one App parent once a shape is
@@ -85,7 +85,7 @@ fn cstfold_app_spine_shapes(shape : @ast.Term) -> Array[@ast.Term] {
 ///|
 /// Candidate existing APIs checked: `BinaryExprView::ops` exposes parser tokens,
 /// but CstFold is the semantic source of truth for operator classification.
-/// `cstfold_projection_compatible_shallow_kind` gives the complete left-nested
+/// `cstfold_shallow_kind` gives the complete left-nested
 /// Bop shape with placeholder operands, and `rebuild_kind` rebuilds a single Bop
 /// parent once that parent shape is selected. This helper extracts the Bop
 /// parent shapes in projection construction order so multi-operator chains keep
@@ -118,31 +118,32 @@ fn unit_node_at(pos : Int32, counter : Ref[Int32]) -> ProjNode[@ast.Term] {
 }
 
 ///|
-/// Candidate existing APIs checked: `ProjNode::leaf` already owns leaf span,
-/// node-id allocation, and childless shape, but it needs a caller-supplied
-/// `Term` kind. `cstfold_projection_compatible_kind` already derives the
-/// CstFold-compatible `Term` kind, but it does not construct a `ProjNode`. This
-/// wrapper is necessary to keep migrated leaf cases from re-pairing those APIs
-/// at each call site. Its responsibility boundary is leaf `ProjNode`
-/// construction only: compute the projection-compatible kind, then delegate all
-/// leaf metadata and identity handling to `ProjNode::leaf`.
+/// Fold one composite node with placeholder children. Descendants stay out of
+/// the fold, so left-nested app and operator spines cost no call frames here.
+fn cstfold_shallow_kind(node : @seam.SyntaxNode) -> @ast.Term {
+  @parser.lambda_fold_node(node.cst_node(), _ => Unit)
+}
+
+///|
+/// Build a leaf whose kind is the full CstFold term of the node.
+/// `ProjNode::leaf` owns its span and identity.
 fn cstfold_leaf_node(
   node : @seam.SyntaxNode,
   counter : Ref[Int32],
 ) -> ProjNode[@ast.Term] {
-  ProjNode::leaf(cstfold_projection_compatible_kind(node), node, counter)
+  ProjNode::leaf(@parser.syntax_node_to_term(node), node, counter)
 }
 
 ///|
 /// Candidate existing APIs checked:
-/// `cstfold_projection_compatible_shallow_kind` already derives the
-/// CstFold-compatible composite parent shape without folding descendants.
+/// `cstfold_shallow_kind` already derives the
+/// CstFold composite parent shape without folding descendants.
 /// `rebuild_kind` already reconciles a shape with projected child kinds via
 /// `@ast.rebuild_from`, but it does not allocate projection metadata.
 /// `ProjNode::branch` already owns branch span, child storage, and fresh ID
 /// allocation, but it needs a caller-supplied `Term`.
 /// This wrapper's responsibility boundary is one CST node -> one branch
-/// `ProjNode`: take the CstFold-compatible parent shape, rebuild it with the
+/// `ProjNode`: take the CstFold parent shape, rebuild it with the
 /// already-projected children to preserve recovery behavior, then delegate all
 /// branch metadata and identity handling to `ProjNode::branch`.
 fn cstfold_branch_node(
@@ -150,7 +151,7 @@ fn cstfold_branch_node(
   children : Array[ProjNode[@ast.Term]],
   counter : Ref[Int32],
 ) -> ProjNode[@ast.Term] {
-  let shape = cstfold_projection_compatible_shallow_kind(node)
+  let shape = cstfold_shallow_kind(node)
   let kind = rebuild_kind(shape, children)
   ProjNode::branch(kind, node.start(), node.end(), children, counter)
 }
@@ -360,7 +361,7 @@ pub fn syntax_to_proj_node(
             "missing function in application", node, counter,
           )
         Some(func_node) => {
-          let app_shape = cstfold_projection_compatible_shallow_kind(node)
+          let app_shape = cstfold_shallow_kind(node)
           let app_shapes = cstfold_app_spine_shapes(app_shape)
           let args = node.children().drop(1).collect()
           let first = syntax_to_proj_node(func_node, counter)
@@ -390,9 +391,7 @@ pub fn syntax_to_proj_node(
         // Check for a missing CstFold parent shape before recursing into the next
         // operand so malformed hand-built CSTs preserve the previous recovery
         // boundary and do not traverse unreachable operands.
-        let bop_shapes = cstfold_bop_spine_shapes(
-          cstfold_projection_compatible_shallow_kind(node),
-        )
+        let bop_shapes = cstfold_bop_spine_shapes(cstfold_shallow_kind(node))
         let first = syntax_to_proj_node(operands[0], counter)
         for i = 1, result = first; i < operand_count; {
           match bop_shapes.get(i - 1) {

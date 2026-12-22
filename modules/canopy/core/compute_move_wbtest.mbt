@@ -143,3 +143,22 @@ test "compute_move Inside: source inside target raises" {
   )
   inspect(message, content="Cannot drop into own descendant")
 }
+
+///|
+test "compute_move rejects nodes without source text" {
+  let implicit = (NodeId::from_int(10), Range::new(1, 1))
+  let written = (NodeId::from_int(11), Range::new(3, 4))
+  for
+    case in [
+      (implicit, written, DropPosition::Before),
+      (implicit, written, After),
+      (implicit, written, Inside),
+      (written, implicit, Inside),
+    ] {
+    let ((source, source_range), (target, target_range), position) = case
+    let message = try_move_message(
+      "{} x", source, source_range, target, target_range, position, "?", " ",
+    )
+    inspect(message, content="Cannot move a node without source text")
+  }
+}

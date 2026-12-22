@@ -24,7 +24,9 @@
 /// All offsets refer to the original source. Submit the spans together
 /// so no earlier edit shifts a later endpoint.
 ///
-/// Raises `InvalidTarget` on self-drop or descendant-drop (both directions).
+/// Raises `InvalidTarget` on self-drop or descendant-drop (both directions),
+/// and when the move would need the text of a node that has none, such as an
+/// implicit Unit body.
 pub fn compute_move(
   text : String,
   source_id : NodeId,
@@ -44,6 +46,10 @@ pub fn compute_move(
   guard !(target_range.start >= source_range.start &&
     target_range.end <= source_range.end) else {
     raise InvalidTarget(detail="Cannot drop into own descendant")
+  }
+  guard source_range.start < source_range.end &&
+    (position is (Before | After) || target_range.start < target_range.end) else {
+    raise InvalidTarget(detail="Cannot move a node without source text")
   }
   let edits : Array[SpanEdit] = match position {
     // Inside = exchange: swap the expression content, preserving leading
