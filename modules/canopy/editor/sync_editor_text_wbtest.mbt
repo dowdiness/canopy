@@ -1442,3 +1442,35 @@ test "remote Exact clamps after settlement" {
 test "remote seed clamps after settlement" {
   assert_eq(remote_caret_trace(seed=true), [2, 2, 1])
 }
+
+///|
+test "an unexpected rejection keeps its engine cause" {
+  let editor = try! @probe.new_test_editor("rejection-cause")
+  let base = editor.begin_edit()
+  let outcome : @text.Edit = Rejected(
+    Engine(@text.TextError::Internal(detail="lost item 12")),
+  )
+  let detail = try {
+    ignore(
+      editor.settle_applied_update(base, outcome, Preserve, Taint, Unrecorded),
+    )
+    fail("unexpected rejection settled")
+  } catch {
+    Failure(detail) => detail
+  }
+  assert_true(detail.contains("Internal error: lost item 12"))
+  assert_true(editor.is_parser_healthy())
+}
+
+///|
+test "quarantine keeps the cause of an invalidating edit error" {
+  let editor = try! @probe.new_test_editor("quarantine-cause")
+  let failure = editor.quarantine_projection_failure(
+    @text.EditError::Engine(@text.TextError::InvalidPosition(pos=7, len=3)),
+  )
+  guard failure is Failure(detail) else { fail("expected a Failure") }
+  assert_true(
+    detail.contains("Invalid position: 7 is out of bounds for text of length 3"),
+  )
+  assert_true(!editor.is_parser_healthy())
+}
