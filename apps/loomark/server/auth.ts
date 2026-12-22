@@ -27,8 +27,8 @@ export function authOptions(config: AuthConfiguration) {
     session: { cookieCache: { enabled: false } },
     rateLimit: { enabled: true, storage: "database" },
     advanced: {
-      // D1 supports native joins. Avoid the fallback join path in Better Auth
-      // 1.7.5, which logs raw database errors outside the configured logger.
+      // D1 supports native joins. Avoid the fallback join path in Better Auth,
+      // which can log raw database errors outside the configured logger.
       database: { joins: true },
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
     },
