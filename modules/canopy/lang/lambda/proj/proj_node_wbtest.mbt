@@ -28,7 +28,7 @@ test "syntax_to_proj_node: hole literal" {
 }
 
 ///|
-test "lambda_ops matches Loom 277544f projection traits" {
+test "lambda_ops tags, labels and placeholders" {
   let cases : Array[(@ast.Term, String, String)] = [
     (Int(7), "Int", "0"),
     (Var("y"), "Var", "x"),
@@ -39,7 +39,7 @@ test "lambda_ops matches Loom 277544f projection traits" {
     (If(Int(1), Int(2), Int(3)), "If", "if 0 then 0 else 0"),
     (LetDef("a", Int(1)), "LetDef", "let x = 0"),
     (Module([("a", Int(1))], Var("a")), "Module", "let x = 0"),
-    (Unit, "Unit", "()"),
+    (Unit, "Unit", "{}"),
     (Unbound("foo"), "Unbound", "x"),
     (Error("oops"), "Error", "?"),
     (Hole(42), "Hole", "_"),

@@ -3394,3 +3394,30 @@ test "compute_text_edit: InlineDefinition does not reject block-shadowed free na
     _ => fail("expected Ok(Some(edits)), got: " + @debug.to_string(result))
   }
 }
+
+///|
+test "compute_text_edit: edits around Unit write source that parses" {
+  // Each op receives the root id and its first child's id.
+  let cases : Array[(String, (NodeId, NodeId) -> TreeEditOp, String)] = [
+    (
+      "let y = 1\ny",
+      (root, _) => InsertChild(parent=root, index=1, kind=@ast.Term::Unit),
+      "let y = 1\nlet x = {}\ny",
+    ),
+    ("{}", (root, _) => WrapInLambda(node_id=root, var_name="z"), "(z) => {}"),
+    ("f {}", (_, func) => Delete(node_id=func), "a {}"),
+  ]
+  for case in cases {
+    let (text, make_op, expected) = case
+    let (proj, source_map, registry) = parse_with_token_spans(text)
+    let op = make_op(proj.id(), proj.children[0].id())
+    guard test_edit(op, make_edit_ctx(text, source_map, registry, proj))
+      is Ok(Some((edits, _))) else {
+      fail("expected edits for " + text)
+    }
+    let new_text = apply_edits(text, edits)
+    assert_eq(new_text, expected)
+    let (_, errors) = parse_to_proj_node(lambda_text_edit_test_source, new_text)
+    assert_true(errors.is_empty())
+  }
+}
