@@ -1,6 +1,7 @@
 ///|
 /// A UTF-16 source range tracked by the session across accepted source
 /// transitions. Spans are half-open `[start, end)` and never empty.
+#valtype
 #derive(Eq, Debug)
 priv struct TrackedSpan {
   start : Int32
@@ -139,24 +140,25 @@ fn SourceJournal::project(
   guard basis >= self.first_retained && basis <= self.revision else {
     return Err(UnknownBasis)
   }
-  let mut current = span
-  for index in (basis - self.first_retained)..<self.entries.length() {
-    let entry = self.entries[index]
-    match entry.transition {
-      Reset => return Err(SourceReset)
-      Edited(changes) =>
-        match current.through(changes) {
-          Some(next) => current = next
-          None => return Err(RangeEdited)
+  for rest = self.entries[basis - self.first_retained:], current = span {
+    match rest {
+      [] => break Ok(current)
+      [entry, .. tail] => {
+        let next = match entry.transition {
+          Reset => break Err(SourceReset)
+          Edited(changes) =>
+            match current.through(changes) {
+              Some(next) => next
+              None => break Err(RangeEdited)
+            }
         }
-    }
-    match (owner, entry.settled_nodes) {
-      (Some(binding), Some(nodes)) =>
-        if !nodes.contains((binding, current)) {
-          return Err(TargetAbsent)
+        if owner is Some(binding) &&
+          entry.settled_nodes is Some(nodes) &&
+          !nodes.contains((binding, next)) {
+          break Err(TargetAbsent)
         }
-      _ => ()
+        continue tail, next
+      }
     }
   }
-  Ok(current)
 }

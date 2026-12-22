@@ -5,7 +5,7 @@
 /// carries a lowered edit as authority: every preview and every acceptance
 /// re-resolves the proposal against the live, graph-valid source, lowers a
 /// fresh edit from the current `GraphDoc`, and evaluates the resulting
-/// candidate in an isolated projection before anything is committed.
+/// candidate via `LiveGraph::preview_changes` before anything is committed.
 ///
 /// Identity continuity is witnessed by the session journal, not by the Graph
 /// DSL id string. The id is evidence in neither direction: a reset or a
@@ -19,7 +19,7 @@
 
 ///|
 /// Why the proposed change is wanted, and therefore which facts it needs.
-#derive(Eq, Debug)
+#derive(Eq)
 priv enum ProposalPurpose {
   /// Change the node because it currently feeds `consumer.port`; requires that
   /// input to keep referencing the target.
@@ -39,7 +39,7 @@ priv struct ProposalTarget {
 }
 
 ///|
-#derive(Eq, Debug)
+#derive(Eq)
 priv struct NumericEditProposal {
   source_id : @diagnostic.SourceId
   target : ProposalTarget
@@ -64,7 +64,7 @@ priv enum ReviewPin {
 
 ///|
 #derive(Eq, Debug)
-priv enum BlockReason {
+priv suberror BlockReason {
   WrongSession
   TargetContinuity(ContinuityLoss)
   GraphInvalid(String)
@@ -90,64 +90,58 @@ fn BlockReason::describe(self : BlockReason) -> String {
   match self {
     WrongSession => "the proposal belongs to another document session"
     TargetContinuity(loss) =>
-      "the original target can no longer be identified: " + loss.describe()
-    GraphInvalid(message) => "the current source is not graph-valid: " + message
+      "the original target can no longer be identified: \{loss.describe()}"
+    GraphInvalid(message) => "the current source is not graph-valid: \{message}"
     TargetMissing => "the original target is no longer in the graph"
     TargetChanged => "the target's binding or constructor changed"
     ParameterCount(count) =>
-      "expected exactly one matching parameter, found " + count.to_string()
+      "expected exactly one matching parameter, found \{count}"
     ParameterNotNumeric => "the parameter is no longer numeric"
     ValueChanged(expected~, actual~) =>
-      "the value changed from " + expected + " to " + actual
+      "the value changed from \{expected} to \{actual}"
     NoChange => "the parameter already has the proposed value"
-    UnitChanged(expected~, actual~) =>
-      "the unit changed from " +
-      expected.unwrap_or("(none)") +
-      " to " +
-      (if actual.is_empty() { "(none)" } else { actual.join(" ") })
-    DependencyBroken(consumer~, port~, actual~) =>
-      consumer +
-      "." +
-      port +
-      " no longer references the target (now " +
-      (if actual.is_empty() { "(missing)" } else { actual.join(", ") }) +
-      ")"
+    UnitChanged(expected~, actual~) => {
+      let before = expected.unwrap_or("(none)")
+      let after = if actual.is_empty() { "(none)" } else { actual.join(" ") }
+      "the unit changed from \{before} to \{after}"
+    }
+    DependencyBroken(consumer~, port~, actual~) => {
+      let now = if actual.is_empty() { "(missing)" } else { actual.join(", ") }
+      "\{consumer}.\{port} no longer references the target (now \{now})"
+    }
     LoweringFailed => "the edit could not be lowered from the current graph"
-    RangePinned(index) =>
-      "range pin #" + index.to_string() + " protects the edited text"
-    DomainPinned(index) =>
-      "domain pin #" + index.to_string() + " protects this field"
+    RangePinned(index) => "range pin #\{index} protects the edited text"
+    DomainPinned(index) => "domain pin #\{index} protects this field"
     PinLost(index, loss) =>
-      "pin #" +
-      index.to_string() +
-      " can no longer be located (" +
-      loss.describe() +
-      "); review or remove it"
-    CandidateRejected(message) => "the candidate failed evaluation: " + message
+      "pin #\{index} can no longer be located (\{loss.describe()}); review or remove it"
+    CandidateRejected(message) => "the candidate failed evaluation: \{message}"
   }
 }
 
 ///|
-/// The exact change shown to the human. Acceptance requires the freshly
-/// lowered edit to equal `lowered` at the same `revision`.
+/// The single editor change an accepted review authorizes, in UTF-16 offsets
+/// of `source_before`.
 #derive(Eq, Debug)
+priv struct ReviewedChange {
+  from : Int32
+  to : Int32
+  insert : String
+  source_after : String
+}
+
+///|
+/// The exact change shown to the human. Acceptance requires a fresh evaluation
+/// to reproduce an equal review at the same `revision`.
+#derive(Eq)
 priv struct NumericEditReview {
   proposal : NumericEditProposal
   revision : Int32
   protection_generation : Int32
   source_before : String
-  lowered : @graph_dsl.LoweredGraphEdit
+  change : ReviewedChange
   target_node_id : String
   previous_number : String
   dependency : String?
-}
-
-///|
-#derive(Eq, Debug)
-#warnings("-unused_value")
-priv enum ProposalDecision {
-  Ready(NumericEditReview)
-  Blocked(BlockReason)
 }
 
 ///|
@@ -163,17 +157,6 @@ priv enum StaleReason {
   ProtectionChanged
   /// The editor buffer no longer equals the reviewed source.
   EditorDiverged
-}
-
-///|
-/// The single editor change an accepted review authorizes, in UTF-16 offsets
-/// of `source_before`.
-#derive(Eq, Debug)
-priv struct ReviewedChange {
-  from : Int32
-  to : Int32
-  insert : String
-  source_after : String
 }
 
 ///|
@@ -200,7 +183,7 @@ fn AcceptOutcome::describe(self : AcceptOutcome) -> String {
       "Protection rules changed after this review; refresh the preview."
     NeedsReview(EditorDiverged) =>
       "The editor holds newer text than this review; refresh the preview."
-    Refused(reason) => "Proposal blocked: " + reason.describe()
+    Refused(reason) => "Proposal blocked: \{reason.describe()}"
   }
 }
 
@@ -260,23 +243,28 @@ fn SourceBackedGraph::pin_range(
 }
 
 ///|
+fn SourceBackedGraph::require_valid_doc(
+  self : SourceBackedGraph,
+) -> @graph_dsl.GraphDoc raise BlockReason {
+  match self.current_result() {
+    Ok(doc) => doc
+    Err(message) => raise GraphInvalid(message)
+  }
+}
+
+///|
 /// Pin one field of the node currently bound to `binding`.
 #warnings("-unused_value")
 fn SourceBackedGraph::pin_field(
   self : SourceBackedGraph,
   binding : String,
   parameter : String,
-) -> Result[Unit, BlockReason] {
-  let doc = match self.current_result() {
-    Ok(doc) => doc
-    Err(message) => return Err(GraphInvalid(message))
-  }
-  let node = match single_node_with_binding(doc, binding) {
-    Some(node) => node
-    None => return Err(TargetMissing)
+) -> Unit raise BlockReason {
+  let doc = self.require_valid_doc()
+  guard single_node_with_binding(doc, binding) is Some(node) else {
+    raise TargetMissing
   }
   self.review.add_pin(DomainPin(target=self.capture_target(node), parameter~))
-  Ok(())
 }
 
 ///|
@@ -354,32 +342,26 @@ fn SourceBackedGraph::propose_numeric_edit(
   parameter : String,
   proposed_number : String,
   purpose : ProposalPurpose,
-) -> Result[NumericEditProposal, BlockReason] {
-  let doc = match self.current_result() {
-    Ok(doc) => doc
-    Err(message) => return Err(GraphInvalid(message))
+) -> NumericEditProposal raise BlockReason {
+  let doc = self.require_valid_doc()
+  guard single_node_with_binding(doc, binding) is Some(node) else {
+    raise TargetMissing
   }
-  let node = match single_node_with_binding(doc, binding) {
-    Some(node) => node
-    None => return Err(TargetMissing)
+  let matched_params = params_named(node, parameter)
+  guard matched_params is [param] else {
+    raise ParameterCount(matched_params.length())
   }
-  let param = match params_named(node, parameter) {
-    [param] => param
-    params => return Err(ParameterCount(params.length()))
+  guard param_numeric_token(param) is Some(token) else {
+    raise ParameterNotNumeric
   }
-  let number = match param_numeric_token(param) {
-    Some(token) => token.text()
-    None => return Err(ParameterNotNumeric)
-  }
-  if number == proposed_number {
-    return Err(NoChange)
-  }
+  let number = token.text()
+  guard number != proposed_number else { raise NoChange }
   let expected_unit = match param_token_texts(param, @graph_dsl.Unit) {
     [] => None
     [unit] => Some(unit)
-    units => return Err(UnitChanged(expected=None, actual=units))
+    units => raise UnitChanged(expected=None, actual=units)
   }
-  Ok({
+  {
     source_id: self.source_id,
     target: self.capture_target(node),
     parameter,
@@ -387,7 +369,7 @@ fn SourceBackedGraph::propose_numeric_edit(
     expected_unit,
     proposed_number,
     purpose,
-  })
+  }
 }
 
 ///|
@@ -397,22 +379,21 @@ fn resolve_target(
   journal : SourceJournal,
   doc : @graph_dsl.GraphDoc,
   target : ProposalTarget,
-) -> Result[@graph_dsl.GraphNode, BlockReason] {
+) -> @graph_dsl.GraphNode raise BlockReason {
   let span = match
     journal.project(target.binding_span, target.basis, owner=target.binding) {
     Ok(span) => span
-    Err(loss) => return Err(TargetContinuity(loss))
+    Err(loss) => raise TargetContinuity(loss)
   }
-  let node = match doc.nodes().filter(node => binding_span_of(node) == span) {
-    [node] => node
-    _ => return Err(TargetMissing)
+  guard doc.nodes().filter(node => binding_span_of(node) == span) is [node] else {
+    raise TargetMissing
   }
-  if node.binding() != target.binding ||
-    node.constructor_name() != target.constructor_name ||
-    single_node_with_binding(doc, target.binding) is None {
-    return Err(TargetChanged)
+  guard node.binding() == target.binding &&
+    node.constructor_name() == target.constructor_name &&
+    single_node_with_binding(doc, target.binding) is Some(_) else {
+    raise TargetChanged
   }
-  Ok(node)
+  node
 }
 
 ///|
@@ -420,23 +401,20 @@ fn check_dependency(
   doc : @graph_dsl.GraphDoc,
   target_binding : String,
   purpose : ProposalPurpose,
-) -> Result[String?, BlockReason] {
+) -> String? raise BlockReason {
   match purpose {
-    FieldOnly => Ok(None)
+    FieldOnly => None
     FeedsInput(consumer~, port~) => {
-      let references = match single_node_with_binding(doc, consumer) {
-        Some(node) =>
-          match params_named(node, port) {
-            [param] => param_token_texts(param, @graph_dsl.InputReference)
-            _ => []
-          }
-        None => []
-      }
-      if references == [target_binding] {
-        Ok(Some(consumer + "." + port + " references " + target_binding))
+      let references = if single_node_with_binding(doc, consumer) is Some(node) &&
+        params_named(node, port) is [param] {
+        param_token_texts(param, @graph_dsl.InputReference)
       } else {
-        Err(DependencyBroken(consumer~, port~, actual=references))
+        []
       }
+      guard references == [target_binding] else {
+        raise DependencyBroken(consumer~, port~, actual=references)
+      }
+      Some("\{consumer}.\{port} references \{target_binding}")
     }
   }
 }
@@ -445,284 +423,279 @@ fn check_dependency(
 fn check_pins(
   journal : SourceJournal,
   doc : @graph_dsl.GraphDoc,
-  pins : Array[ReviewPin],
+  pins : ArrayView[ReviewPin],
   target : @graph_dsl.GraphNode,
   parameter : String,
   changes : @text_change.ChangeSet,
-) -> BlockReason? {
+) -> Unit raise BlockReason {
   for index, pin in pins {
     match pin {
       RangePin(span~, basis~) =>
         match journal.project(span, basis) {
-          Err(loss) => return Some(PinLost(index, loss))
+          Err(loss) => raise PinLost(index, loss)
           Ok(current) => {
             // A pin outside the document no longer names live characters.
             let pinned = changes.overlaps(current.start, current.end) catch {
-              _ => return Some(PinLost(index, RangeEdited))
+              _ => raise PinLost(index, RangeEdited)
             }
             if pinned {
-              return Some(RangePinned(index))
+              raise RangePinned(index)
             }
           }
         }
-      DomainPin(target=pinned, parameter=pinned_parameter) =>
-        match resolve_target(journal, doc, pinned) {
+      DomainPin(target=pinned, parameter=pinned_parameter) => {
+        let pinned_node = resolve_target(journal, doc, pinned) catch {
           // A pin that lost its node is never dropped silently and never
           // authorizes anything: it blocks until a human reviews it.
-          Err(TargetContinuity(loss)) => return Some(PinLost(index, loss))
-          Err(_) => return Some(PinLost(index, TargetAbsent))
-          Ok(pinned_node) =>
-            if binding_span_of(pinned_node) == binding_span_of(target) &&
-              pinned_parameter == parameter {
-              return Some(DomainPinned(index))
-            }
+          TargetContinuity(loss) => raise PinLost(index, loss)
+          _ => raise PinLost(index, TargetAbsent)
         }
+        if binding_span_of(pinned_node) == binding_span_of(target) &&
+          pinned_parameter == parameter {
+          raise DomainPinned(index)
+        }
+      }
     }
   }
-  None
 }
 
 ///|
-/// Text-and-role shape of a graph, independent of offsets and ids, used to
-/// compare isolated projections.
-#derive(Eq, Debug)
-#warnings("-unused_value")
-priv struct NodeShape {
-  binding : String
-  constructor_name : String
-  params : Array[(String, Array[(String, String)])]
-  outputs : Array[String]
-}
-
-///|
-fn graph_shape(doc : @graph_dsl.GraphDoc) -> Array[NodeShape] {
-  doc
-  .nodes()
-  .iter()
-  .map(node => {
-    binding: node.binding(),
-    constructor_name: node.constructor_name(),
-    params: node
-    .params()
-    .iter()
-    .map(param => {
-      (
-        param.name(),
-        param
-        .value_tokens()
-        .iter()
-        .map(token => ("\{token.role()}", token.text()))
-        .collect(),
-      )
-    })
-    .collect(),
-    outputs: node.output_tokens().iter().map(token => token.text()).collect(),
-  })
-  .collect()
-}
-
-///|
-/// Expected candidate shape: `before` with only the target parameter's numeric
-/// token replaced.
-fn expected_candidate_shape(
-  before : Array[NodeShape],
-  binding : String,
-  parameter : String,
-  proposed_number : String,
-) -> Array[NodeShape] {
-  before.map(node => {
-    if node.binding != binding {
-      return node
-    }
-    {
-      ..node,
-      params: node.params.map(param => {
-        let (name, tokens) = param
-        if name != parameter {
-          return param
+fn same_output_tokens(
+  a : ArrayView[@graph_dsl.GraphToken],
+  b : ArrayView[@graph_dsl.GraphToken],
+) -> Bool {
+  for xs = a, ys = b {
+    match (xs, ys) {
+      ([], []) => break true
+      ([x, .. x_tail], [y, .. y_tail]) =>
+        if x.role() == y.role() && x.text() == y.text() {
+          continue x_tail, y_tail
+        } else {
+          break false
         }
-        (
-          name,
-          tokens.map(token => {
-            let (role, text) = token
-            if role == "\{@graph_dsl.NumericParameter}" {
-              (role, proposed_number)
+      _ => break false
+    }
+  }
+}
+
+///|
+fn match_param_tokens(
+  a : ArrayView[@graph_dsl.GraphToken],
+  b : ArrayView[@graph_dsl.GraphToken],
+  expected_number : String?,
+) -> Int32? {
+  for xs = a, ys = b, overrides = 0 {
+    match (xs, ys) {
+      ([], []) => break Some(overrides)
+      ([x, .. x_tail], [y, .. y_tail]) =>
+        match (expected_number, x.role()) {
+          (Some(num), @graph_dsl.NumericParameter) =>
+            if x.role() == y.role() && y.text() == num {
+              continue x_tail, y_tail, overrides + 1
             } else {
-              (role, text)
+              break None
             }
-          }),
-        )
-      }),
+          _ =>
+            if x.role() == y.role() && x.text() == y.text() {
+              continue x_tail, y_tail, overrides
+            } else {
+              break None
+            }
+        }
+      _ => break None
     }
-  })
-}
-
-///|
-/// Project `source` with a fresh parser that shares no state with the live
-/// attachment.
-fn isolated_projection(
-  source_id : @diagnostic.SourceId,
-  source : String,
-) -> Result[@graph_dsl.GraphDoc, String] {
-  match @graph_dsl.project_graph_source(source_id, source) {
-    Ok(doc) => Ok(doc)
-    Err(messages) => Err(messages.join("; "))
   }
 }
 
 ///|
-/// Evaluate the candidate without touching the live attachment: the current
-/// source and the candidate are each projected by a fresh, isolated parser
-/// (the pinned Loom has no speculative `preview_changes`). The candidate must
-/// differ from the current graph only in the target numeric token, and the
-/// source diff must be exactly that token's replacement.
+fn match_node_params(
+  a : ArrayView[@graph_dsl.GraphParam],
+  b : ArrayView[@graph_dsl.GraphParam],
+  numeric_override : (String, String)?,
+) -> Int32? {
+  for xs = a, ys = b, overrides = 0 {
+    match (xs, ys) {
+      ([], []) => break Some(overrides)
+      ([x, .. x_tail], [y, .. y_tail]) => {
+        let expected_number = match numeric_override {
+          Some((param_name, proposed_number)) if x.name() == param_name =>
+            Some(proposed_number)
+          _ => None
+        }
+        guard x.name() == y.name() && x.value_kind() == y.value_kind() else {
+          break None
+        }
+        match
+          match_param_tokens(
+            x.value_tokens()[:],
+            y.value_tokens()[:],
+            expected_number,
+          ) {
+          Some(count) => continue x_tail, y_tail, overrides + count
+          None => break None
+        }
+      }
+      _ => break None
+    }
+  }
+}
+
+///|
+/// Compare two graphs by binding, constructor, parameters (names, value kinds,
+/// and token roles/texts), and outputs (ignoring offsets and ids). When
+/// `numeric_override` is provided, requires exactly one matching numeric token
+/// on the target `(binding, parameter)` to equal `proposed_number`.
+fn graph_docs_match(
+  before : @graph_dsl.GraphDoc,
+  after : @graph_dsl.GraphDoc,
+  numeric_override? : (String, String, String),
+) -> Bool {
+  let expected_overrides = match numeric_override {
+    Some(_) => 1
+    None => 0
+  }
+  for xs = before.nodes()[:], ys = after.nodes()[:], overrides = 0 {
+    match (xs, ys) {
+      ([], []) => break overrides == expected_overrides
+      ([x, .. x_tail], [y, .. y_tail]) => {
+        let param_override = match numeric_override {
+          Some((binding, parameter, proposed_number)) if x.binding() == binding =>
+            Some((parameter, proposed_number))
+          _ => None
+        }
+        guard x.binding() == y.binding() &&
+          x.constructor_name() == y.constructor_name() &&
+          same_output_tokens(x.output_tokens()[:], y.output_tokens()[:]) else {
+          break false
+        }
+        match match_node_params(x.params()[:], y.params()[:], param_override) {
+          Some(count) => continue x_tail, y_tail, overrides + count
+          None => break false
+        }
+      }
+      _ => break false
+    }
+  }
+}
+
+///|
+/// Evaluate the candidate speculatively via `LiveGraph::preview_changes`
+/// without mutating the live graph. The candidate must differ from the current
+/// graph only in the target numeric token.
 fn evaluate_candidate(
-  source_id : @diagnostic.SourceId,
+  live : @graph_dsl.LiveGraph,
   live_doc : @graph_dsl.GraphDoc,
   proposal : NumericEditProposal,
-  number_token : @graph_dsl.GraphToken,
-  lowered : @graph_dsl.LoweredGraphEdit,
-) -> BlockReason? {
-  let source = live_doc.source()
-  match lowered.replacements() {
-    [replacement] =>
-      if replacement.start() != number_token.start() ||
-        replacement.old_end() != number_token.end() ||
-        replacement.new_text() != proposal.proposed_number {
-        return Some(CandidateRejected("source diff is not the target token"))
-      }
-    _ => return Some(CandidateRejected("source diff has several ranges"))
+  changes : @text_change.ChangeSet,
+) -> Unit raise BlockReason {
+  let preview_state = live.preview_changes(changes) catch {
+    @loom.SourceMismatch =>
+      raise CandidateRejected("live parser source diverged from graph document")
   }
-  let expected_source = source.exact_view(end=number_token.start()).to_owned() +
-    proposal.proposed_number +
-    source.exact_view(start=number_token.end()).to_owned()
-  if lowered.new_source() != expected_source {
-    return Some(CandidateRejected("source diff changes other text"))
+  let candidate = match preview_state {
+    Current(doc) => doc
+    Rejected(reason~, ..) =>
+      raise CandidateRejected(graph_rejection_messages(reason).join("; "))
   }
-  let before = match isolated_projection(source_id, source) {
-    Ok(doc) => doc
-    Err(message) => return Some(CandidateRejected(message))
-  }
-  // The isolated reference and the live attachment must agree on the
-  // baseline before the candidate is compared against it.
-  if graph_shape(before) != graph_shape(live_doc) {
-    return Some(CandidateRejected("live and isolated projections disagree"))
-  }
-  let candidate = match isolated_projection(source_id, lowered.new_source()) {
-    Ok(doc) => doc
-    Err(message) => return Some(CandidateRejected(message))
-  }
-  if graph_shape(candidate) !=
-    expected_candidate_shape(
-      graph_shape(before),
+  guard graph_docs_match(
+    live_doc,
+    candidate,
+    numeric_override=(
       proposal.target.binding,
       proposal.parameter,
       proposal.proposed_number,
-    ) {
-    return Some(CandidateRejected("candidate changes more than the target"))
+    ),
+  ) else {
+    raise CandidateRejected("candidate changes more than the target")
   }
-  match check_dependency(candidate, proposal.target.binding, proposal.purpose) {
-    Ok(_) => None
-    Err(reason) => Some(reason)
-  }
+  ignore(check_dependency(candidate, proposal.target.binding, proposal.purpose))
 }
 
 ///|
 /// Resolve `proposal` against the live session and evaluate its candidate.
-/// Pure with respect to live state: it reads the attachment, journal and pins
+/// Pure with respect to live state: it reads the live graph, journal and pins
 /// and mutates nothing.
 fn SourceBackedGraph::evaluate_proposal(
   self : SourceBackedGraph,
   proposal : NumericEditProposal,
-) -> ProposalDecision {
-  if proposal.source_id != self.source_id {
-    return Blocked(WrongSession)
-  }
-  if self.is_stopped() {
-    return Blocked(GraphInvalid("the graph parser stopped"))
+) -> NumericEditReview raise BlockReason {
+  guard proposal.source_id == self.source_id else { raise WrongSession }
+  guard self.parser is Live(_) else {
+    raise GraphInvalid("the graph parser stopped")
   }
   // Last-good data may render, but only the current valid graph authorizes.
-  let doc = match self.current_result() {
-    Ok(doc) => doc
-    Err(message) => return Blocked(GraphInvalid(message))
+  let doc = self.require_valid_doc()
+  let node = resolve_target(self.journal, doc, proposal.target)
+  let matched_params = params_named(node, proposal.parameter)
+  guard matched_params is [param] else {
+    raise ParameterCount(matched_params.length())
   }
-  let node = match resolve_target(self.journal, doc, proposal.target) {
-    Ok(node) => node
-    Err(reason) => return Blocked(reason)
+  guard param_numeric_token(param) is Some(number_token) else {
+    raise ParameterNotNumeric
   }
-  let param = match params_named(node, proposal.parameter) {
-    [param] => param
-    params => return Blocked(ParameterCount(params.length()))
-  }
-  let number_token = match param_numeric_token(param) {
-    Some(token) => token
-    None => return Blocked(ParameterNotNumeric)
-  }
-  if number_token.text() != proposal.expected_number {
-    return Blocked(
-      ValueChanged(
-        expected=proposal.expected_number,
-        actual=number_token.text(),
-      ),
+  guard number_token.text() == proposal.expected_number else {
+    raise ValueChanged(
+      expected=proposal.expected_number,
+      actual=number_token.text(),
     )
   }
-  if number_token.text() == proposal.proposed_number {
-    return Blocked(NoChange)
-  }
+  guard number_token.text() != proposal.proposed_number else { raise NoChange }
   let units = param_token_texts(param, @graph_dsl.Unit)
   let unit_matches = match proposal.expected_unit {
     Some(unit) => units == [unit]
     None => units.is_empty()
   }
-  if !unit_matches {
-    return Blocked(UnitChanged(expected=proposal.expected_unit, actual=units))
+  guard unit_matches else {
+    raise UnitChanged(expected=proposal.expected_unit, actual=units)
   }
-  let dependency = match
-    check_dependency(doc, proposal.target.binding, proposal.purpose) {
-    Ok(dependency) => dependency
-    Err(reason) => return Blocked(reason)
-  }
+  let dependency = check_dependency(
+    doc,
+    proposal.target.binding,
+    proposal.purpose,
+  )
   // Always lower from the current GraphDoc; a stale lowered edit is never
   // execution authority.
-  let lowered = match
-    doc.set_number(
+  guard doc.set_number(
       node=proposal.target.binding,
       param=proposal.parameter,
       value=proposal.proposed_number,
-    ) {
-    Some(lowered) => lowered
-    None => return Blocked(LoweringFailed)
+    )
+    is Some(lowered) else {
+    raise LoweringFailed
   }
-  guard lowered.replacements() is [_] else {
-    return Blocked(CandidateRejected("source diff has several ranges"))
+  guard lowered.replacements() is [replacement] else {
+    raise CandidateRejected("source diff has several ranges")
   }
-  match
-    check_pins(
-      self.journal,
-      doc,
-      self.review.pins,
-      node,
-      proposal.parameter,
-      lowered.change_set(),
-    ) {
-    Some(reason) => return Blocked(reason)
-    None => ()
+  guard replacement.start() == number_token.start() &&
+    replacement.old_end() == number_token.end() &&
+    replacement.new_text() == proposal.proposed_number else {
+    raise CandidateRejected("source diff is not the target token")
   }
-  match
-    evaluate_candidate(self.source_id, doc, proposal, number_token, lowered) {
-    Some(reason) => return Blocked(reason)
-    None => ()
-  }
-  Ready({
+  let changes = lowered.change_set()
+  check_pins(
+    self.journal,
+    doc,
+    self.review.pins[:],
+    node,
+    proposal.parameter,
+    changes,
+  )
+  evaluate_candidate(self.live, doc, proposal, changes)
+  {
     proposal,
     revision: self.journal.revision,
     protection_generation: self.review.protection_generation,
     source_before: doc.source(),
-    lowered,
+    change: {
+      from: replacement.start(),
+      to: replacement.old_end(),
+      insert: replacement.new_text(),
+      source_after: lowered.new_source(),
+    },
     target_node_id: node.id(),
     previous_number: number_token.text(),
     dependency,
-  })
+  }
 }
 
 ///|
@@ -737,23 +710,16 @@ fn SourceBackedGraph::set_pending_proposal(
 }
 
 ///|
-/// Evaluate the pending proposal and open a review for a Ready decision.
+/// Evaluate the pending proposal and open a review on success.
 fn SourceBackedGraph::preview_pending_proposal(
   self : SourceBackedGraph,
-) -> Result[(Int32, NumericEditReview), BlockReason]? {
-  let proposal = match self.review.proposal {
-    Some(proposal) => proposal
-    None => return None
-  }
-  match self.evaluate_proposal(proposal) {
-    Ready(review) => {
-      let id = self.review.next_review_id
-      self.review.next_review_id = id + 1
-      self.review.reviews.set(id, review)
-      Some(Ok((id, review)))
-    }
-    Blocked(reason) => Some(Err(reason))
-  }
+) -> (Int32, NumericEditReview)? raise BlockReason {
+  guard self.review.proposal is Some(proposal) else { return None }
+  let review = self.evaluate_proposal(proposal)
+  let id = self.review.next_review_id
+  self.review.next_review_id = id + 1
+  self.review.reviews.set(id, review)
+  Some((id, review))
 }
 
 ///|
@@ -779,9 +745,8 @@ fn SourceBackedGraph::accept_review(
   review_id : Int32,
   editor_doc : String,
 ) -> AcceptOutcome {
-  let review = match self.review.reviews.get(review_id) {
-    Some(review) => review
-    None => return NeedsReview(ReviewClosed)
+  guard self.review.reviews.get(review_id) is Some(review) else {
+    return NeedsReview(ReviewClosed)
   }
   self.review.reviews.remove(review_id)
   if review.revision != self.journal.revision {
@@ -793,21 +758,14 @@ fn SourceBackedGraph::accept_review(
   if editor_doc != review.source_before || editor_doc != self.source {
     return NeedsReview(EditorDiverged)
   }
-  let fresh = match self.evaluate_proposal(review.proposal) {
-    Ready(fresh) => fresh
-    Blocked(reason) => return Refused(reason)
-  }
-  if fresh != review {
-    return NeedsReview(CandidateChanged)
-  }
-  match fresh.lowered.replacements() {
-    [replacement] =>
-      Accepted({
-        from: replacement.start(),
-        to: replacement.old_end(),
-        insert: replacement.new_text(),
-        source_after: fresh.lowered.new_source(),
-      })
-    _ => Refused(CandidateRejected("source diff has several ranges"))
+  try self.evaluate_proposal(review.proposal) catch {
+    reason => Refused(reason)
+  } noraise {
+    fresh =>
+      if fresh != review {
+        NeedsReview(CandidateChanged)
+      } else {
+        Accepted(fresh.change)
+      }
   }
 }

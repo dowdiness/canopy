@@ -38,40 +38,35 @@ fn ReviewPanel::empty() -> ReviewPanel {
 }
 
 ///|
-fn review_panel_for(
-  opened : Result[(Int32, NumericEditReview), BlockReason]?,
-) -> ReviewPanel {
+fn review_panel_blocked(reason : BlockReason) -> ReviewPanel {
+  { ..ReviewPanel::empty(), message: "Proposal blocked: \{reason.describe()}", }
+}
+
+///|
+fn review_panel_for(opened : (Int32, NumericEditReview)?) -> ReviewPanel {
   match opened {
     None => ReviewPanel::empty()
-    Some(Err(reason)) =>
-      {
-        ..ReviewPanel::empty(),
-        message: "Proposal blocked: " + reason.describe(),
-      }
-    Some(Ok((id, review))) => {
+    Some((id, review)) => {
       let proposal = review.proposal
-      let diff = match review.lowered.replacements() {
-        [replacement] =>
-          "@@ [\{replacement.start()}, \{replacement.old_end()}) @@\n-" +
-          review.previous_number +
-          "\n+" +
-          replacement.new_text()
-        _ => ""
-      }
+      let diff = "@@ [\{review.change.from}, \{review.change.to}) @@\n-\{review.previous_number}\n+\{review.change.insert}"
       let unit = proposal.expected_unit.unwrap_or("")
       {
         review_id: Some(id),
-        target: "\{proposal.target.binding}.\{proposal.parameter} (\{review.target_node_id}): " +
-        review.previous_number +
-        unit +
-        " → " +
-        proposal.proposed_number +
-        unit,
+        target: "\{proposal.target.binding}.\{proposal.parameter} (\{review.target_node_id}): \{review.previous_number}\{unit} → \{proposal.proposed_number}\{unit}",
         diff,
         dependency: review.dependency.unwrap_or("field only: no dependency"),
         message: "Review the exact change, then accept or discard it.",
       }
     }
+  }
+}
+
+///|
+fn preview_panel_for(graph : SourceBackedGraph) -> ReviewPanel {
+  try graph.preview_pending_proposal() catch {
+    reason => review_panel_blocked(reason)
+  } noraise {
+    opened => review_panel_for(opened)
   }
 }
 
@@ -83,20 +78,22 @@ fn source_review_prepare(
   guard source_graph_by_handle(handle) is Some(graph) else {
     return { ..ReviewPanel::empty(), message: "source graph handle not found", }
   }
-  match
+  try
     graph.propose_numeric_edit(
       REVIEW_BINDING,
       REVIEW_PARAMETER,
       REVIEW_PROPOSED,
       purpose,
-    ) {
-    Ok(proposal) => {
-      graph.set_pending_proposal(Some(proposal))
-      review_panel_for(graph.preview_pending_proposal())
-    }
-    Err(reason) => {
+    )
+  catch {
+    reason => {
       graph.set_pending_proposal(None)
-      review_panel_for(Some(Err(reason)))
+      review_panel_blocked(reason)
+    }
+  } noraise {
+    proposal => {
+      graph.set_pending_proposal(Some(proposal))
+      preview_panel_for(graph)
     }
   }
 }
@@ -108,7 +105,7 @@ fn source_review_refresh(handle : Int32, panel : ReviewPanel) -> ReviewPanel {
     Some(id) => graph.discard_review(id)
     None => ()
   }
-  review_panel_for(graph.preview_pending_proposal())
+  preview_panel_for(graph)
 }
 
 ///|
