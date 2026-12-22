@@ -69,12 +69,9 @@ fn setup_synced_doc(
     Resolved(acc, "Alice"),
     ids~,
   )
-  let { workspace: ws, io: eff, .. } = ws.import_doc(
-    id,
-    text,
-    test_time(100.0),
-    ids~,
-  )
+  let { workspace: ws, io: eff, .. } = ws
+    .import_doc(id, text, test_time(100.0), ids~)
+    .unwrap()
   guard eff is [SaveDoc(r1, _)] else { abort("expected SaveDoc") }
   let { workspace: ws, .. } = ws.save_completed(r1, id, true, ids~)
   let { workspace: ws, io: eff, .. } = ws.link_to_account(id, ids~)
@@ -98,11 +95,9 @@ test "create, edit, autosave, link, and sync lifecycle" {
   let ids = test_ids()
   let id = test_id("1")
   let acc = test_account("user-1")
-  let { workspace: ws, io: eff, .. } = Workspace::empty().create_doc(
-    id,
-    "# Hello",
-    test_time(200.0),
-  )
+  let { workspace: ws, io: eff, .. } = Workspace::empty()
+    .create_doc(id, "# Hello", test_time(200.0))
+    .unwrap()
   assert_true(eff is [ScheduleAutosave(did, _)] && did == id)
   assert_true(ws.is_listed(id))
 
@@ -164,12 +159,9 @@ test "conflict detection forks local edits and adopts remote revision" {
     Resolved(acc, "Alice"),
     ids~,
   )
-  let { workspace: ws, io: eff, .. } = ws.import_doc(
-    id,
-    "v1",
-    test_time(100.0),
-    ids~,
-  )
+  let { workspace: ws, io: eff, .. } = ws
+    .import_doc(id, "v1", test_time(100.0), ids~)
+    .unwrap()
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
   let { workspace: ws, .. } = ws.save_completed(r1, id, true, ids~)
   let { workspace: ws, io: eff, .. } = ws.link_to_account(id, ids~)
@@ -434,12 +426,9 @@ test "synced document deletion stays visible-disabled during WAL save, then beco
 test "local Source delete stays listed with deleting=true until DeleteDoc completes, and restores on failure" {
   let ids = test_ids()
   let id = test_id("9")
-  let { workspace: ws, io: eff, .. } = Workspace::empty().import_doc(
-    id,
-    "local",
-    test_time(100.0),
-    ids~,
-  )
+  let { workspace: ws, io: eff, .. } = Workspace::empty()
+    .import_doc(id, "local", test_time(100.0), ids~)
+    .unwrap()
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
   let { workspace: ws, .. } = ws.save_completed(r1, id, true, ids~)
 
@@ -491,11 +480,9 @@ test "load_storage preserves SignedIn session and stages replica sync via WAL" {
 test "exact revert to saved_text clears Dirty without extra save and stale seq is ignored" {
   let ids = test_ids()
   let id = test_id("a")
-  let { workspace: ws, .. } = Workspace::empty().create_doc(
-    id,
-    "Saved body",
-    test_time(200.0),
-  )
+  let { workspace: ws, .. } = Workspace::empty()
+    .create_doc(id, "Saved body", test_time(200.0))
+    .unwrap()
   let seq1 = ws.find(id).unwrap().edit_seq
   let { workspace: ws, io: eff, .. } = ws.autosave_elapsed(id, seq=seq1, ids~)
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
@@ -669,12 +656,9 @@ test "discovery fetches newer revisions, logout hides account docs, and sign-out
   let id_synced = test_id("d")
   let acc = test_account("user-1")
   let ws = setup_synced_doc(id_synced, acc, "synced", 1.0)
-  let { workspace: ws, io: eff, .. } = ws.import_doc(
-    id_local,
-    "local only",
-    test_time(50.0),
-    ids~,
-  )
+  let { workspace: ws, io: eff, .. } = ws
+    .import_doc(id_local, "local only", test_time(50.0), ids~)
+    .unwrap()
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
   let { workspace: ws, .. } = ws.save_completed(r1, id_local, true, ids~)
 
@@ -705,12 +689,9 @@ test "discovery fetches newer revisions, logout hides account docs, and sign-out
 test "save failure, stale save_completed, and dirty-during-saving re-persist" {
   let ids = test_ids()
   let id = test_id("e")
-  let { workspace: ws, io: eff, .. } = Workspace::empty().import_doc(
-    id,
-    "v1",
-    test_time(100.0),
-    ids~,
-  )
+  let { workspace: ws, io: eff, .. } = Workspace::empty()
+    .import_doc(id, "v1", test_time(100.0), ids~)
+    .unwrap()
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
 
   // Stale req_id is ignored
@@ -1383,18 +1364,13 @@ test "create_doc and import_doc ignore duplicate IDs across local, staging, tomb
   )
 
   // 1. Saved local doc cannot be overwritten by create_doc or import_doc
-  let { workspace: ws, io: eff, .. } = ws.import_doc(
-    id_local,
-    "saved text",
-    t1,
-    ids~,
-  )
+  let { workspace: ws, io: eff, .. } = ws
+    .import_doc(id_local, "saved text", t1, ids~)
+    .unwrap()
   guard eff is [SaveDoc(r1, _)] else { fail("expected SaveDoc") }
   let { workspace: ws, .. } = ws.save_completed(r1, id_local, true, ids~)
-  let tr_dup_create = ws.create_doc(id_local, "clobbered", t2)
-  assert_eq(tr_dup_create, Transition::pure(ws))
-  let tr_dup_import = ws.import_doc(id_local, "clobbered", t2, ids~)
-  assert_eq(tr_dup_import, Transition::pure(ws))
+  assert_eq(ws.create_doc(id_local, "clobbered", t2), None)
+  assert_eq(ws.import_doc(id_local, "clobbered", t2, ids~), None)
   assert_eq(ws.find(id_local).map(d => d.text), Some("saved text"))
 
   // 2. Replica in WAL Staging cannot have its replica metadata clobbered
@@ -1413,11 +1389,8 @@ test "create_doc and import_doc ignore duplicate IDs across local, staging, tomb
   let { workspace: ws, .. } = ws.edit(id_staging, "staging edited", t2)
   let { workspace: ws, .. } = ws.autosave_elapsed(id_staging, ids~)
   assert_true(ws.find(id_staging).bind(d => d.sync_phase()) is Some(Staging(_)))
-  assert_eq(ws.create_doc(id_staging, "clobbered", t2), Transition::pure(ws))
-  assert_eq(
-    ws.import_doc(id_staging, "clobbered", t2, ids~),
-    Transition::pure(ws),
-  )
+  assert_eq(ws.create_doc(id_staging, "clobbered", t2), None)
+  assert_eq(ws.import_doc(id_staging, "clobbered", t2, ids~), None)
   assert_true(ws.find(id_staging).bind(d => d.sync_phase()) is Some(Staging(_)))
 
   // 3. Tombstone cannot be resurrected by create_doc or import_doc
@@ -1439,21 +1412,15 @@ test "create_doc and import_doc ignore duplicate IDs across local, staging, tomb
   }
   let { workspace: ws, .. } = ws.save_completed(r_del, id_tombstone, true, ids~)
   assert_true(ws.find(id_tombstone).map_or(false, d => d.is_tombstone()))
-  assert_eq(
-    ws.create_doc(id_tombstone, "resurrected", t2),
-    Transition::pure(ws),
-  )
-  assert_eq(
-    ws.import_doc(id_tombstone, "resurrected", t2, ids~),
-    Transition::pure(ws),
-  )
+  assert_eq(ws.create_doc(id_tombstone, "resurrected", t2), None)
+  assert_eq(ws.import_doc(id_tombstone, "resurrected", t2, ids~), None)
   assert_true(ws.find(id_tombstone).map_or(false, d => d.is_tombstone()))
 
   // 4. Remote-only doc in catalog cannot be shadowed by create_doc or import_doc
   let entry = RemoteEntry::Present(id_remote, rev1, "Remote", t1)
   let { workspace: ws, .. } = ws.discovery_completed(acc, Discovered([entry]))
   assert_true(ws.is_remote_only(id_remote))
-  assert_eq(ws.create_doc(id_remote, "shadow", t2), Transition::pure(ws))
-  assert_eq(ws.import_doc(id_remote, "shadow", t2, ids~), Transition::pure(ws))
+  assert_eq(ws.create_doc(id_remote, "shadow", t2), None)
+  assert_eq(ws.import_doc(id_remote, "shadow", t2, ids~), None)
   assert_true(ws.is_remote_only(id_remote))
 }

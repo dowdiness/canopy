@@ -211,7 +211,7 @@ fn create_document(
     OpeningNew(mode, gen) => (mode, gen, false)
     _ => return (model, none)
   }
-  guard fresh_id() is Some(id) else {
+  guard fresh_id() is Some(id) && !model.workspace.contains_id(id) else {
     return match model.page {
       Editing(_) =>
         (model, emit(Notify("A new document could not be created.")))
@@ -222,10 +222,11 @@ fn create_document(
   }
   let (workspace, ws_effects, text, target) = match intent {
     NewDocument => (model.workspace, [], "", EditingTarget::Draft(id))
-    Example(content) => {
-      let t = model.workspace.create_doc(id, content, now())
-      (t.workspace, t.io, content, EditingTarget::Registered(id))
-    }
+    Example(content) =>
+      match model.workspace.create_doc(id, content, now()) {
+        Some(t) => (t.workspace, t.io, content, EditingTarget::Registered(id))
+        None => return (model, none)
+      }
   }
   let (next, surface) = mount_doc(
     { ..model, workspace, },
@@ -277,7 +278,7 @@ fn Model::reconcile_active(
       activate_doc(model, editing, next_id, emit, editor, remember_hint)
     None =>
       match fresh_id() {
-        Some(id) =>
+        Some(id) if !model.workspace.contains_id(id) =>
           mount_doc(
             model,
             Draft(id),
@@ -287,7 +288,7 @@ fn Model::reconcile_active(
             emit,
             editor,
           )
-        None =>
+        _ =>
           (
             { ..model, page: OpeningNew(editing.mode, editing.generation + 1), },
             none,
@@ -513,10 +514,16 @@ fn reduce(
       let ({ workspace, io: ws_effects, .. }, next_target) = match
         editing.target {
         Draft(id) =>
-          (
-            model.workspace.create_doc(id, text, time),
-            EditingTarget::Registered(id),
-          )
+          match model.workspace.create_doc(id, text, time) {
+            Some(t) => (t, EditingTarget::Registered(id))
+            None => {
+              guard fresh_id() is Some(retry_id) &&
+                model.workspace.create_doc(retry_id, text, time) is Some(t) else {
+                return (model, editor.restore(before))
+              }
+              (t, EditingTarget::Registered(retry_id))
+            }
+          }
         Registered(id) =>
           (model.workspace.edit(id, text, time), EditingTarget::Registered(id))
       }
@@ -578,15 +585,11 @@ fn reduce(
       guard result is Ok(bytes) && decode_import(bytes) is Some(text) else {
         return (model, emit(Notify("The Markdown file could not be imported.")))
       }
-      guard fresh_id() is Some(id) else {
+      guard fresh_id() is Some(id) &&
+        model.workspace.import_doc(id, text, now(), ids~) is Some(transition) else {
         return (model, emit(Notify("A new document could not be created.")))
       }
-      let (model, save_cmd) = apply_ws(
-        model,
-        model.workspace.import_doc(id, text, now(), ids~),
-        io,
-        remember_hint,
-      )
+      let (model, save_cmd) = apply_ws(model, transition, io, remember_hint)
       guard epoch == model.navigation_epoch &&
         model.page is Editing(editing) &&
         editing.delete_target is None &&
