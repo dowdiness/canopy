@@ -4,20 +4,18 @@ This document provides a high-level reference for the core MoonBit APIs in the `
 
 ## SyncEditor (`@editor.SyncEditor`)
 
-The `SyncEditor` is the primary facade for the editor application, integrating the CRDT document, incremental parser, and undo manager.
+The `SyncEditor` is the primary facade for the editor application, coordinating one EGW Editor with the Loom parser and projections.
 
 ### Construction
-- `SyncEditor::new_lambda(agent_id : String, capture_timeout_ms? : Int = 500) -> SyncEditor[@ast.Term]`
-  Creates the lambda-calculus editor facade used by the current apps and tests.
+- `new_lambda_editor(agent_id : String, capture_timeout_ms? : Int32 = 500) -> (SyncEditor[@ast.Term], LambdaCompanion) raise`
+  Use the Lambda companion package to construct the editor and companion together.
 
 ### Text Operations
 
 > All `Int` positions in this section are **UTF-16 code-unit offsets** at the
 > editor layer. Cursor-bearing editor APIs maintain a UAX #29 grapheme-cluster
-> boundary invariant with `@moji`. Before mutating the eg-walker text facade,
-> the editor converts UTF-16 offsets to eg-walker *item-space*
-> (visible-character count). The two units coincide for ASCII and diverge for
-> non-ASCII input; see [Position Units](#position-units).
+> boundary for local commands with `@moji`. EGW Editor takes the same offsets.
+> See [Position Units](#position-units).
 
 - `insert(text : String) -> Unit raise`
   Snaps the current cursor to the previous grapheme boundary, inserts text at
@@ -32,7 +30,7 @@ The `SyncEditor` is the primary facade for the editor application, integrating t
   grapheme boundary.
 - `move_cursor(position : Int) -> Unit raise Failure`
   Moves the cursor to the specified absolute position. `position` is a
-  UTF-16 code-unit offset clamped to `[0, doc.text().length()]`, then snapped
+  UTF-16 code-unit offset clamped to the source length, then snapped
   backward to the nearest grapheme boundary.
 - `move_cursor_left_grapheme() -> Unit raise Failure`
   Moves left by one grapheme cluster.
@@ -46,12 +44,11 @@ The `SyncEditor` is the primary facade for the editor application, integrating t
   Returns the full document text. An unavailable EGW projection raises instead
   of returning stale text or implicitly rebuilding it.
 - `get_cursor() -> Int`
-  Returns the current cursor position as a UTF-16 code-unit offset. The value
-  is maintained as a grapheme boundary by the editor layer.
+  Returns the current cursor position as a UTF-16 code-unit offset. Local movement
+  snaps to grapheme boundaries. Remote publication clamps the numeric offset.
 - `set_text(new_text : String) -> Unit raise Failure`
   Replaces the entire document text (useful for initialization).
-  Routes through `dowdiness/text_change::compute_text_change`, whose prefix
-  and suffix walks compare full grapheme clusters.
+  Plans one grapheme-aligned splice from the two snapshots before submission.
 
 ### Undo/Redo
 - `insert_and_record(text : String, timestamp_ms : Int) -> Unit raise`
@@ -61,6 +58,12 @@ The `SyncEditor` is the primary facade for the editor application, integrating t
 - `redo() -> Bool raise Failure`
 - `can_undo() -> Bool`
 - `can_redo() -> Bool`
+
+A command forms one indivisible unit. Timed typing joins eligible commands
+inside the capture window. Visible remote and unrecorded writes close the
+group. Structural batches and diagnostic fixes are isolated. Undo and Redo
+report causal progress even for equal text. An empty or entirely stale group
+returns false and produces no export.
 
 ### Synchronization
 - `export_all() -> @text.SyncMessage raise`
@@ -76,7 +79,7 @@ The `SyncEditor` is the primary facade for the editor application, integrating t
   `children_counts()` once per non-mutating diagnostic refresh; entries count
   direct successors.
 
-EGW 0.11 keeps schema-2 synchronization and persisted versions unchanged.
+EGW 0.13.0 publishes applied UTF-16 changes for edits, history and exact sync.
 Admission may commit history before reporting an error. The editor reconciles
 available publication before propagating that error; unavailable publication
 quarantines the parser/projection mirror while history export remains possible.
@@ -84,26 +87,24 @@ Interrupted local edits likewise publish the accepted version before
 quarantining an unsettled mirror. Precommit input validation remains a normal
 rejection. `MarkdownEditor::portable_markdown()` also raises `Failure` when its
 canonical source cannot be read.
-A batch that accepts earlier spans before rejecting a later span is also
-fail-closed: the accepted source remains readable/exportable, but the parser
-mirror is not silently rebuilt. Reopen the exported history in a fresh editor.
+Structural batches validate all ranges on one source before any write.
+Use `apply_span_edits_with_trace` with the original version to receive
+verified, grapheme-resolved spans in planner order.
 
 ### AST & Parsing
-- `get_ast() -> @ast.Term`
-  Returns the current parsed AST.
-- `get_ast_pretty() -> String`
-  Returns a pretty-printed string of the AST.
-- `get_errors() -> Array[String]`
-  Returns a list of parse errors.
-- `is_parse_valid() -> Bool`
+- `parser_ast() -> @incr.Derived[T] raise Failure`
+  Returns the current reactive AST handle.
+- `get_errors() -> Array[String] raise Failure`
+  Returns formatted parse errors.
+- `is_parse_valid() -> Bool raise Failure`
   Returns true if the current text parses without errors.
 
 ### Projectional Editing
-- `delete_node(node_id : @core.NodeId, timestamp_ms : Int) -> Result[Unit, TreeEditError]`
+- `delete_node(node_id : @core.NodeId, timestamp_ms : Int) -> Result[Unit, TreeEditError] raise`
   Deletes a node by round-tripping through the text CRDT.
-- `commit_edit(node_id : @core.NodeId, new_text : String, timestamp_ms : Int) -> Result[Unit, TreeEditError]`
+- `commit_edit(node_id : @core.NodeId, new_text : String, timestamp_ms : Int) -> Result[Unit, TreeEditError] raise`
   Commits an inline text edit on a node.
-- `move_node(source_id : @core.NodeId, target_id : @core.NodeId, position : @core.DropPosition, timestamp_ms : Int) -> Result[Array[@core.SpanEdit], TreeEditError]`
+- `move_node(source_id : @core.NodeId, target_id : @core.NodeId, position : @core.DropPosition, timestamp_ms : Int) -> Result[Array[@core.SpanEdit], TreeEditError] raise`
   Moves a node via drag-and-drop. On success, returns the `SpanEdit`s applied
   to the underlying text CRDT so callers can record a patch-level trace
   alongside the originating intent.
@@ -118,14 +119,18 @@ mirror is not silently rebuilt. Reopen the exported history in a fresh editor.
   dropped as resilience policy; typed decode helpers exist when diagnostics are
   needed outside the hot path.
 
-## Text Diff (`@editor.text_diff`)
+## Bulk text input
 
-- `compute_edit(old_text : String, new_text : String) -> @loom_core.Edit`
-  Computes a parser `Edit` describing the splice that turns `old_text` into
-  `new_text`. The returned `start`, `delete_len`, and inserted-length fields
-  are all in **UTF-16 code units**. The prefix/suffix trimming is
-  grapheme-aware via `@moji.grapheme_boundaries`, so non-ASCII diffs do not
-  slice surrogate pairs or combining clusters.
+Use `SyncEditor::set_text` to supply a complete snapshot or
+`SyncEditor::set_text_with_change` to receive the splice and acceptance flag.
+The public `compute_edit` helper was removed because comparing snapshots
+cannot establish where a replicated edit landed.
+
+The public `SyncEditor::mark_dirty` reset was also removed. Both removals
+are explicit breaking exceptions to the Tier 1 deprecation rule. A manual
+reset would discard incremental replay evidence. Use command or admission
+APIs to update the mirror. Only a remote `SnapshotRequired` triggers a seed.
+After quarantine, export retained history and admit it into a fresh host.
 
 ## Position Units
 
@@ -142,10 +147,10 @@ The main position units are:
 |---|---|---|
 | Projection spans (`ProjNode.start` / `.end`, `SourceMap`, token spans, `@loomcore.Range`) | UTF-16 code-unit source offsets, half-open `[start, end)` | Source/CST positions from parser and projection code. These are not eg-walker item-space positions and not ProseMirror tree positions. |
 | Editor cursor and splice APIs (`SyncEditor::*`) | UTF-16 code-unit offset, snapped to a UAX #29 grapheme boundary | Non-BMP code points still occupy 2 code units; combining marks occupy 1 code unit but are not exposed as cursor stops inside a cluster. |
-| Text diff (`@editor.text_diff`, `dowdiness/text_change`) | UTF-16 code-unit offsets aligned to grapheme boundaries | The minimal splice fields still use code-unit lengths, but prefix/suffix comparison walks full grapheme clusters. |
+| Bulk text input (`SyncEditor::set_text_with_change`) | UTF-16 code-unit offsets aligned to grapheme boundaries | The minimal splice fields still use code-unit lengths, but prefix/suffix comparison walks full grapheme clusters. |
 | Protocol source spans (`ViewNode.text_range`, `TokenSpan`, `ViewPatch.TextChange`, `Decoration`, `Diagnostic`, `TextEdit`, `SetDocCursor`) | UTF-16 document code-unit offsets | JSON numbers at the wire boundary. See `protocol/README.md` for the field-by-field contract. |
 | ProseMirror cursor intent (`SetPmCursor.pm_tree_position`) | ProseMirror tree position | Position in the PM document tree. Convert before calling source-text APIs. |
-| eg-walker text facade (`@text.Pos`, `TextState::len` via `visible_count()`) | Item-space offset | One slot per atomic content `Op`. The editor converts UTF-16 offsets to item-space before calling `@text.Pos` / `@text.Range`. |
+| EGW `@text.Editor` | UTF-16 code-unit offset | EGW resolves scalar boundaries and item identity internally. The independent CLI editor uses the lower-level item-space API. |
 
 No `GraphemeOffset` opaque type exists today. Keep treating public editor
 positions as UTF-16 code-unit offsets that are expected to lie on grapheme

@@ -45,7 +45,7 @@ Text CRDT → Incremental Parse → Projection → Rendering
     └────── structural edits feed back ──────────┘
 ```
 
-1. **Text CRDT** ([event-graph-walker](https://github.com/dowdiness/canopy/tree/main/deps/event-graph-walker/)) — The document lives in a FugueMax sequence CRDT. All edits — keystrokes, remote operations, undo/redo — enter here. Peers sync directly, no central server.
+1. **Text CRDT** ([event-graph-walker](https://github.com/dowdiness/canopy/tree/main/deps/event-graph-walker/)) — The document lives in a FugueMax sequence CRDT. A single EGW Editor handles local edits, remote operations, Undo and Redo. SyncEditor passes its applied change sets to Loom when the source changes. A causal advance can leave the text and parser revision unchanged.
 
 2. **Incremental parsing** ([loom](https://github.com/dowdiness/canopy/tree/main/deps/loom/)) — Only the affected region is reparsed. Unchanged subtrees are reused from the previous parse through position-independent CST nodes.
 

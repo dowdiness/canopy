@@ -24,8 +24,11 @@ differ between languages (ADR
 The machinery that does NOT differ lives here once: `Language::build`
 (SyncEditor construction returning `(SyncEditor[T], E)`) and
 `Language::apply_edit` (the structural-edit bridge: guard projection → build
-`EditContext` → `edit` port → `apply_span_edits` → cursor per `FocusHint`;
-returns the applied `SpanEdit` patch trace and structured `EditError`).
+`EditContext` → `edit` port → `apply_span_edits_with_trace` → cursor per `FocusHint`).
+The bridge captures the version before calling the language port. On success
+it returns grapheme-resolved spans in planner order after checking the
+normalized changes against EGW's applied hunks. A stale plan cannot
+overwrite a newer revision.
 
 Records over traits: MoonBit traits are Self-based without type parameters,
 and the orphan rule blocks downstream impls. Closure fields also discharge

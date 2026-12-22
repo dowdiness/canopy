@@ -18,7 +18,7 @@ test "apply_span_edits with Wrap hint pushes hint" {
   let inner_id = @core.NodeId::from_int(42)
   let edits : Array[@core.SpanEdit] = [
     { start: 0, delete_len: 0, inserted: "x(", },
-    { start: 2, delete_len: 0, inserted: ")", },
+    { start: 1, delete_len: 0, inserted: ")", },
   ]
   editor.apply_span_edits(
     edits,
@@ -26,6 +26,7 @@ test "apply_span_edits with Wrap hint pushes hint" {
     0,
     hint=@core.IdentityTransform::Wrap(inner=inner_id),
   )
+  assert_eq(editor.get_text(), "x(a)")
   inspect(editor.projection.pending_transforms.val.length(), content="1")
   let stored = editor.projection.pending_transforms.val[0]
   inspect(stored is @core.IdentityTransform::Wrap(inner=_), content="true")
@@ -211,7 +212,12 @@ test "move_node taints only on resolved ids (Finding 3: Move is not identity-pre
 test "multi-span authority batch replays once and matches fresh parse" {
   let editor = try! @probe.new_test_editor("multi-span-target")
   editor.set_text("ab")
-  let before_revision = (try! editor.parser_snapshot()).read_or_abort().revision
+  let parser = editor.projection.parser
+  let watch : @reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
+    Accept(())
+  })
+  defer watch.detach()
+  let before = parser.current_snapshot()
   let phases : Array[ProjectionObservationPhase] = []
   let (_, accepted) = editor.observe_projection_during(
     phase => phases.push(phase),
@@ -228,10 +234,15 @@ test "multi-span authority batch replays once and matches fresh parse" {
   )
   assert_true(accepted)
   assert_eq(editor.get_text(), "xaby")
-  assert_eq(
-    (try! editor.parser_snapshot()).read_or_abort().revision,
-    before_revision + 1,
-  )
+  let after = parser.current_snapshot()
+  assert_eq(after.revision, before.revision + 1)
+  guard parser.edits_between(from=before, to=after) is Recorded([changes]) else {
+    fail("expected one recorded batch")
+  }
+  assert_eq(changes.iter().collect(), [
+    { start: 0, end: 0, text: "x", },
+    { start: 2, end: 2, text: "y", },
+  ])
   let fresh = try! @probe.new_test_editor("multi-span-fresh")
   fresh.set_text("xaby")
   assert_eq(try! @probe.get_test_ast(editor), try! @probe.get_test_ast(fresh))
@@ -248,13 +259,34 @@ test "multi-span authority batch replays once and matches fresh parse" {
     ProjectionObservationPhase::CommittedTransitionSettled,
     ProjectionObservationPhase::ProjectionMirrorSynchronized,
   ])
+  assert_true(editor.undo())
+  let undone = parser.current_snapshot()
+  assert_eq(undone.source, "ab")
+  assert_eq(undone.revision, after.revision + 1)
+  guard parser.edits_between(from=after, to=undone) is Recorded([inverse]) else {
+    fail("missing undo replay")
+  }
+  assert_eq(inverse.iter().collect(), [
+    { start: 0, end: 1, text: "", },
+    { start: 3, end: 4, text: "", },
+  ])
+  assert_true(editor.redo())
+  let redone = parser.current_snapshot()
+  assert_eq(redone.source, "xaby")
+  assert_eq(redone.revision, undone.revision + 1)
+  guard parser.edits_between(from=undone, to=redone) is Recorded([forward]) else {
+    fail("missing redo replay")
+  }
+  assert_eq(forward.iter().collect(), [
+    { start: 0, end: 0, text: "x", },
+    { start: 2, end: 2, text: "y", },
+  ])
 }
 
 ///|
 test "multi-span parser failure preserves accepted final causal version" {
   let editor = @probe.new_test_editor("multi-span-failure")
-  try! editor.authority.doc.insert(@text.Pos::at(0), "ab")
-  editor.sync_parser_from_supplied_seed("ab")
+  editor.set_text("ab")
   // Diverge the parser mirror from the authority text so the batch's
   // committed change set cannot apply to it.
   editor.projection.parser.replace_source("abc")
@@ -275,4 +307,15 @@ test "multi-span parser failure preserves accepted final causal version" {
   assert_eq(editor.get_text(), "xaby")
   assert_true(editor.get_version() != before_version)
   assert_false(editor.is_parser_healthy())
+  let projection_rejected = try {
+    ignore(editor.get_proj_node())
+    false
+  } catch {
+    Failure::Failure(_) => true
+  }
+  assert_true(projection_rejected)
+  let replay = @probe.new_test_editor("multi-span-replay")
+  replay.apply_sync(editor.export_all())
+  assert_eq(replay.get_text(), "xaby")
+  assert_eq(replay.get_version(), editor.get_version())
 }

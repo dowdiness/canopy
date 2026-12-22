@@ -1725,7 +1725,9 @@ fn reconcile_text_control_edit(
 ) -> String {
   let normalized_canonical = normalize_text_control_line_endings(canonical_text)
   let normalized_control = normalize_text_control_line_endings(control_text)
-  let change = @editor.compute_edit(normalized_canonical, normalized_control)
+  let change = @snapshot_text.plan_splice(
+    normalized_canonical, normalized_control,
+  )
   let canonical_start = canonical_offset_for_text_control(
     canonical_text,
     change.start,

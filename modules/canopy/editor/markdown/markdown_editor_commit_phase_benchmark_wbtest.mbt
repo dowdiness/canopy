@@ -52,8 +52,8 @@ fn commit_phase_set_text(
 ///|
 fn commit_phase_changes(source : String) -> Array[@text_change.Edit] {
   [
-    @editor.compute_edit(source, commit_phase_variant(source, 0)),
-    @editor.compute_edit(source + "x", source),
+    @snapshot_text.plan_splice(source, commit_phase_variant(source, 0)),
+    @snapshot_text.plan_splice(source + "x", source),
   ]
 }
 
@@ -64,9 +64,9 @@ test "perf: TextChange compute (250 blocks)" (b : @bench.T) {
   let mut tick = 0
   b.bench(() => {
     let change = if tick % 2 == 0 {
-      @editor.compute_edit(source, appended_source)
+      @snapshot_text.plan_splice(source, appended_source)
     } else {
-      @editor.compute_edit(appended_source, source)
+      @snapshot_text.plan_splice(appended_source, source)
     }
     b.keep(change)
     tick += 1

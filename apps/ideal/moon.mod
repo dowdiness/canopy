@@ -16,7 +16,7 @@ import {
   "dowdiness/text_change@0.2.0",
   "dowdiness/graphviz@0.2.0",
   "dowdiness/lambda@0.1.0",
-  "dowdiness/event-graph-walker@0.12.0",
+  "dowdiness/event-graph-walker@0.13.1",
   "dowdiness/visualizer@0.1.0",
   "dowdiness/canvas-spatial@0.1.0",
   "dowdiness/incr@0.16.0",

@@ -1,4 +1,5 @@
 import {
+  "dowdiness/canopy/internal/snapshot_text",
   "dowdiness/canopy/protocol",
   "dowdiness/canopy/editor",
   "moonbitlang/core/string",

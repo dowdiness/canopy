@@ -10,12 +10,10 @@ design pressure originates, not where it first becomes inconvenient.
 
 Examples from this codebase:
 
-- If `SyncEditor` needs range deletion but `TextState` only exposes single-item
-  delete, the real fix belongs in `event-graph-walker/text`, not in more helper
-  loops inside `editor/`.
-- If multiple root packages need old/new text diffing, centralize that logic
-  once in a shared root package instead of reimplementing prefix/suffix scans in
-  `editor/`, `projection/`, and examples.
+- EGW Editor owns range edits and selective Undo. Submit versioned UTF-16
+  commands from `SyncEditor` and consume the applied change set.
+- Keep bulk snapshot planning and remote snapshot cursor repair in
+  `internal/snapshot_text`. Exact publications already supply the applied ranges.
 - If old projection-era APIs no longer describe the live editor flow, retire or
   archive them instead of keeping them half-active.
 
@@ -112,14 +110,10 @@ If a change crosses into a submodule, run that submodule's tests there as well.
 
 ## Current Active Debt Targets
 
-As of 2026-03-15, the highest-value debt to pay next is:
-
-1. Add range-delete support to `event-graph-walker/text` so `editor/` no longer
-   needs character-by-character deletion loops.
-2. Continue retiring projection compatibility-era public surface that is no
+1. Continue retiring projection compatibility-era public surface that is no
    longer part of the `SyncEditor` path.
-3. Keep active architecture docs aligned with the current
-   `SyncEditor -> TextState + UndoManager + ImperativeParser + memo-derived projection`
+2. Keep architecture docs aligned with the current
+   `SyncEditor → EGW Editor → Loom reactive parser → memo-derived projection`
    design.
 
 Detailed execution plan:

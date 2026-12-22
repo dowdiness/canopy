@@ -19,7 +19,7 @@
 // decode at the transport boundary absorbs it. The risk that survives is
 // grapheme-splitting by a too-fine minimal diff, which is why the sub-line
 // splice delegates to the shared GRAPHEME-granular leaf
-// (@editor.compute_edit) and is driven through
+// (@snapshot_text.plan_splice) and is driven through
 // `apply_text_edit_exact`.
 
 ///|
@@ -49,11 +49,11 @@ pub fn unified_diff_to_intents(
     )
   }
   // Sub-line splice reuses the repository's shared, grapheme-aligned diff leaf
-  // (@editor.compute_edit — the same helper SyncEditor::set_text
+  // (@snapshot_text.plan_splice — the same helper SyncEditor::set_text
   // drives through), so future fixes to the centralized text-change logic reach
   // Codex lowering too. Its endpoints land on grapheme-cluster boundaries by
   // construction, which is what `apply_text_edit_exact` then re-checks.
-  let edit = @editor.compute_edit(old_text, new_text)
+  let edit = @snapshot_text.plan_splice(old_text, new_text)
   let from = line_start + edit.start
   [
     @protocol.UserIntent::TextEdit(

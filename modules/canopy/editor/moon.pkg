@@ -1,4 +1,5 @@
 import {
+  "dowdiness/canopy/internal/snapshot_text",
   "dowdiness/canopy/protocol/wire",
   "dowdiness/diagnostic",
   "dowdiness/diagnostic_text_change",
@@ -8,7 +9,6 @@ import {
   "dowdiness/moji",
   "dowdiness/event-graph-walker/text",
   "dowdiness/event-graph-walker/sync",
-  "dowdiness/event-graph-walker/undo",
   "dowdiness/event-graph-walker/history",
   "dowdiness/incr",
   "dowdiness/loom",

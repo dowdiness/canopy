@@ -56,12 +56,12 @@ ProseMirror tree positions to this API.
 
 | API | Location | Notes |
 |-----|----------|-------|
-| `compute_edit(old, new)` | `editor/` | Returns `@loom_core.Edit`. Primary diff entry point. |
+| `plan_splice(old, new)` | `internal/snapshot_text/` | Plans one grapheme-aligned input splice. |
 | `ViewUpdateState` | `editor/` | Tracks previous view state for incremental diff. |
 | `ViewUpdateState::set_previous` / `set_had_errors` | `editor/` | Update before computing next diff. |
-**Do not:** Call `apply_text_edit_internal` directly — it is internal with no stability guarantee. Route bulk text edits through `SyncEditor` or the public `compute_edit` path.
 
-**Do not:** Implement custom LCS diff; `compute_edit` already does this.
+Route public bulk text input through `SyncEditor::set_text` or `set_text_with_change`.
+Use `internal/snapshot_text.peer_edits` for bounded peer cursor repair from snapshots.
 
 ---
 
@@ -113,7 +113,7 @@ ProseMirror tree positions to this API.
 | `@loom.Parser::new(...)` | `loom/loom` | Create a parser for a grammar. |
 | `@loom.apply_edit(parser, edit)` | `loom/loom` | Incrementally update parse tree after a text edit. |
 | `@loom.set_source(parser, src)` | `loom/loom` | Set full source (non-incremental). |
-| `@loom_core.Edit` | `loom/loom` | Edit descriptor — produced by `compute_edit`. |
+| `@text_change.Edit` | `dowdiness/text_change` | UTF-16 replacement range and inserted text. |
 | Authoritative reference | `.claude/skills/loom` (skill) | Invoke `/loom` before writing parser code. |
 
 **Do not:** Construct `@incremental.ImperativeParser` directly inside a `Memo` — this discards all incremental state. See loom skill.

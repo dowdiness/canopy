@@ -6,9 +6,9 @@ This diagram illustrates the high-level architecture of the Lambda Calculus CRDT
 graph TD
     %% Subsystems
     subgraph "Text Layer (CRDT)"
-        Doc[TextState\n(FugueMax)]
+        Doc[EGW Editor]
         OpLog[OpLog]
-        Undo[UndoManager]
+        Undo[Selective Undo and Redo]
     end
 
     subgraph "Model Layer"
@@ -30,24 +30,23 @@ graph TD
 
     %% Data Flow - Text Edit
     TextEditor -- "insert/delete" --> SyncEditor
-    SyncEditor -- "update" --> Doc
+    SyncEditor -- "versioned commands" --> Doc
     Doc -- "ops" --> OpLog
-    Doc -- "text change" --> Parser
+    Doc -- "applied change set" --> SyncEditor
+    SyncEditor -- "replay changed source" --> Parser
     Parser -- "reparse" --> AST
     AST -- "reconcile" --> ProjNode
     ProjNode -- "update" --> TreeEditor
 
     %% Data Flow - Tree Edit (Round Trip)
-    TreeEditor -- "TreeEditOp" --> SyncEditor
-    SyncEditor -- "apply_edit_to_proj" --> ProjNode
-    ProjNode -- "unparse" --> SyncEditor
-    SyncEditor -- "diff & set_text" --> Doc
-    Doc -- "propagate" --> TextEditor
+    TreeEditor -- "structural command" --> SyncEditor
+    ProjNode -- "source ranges" --> SyncEditor
+    SyncEditor -- "published text" --> TextEditor
 
     %% Synchronization
-    Doc <-- "SyncMessage" --> Peers
-    OpLog -- "history" --> Undo
-    
+    SyncEditor <-- "SyncMessage" --> Peers
+    Doc -- "command groups" --> Undo
+
     %% Ephemeral
     TreeEditor -- "cursor/selection" --> Ephemeral
     Ephemeral <-- "broadcast" --> Peers
@@ -66,7 +65,7 @@ graph TD
 
 ## Key Components
 
-1.  **SyncEditor**: The central coordinator that ensures consistency between the text and tree views.
-2.  **TextState**: The ground truth for the document state, managed by the `event-graph-walker` CRDT.
-3.  **ProjNode**: A projection-specific AST that maintains stable identities (`NodeId`) across edits, enabling the tree editor to preserve state (selection, collapse) even when the underlying text changes.
-4.  **Round-Trip Editing**: Structural edits in the tree view are applied to the `ProjNode` tree, unparsed to text, and then applied to the `TextState`. This ensures that all edits, regardless of origin, are eventually consistent and collaborative.
+1. **SyncEditor** keeps the text and tree views synchronized. It submits versioned edits and forwards applied changes to Loom.
+2. **EGW Editor** owns the replicated text, causal history and selective Undo. A source-equal publication can advance history without a reparse.
+3. **ProjNode** carries stable node identities so the tree view can preserve selection and collapsed nodes across edits.
+4. **Structural edits** resolve spans against one source. A batch commits in one command and updates the parser once if the source changed.

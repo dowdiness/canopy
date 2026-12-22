@@ -312,7 +312,6 @@ fn compute_add_element(
 
 ///|
 /// Wrap a node in an array: `value` -> `[value]`.
-/// Uses a single replacement to avoid FugueMax interleaving issues.
 fn compute_wrap_in_array(
   source : String,
   source_map : SourceMap,
@@ -336,7 +335,6 @@ fn compute_wrap_in_array(
 
 ///|
 /// Wrap a node in an object: `value` -> `{"key": value}`.
-/// Uses a single replacement to avoid FugueMax interleaving issues.
 fn compute_wrap_in_object(
   source : String,
   source_map : SourceMap,

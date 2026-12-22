@@ -82,6 +82,28 @@ test "insert_at inserts at specified position without moving cursor" {
 }
 
 ///|
+test "forward delete preserves observer cursor moves" {
+  for recorded in [false, true] {
+    let editor = @probe.new_test_editor("delete-cursor")
+    editor.set_text("abc")
+    editor.move_cursor(0)
+    let (deleted, accepted) = editor.observe_projection_during(
+      phase => if phase is AuthorityAccepted { try! editor.move_cursor(2) },
+      () => {
+        if recorded {
+          editor.delete_and_record(1000)
+        } else {
+          editor.delete()
+        }
+      },
+    )
+    assert_true(deleted && accepted)
+    assert_eq(editor.get_text(), "bc")
+    assert_eq(editor.get_cursor(), 2)
+  }
+}
+
+///|
 test "delete_at deletes at specified position without moving cursor" {
   let editor = try! @probe.new_test_editor("test-agent")
   editor.set_text("hello!")
@@ -106,27 +128,12 @@ test "insert_at in middle does not move cursor" {
 ///|
 test "delete_at before cursor clamps cursor to text length" {
   let editor = try! @probe.new_test_editor("test-agent")
-  // Use per-character inserts to avoid FugueMax batch-insert caveat
-  editor.insert("a") catch {
-    _ => ()
-  }
-  editor.insert("b") catch {
-    _ => ()
-  }
-  editor.insert("c") catch {
-    _ => ()
-  }
-  editor.insert("d") catch {
-    _ => ()
-  }
-  editor.insert("e") catch {
-    _ => ()
-  }
+  editor.set_text("abcde")
   editor.move_cursor(4) // cursor at position 4
   let deleted = editor.delete_at(1, 0) // delete 'b' at position 1
   inspect(deleted, content="true")
   inspect(editor.get_text(), content="acde")
-  // adjust_cursor only clamps to text length; cursor stays at 4 (still within bounds)
+  // The original numeric cursor still fits.
   inspect(editor.get_cursor(), content="4")
 }
 
@@ -408,20 +415,23 @@ test "word navigation: landing snapped to grapheme boundary" {
 }
 
 ///|
-test "committed transition rejects equal causal versions" {
-  let editor = try! @probe.new_test_editor("transition-equal-version")
+test "empty exact splice moves the caret without causal or parser progress" {
+  let editor = @probe.new_test_editor("empty-exact")
+  editor.set_text("ab")
+  let before = editor.parser_snapshot().read_or_abort()
   let version = editor.get_version()
-  let rejection : CommittedTransitionRejection? = try {
-    let _ = CommittedTransition(
-      before_version=version,
-      after_version=version,
-      continuation=ProjectionContinuation::NeedsSeed,
-    )
-    None
-  } catch {
-    error => Some(error)
-  }
-  assert_eq(rejection, Some(CommittedTransitionRejection::NoCausalAdvance))
+  let phases = []
+  let (accepted, observed) = editor.observe_projection_during(
+    p => phases.push(p),
+    () => editor.apply_text_edit_exact(1, 0, "", 1000),
+  )
+  assert_true(accepted)
+  assert_false(observed)
+  assert_true(phases.is_empty())
+  assert_eq(editor.get_version(), version)
+  assert_eq(editor.get_cursor(), 1)
+  assert_eq(editor.parser_snapshot().read_or_abort().revision, before.revision)
+  assert_false(editor.can_undo())
 }
 
 ///|
@@ -460,6 +470,47 @@ test "remote admission settles one transition before parser synchronization" {
     ProjectionObservationPhase::ProjectionMirrorSynchronized,
   ])
   assert_eq(target.get_text(), "remote")
+}
+
+///|
+test "remote replay quarantines a changed parser base" {
+  let source = @probe.new_test_editor("replay-source")
+  let target = @probe.new_test_editor("replay-target")
+  source.set_text("ab")
+  target.apply_sync(source.export_all())
+  let base = target.get_version()
+  assert_true(source.apply_text_edit_exact(0, 1, "x", 0))
+  let incoming = source.export_since(base)
+  let phases : Array[ProjectionObservationPhase] = []
+  let mut reads = 0
+  let rejected = try {
+    ignore(
+      target.observe_projection_during(
+        phase => {
+          phases.push(phase)
+          if phase is CommittedTransitionSettled {
+            target.projection.set_parser_source("ay")
+          }
+        },
+        () => {
+          target.admit_with_policy_using_snapshot_reader(incoming, None, () => {
+            reads += 1
+            target.get_text()
+          })
+        },
+      ),
+    )
+    false
+  } catch {
+    Failure::Failure(_) => true
+    other => raise other
+  }
+  assert_true(rejected)
+  assert_false(target.is_parser_healthy())
+  assert_eq(phases, [AuthorityAccepted, CommittedTransitionSettled])
+  assert_eq(target.get_text(), "xb")
+  assert_eq(target.get_version(), source.get_version())
+  assert_eq(reads, 0)
 }
 
 ///|
@@ -509,7 +560,7 @@ test "remote admission reads no snapshot for single and multi-op exact batches" 
       None,
       () => {
         exact_reads += 1
-        exact_target.authority.doc.text()
+        exact_target.get_text()
       },
     ),
   )
@@ -529,7 +580,7 @@ test "remote admission reads no snapshot for single and multi-op exact batches" 
       None,
       () => {
         fallback_reads += 1
-        fallback_target.authority.doc.text()
+        fallback_target.get_text()
       },
     ),
   )
@@ -556,7 +607,7 @@ test "exact multi-op admission adjusts peer cursors after an astral prefix" {
       None,
       () => {
         snapshot_reads += 1
-        target.authority.doc.text()
+        target.get_text()
       },
     ),
   )
@@ -567,19 +618,42 @@ test "exact multi-op admission adjusts peer cursors after an astral prefix" {
 }
 
 ///|
-test "local continuation replays the edit as one change set" {
-  let editor = @probe.new_test_editor("local-continuation")
-  let edit : @text_change.Edit = { start: 0, end: 0, text: "x", }
-  assert_eq(
-    try! editor.projection.local_continuation("", "", edit),
-    ProjectionContinuation::SourceUnchanged,
+test "equal replacement retains applied coordinates without replay" {
+  let changes = @text_change.ChangeSet::replace(
+    old_length=4,
+    start=1,
+    end=3,
+    text="😀",
   )
-  assert_eq(
-    try! editor.projection.local_continuation("", "x", edit),
-    ProjectionContinuation::Replay(
-      try! @text_change.ChangeSet::insert(old_length=0, at=0, text="x"),
-    ),
+  assert_true(
+    projection_continuation(
+      changes,
+      base="a😀b",
+      expected="a😀b",
+      advanced=true,
+    ).1
+    is SourceUnchanged,
   )
+  let editor = @probe.new_test_editor("equal-replacement")
+  editor.set_text("a😀b")
+  let before = editor.parser_snapshot().read_or_abort()
+  let version = editor.get_version()
+  let phases = []
+  let (accepted, observed) = editor.observe_projection_during(
+    p => phases.push(p),
+    () => editor.apply_text_edit_exact(1, 2, "😀", 1000),
+  )
+  assert_true(accepted && observed)
+  assert_eq(phases, [
+    AuthorityAccepted,
+    CommittedTransitionSettled,
+    ProjectionMirrorSynchronized,
+  ])
+  assert_true(editor.get_version() != version)
+  assert_eq(editor.parser_snapshot().read_or_abort().revision, before.revision)
+  assert_true(editor.undo())
+  assert_eq(editor.get_text(), "a😀b")
+  assert_eq(editor.parser_snapshot().read_or_abort().revision, before.revision)
 }
 
 ///|
@@ -685,7 +759,12 @@ test "snapshot seed adjusts peer cursors after an astral prefix" {
   ignore(try! target.admit(try! source.export_all()))
   target.interaction.cursor_view.set_cursor("peer", 3, "Peer", "#000000")
 
-  try! target.settle_snapshot_seed("😀a", "😀Xa", false)
+  try! target.settle_snapshot_seed(
+    parser_source="😀a",
+    coherent_source="😀Xa",
+    after=target.get_version(),
+    authority_advanced=false,
+  )
 
   assert_eq(target.get_peer_cursors().get("peer").unwrap().adjusted_cursor, 4)
   assert_eq(target.projection.parser.source().read_or_abort(), "😀Xa")
@@ -695,42 +774,703 @@ test "snapshot seed adjusts peer cursors after an astral prefix" {
 test "snapshot seed reseeds a parser whose incremental publication fails" {
   let target = try! @probe.new_parser_failure_test_editor("needs-seed-target")
 
-  try! target.settle_snapshot_seed("", "remote", false)
+  let parser = target.projection.parser
+  let watch : @reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
+    Accept(())
+  })
+  defer watch.detach()
+  let before = parser.current_snapshot()
+  let source = @probe.new_test_editor("needs-seed-source")
+  source.set_text("remote")
+  let transition = admit_unsettled(target, source)
+  let mut reads = 0
+  ignore(
+    target.settle_admission(
+      SnapshotRequired,
+      before=transition.version_before(),
+      after=transition.version_after(),
+      read_snapshot=() => {
+        reads += 1
+        target.get_text()
+      },
+      read_report=() => transition.report(),
+    ),
+  )
+  assert_eq(reads, 1)
+  assert_true(
+    parser.edits_between(from=before, to=parser.current_snapshot()) is Lost,
+  )
 
   assert_true(target.is_parser_healthy())
   assert_eq(target.projection.parser.source().read_or_abort(), "remote")
 }
 
 ///|
-test "partial span failure preserves accepted history and rejects stale projection" {
-  let editor = @probe.new_test_editor("partial-span-source-v011")
-  editor.set_text("abc")
+fn assert_rejected_span_batch(
+  source : String,
+  edits : Array[@core.SpanEdit],
+) -> Unit raise {
+  let editor = @probe.new_test_editor("rejected-spans")
+  editor.set_text(source)
+  editor.move_cursor(0)
+  let prior = @core.IdentityTransform::Wrap(inner=@core.NodeId::from_int(7))
+  editor.projection.push_identity_hint(prior)
   let before_version = editor.get_version()
-  let malformed = Bytes::from_array([0x00, 0xD8]).to_unchecked_string()
-  let edits : Array[@core.SpanEdit] = [
-    { start: 3, delete_len: 0, inserted: "!", },
-    { start: 0, delete_len: 0, inserted: malformed, },
-  ]
+  let before_revision = editor.parser_snapshot().read_or_abort().revision
+  let phases : Array[ProjectionObservationPhase] = []
   let failed = try {
-    editor.apply_span_edits(edits, @core.FocusHint::RestoreCursor, 0)
+    ignore(
+      editor.observe_projection_during(phase => phases.push(phase), () => {
+        editor.apply_span_edits(edits, MoveCursor(position=2), 0, hint=Opaque)
+      }),
+    )
     false
   } catch {
     Failure::Failure(_) => true
+    other => raise other
   }
   assert_true(failed)
-  assert_eq(editor.get_text(), "abc!")
+  assert_eq(editor.get_text(), source)
+  assert_true(editor.is_parser_healthy())
+  assert_eq(editor.get_version(), before_version)
+  assert_eq(editor.parser_snapshot().read_or_abort().revision, before_revision)
+  assert_eq(editor.parser_source().read_or_abort(), source)
+  assert_eq(editor.get_cursor(), 0)
+  assert_false(editor.can_undo())
+  assert_false(editor.can_redo())
+  assert_eq(editor.projection.pending_transforms.val, [prior])
+  assert_eq(phases, [])
+}
+
+///|
+test "malformed span batch rejects before the valid suffix or hint can commit" {
+  let malformed = Bytes::from_array([0x00, 0xD8]).to_unchecked_string()
+  assert_rejected_span_batch("abc", [
+    { start: 3, delete_len: 0, inserted: "!", },
+    { start: 0, delete_len: 0, inserted: malformed, },
+  ])
+}
+
+///|
+test "span validation checks each surrogate half before merging adjacent edits" {
+  let high = Bytes::from_array([0x3D, 0xD8]).to_unchecked_string()
+  let low = Bytes::from_array([0x00, 0xDE]).to_unchecked_string()
+  assert_rejected_span_batch("ab", [
+    { start: 0, delete_len: 1, inserted: high, },
+    { start: 1, delete_len: 1, inserted: low, },
+  ])
+}
+
+///|
+test "span validation rejects overlap and insertions colliding after snapping" {
+  assert_rejected_span_batch("abc", [
+    { start: 1, delete_len: 2, inserted: "y", },
+    { start: 0, delete_len: 2, inserted: "x", },
+  ])
+  assert_rejected_span_batch("a\u{301}b", [
+    { start: 0, delete_len: 0, inserted: "x", },
+    { start: 1, delete_len: 0, inserted: "y", },
+  ])
+  assert_rejected_span_batch("a\u{301}b", [
+    { start: 0, delete_len: 1, inserted: "x", },
+    { start: 1, delete_len: 1, inserted: "y", },
+  ])
+}
+
+///|
+test "span boundaries are resolved before a neighboring combining insertion" {
+  let editor = @probe.new_test_editor("span-base")
+  editor.set_text("ab")
+  editor.apply_span_edits(
+    [
+      { start: 1, delete_len: 0, inserted: "\u{301}", },
+      { start: 0, delete_len: 1, inserted: "x", },
+    ],
+    MoveCursor(position=2),
+    1000,
+  )
+  assert_eq(editor.get_text(), "x\u{301}b")
+  assert_eq(editor.parser_source().read_or_abort(), "x\u{301}b")
+  assert_eq(editor.get_cursor(), 2)
+  assert_true(editor.undo())
+  assert_eq(editor.get_text(), "ab")
+  assert_true(editor.redo())
+  assert_eq(editor.get_text(), "x\u{301}b")
+}
+
+///|
+test "same-offset insertion precedes replacement in either input order" {
+  let insertion : @core.SpanEdit = { start: 1, delete_len: 0, inserted: "X", }
+  let replacement : @core.SpanEdit = { start: 1, delete_len: 1, inserted: "Y", }
+  for edits in [[insertion, replacement], [replacement, insertion]] {
+    let editor = @probe.new_test_editor("span-tie")
+    editor.set_text("abc")
+    editor.move_cursor(1)
+    editor.apply_span_edits(edits, RestoreCursor, 1000)
+    assert_eq(editor.get_text(), "aXYc")
+    assert_eq(editor.parser_source().read_or_abort(), "aXYc")
+    assert_eq(editor.get_cursor(), 1)
+  }
+}
+
+///|
+test "splice planning rejects invalid exact endpoints and expands snapped ranges" {
+  assert_eq(plan_splice("a😀b", 2, 0, "", ExactBoundaries), None)
+  assert_eq(plan_splice("a😀b", 1, 2147483647, "", ExactBoundaries), None)
+  assert_eq(
+    plan_splice("a😀b", 2, 0, "x", SnapToGrapheme),
+    Some({ start: 1, end: 1, text: "x", }),
+  )
+  assert_eq(
+    plan_splice("e\u{301}z", 1, 1, "", SnapToGrapheme),
+    Some({ start: 0, end: 2, text: "", }),
+  )
+  assert_eq(plan_splice("e\u{301}z", 1, 1, "", ExactBoundaries), None)
+}
+
+///|
+test "cursor deletion selects one cluster in either direction" {
+  assert_eq(
+    plan_cursor_delete("a😀b", 3, Backward),
+    Some({ start: 1, end: 3, text: "", }),
+  )
+  assert_eq(
+    plan_cursor_delete("a😀b", 2, Forward),
+    Some({ start: 1, end: 3, text: "", }),
+  )
+  assert_eq(plan_cursor_delete("a😀b", 0, Backward), None)
+  assert_eq(plan_cursor_delete("a😀b", 4, Forward), None)
+}
+
+///|
+/// Stop between real admission and settlement to exercise publication and
+/// report combinations that cannot be constructed through EGW's public API.
+fn admit_unsettled(
+  target : SyncEditor[@probe.TestExpr],
+  source : SyncEditor[@probe.TestExpr],
+) -> @text.TextSyncTransition raise {
+  target.authority.session.apply_transition(source.export_all())
+}
+
+///|
+test "exact progress settles before a report error without a snapshot" {
+  let source = @probe.new_test_editor("progress-source")
+  let target = @probe.new_test_editor("progress-target")
+  source.set_text("accepted")
+  let transition = admit_unsettled(target, source)
+  guard transition.publication() is Exact(_) else { fail("expected Exact") }
+  let mut reads = 0
+  let phases : Array[ProjectionObservationPhase] = []
+  let failed = try {
+    ignore(
+      target.observe_projection_during(phase => phases.push(phase), () => {
+        target.settle_admission(
+          transition.publication(),
+          before=transition.version_before(),
+          after=transition.version_after(),
+          read_snapshot=() => {
+            reads += 1
+            target.get_text()
+          },
+          read_report=() => raise @text.TextError::VersionNotFound,
+        )
+      }),
+    )
+    false
+  } catch {
+    @text.TextError::VersionNotFound => true
+    other => raise other
+  }
+  assert_true(failed)
+  assert_eq(reads, 0)
+  assert_eq(phases, [
+    AuthorityAccepted,
+    CommittedTransitionSettled,
+    ProjectionMirrorSynchronized,
+  ])
+  assert_eq(target.get_version(), source.get_version())
+  assert_eq(target.parser_source().read_or_abort(), "accepted")
+  assert_true(target.is_parser_healthy())
+  assert_eq(target.admit(source.export_all()).applied_operations(), 0)
+}
+
+///|
+test "unavailable publication takes precedence and preserves export" {
+  let source = @probe.new_test_editor("unavailable-source")
+  let target = @probe.new_test_editor("unavailable-target")
+  source.set_text("accepted")
+  let transition = admit_unsettled(target, source)
+  let phases : Array[ProjectionObservationPhase] = []
+  let failed = try {
+    ignore(
+      target.observe_projection_during(phase => phases.push(phase), () => {
+        target.settle_admission(
+          Unavailable(@text.TextError::ProjectionRecoveryRequired),
+          before=transition.version_before(),
+          after=transition.version_after(),
+          read_snapshot=() => fail("unavailable publication read a snapshot"),
+          read_report=() => raise @text.TextError::VersionNotFound,
+        )
+      }),
+    )
+    false
+  } catch {
+    @text.TextError::ProjectionRecoveryRequired => true
+    other => raise other
+  }
+  assert_true(failed)
+  assert_false(target.is_parser_healthy())
+  assert_eq(phases, [AuthorityAccepted, CommittedTransitionSettled])
+  assert_eq(target.get_version(), source.get_version())
+  let replay = @probe.new_test_editor("unavailable-replay")
+  replay.apply_sync(target.export_all())
+  assert_eq(replay.get_text(), "accepted")
+  assert_eq(replay.get_version(), source.get_version())
+}
+
+///|
+test "span planning keeps disjoint base offsets and normalizes a shared start" {
+  let spans : Array[@core.SpanEdit] = [
+    { start: 3, delete_len: 1, inserted: "Z", },
+    { start: 0, delete_len: 2, inserted: "Y", },
+    { start: 1, delete_len: 0, inserted: "X", },
+  ]
+  let (changes, _) = plan_span_changes("a\u{301}bc", spans[:])
+  assert_eq(changes.iter().collect(), [
+    { start: 0, end: 2, text: "XY", },
+    { start: 3, end: 4, text: "Z", },
+  ])
+  assert_eq(spans[0].start, 3)
+  assert_eq(spans[2].start, 1)
+}
+
+///|
+test "span batches reject invalid coordinates before snapping" {
+  for
+    (start, delete_len) in [
+      (-1, 0),
+      (0, -1),
+      (4, 0),
+      (3, 1),
+      (1, 3),
+      (1, 2147483647),
+    ] {
+    assert_rejected_span_batch("abc", [
+      { start: 2, delete_len: 0, inserted: "!", },
+      { start, delete_len, inserted: "x", },
+    ])
+  }
+}
+
+///|
+test "positional edits and cursor commands share UTF-16 grapheme bounds" {
+  let editor = @probe.new_test_editor("utf16")
+  editor.set_text("a😀b")
+  assert_false(editor.apply_text_edit_exact(2, 0, "x", 0))
+  editor.insert_at(4, "!", 0)
+  assert_eq(editor.get_text(), "a😀b!")
+  assert_eq(editor.get_cursor(), 4)
+  assert_true(editor.delete_at(3, 1000))
+  assert_eq(editor.get_text(), "a😀!")
+  editor.move_cursor(3)
+  assert_true(editor.backspace())
+  assert_eq(editor.get_text(), "a!")
+  assert_eq(editor.get_cursor(), 1)
+  editor.set_text("a😀b")
+  editor.apply_text_edit(2, 0, "x", 2000)
+  assert_eq(editor.get_text(), "ax😀b")
+  editor.set_text("e\u{301}x")
+  assert_false(editor.apply_text_edit_exact(1, 0, "", 3000))
+  editor.apply_text_edit(1, 1, "", 3000)
+  assert_eq(editor.get_text(), "x")
+}
+
+///|
+test "ordered changes retain affinity that composition loses" {
+  let insert = @text_change.ChangeSet::insert(old_length=1, at=0, text="x")
+  let replace = @text_change.ChangeSet::replace(
+    old_length=2,
+    start=1,
+    end=2,
+    text="y",
+  )
+  let composed = insert.compose(replace)
+  assert_eq(replace.apply(insert.apply("a")), "xy")
+  assert_eq(composed.apply("a"), "xy")
+  assert_eq(
+    replace.project_offset(insert.project_offset(0, bias=After), bias=After),
+    1,
+  )
+  assert_eq(composed.project_offset(0, bias=After), 0)
+}
+
+///|
+test "peers retain start affinity and both selection ends follow disjoint changes" {
+  let editor = @probe.new_test_editor("selection")
+  editor.set_text("abcd")
+  editor.interaction.cursor_view.set_cursor(
+    "peer",
+    0,
+    "P",
+    "#000000",
+    selection=Some((1, 3)),
+  )
+  editor.apply_span_edits(
+    [
+      { start: 0, delete_len: 0, inserted: "XX", },
+      { start: 2, delete_len: 2, inserted: "Y", },
+    ],
+    RestoreCursor,
+    100,
+  )
+  let peer = editor.get_peer_cursors().get("peer").unwrap()
+  assert_eq(peer.adjusted_cursor, 0)
+  assert_eq(peer.selection, Some((3, 5)))
+}
+
+///|
+test "invalidation without history advance quarantines but retains export" {
+  let editor = @probe.new_test_editor("invalidated")
+  editor.set_text("base")
+  let base = editor.begin_edit()
+  let rejected = try {
+    ignore(
+      editor.settle_applied_update(
+        base,
+        Invalidated(Unavailable),
+        Preserve,
+        Taint,
+        Unrecorded,
+      ),
+    )
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(rejected)
   assert_false(editor.is_parser_healthy())
-  let accepted_version = editor.get_version()
-  assert_true(accepted_version != before_version)
-  let projection_rejected = try {
-    ignore(editor.get_proj_node())
+  assert_eq(editor.get_version(), base.version)
+  let replacement = @probe.new_test_editor("new-host")
+  replacement.apply_sync(editor.export_all())
+  assert_eq(replacement.get_text(), "base")
+  assert_false(replacement.can_undo())
+  assert_true(replacement.identity() != editor.identity())
+}
+
+///|
+test "equal replacement cannot mask a divergent mirror of the same length" {
+  let editor = @probe.new_test_editor("divergent-equal")
+  editor.set_text("ab")
+  let before = editor.get_version()
+  editor.projection.parser.replace_source("ax")
+  let failed = try {
+    ignore(editor.apply_text_edit_exact(1, 1, "b", 1000))
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(failed)
+  assert_false(editor.is_parser_healthy())
+  assert_true(editor.get_version() != before)
+  assert_eq(editor.get_text(), "ab")
+}
+
+///|
+test "two inserts settle in one runtime batch" {
+  let editor = @probe.new_test_editor("batch-writer")
+  let before = editor.get_version()
+  let revision = editor.diagnostic_publication_source_revision()
+  assert_eq(revision.read_or_abort().version, before)
+  editor
+  .parser_runtime()
+  .batch(() => {
+    editor.insert("a")
+    editor.insert("b")
+  })
+  assert_true(editor.is_parser_healthy())
+  assert_eq(editor.get_text(), "ab")
+  assert_eq(editor.parser_source().read_or_abort(), "ab")
+  let peer = @probe.new_test_editor("batch-reader")
+  peer.apply_sync(editor.export_all())
+  assert_eq(peer.get_text(), "ab")
+  assert_true(editor.get_version() != before)
+  assert_eq(editor.get_version(), peer.get_version())
+  assert_eq(revision.read_or_abort().version, peer.get_version())
+}
+
+///|
+test "batched admission replays on the latest parser source" {
+  let source = @probe.new_test_editor("batched-source")
+  let target = @probe.new_test_editor("batched-target")
+  source.insert("a")
+  let first = source.export_all()
+  let cut = source.get_version()
+  source.insert("b")
+  let second = source.export_since(cut)
+  target
+  .parser_runtime()
+  .batch(() => {
+    target.apply_sync(first)
+    target.apply_sync(second)
+  })
+  assert_true(target.is_parser_healthy())
+  assert_eq(target.get_version(), source.get_version())
+  assert_eq(target.get_text(), "ab")
+  assert_eq(target.parser_source().read_or_abort(), "ab")
+}
+
+///|
+test "settlement observer can reposition the splice caret" {
+  let editor = @probe.new_test_editor("splice-caret")
+  editor.set_text("abc")
+  let mut settled_caret = -1
+  let (applied, accepted) = editor.observe_projection_during(
+    phase => {
+      if phase is CommittedTransitionSettled {
+        settled_caret = editor.get_cursor()
+        try! editor.move_cursor(0)
+      }
+    },
+    () => editor.apply_text_edit_exact(1, 0, "x", 1000),
+  )
+  assert_true(applied && accepted)
+  assert_eq(editor.get_text(), "axbc")
+  assert_eq(editor.get_cursor(), 0)
+  assert_eq(settled_caret, 2)
+}
+
+///|
+test "acceptance cannot substitute the remote replay base" {
+  let source = @probe.new_test_editor("accept-base-source")
+  let target = @probe.new_test_editor("accept-base-target")
+  source.set_text("ab")
+  target.apply_sync(source.export_all())
+  let base = target.get_version()
+  assert_true(source.apply_text_edit_exact(0, 1, "x", 0))
+  let incoming = source.export_since(base)
+  let phases : Array[ProjectionObservationPhase] = []
+  let mut reads = 0
+  let mut rejected = false
+  let runtime = target.parser_runtime()
+  runtime.batch(() => {
+    ignore(
+      target.observe_projection_during(
+        phase => {
+          phases.push(phase)
+          if phase is AuthorityAccepted {
+            target.projection.set_parser_source("ay")
+          }
+        },
+        () => {
+          target.admit_with_policy_using_snapshot_reader(incoming, None, () => {
+            reads += 1
+            target.get_text()
+          })
+        },
+      ),
+    ) catch {
+      Failure::Failure(_) => rejected = true
+      error => raise error
+    }
+  })
+  assert_eq(reads, 0)
+  assert_true(rejected)
+  assert_false(target.is_parser_healthy())
+  assert_eq(target.get_text(), "xb")
+  assert_eq(target.get_version(), source.get_version())
+  assert_eq(phases, [AuthorityAccepted, CommittedTransitionSettled])
+}
+
+///|
+test "runtime listener cannot substitute the remote replay base" {
+  for (replacement, expected) in [("x", "xb"), ("a", "ab")] {
+    let source = @probe.new_test_editor("listener-source")
+    let target = @probe.new_test_editor("listener-target")
+    source.set_text("ab")
+    target.apply_sync(source.export_all())
+    let before = target.get_version()
+    assert_true(source.apply_text_edit_exact(0, 1, replacement, 0))
+    let incoming = source.export_since(before)
+    let runtime = target.parser_runtime()
+    let mut fired = false
+    let listener = runtime.add_on_change_listener(() => {
+      if !fired {
+        fired = true
+        target.projection.set_parser_source("ay")
+      }
+    })
+    defer runtime.remove_on_change_listener(listener)
+    let mut reads = 0
+    let rejected = try {
+      ignore(
+        target.admit_with_policy_using_snapshot_reader(incoming, None, () => {
+          reads += 1
+          target.get_text()
+        }),
+      )
+      false
+    } catch {
+      Failure::Failure(_) => true
+      error => raise error
+    }
+    assert_true(fired)
+    assert_eq(reads, 0)
+    assert_eq(target.get_text(), expected)
+    assert_eq(target.get_version(), source.get_version())
+    assert_true(rejected)
+    assert_false(target.is_parser_healthy())
+    assert_eq(target.projection.parser.current_snapshot().source, "ay")
+  }
+}
+
+///|
+test "remote replay requires the last settled parser revision" {
+  let source = @probe.new_test_editor("revision-source")
+  let target = @probe.new_test_editor("revision-target")
+  source.set_text("ab")
+  target.apply_sync(source.export_all())
+  target.projection.set_parser_source("ay")
+  assert_true(source.apply_text_edit_exact(0, 1, "x", 0))
+  let rejected = try {
+    target.apply_sync(source.export_all())
     false
   } catch {
     Failure::Failure(_) => true
+    error => raise error
   }
-  assert_true(projection_rejected)
-  let replay = @probe.new_test_editor("partial-span-replay-v011")
-  replay.apply_sync(editor.export_all())
-  assert_eq(replay.get_text(), "abc!")
-  assert_eq(replay.get_version(), accepted_version)
+  assert_true(rejected)
+  assert_false(target.is_parser_healthy())
+  assert_eq(target.get_text(), "xb")
+  assert_eq(target.get_version(), source.get_version())
+}
+
+///|
+test "rolled back admission quarantines before retry" {
+  let source = @probe.new_test_editor("rollback-source")
+  let target = @probe.new_test_editor("rollback-target")
+  source.insert("a")
+  let message = source.export_all()
+  let runtime = target.parser_runtime()
+  let before = target.get_version()
+  let revision = target.diagnostic_publication_source_revision()
+  runtime.batch(() => {
+    target.apply_sync(message)
+    fail("host rollback")
+  }) catch {
+    Failure::Failure(detail) => assert_true(detail.has_suffix("host rollback"))
+    error => raise error
+  }
+  assert_eq(target.get_text(), "a")
+  assert_eq(target.get_version(), source.get_version())
+  assert_eq(revision.read_or_abort().version, before)
+  assert_false(target.is_parser_healthy())
+  let rejected = try {
+    target.apply_sync(message)
+    false
+  } catch {
+    Failure::Failure(_) => true
+    error => raise error
+  }
+  assert_true(rejected)
+  let fresh = @probe.new_test_editor("rollback-replay")
+  fresh.apply_sync(target.export_all())
+  assert_eq(fresh.parser_source().read_or_abort(), "a")
+  assert_eq(fresh.get_version(), source.get_version())
+
+  // Rolling back an empty delivery has no publication to invalidate.
+  let fresh_runtime = fresh.parser_runtime()
+  fresh_runtime.batch(() => {
+    fresh.apply_sync(message)
+    fail("duplicate rollback")
+  }) catch {
+    Failure::Failure(detail) =>
+      assert_true(detail.has_suffix("duplicate rollback"))
+    error => raise error
+  }
+  assert_true(fresh.is_parser_healthy())
+  assert_eq(fresh.parser_source().read_or_abort(), "a")
+}
+
+///|
+fn remote_caret_trace(seed~ : Bool) -> Array[Int32] raise {
+  let source = @probe.new_test_editor("caret-source")
+  let target = @probe.new_test_editor("caret-target")
+  source.set_text("ab")
+  target.apply_sync(source.export_all())
+  target.move_cursor(2)
+  assert_true(source.apply_text_edit_exact(1, 1, "", 0))
+  let message = source.export_since(target.get_version())
+  let phases : Array[ProjectionObservationPhase] = []
+  let cursors = []
+  ignore(
+    target.observe_projection_during(
+      phase => {
+        phases.push(phase)
+        cursors.push(target.get_cursor())
+      },
+      () => {
+        if seed {
+          let transition = target.authority.session.apply_transition(message)
+          target.settle_admission(
+            SnapshotRequired,
+            before=transition.version_before(),
+            after=transition.version_after(),
+            read_snapshot=() => target.get_text(),
+            read_report=() => transition.report(),
+          )
+        } else {
+          target.admit(message)
+        }
+      },
+    ),
+  )
+  assert_eq(phases, [
+    AuthorityAccepted,
+    CommittedTransitionSettled,
+    ProjectionMirrorSynchronized,
+  ])
+  assert_eq(target.get_text(), "a")
+  cursors
+}
+
+///|
+test "remote Exact clamps after settlement" {
+  assert_eq(remote_caret_trace(seed=false), [2, 2, 1])
+}
+
+///|
+test "remote seed clamps after settlement" {
+  assert_eq(remote_caret_trace(seed=true), [2, 2, 1])
+}
+
+///|
+test "an unexpected rejection keeps its engine cause" {
+  let editor = try! @probe.new_test_editor("rejection-cause")
+  let base = editor.begin_edit()
+  let outcome : @text.Edit = Rejected(
+    Engine(@text.TextError::Internal(detail="lost item 12")),
+  )
+  let detail = try {
+    ignore(
+      editor.settle_applied_update(base, outcome, Preserve, Taint, Unrecorded),
+    )
+    fail("unexpected rejection settled")
+  } catch {
+    Failure(detail) => detail
+  }
+  assert_true(detail.contains("Internal error: lost item 12"))
+  assert_true(editor.is_parser_healthy())
+}
+
+///|
+test "quarantine keeps the cause of an invalidating edit error" {
+  let editor = try! @probe.new_test_editor("quarantine-cause")
+  let failure = editor.quarantine_projection_failure(
+    @text.EditError::Engine(@text.TextError::InvalidPosition(pos=7, len=3)),
+  )
+  let Failure(detail) = failure
+  assert_true(
+    detail.contains("Invalid position: 7 is out of bounds for text of length 3"),
+  )
+  assert_true(!editor.is_parser_healthy())
 }

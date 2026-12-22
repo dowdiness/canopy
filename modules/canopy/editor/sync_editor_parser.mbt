@@ -2,10 +2,6 @@
 
 ///|
 /// Flag that the projection registry / source map / proj node may be stale.
-/// All text-changing paths (insert, backspace, apply_text_edit_internal,
-/// undo/redo via mark_dirty, remote sync) converge here after the parser
-/// has been updated — the Parser itself batches its own signal updates
-/// internally via Runtime::batch.
 fn[T] ProjectionState::mark_projection_dirty(self : ProjectionState[T]) -> Unit {
   self.projection_dirty = true
 }
@@ -46,93 +42,38 @@ fn[T] ProjectionState::set_document_version(
   self : ProjectionState[T],
   version : @text.Version,
 ) -> Unit {
+  self.settled_version = version
   self.document_version.set(version)
 }
 
 ///|
-/// Store `failure` as the reason this projection is unsafe and return it.
-fn[T] ProjectionState::record_parser_failure(
+fn[T] ProjectionState::publish_document_version(
   self : ProjectionState[T],
-  failure : Failure,
-) -> Failure {
-  self.parser_failure = Some(failure)
-  failure
-}
-
-///|
-/// Parse one committed transition. `changes` must turn the parser-held source
-/// into `new_source`; a change set that does not means the parser mirror has
-/// diverged from the text authority, which quarantines the projection rather
-/// than parsing a different text.
-fn[T] ProjectionState::apply_parser_changes(
-  self : ProjectionState[T],
-  changes : @text_change.ChangeSet,
-  new_source : String,
+  after_version : @text.Version,
 ) -> Unit raise Failure {
-  let diverged = () => {
-    self.record_parser_failure(
-      Failure("parser source diverged from the committed source"),
-    )
-  }
-  let parser_source = self.parser.current_snapshot().source
-  let rebuilt = changes.apply(parser_source) catch { _ => raise diverged() }
-  guard rebuilt == new_source else { raise diverged() }
-  self.parser.apply_changes(changes) catch {
-    @loom.SourceMismatch => raise diverged()
-  }
+  self.ensure_parser_healthy()
+  editor_perf_measure("documentVersionUpdate", () => {
+    self.set_document_version(after_version)
+  })
 }
 
 ///|
-/// The one-hunk change set of `edit` against `old_source`.
-fn[T] ProjectionState::edit_changes(
-  self : ProjectionState[T],
-  old_source : String,
-  edit : @text_change.Edit,
-) -> @text_change.ChangeSet raise Failure {
-  @text_change.ChangeSet::replace(
-    old_length=old_source.length(),
-    start=edit.start,
-    end=edit.end,
-    text=edit.text,
-  ) catch {
-    error =>
-      raise self.record_parser_failure(
-        Failure(
-          "applied edit is not a change of the committed source: \{error}",
-        ),
+/// EGW and Loom's live parser advance immediately. A host batch can only
+/// roll back the reactive inputs, so the mirror becomes unsafe on rollback.
+/// The derived snapshot has its own key, distinct from both input undo keys.
+fn[T] SyncEditor::finish_parser_publication(self : SyncEditor[T]) -> Unit {
+  let parser = self.projection.parser
+  self.projection.settled_parser_revision = parser.current_snapshot().revision
+  parser
+  .runtime()
+  .record_batch_rollback(parser.snapshot().id(), () => {
+    if self.projection.parser_failure is None {
+      self.authority.last_recorded = None
+      self.projection.parser_failure = Some(
+        Failure("editor publication rolled back after authority acceptance"),
       )
-  }
-}
-
-///|
-/// Settle a transition that left the text unchanged: projection mirrors
-/// observe the causal document-version advance, and nothing is parsed.
-fn[T] SyncEditor::sync_parser_unchanged(
-  self : SyncEditor[T],
-) -> Unit raise Failure {
-  self.projection.ensure_parser_healthy()
-  editor_perf_measure("documentVersionUpdate", () => {
-    self.projection.set_document_version(self.authority.doc.version())
+    }
   })
-  self.observe_parser_synchronized()
-}
-
-///|
-/// Parse a committed transition as one change set, so a batch of hunks costs
-/// one parse.
-fn[T] SyncEditor::sync_parser_from_changes(
-  self : SyncEditor[T],
-  changes : @text_change.ChangeSet,
-  new_source : String,
-) -> Unit raise Failure {
-  self.projection.ensure_parser_healthy()
-  editor_perf_measure("documentVersionUpdate", () => {
-    self.projection.set_document_version(self.authority.doc.version())
-  })
-  editor_perf_measure("parserApply", () => {
-    self.projection.apply_parser_changes(changes, new_source)
-  })
-  self.projection.mark_projection_dirty()
   self.observe_parser_synchronized()
 }
 
@@ -148,24 +89,14 @@ fn[T] ProjectionState::set_parser_source(
 fn[T] SyncEditor::sync_parser_from_supplied_seed(
   self : SyncEditor[T],
   seed : String,
+  after_version : @text.Version,
 ) -> Unit raise Failure {
-  self.projection.ensure_parser_healthy()
-  editor_perf_measure("documentVersionUpdate", () => {
-    self.projection.set_document_version(self.authority.doc.version())
-  })
+  self.projection.publish_document_version(after_version)
   editor_perf_measure("parserSeed", () => {
     self.projection.set_parser_source(seed)
   })
   self.projection.mark_projection_dirty()
-  self.observe_parser_synchronized()
-}
-
-///|
-fn[T] SyncEditor::sync_parser_from_coherent_seed(
-  self : SyncEditor[T],
-) -> Unit raise Failure {
-  let seed = self.authority.get_text()
-  self.sync_parser_from_supplied_seed(seed)
+  self.finish_parser_publication()
 }
 
 ///|
@@ -177,342 +108,240 @@ fn[T] SyncEditor::adjust_peer_cursors_after_text_change(
   old_source : String,
   new_source : String,
 ) -> Unit {
-  for edit in merge_to_edits(old_source, new_source) {
+  for edit in @snapshot_text.peer_edits(old_source, new_source) {
     self.interaction.adjust_cursor_view_for_edit(edit)
   }
 }
 
 ///|
-/// Return true only for ASCII text without a CRLF grapheme. The local state is
-/// limited to the previous code unit so the ASCII and CRLF checks share one
-/// source pass; non-ASCII and CRLF transitions remain on the canonical diff.
-fn is_ascii_without_crlf(text : String) -> Bool {
-  let mut previous_was_cr = false
-  for ch in text {
-    if !ch.is_ascii() || (previous_was_cr && ch == '\n') {
-      return false
-    }
-    previous_was_cr = ch == '\r'
-  }
-  true
+priv enum CursorIntent {
+  Preserve
+  EditEnd(Int32)
+  ForwardDelete(Int32)
+  Focus(Int32)
 }
 
 ///|
-/// A known edit is safe to reuse when it describes the same minimal UTF-16
-/// range as the source transition. Prefix/suffix equality proves the changed
-/// window is in the right place; the edge checks conservatively reject ranges
-/// that could be shrunk or shifted across repeated code units. Matching edge
-/// characters intentionally reduce the fast-path hit rate and use the
-/// canonical grapheme-aware diff instead of weakening this proof.
-fn known_edit_matches_source_change(
-  old_source : String,
-  new_source : String,
-  edit : @text_change.Edit,
-) -> Bool {
-  let start = edit.start
-  let old_len = edit.deleted_length()
-  let new_len = edit.text.length()
-  if start < 0 ||
-    old_len < 0 ||
-    new_len < 0 ||
-    start > old_source.length() ||
-    start > new_source.length() ||
-    old_len > old_source.length() - start ||
-    new_len > new_source.length() - start {
-    return false
-  }
-  // The hint now carries its inserted text; it must be the text that landed.
-  if new_source[start:start + new_len] != edit.text[:] {
-    return false
-  }
-  if !is_ascii_without_crlf(old_source) || !is_ascii_without_crlf(new_source) {
-    return false
-  }
-  let old_end = start + old_len
-  let new_end = start + new_len
-  if old_len == 0 && new_len == 0 && start != old_source.length() {
-    return false
-  }
-  if old_source[:start] != new_source[:start] ||
-    old_source[old_end:] != new_source[new_end:] {
-    return false
-  }
-  if old_len == 0 {
-    if new_len > 0 &&
-      start < old_source.length() &&
-      new_source.at(start) == old_source.at(start) {
-      return false
-    }
-    if new_len > 0 &&
-      start > 0 &&
-      new_source.at(new_end - 1) == old_source.at(start - 1) {
-      return false
-    }
-  } else if new_len == 0 {
-    if old_end < old_source.length() &&
-      old_source.at(start) == old_source.at(old_end) {
-      return false
-    }
-    if start > 0 && old_source.at(old_end - 1) == old_source.at(start - 1) {
-      return false
-    }
-  } else if old_source.at(start) == new_source.at(start) ||
-    old_source.at(old_end - 1) == new_source.at(new_end - 1) {
-    return false
-  }
-  true
+priv enum HintIntent {
+  Taint
+  Structural(@core.IdentityTransform?)
 }
 
 ///|
-/// The CRDT may place inserts at different positions than the cursor indicates
-/// (e.g. after set_text, position semantics can diverge). Verify the known edit
-/// against the actual text change so cursor adjustments use the real positions.
-fn resolve_applied_edit(
-  old_source : String,
-  new_source : String,
-  known_edit : @text_change.Edit,
-) -> @text_change.Edit raise Failure {
-  if known_edit_matches_source_change(old_source, new_source, known_edit) {
-    known_edit
-  } else {
-    editor_perf_measure("resolveAppliedEditDiff", () => {
-      compute_edit(old_source, new_source)
-    })
-  }
-}
-
-///|
-/// The base-coordinate change set of `edits`, which are sequential: each one
-/// addresses the text produced by the edits before it.
-fn sequential_change_set(
-  old_length : Int32,
-  edits : ArrayView[@text_change.Edit],
-) -> @text_change.ChangeSet raise @text_change.ChangeError {
-  let mut changes = @text_change.ChangeSet::empty(old_length)
-  for edit in edits {
-    changes = changes.compose(
-      @text_change.ChangeSet::replace(
-        old_length=changes.new_length,
-        start=edit.start,
-        end=edit.end,
-        text=edit.text,
-      ),
-    )
-  }
-  changes
-}
-
-///|
-/// Settle an exact peer publication: shift peer cursors across its hunks and
-/// parse it once. Equal texts skip the parse.
-fn[T] SyncEditor::settle_exact_text_admission(
-  self : SyncEditor[T],
-  parser_source : String,
+fn InteractionState::place_cursor(
+  self : InteractionState,
+  intent : CursorIntent,
   changes : @text_change.ChangeSet,
-  after_version : @text.Version,
-  authority_advanced : Bool,
+  source : String,
+) -> Unit {
+  let offset = match intent {
+    Focus(position) => {
+      self.set_cursor_prev_grapheme_boundary(
+        source,
+        clamp_utf16_offset(source, position),
+      )
+      return
+    }
+    Preserve => self.cursor
+    // An acceptance observer may have explicitly repositioned the caret.
+    ForwardDelete(previous) if previous != self.cursor => self.cursor
+    ForwardDelete(previous) | EditEnd(previous) => {
+      let mut end = previous
+      let mut shift = 0
+      for edit in changes.iter() {
+        end = edit.start + shift + edit.text.length()
+        shift += edit.text.length() - edit.deleted_length()
+      }
+      end
+    }
+  }
+  self.set_cursor_next_grapheme_boundary(
+    source,
+    clamp_utf16_offset(source, offset),
+  )
+}
+
+///|
+/// Settlement checks report a parser that no longer mirrors committed text.
+const PARSER_DIVERGED : String = "parser source diverged from the committed source"
+
+///|
+priv enum ProjectionContinuation {
+  SourceUnchanged
+  Replay(@text_change.ChangeSet)
+}
+
+///|
+/// A local publication has an independent authority snapshot. Remote Exact
+/// instead carries all the evidence needed to advance the held parser base.
+fn projection_continuation(
+  changes : @text_change.ChangeSet,
+  base~ : String,
+  expected? : String,
+  advanced~ : Bool,
+) -> (String, ProjectionContinuation) raise Failure {
+  let result = changes.apply(base) catch {
+    error => fail("publication does not apply to the parser source: \{error}")
+  }
+  if expected is Some(text) && result != text {
+    fail(PARSER_DIVERGED)
+  }
+  if result == base {
+    return (result, SourceUnchanged)
+  }
+  guard advanced else { fail("visible change without a causal advance") }
+  (result, Replay(changes))
+}
+
+///|
+fn[T] ProjectionState::verify_parser_base(
+  self : ProjectionState[T],
+  source : String,
 ) -> Unit raise Failure {
-  if authority_advanced {
+  self.ensure_parser_healthy()
+  let live = self.parser.current_snapshot()
+  guard live.revision == self.settled_parser_revision && live.source == source else {
+    fail(PARSER_DIVERGED)
+  }
+}
+
+///|
+fn[T] ProjectionState::apply_parser_changes(
+  self : ProjectionState[T],
+  changes : @text_change.ChangeSet,
+  base~ : String,
+  expected~ : String,
+) -> Unit raise Failure {
+  self.verify_parser_base(base)
+  self.parser.apply_changes(changes) catch {
+    @loom.SourceMismatch => fail(PARSER_DIVERGED)
+  }
+  guard self.parser.current_snapshot().source == expected else {
+    fail(PARSER_DIVERGED)
+  }
+}
+
+///|
+/// One edge per publication. The editor identity and parser snapshots bound
+/// this edge even when a causal advance leaves the parser revision unchanged.
+fn[T] SyncEditor::settle_exact(
+  self : SyncEditor[T],
+  origin : @text.UpdateOrigin,
+  changes : @text_change.ChangeSet,
+  cursor : CursorIntent,
+  hint : HintIntent,
+  before~ : @text.Version,
+  after~ : @text.Version,
+  base~ : String,
+  expected? : String,
+) -> Unit raise Failure {
+  let advanced = before != after
+  guard before == self.projection.settled_version &&
+    after == self.authority.session.version() &&
+    after == self.authority.session.history_version() else {
+    fail("discontinuous editor publication")
+  }
+  let (result, continuation) = projection_continuation(
+    changes,
+    base~,
+    expected?,
+    advanced~,
+  )
+  // Local commands place the caret before settlement so an observer can
+  // reposition it. Remote clamping belongs to mirror synchronization.
+  match origin {
+    Remote => ()
+    Undo | Redo if !advanced => ()
+    _ => self.interaction.place_cursor(cursor, changes, result)
+  }
+  if advanced {
     self.observe_committed_transition_settled()
   }
-  let new_source = changes.apply(parser_source) catch {
-    error =>
-      raise self.projection.record_parser_failure(
-        Failure(
-          "peer publication does not apply to the parser source: \{error}",
-        ),
-      )
+  self.projection.verify_parser_base(base)
+  if origin is Remote {
+    self.interaction.clamp_cursor_to_length(result.length())
   }
-  if new_source == parser_source {
-    if authority_advanced {
-      self.projection.set_document_version(after_version)
-      self.observe_parser_synchronized()
-    }
+  if !advanced {
     return
   }
-  self.interaction.clamp_cursor_to_length(new_source.length())
-  self.interaction.adjust_cursor_view_for_changes(changes)
-  self.taint_pending_transforms()
-  self.sync_parser_from_changes(changes, new_source)
-}
-
-///|
-#derive(Eq, Debug)
-priv enum ProjectionContinuation {
-  /// Parse the committed change set.
-  Replay(@text_change.ChangeSet)
-  /// The text did not change; nothing to parse.
-  SourceUnchanged
-  /// The committed change is unknown; reseed the parser from authority text.
-  NeedsSeed
-}
-
-///|
-/// The continuation of a local transition produced by `edit`.
-fn[T] ProjectionState::local_continuation(
-  self : ProjectionState[T],
-  old_source : String,
-  new_source : String,
-  edit : @text_change.Edit,
-) -> ProjectionContinuation raise Failure {
-  if old_source == new_source {
-    SourceUnchanged
-  } else {
-    Replay(self.edit_changes(old_source, edit))
-  }
-}
-
-///|
-#derive(Eq, Debug)
-#warnings("-unused_value")
-priv suberror CommittedTransitionRejection {
-  NoCausalAdvance
-}
-
-///|
-#derive(Eq, Debug)
-#warnings("-unused_value")
-priv struct CommittedTransition {
-  before_version : @text.Version
-  after_version : @text.Version
-  continuation : ProjectionContinuation
-}
-
-///|
-fn CommittedTransition::CommittedTransition(
-  before_version~ : @text.Version,
-  after_version~ : @text.Version,
-  continuation~ : ProjectionContinuation,
-) -> CommittedTransition raise CommittedTransitionRejection {
-  guard before_version != after_version else {
-    raise CommittedTransitionRejection::NoCausalAdvance
-  }
-  { before_version, after_version, continuation, }
-}
-
-///|
-/// Bring the parser up to date with a settled transition.
-fn[T] SyncEditor::sync_parser_for(
-  self : SyncEditor[T],
-  continuation : ProjectionContinuation,
-  new_source : String,
-) -> Unit raise Failure {
-  match continuation {
-    Replay(changes) => self.sync_parser_from_changes(changes, new_source)
-    SourceUnchanged => self.sync_parser_unchanged()
-    NeedsSeed => self.sync_parser_from_coherent_seed()
-  }
-}
-
-///|
-/// Move peer cursors and the parser across one settled transition.
-fn[T] SyncEditor::continue_projection(
-  self : SyncEditor[T],
-  old_source : String,
-  new_source : String,
-  continuation : ProjectionContinuation,
-) -> Unit raise Failure {
-  editor_perf_measure("peerCursorAdjust", () => {
-    match continuation {
-      Replay(changes) =>
-        self.interaction.adjust_cursor_view_for_changes(changes)
-      SourceUnchanged => ()
-      NeedsSeed =>
-        self.adjust_peer_cursors_after_text_change(old_source, new_source)
-    }
-  })
-  editor_perf_measure("parserSync", () => {
-    self.sync_parser_for(continuation, new_source)
-  })
-}
-
-///|
-/// Settle one local text transition. A causal advance is recorded as a
-/// committed transition first; a mutation the authority did not accept moves
-/// only cursors and the parser.
-fn[T] SyncEditor::settle_text_change(
-  self : SyncEditor[T],
-  old_source : String,
-  new_source : String,
-  before_version : @text.Version,
-  continuation : ProjectionContinuation,
-) -> Unit raise Failure {
-  let after_version = self.authority.doc.version()
-  if after_version != before_version {
-    let transition = editor_perf_measure("committedTransition", () => {
-      try! CommittedTransition(before_version~, after_version~, continuation~)
+  if continuation is Replay(delta) {
+    editor_perf_measure("peerCursorAdjust", () => {
+      self.interaction.adjust_cursor_view_for_changes(delta)
     })
-    self.observe_committed_transition_settled()
-    self.continue_projection(old_source, new_source, transition.continuation)
-  } else {
-    self.continue_projection(old_source, new_source, continuation)
-  }
-}
-
-///|
-fn[T] SyncEditor::apply_local_text_change(
-  self : SyncEditor[T],
-  old_source : String,
-  new_source : String,
-  known_edit : @text_change.Edit,
-  before_version~ : @text.Version,
-) -> Unit raise Failure {
-  let applied_edit = resolve_applied_edit(old_source, new_source, known_edit)
-  let continuation = self.projection.local_continuation(
-    old_source, new_source, applied_edit,
-  )
-  self.settle_text_change(old_source, new_source, before_version, continuation)
-}
-
-///|
-/// Settle a batch of local splices. `applied` lists them in application
-/// order, each against the text the previous ones produced: peer cursors
-/// follow every step, and the parser sees the batch as one change set.
-fn[T] SyncEditor::settle_committed_span_change(
-  self : SyncEditor[T],
-  old_source : String,
-  new_source : String,
-  before_version : @text.Version,
-  applied : Array[@text_change.Edit],
-) -> Unit raise Failure {
-  let continuation = if old_source == new_source {
-    ProjectionContinuation::SourceUnchanged
-  } else {
-    let changes = sequential_change_set(old_source.length(), applied) catch {
-      error =>
-        raise self.projection.record_parser_failure(
-          Failure("applied span edits do not form a change set: \{error}"),
-        )
+    match hint {
+      Taint => self.taint_pending_transforms()
+      Structural(Some(transform)) =>
+        self.projection.push_identity_hint(transform)
+      Structural(None) => ()
     }
-    ProjectionContinuation::Replay(changes)
   }
-  let transition = editor_perf_measure("committedTransition", () => {
-    try! CommittedTransition(
-      before_version~,
-      after_version=self.authority.doc.version(),
-      continuation~,
-    )
-  })
-  self.observe_committed_transition_settled()
-  editor_perf_measure("peerCursorAdjust", () => {
-    for edit in applied {
-      self.interaction.adjust_cursor_view_for_edit(edit)
-    }
-  })
   editor_perf_measure("parserSync", () => {
-    self.sync_parser_for(transition.continuation, new_source)
+    self.projection.publish_document_version(after)
+    // The version write can run listeners after the settlement check.
+    match continuation {
+      SourceUnchanged => self.projection.verify_parser_base(base)
+      Replay(delta) => {
+        editor_perf_measure("parserApply", () => {
+          self.projection.apply_parser_changes(delta, base~, expected=result)
+        })
+        self.projection.mark_projection_dirty()
+      }
+    }
   })
+  self.finish_parser_publication()
 }
 
 ///|
-pub fn[T] SyncEditor::mark_dirty(self : SyncEditor[T]) -> Unit raise Failure {
-  self.projection.ensure_parser_healthy()
-  self.projection.set_document_version(self.authority.doc.version())
-  self.projection.set_parser_source(self.authority.get_text())
-  self.projection.mark_projection_dirty()
+/// Invalidated may have accepted history without publishing a readable view.
+/// A plain rejection never mutates capture, hints, cursors or the projection.
+fn[T] SyncEditor::settle_applied_update(
+  self : SyncEditor[T],
+  base : @text.TextSnapshot,
+  outcome : @text.Edit,
+  cursor : CursorIntent,
+  hint : HintIntent,
+  capture : Capture,
+) -> @text.TextUpdate? raise Failure {
+  let update = match outcome {
+    Rejected(InvalidChange(_) | StaleVersion) => return None
+    Rejected(error) => raise Failure((error : Error).to_string())
+    Invalidated(error) => raise self.quarantine_projection_failure(error)
+    Applied(update) => update
+  }
+  if update.before != update.after {
+    self.observe_authority_acceptance()
+    self.authority.last_recorded = match capture {
+      Typing(time) if self.authority.tracking => Some(time)
+      _ => None
+    }
+  }
+  try {
+    let snapshot = editor_perf_measure("applyEditNewSnapshot", () => {
+      self.authority.snapshot()
+    })
+    guard base.version == update.before && snapshot.version == update.after else {
+      fail("editor snapshot version mismatch")
+    }
+    editor_perf_measure("localTextChange", () => {
+      self.settle_exact(
+        update.origin,
+        update.change_set(),
+        cursor,
+        hint,
+        before=update.before,
+        after=update.after,
+        base=base.text,
+        expected=snapshot.text,
+      )
+    })
+  } catch {
+    error => raise self.quarantine_projection_failure(error)
+  }
+  Some(update)
 }
 
 ///|
+/// Read parse diagnostics from the synchronized mirror.
 pub fn[T] SyncEditor::get_errors(
   self : SyncEditor[T],
 ) -> Array[String] raise Failure {
@@ -650,15 +479,4 @@ pub fn[T] SyncEditor::parser_diagnostics(
   self : SyncEditor[T],
 ) -> @incr.Derived[@loom.DiagnosticSet] raise Failure {
   self.projection.parser_diagnostics()
-}
-
-///|
-/// Sequential edits turning `old_text` into `new_text`, empty when the texts
-/// are equal. Disjoint regions stay separate so peer cursors outside them keep
-/// their place when no exact splice is known.
-fn merge_to_edits(
-  old_text : String,
-  new_text : String,
-) -> Array[@text_change.Edit] {
-  compute_text_edits(old_text, new_text)
 }

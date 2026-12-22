@@ -1,4 +1,5 @@
 import {
+  "dowdiness/canopy/internal/snapshot_text",
   "dowdiness/loom",
   "dowdiness/canopy/internal/markdown_runtime",
   "dowdiness/canopy/lang/markdown/companion" @md_companion,

@@ -1,8 +1,21 @@
 ///|
 struct RemoteAdmissionBenchmarkFixture {
-  source : @text.TextState
+  source : @text.Editor
   target : SyncEditor[@probe.TestExpr]
   incoming : @text.SyncMessage
+}
+
+///|
+fn benchmark_edit(
+  editor : @text.Editor,
+  start : Int32,
+  end : Int32,
+  text : String,
+) -> Unit raise Failure {
+  guard editor.edit(editor.version(), { start, end, text, }, undo=NoHistory)
+    is Applied(_) else {
+    fail("benchmark command failed")
+  }
 }
 
 ///|
@@ -18,29 +31,29 @@ fn remote_admission_benchmark_fixture(
   guard hidden_operations % 2 == 0 else {
     fail("hidden benchmark history must be insert/delete pairs")
   }
-  let source = try! @text.TextState::new(fixture_id + "-source")
+  let source = try! @text.Editor(fixture_id + "-source")
   let target = try! @probe.new_test_editor(fixture_id + "-target")
   if visible_utf16_units > 0 {
-    try! source.insert(@text.Pos::at(0), "x".repeat(visible_utf16_units))
+    benchmark_edit(source, 0, 0, "x".repeat(visible_utf16_units))
   }
   for _ in 0..<(hidden_operations / 2) {
-    try! source.insert(@text.Pos::at(visible_utf16_units), "z")
-    try! source.delete(@text.Pos::at(visible_utf16_units))
+    benchmark_edit(source, visible_utf16_units, visible_utf16_units, "z")
+    benchmark_edit(source, visible_utf16_units, visible_utf16_units + 1, "")
   }
   let setup_limits = try! @sync.Limits::Limits(
     max_encoded_bytes=256 * 1024 * 1024,
     max_decoded_operations=history_operations,
   )
-  let initial = try! target.authority.doc
-    .sync()
-    .apply_with_limits(try! source.sync().export_all(), setup_limits)
+  let initial = try! target.admit_with_limits(
+    try! source.export_all(),
+    setup_limits,
+  )
   guard initial.applied_operations() == history_operations else {
     fail("benchmark fixture produced the wrong resident history size")
   }
-  try! target.sync_parser_from_coherent_seed()
   let target_version = target.get_version()
-  try! source.insert(@text.Pos::at(visible_utf16_units), "q")
-  { source, target, incoming: try! source.sync().export_since(target_version), }
+  benchmark_edit(source, visible_utf16_units, visible_utf16_units, "q")
+  { source, target, incoming: try! source.export_since(target_version), }
 }
 
 ///|
@@ -55,13 +68,10 @@ fn measure_segmented_remote_admission(
   segmented.target.ensure_parser_healthy()
   segmented.target.reject_projection_observer_reentry()
   let transition_start = @bench.monotonic_clock_start()
-  let transition = match
-    segmented.target.authority.admit_transition_with_tracking(
-      segmented.incoming,
-      None,
-    ) {
-    Ok(transition) => transition
-    Err(_) => fail("benchmark transition production failed")
+  let transition = segmented.target.authority.session.apply_transition(
+    segmented.incoming,
+  ) catch {
+    _ => fail("benchmark transition production failed")
   }
   let transition_us = @bench.monotonic_clock_end(transition_start)
   let authority_advanced = transition.version_after() !=
@@ -69,12 +79,10 @@ fn measure_segmented_remote_admission(
   guard authority_advanced else {
     fail("benchmark transition did not advance authority")
   }
-  segmented.target.observe_authority_acceptance()
   let preparation_start = @bench.monotonic_clock_start()
-  let parser_source = segmented.target.projection.parser
-    .source()
-    .read_or_abort()
-  // EGW 0.12 publishes UTF-16 change sets, so preparation is the parser
+  let parser_source = segmented.target.projection.parser.current_snapshot().source
+  segmented.target.observe_authority_acceptance()
+  // EGW publishes UTF-16 change sets, so preparation is the parser
   // source read plus extraction of the exact publication.
   let changes = match transition.publication() {
     @text.TextPublication::Exact(changes) => changes
@@ -85,18 +93,21 @@ fn measure_segmented_remote_admission(
   }
   let preparation_us = @bench.monotonic_clock_end(preparation_start)
   let reconciliation_start = @bench.monotonic_clock_start()
-  segmented.target.settle_exact_text_admission(
-    parser_source,
+  segmented.target.settle_exact(
+    Remote,
     changes,
-    transition.version_after(),
-    authority_advanced,
+    Preserve,
+    Taint,
+    before=transition.version_before(),
+    after=transition.version_after(),
+    base=parser_source,
   )
   let report = transition.report() catch {
     _ => fail("segmented benchmark transition finish failed")
   }
   let reconciliation_us = @bench.monotonic_clock_end(reconciliation_start)
   guard report.applied_operations() == 1 &&
-    segmented.target.get_text() == (try! segmented.source.text()) else {
+    segmented.target.get_text() == (try! segmented.source.snapshot().text) else {
     fail("segmented benchmark reconciliation did not converge")
   }
   (transition_us, preparation_us, reconciliation_us)
@@ -117,7 +128,7 @@ fn measure_whole_remote_admission(
   }
   let whole_call_us = @bench.monotonic_clock_end(whole_call_start)
   guard whole_report.applied_operations() == 1 &&
-    whole.target.get_text() == (try! whole.source.text()) else {
+    whole.target.get_text() == (try! whole.source.snapshot().text) else {
     fail("whole-call benchmark reconciliation did not converge")
   }
   whole_call_us

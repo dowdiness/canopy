@@ -24,8 +24,6 @@ import {
 // Values
 pub fn adjust_position(Int32, Int32, Int32, Int32) -> Int32
 
-pub fn compute_edit(String, String) -> @text_change.Edit
-
 pub fn project_diagnostics_for_source(@diagnostic.SourceId, @loom.DiagnosticSet) -> Array[@protocol.Diagnostic]
 
 // Errors
@@ -124,6 +122,7 @@ pub fn[T] SyncEditor::admit(Self[T], @text.SyncMessage) -> @text.SyncReport rais
 pub fn[T] SyncEditor::admit_with_limits(Self[T], @text.SyncMessage, @sync.Limits) -> @text.SyncReport raise
 pub fn[T] SyncEditor::apply_ephemeral(Self[T], Bytes) -> Unit
 pub fn[T] SyncEditor::apply_span_edits(Self[T], Array[@core.SpanEdit], @core.FocusHint, Int32, hint? : @core.IdentityTransform) -> Unit raise Failure
+pub fn[T] SyncEditor::apply_span_edits_with_trace(Self[T], @text.Version, Array[@core.SpanEdit], @core.FocusHint, Int32, hint? : @core.IdentityTransform) -> Array[@core.SpanEdit] raise Failure
 pub fn[T] SyncEditor::apply_sync(Self[T], @text.SyncMessage) -> Unit raise
 pub fn[T] SyncEditor::apply_text_edit(Self[T], Int32, Int32, String, Int32) -> Unit raise Failure
 pub fn[T] SyncEditor::apply_text_edit_exact(Self[T], Int32, Int32, String, Int32) -> Bool raise Failure
@@ -169,7 +168,6 @@ pub fn[T] SyncEditor::invalidate_pending_identity_hints(Self[T]) -> Unit raise F
 pub fn[T] SyncEditor::is_dirty(Self[T]) -> Bool
 pub fn[T] SyncEditor::is_parse_valid(Self[T]) -> Bool raise Failure
 pub fn[T] SyncEditor::is_parser_healthy(Self[T]) -> Bool
-pub fn[T] SyncEditor::mark_dirty(Self[T]) -> Unit raise Failure
 pub fn[T] SyncEditor::move_cursor(Self[T], Int32) -> Unit raise Failure
 pub fn[T] SyncEditor::move_cursor_left_grapheme(Self[T]) -> Unit raise Failure
 pub fn[T] SyncEditor::move_cursor_left_word(Self[T]) -> Unit raise Failure

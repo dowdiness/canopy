@@ -1,5 +1,5 @@
 // Generic Tier-2 structural edit methods and projection boundary for SyncEditor[T].
-// All edits reduce to: span lookup → compute replacement text → apply_text_edit_internal.
+// Single-node changes share a version-bound splice. Moves publish one batch.
 // No language-specific projection side channel, no TreeEditOp, no lambda-specific logic.
 
 ///|
@@ -33,6 +33,37 @@ pub fn[T] SyncEditor::refresh(self : SyncEditor[T]) -> Unit raise Failure {
 }
 
 ///|
+#warnings("-result_error_return")
+fn[T] SyncEditor::submit_node_edit(
+  self : SyncEditor[T],
+  base : @text.TextSnapshot,
+  range : @core.Range,
+  replacement : String,
+  timestamp_ms : Int32,
+  cursor : CursorIntent,
+) -> Result[Unit, TreeEditError] raise Failure {
+  let edit = snap_splice(
+    base.text,
+    range.start,
+    range.end - range.start,
+    replacement,
+  )
+  guard self.submit_splice(
+      base,
+      edit,
+      Typing(timestamp_ms),
+      cursor,
+      hint=Structural(None),
+    )
+    is Some(_) else {
+    return Err(
+      TreeEditError::ProjectionEdit(detail="stale or invalid structural edit"),
+    )
+  }
+  Ok(())
+}
+
+///|
 /// Delete a node by replacing its source span with the node's placeholder text.
 /// Uses the language's placeholder for `node.kind` so deletion leaves a
 /// parseable hole.
@@ -45,6 +76,7 @@ pub fn[T] SyncEditor::delete_node(
   node_id : @core.NodeId,
   timestamp_ms : Int32,
 ) -> Result[Unit, TreeEditError] raise {
+  let base = self.begin_edit()
   let range = match self.get_node_range(node_id) {
     None =>
       return Err(
@@ -60,18 +92,7 @@ pub fn[T] SyncEditor::delete_node(
     Some(n) => n
   }
   let placeholder = (self.projection.capabilities.ops.placeholder)(node.kind)
-  let delete_len = range.end - range.start
-  ignore(
-    self.apply_text_edit_internal(
-      range.start,
-      delete_len,
-      placeholder,
-      timestamp_ms,
-      true,
-      false,
-    ),
-  )
-  Ok(())
+  self.submit_node_edit(base, range, placeholder, timestamp_ms, Preserve)
 }
 
 ///|
@@ -88,6 +109,7 @@ pub fn[T] SyncEditor::commit_edit(
   new_text : String,
   timestamp_ms : Int32,
 ) -> Result[Unit, TreeEditError] raise {
+  let base = self.begin_edit()
   let range = match self.get_node_range(node_id) {
     None =>
       return Err(
@@ -95,18 +117,13 @@ pub fn[T] SyncEditor::commit_edit(
       )
     Some(r) => r
   }
-  let delete_len = range.end - range.start
-  ignore(
-    self.apply_text_edit_internal(
-      range.start,
-      delete_len,
-      new_text,
-      timestamp_ms,
-      true,
-      true,
-    ),
+  self.submit_node_edit(
+    base,
+    range,
+    new_text,
+    timestamp_ms,
+    EditEnd(range.start),
   )
-  Ok(())
 }
 
 ///|
@@ -126,6 +143,7 @@ pub fn[T] SyncEditor::apply_text_transform(
   compute_replacement : (String, Int32, Int32) -> Result[String, String],
   timestamp_ms : Int32,
 ) -> Result[Unit, TreeEditError] raise {
+  let base = self.begin_edit()
   let range = match self.get_node_range(node_id) {
     None =>
       return Err(
@@ -136,23 +154,12 @@ pub fn[T] SyncEditor::apply_text_transform(
       )
     Some(r) => r
   }
-  let source = self.get_text()
-  let replacement = match compute_replacement(source, range.start, range.end) {
+  let replacement = match
+    compute_replacement(base.text, range.start, range.end) {
     Err(msg) => return Err(TreeEditError::TextTransformFailed(detail=msg))
     Ok(r) => r
   }
-  let delete_len = range.end - range.start
-  ignore(
-    self.apply_text_edit_internal(
-      range.start,
-      delete_len,
-      replacement,
-      timestamp_ms,
-      true,
-      false,
-    ),
-  )
-  Ok(())
+  self.submit_node_edit(base, range, replacement, timestamp_ms, Preserve)
 }
 
 ///|
@@ -178,6 +185,7 @@ pub fn[T] SyncEditor::move_node(
   position : @core.DropPosition,
   timestamp_ms : Int32,
 ) -> Result[Array[@core.SpanEdit], TreeEditError] raise {
+  self.reject_projection_observer_reentry()
   // Resolve source
   let src_range = match self.get_node_range(source_id) {
     None =>
@@ -210,6 +218,7 @@ pub fn[T] SyncEditor::move_node(
       )
     Some(r) => r
   }
+  let expected = self.get_version()
   let source = self.get_text()
   // A drag-drop restructures the tree non-locally. Invalidate any pending
   // structural hints so reconcile degrades to LCS for this reparse.
@@ -227,8 +236,9 @@ pub fn[T] SyncEditor::move_node(
   ) catch {
     e => return Err(map_move_error(e))
   }
-  self.apply_span_edits(edits, focus_hint, timestamp_ms)
-  Ok(edits)
+  Ok(
+    self.apply_span_edits_with_trace(expected, edits, focus_hint, timestamp_ms),
+  )
 }
 
 ///|

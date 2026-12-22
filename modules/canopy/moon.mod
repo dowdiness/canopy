@@ -9,7 +9,7 @@ import {
   "dowdiness/incr@0.16.0",
   "dowdiness/diagnostic@0.1.0",
   "dowdiness/diagnostic_text_change@0.1.0",
-  "dowdiness/event-graph-walker@0.12.0",
+  "dowdiness/event-graph-walker@0.13.1",
   "dowdiness/byte_codec@0.1.0",
   "dowdiness/text_change@0.2.0",
   "dowdiness/moji@0.1.0",

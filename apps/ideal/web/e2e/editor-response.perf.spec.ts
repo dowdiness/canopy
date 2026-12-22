@@ -89,7 +89,6 @@ const REQUIRED_TEXT_EDIT_PHASES = [
   'crdtReplace',
   'applyEditNewSnapshot',
   'localTextChange',
-  'resolveAppliedEditDiff',
   'peerCursorAdjust',
   'parserSync',
   'documentVersionUpdate',
@@ -286,6 +285,14 @@ function roundStats(s: Stats): Stats {
   };
 }
 
+function expectIncrementalEdit(phases: Record<string, number>) {
+  expect(phases.incrementalTextApply).toEqual(expect.any(Number));
+  expect(phases.resolveAppliedEditDiff).toBeUndefined();
+  expect(phases.parserSeed).toBeUndefined();
+  expect(phases.setTextFullDiff).toBeUndefined();
+  expect(phases.setTextApply).toBeUndefined();
+}
+
 function summarize(scenario: string, sourceChars: number, samples: ResponseSample[]): ResponseSummary {
   for (const sample of samples) {
     for (const phase of [...REQUIRED_PHASES, ...REQUIRED_TEXT_EDIT_PHASES]) {
@@ -293,12 +300,7 @@ function summarize(scenario: string, sourceChars: number, samples: ResponseSampl
         throw new Error(`${scenario}: missing phase ${phase}`);
       }
     }
-    const hasIncrementalEntry = typeof sample.phases.incrementalTextApply === 'number';
-    const hasFullTextEntry = typeof sample.phases.setTextFullDiff === 'number' &&
-      typeof sample.phases.setTextApply === 'number';
-    if (!hasIncrementalEntry && !hasFullTextEntry) {
-      throw new Error(`${scenario}: missing incremental or full-text entry phase`);
-    }
+    expectIncrementalEdit(sample.phases);
   }
   const phaseNames = new Set<string>();
   for (const sample of samples) {
@@ -401,8 +403,7 @@ test.describe('realistic editor response benchmark', () => {
       if (bridge) bridge.perfCurrent = null;
       return phases;
     });
-    expect(phases.incrementalTextApply, 'incremental edit phase was not recorded').toBeDefined();
-    expect(phases.setTextFullDiff, 'full-document diff should not run for a local CM transaction').toBeUndefined();
+    expectIncrementalEdit(phases);
   });
 
   test('local CodeMirror replacements and Unicode edits stay incremental', async ({ page }) => {
@@ -428,8 +429,7 @@ test.describe('realistic editor response benchmark', () => {
         if (bridge) bridge.perfCurrent = null;
         return phases;
       });
-      expect(phases.incrementalTextApply, 'incremental edit phase was not recorded').toBeDefined();
-      expect(phases.setTextFullDiff, 'full-document diff should not run for a local CM transaction').toBeUndefined();
+      expectIncrementalEdit(phases);
     };
 
     const source = lambdaSource(20);
@@ -461,7 +461,18 @@ test.describe('realistic editor response benchmark', () => {
 
     const expected = await page.evaluate(() => {
       const bridge = (window as any).__canopy_bridge;
-      if (bridge) bridge.perfCurrent = { spans: {}, profileTextEdit: true };
+      // Freeze the first handler's measurements before the queued handler
+      // can contribute a fallback phase of its own.
+      const spans = new Proxy<Record<string, number>>({}, {
+        set(target, name: string, value: number) {
+          target[name] = value;
+          if (name === 'cmDocChangedHandler') {
+            bridge.perfCurrent.firstTransaction ??= { ...target };
+          }
+          return true;
+        },
+      });
+      bridge.perfCurrent = { spans, profileTextEdit: true };
       const root = document.querySelector('#canopy-text-editor .cm-editor');
       const EditorView = (globalThis as any).__canopy_codemirror?.EditorView;
       const view = EditorView?.findFromDOM(root);
@@ -479,6 +490,7 @@ test.describe('realistic editor response benchmark', () => {
       return view.state.doc.toString();
     });
 
+    expect(expected).toBe('ZX' + source + 'Y');
     await page.waitForFunction((text) => {
       const bridge = (window as any).__canopy_bridge;
       return bridge?.crdt && bridge.crdtHandle != null &&
@@ -486,11 +498,14 @@ test.describe('realistic editor response benchmark', () => {
     }, expected);
     const phases = await page.evaluate(() => {
       const bridge = (window as any).__canopy_bridge;
-      const phases = { ...(bridge?.perfCurrent?.spans ?? {}) };
+      const phases = { ...(bridge?.perfCurrent?.firstTransaction ?? {}) };
       if (bridge) bridge.perfCurrent = null;
       return phases;
     });
-    expect(phases.setTextFullDiff, 'multi-range edit should use the full-text fallback').toBeDefined();
+    expect(phases.setTextFullDiff).toEqual(expect.any(Number));
+    expect(phases.setTextApply).toEqual(expect.any(Number));
+    expect(phases.parserSeed).toBeUndefined();
+    expect(phases.resolveAppliedEditDiff).toBeUndefined();
   });
 
   test('text-mode typing updates CRDT, projection, and browser paint within budget', async ({ page }) => {
