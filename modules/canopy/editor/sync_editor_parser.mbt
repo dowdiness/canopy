@@ -171,18 +171,18 @@ priv enum ProjectionContinuation {
 /// A local publication has an independent authority snapshot. Remote Exact
 /// instead carries all the evidence needed to advance the held parser base.
 fn projection_continuation(
-  source : String,
   changes : @text_change.ChangeSet,
-  expected : String?,
-  advanced : Bool,
+  base~ : String,
+  expected? : String,
+  advanced~ : Bool,
 ) -> (String, ProjectionContinuation) raise Failure {
-  let result = changes.apply(source) catch {
+  let result = changes.apply(base) catch {
     error => fail("publication does not apply to the parser source: \{error}")
   }
   if expected is Some(text) && result != text {
     fail("parser source diverged from the committed source")
   }
-  if result == source {
+  if result == base {
     return (result, SourceUnchanged)
   }
   guard advanced else { fail("visible change without a causal advance") }
@@ -205,15 +205,15 @@ fn[T] ProjectionState::verify_parser_base(
 fn[T] ProjectionState::apply_parser_changes(
   self : ProjectionState[T],
   changes : @text_change.ChangeSet,
-  base : String,
-  expected_source : String,
+  base~ : String,
+  expected~ : String,
 ) -> Unit raise Failure {
   self.verify_parser_base(base)
   self.parser.apply_changes(changes) catch {
     @loom.SourceMismatch =>
       fail("parser source diverged from the committed source")
   }
-  guard self.parser.current_snapshot().source == expected_source else {
+  guard self.parser.current_snapshot().source == expected else {
     fail("parser source diverged from the committed source")
   }
 }
@@ -223,14 +223,14 @@ fn[T] ProjectionState::apply_parser_changes(
 /// this edge even when a causal advance leaves the parser revision unchanged.
 fn[T] SyncEditor::settle_exact(
   self : SyncEditor[T],
-  before : @text.Version,
-  after : @text.Version,
   origin : @text.UpdateOrigin,
   changes : @text_change.ChangeSet,
-  source : String,
-  expected : String?,
   cursor : CursorIntent,
   hint : HintIntent,
+  before~ : @text.Version,
+  after~ : @text.Version,
+  base~ : String,
+  expected? : String,
 ) -> Unit raise Failure {
   let advanced = before != after
   guard before == self.projection.settled_version &&
@@ -239,7 +239,10 @@ fn[T] SyncEditor::settle_exact(
     fail("discontinuous editor publication")
   }
   let (result, continuation) = projection_continuation(
-    source, changes, expected, advanced,
+    changes,
+    base~,
+    expected?,
+    advanced~,
   )
   // Local commands place the caret before settlement so an observer can
   // reposition it. Remote clamping belongs to mirror synchronization.
@@ -251,7 +254,7 @@ fn[T] SyncEditor::settle_exact(
   if advanced {
     self.observe_committed_transition_settled()
   }
-  self.projection.verify_parser_base(source)
+  self.projection.verify_parser_base(base)
   if origin is Remote {
     self.interaction.clamp_cursor_to_length(result.length())
   }
@@ -273,10 +276,10 @@ fn[T] SyncEditor::settle_exact(
     self.projection.publish_document_version(after)
     // The version write can run listeners after the settlement check.
     match continuation {
-      SourceUnchanged => self.projection.verify_parser_base(source)
+      SourceUnchanged => self.projection.verify_parser_base(base)
       Replay(delta) => {
         editor_perf_measure("parserApply", () => {
-          self.projection.apply_parser_changes(delta, source, result)
+          self.projection.apply_parser_changes(delta, base~, expected=result)
         })
         self.projection.mark_projection_dirty()
       }
@@ -318,14 +321,14 @@ fn[T] SyncEditor::settle_applied_update(
     }
     editor_perf_measure("localTextChange", () => {
       self.settle_exact(
-        update.before,
-        update.after,
         update.origin,
         update.change_set(),
-        base.text,
-        Some(snapshot.text),
         cursor,
         hint,
+        before=update.before,
+        after=update.after,
+        base=base.text,
+        expected=snapshot.text,
       )
     })
   } catch {

@@ -225,11 +225,11 @@ test "a failed report keeps Error until a complete snapshot settles" {
   let failed = try {
     ignore(
       target.settle_admission(
-        transition.version_before(),
-        transition.version_after(),
         transition.publication(),
-        () => fail("exact publication read a snapshot"),
-        () => raise @text.TextError::VersionNotFound,
+        before=transition.version_before(),
+        after=transition.version_after(),
+        read_snapshot=() => fail("exact publication read a snapshot"),
+        read_report=() => raise @text.TextError::VersionNotFound,
       ),
     )
     false
@@ -243,14 +243,14 @@ test "a failed report keeps Error until a complete snapshot settles" {
   let next = admit_unsettled(target, source)
   let mut reads = 0
   let report = target.settle_admission(
-    next.version_before(),
-    next.version_after(),
     SnapshotRequired,
-    () => {
+    before=next.version_before(),
+    after=next.version_after(),
+    read_snapshot=() => {
       reads += 1
       target.get_text()
     },
-    () => next.report(),
+    read_report=() => next.report(),
   )
   assert_eq(reads, 1)
   assert_eq(report.pending_operations(), 0)

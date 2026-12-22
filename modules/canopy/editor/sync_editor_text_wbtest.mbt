@@ -626,7 +626,12 @@ test "equal replacement retains applied coordinates without replay" {
     text="😀",
   )
   assert_true(
-    projection_continuation("a😀b", changes, Some("a😀b"), true).1
+    projection_continuation(
+      changes,
+      base="a😀b",
+      expected="a😀b",
+      advanced=true,
+    ).1
     is SourceUnchanged,
   )
   let editor = @probe.new_test_editor("equal-replacement")
@@ -755,10 +760,10 @@ test "snapshot seed adjusts peer cursors after an astral prefix" {
   target.interaction.cursor_view.set_cursor("peer", 3, "Peer", "#000000")
 
   try! target.settle_snapshot_seed(
-    "😀a",
-    "😀Xa",
-    target.get_version(),
-    false,
+    parser_source="😀a",
+    coherent_source="😀Xa",
+    after=target.get_version(),
+    authority_advanced=false,
   )
 
   assert_eq(target.get_peer_cursors().get("peer").unwrap().adjusted_cursor, 4)
@@ -781,14 +786,14 @@ test "snapshot seed reseeds a parser whose incremental publication fails" {
   let mut reads = 0
   ignore(
     target.settle_admission(
-      transition.version_before(),
-      transition.version_after(),
       SnapshotRequired,
-      () => {
+      before=transition.version_before(),
+      after=transition.version_after(),
+      read_snapshot=() => {
         reads += 1
         target.get_text()
       },
-      () => transition.report(),
+      read_report=() => transition.report(),
     ),
   )
   assert_eq(reads, 1)
@@ -960,14 +965,14 @@ test "exact progress settles before a report error without a snapshot" {
     ignore(
       target.observe_projection_during(phase => phases.push(phase), () => {
         target.settle_admission(
-          transition.version_before(),
-          transition.version_after(),
           transition.publication(),
-          () => {
+          before=transition.version_before(),
+          after=transition.version_after(),
+          read_snapshot=() => {
             reads += 1
             target.get_text()
           },
-          () => raise @text.TextError::VersionNotFound,
+          read_report=() => raise @text.TextError::VersionNotFound,
         )
       }),
     )
@@ -1000,11 +1005,11 @@ test "unavailable publication takes precedence and preserves export" {
     ignore(
       target.observe_projection_during(phase => phases.push(phase), () => {
         target.settle_admission(
-          transition.version_before(),
-          transition.version_after(),
           Unavailable(@text.TextError::ProjectionRecoveryRequired),
-          () => fail("unavailable publication read a snapshot"),
-          () => raise @text.TextError::VersionNotFound,
+          before=transition.version_before(),
+          after=transition.version_after(),
+          read_snapshot=() => fail("unavailable publication read a snapshot"),
+          read_report=() => raise @text.TextError::VersionNotFound,
         )
       }),
     )
@@ -1407,11 +1412,11 @@ fn remote_caret_trace(seed~ : Bool) -> Array[Int32] raise {
         if seed {
           let transition = target.authority.session.apply_transition(message)
           target.settle_admission(
-            transition.version_before(),
-            transition.version_after(),
             SnapshotRequired,
-            () => target.get_text(),
-            () => transition.report(),
+            before=transition.version_before(),
+            after=transition.version_after(),
+            read_snapshot=() => target.get_text(),
+            read_report=() => transition.report(),
           )
         } else {
           target.admit(message)

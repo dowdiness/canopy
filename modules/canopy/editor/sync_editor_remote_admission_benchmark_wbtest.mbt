@@ -94,14 +94,13 @@ fn measure_segmented_remote_admission(
   let preparation_us = @bench.monotonic_clock_end(preparation_start)
   let reconciliation_start = @bench.monotonic_clock_start()
   segmented.target.settle_exact(
-    transition.version_before(),
-    transition.version_after(),
     Remote,
     changes,
-    parser_source,
-    None,
     Preserve,
     Taint,
+    before=transition.version_before(),
+    after=transition.version_after(),
+    base=parser_source,
   )
   let report = transition.report() catch {
     _ => fail("segmented benchmark transition finish failed")

@@ -970,10 +970,10 @@ pub fn[T] SyncEditor::apply_span_edits_with_trace(
 /// exact effects. Replaying would need an effect stream that was not produced.
 fn[T] SyncEditor::settle_snapshot_seed(
   self : SyncEditor[T],
-  parser_source : String,
-  coherent_source : String,
-  after_version : @text.Version,
-  authority_advanced : Bool,
+  parser_source~ : String,
+  coherent_source~ : String,
+  after~ : @text.Version,
+  authority_advanced~ : Bool,
 ) -> Unit raise {
   if authority_advanced {
     self.observe_committed_transition_settled()
@@ -981,7 +981,7 @@ fn[T] SyncEditor::settle_snapshot_seed(
   self.interaction.clamp_cursor_to_length(coherent_source.length())
   self.adjust_peer_cursors_after_text_change(parser_source, coherent_source)
   self.taint_pending_transforms()
-  self.sync_parser_from_supplied_seed(coherent_source, after_version)
+  self.sync_parser_from_supplied_seed(coherent_source, after)
 }
 
 ///|
@@ -1001,11 +1001,11 @@ fn[T] SyncEditor::admit_with_policy_using_snapshot_reader(
     error => raise error
   }
   self.settle_admission(
-    transition.version_before(),
-    transition.version_after(),
     transition.publication(),
-    read_snapshot,
-    () => transition.report(),
+    before=transition.version_before(),
+    after=transition.version_after(),
+    read_snapshot~,
+    read_report=() => transition.report(),
   )
 }
 
@@ -1014,39 +1014,38 @@ fn[T] SyncEditor::admit_with_policy_using_snapshot_reader(
 /// report error can coexist with a coherent, fully settled publication.
 fn[T] SyncEditor::settle_admission(
   self : SyncEditor[T],
-  before_version : @text.Version,
-  after_version : @text.Version,
   publication : @text.TextPublication,
-  read_snapshot : () -> String raise,
-  read_report : () -> @text.SyncReport raise,
+  before~ : @text.Version,
+  after~ : @text.Version,
+  read_snapshot~ : () -> String raise,
+  read_report~ : () -> @text.SyncReport raise,
 ) -> @text.SyncReport raise {
   // Capture the live base before observers run. The derived source can lag
   // behind the last publication inside a shared runtime batch.
   let parser_source = self.projection.parser.current_snapshot().source
-  let authority_advanced = after_version != before_version
+  let authority_advanced = after != before
   if authority_advanced {
     self.observe_authority_acceptance()
   }
   match publication {
     @text.TextPublication::Exact(changes) =>
       self.settle_exact(
-        before_version,
-        after_version,
         Remote,
         changes,
-        parser_source,
-        None,
         Preserve,
         Taint,
+        before~,
+        after~,
+        base=parser_source,
       ) catch {
         error => raise self.quarantine_projection_failure(error)
       }
     @text.TextPublication::SnapshotRequired =>
       self.settle_snapshot_seed(
-        parser_source,
-        read_snapshot(),
-        after_version,
-        authority_advanced,
+        parser_source~,
+        coherent_source=read_snapshot(),
+        after~,
+        authority_advanced~,
       ) catch {
         error => raise self.quarantine_projection_failure(error)
       }
