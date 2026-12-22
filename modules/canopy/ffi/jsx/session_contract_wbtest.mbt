@@ -9,7 +9,7 @@
 ///|
 extern "js" fn install_session_test_document() -> Unit =
   #|() => {
-  #|  const state = { failAppend: false, nextNodeId: 1 };
+  #|  const state = { failAppend: false, failRemove: false, onAppend: null, nextNodeId: 1 };
   #|  const makeNode = (tag, text = "") => {
   #|    const node = {
   #|      tag,
@@ -23,6 +23,11 @@ extern "js" fn install_session_test_document() -> Unit =
   #|      getAttributeNames() { return Object.keys(this.attrs); },
   #|      removeAttribute(name) { delete this.attrs[name]; },
   #|      appendChild(child) {
+  #|        if (state.onAppend) {
+  #|          const cb = state.onAppend;
+  #|          state.onAppend = null;
+  #|          cb();
+  #|        }
   #|        if (state.failAppend) throw new Error("append failed");
   #|        if (child.parent) child.remove();
   #|        child.parent = this;
@@ -30,6 +35,11 @@ extern "js" fn install_session_test_document() -> Unit =
   #|        return child;
   #|      },
   #|      insertBefore(child, reference) {
+  #|        if (state.onAppend) {
+  #|          const cb = state.onAppend;
+  #|          state.onAppend = null;
+  #|          cb();
+  #|        }
   #|        if (state.failAppend) throw new Error("append failed");
   #|        if (child.parent) child.remove();
   #|        const i = this.children.indexOf(reference);
@@ -38,6 +48,7 @@ extern "js" fn install_session_test_document() -> Unit =
   #|        return child;
   #|      },
   #|      remove() {
+  #|        if (state.failRemove) throw new Error("remove failed");
   #|        if (!this.parent) return;
   #|        const i = this.parent.children.indexOf(this);
   #|        if (i >= 0) this.parent.children.splice(i, 1);
@@ -66,6 +77,14 @@ extern "js" fn install_session_test_document() -> Unit =
 ///|
 extern "js" fn set_session_test_append_failure(value : Bool) -> Unit =
   #|(value) => { document.__canopySessionState.failAppend = value; }
+
+///|
+extern "js" fn set_session_test_remove_failure(value : Bool) -> Unit =
+  #|(value) => { document.__canopySessionState.failRemove = value; }
+
+///|
+extern "js" fn set_session_test_on_append(callback : @js.Any) -> Unit =
+  #|(callback) => { document.__canopySessionState.onAppend = callback; }
 
 ///|
 extern "js" fn session_test_has_own_key(value : @js.Any, key : String) -> Bool =
@@ -143,7 +162,7 @@ fn open_whitebox_session(
     }
   }
   let live = match session.state {
-    Open(live) => live
+    Open(live) | Rendering(live) => live
     Closed => abort("expected open session")
   }
   (session_handle_js(session), live)
@@ -444,6 +463,49 @@ test "DOM failure keeps the committed revision and next success repairs dirty st
 }
 
 ///|
+test "remount clear failure is caught as DomApplyError and recovers" {
+  install_session_test_document()
+  let (handle, _) = open_test_session(
+    "<di><span>x</span></di>", "session-root-a",
+  )
+  set_session_test_remove_failure(true)
+  let failed = js_render(handle, "<div><span>x</span></div>")
+  set_session_test_remove_failure(false)
+  assert_false(failed.get("success").cast())
+  assert_eq(failed.get("revision").cast(), 1)
+  assert_eq(failed.get("error").get("code").to_str(), "DomApplyError")
+
+  let recovered = js_render(handle, "<div><span>x</span></div>")
+  assert_true(recovered.get("success").cast())
+  assert_eq(recovered.get("revision").cast(), 2)
+  assert_eq(session_test_first_nested_tag("session-root-a"), "span")
+  js_close(handle)
+}
+
+///|
+test "re-entrant render during DOM commit is rejected with RenderInProgress" {
+  install_session_test_document()
+  let (handle, _) = open_test_session("<div>one</div>", "session-root-a")
+  let mut inner_result : @js.Any? = None
+  set_session_test_on_append(
+    @js.fn0(fn() {
+      inner_result = Some(js_render(handle, "<div>reentrant</div>"))
+      @js.undefined()
+    }),
+  )
+  let outer = js_render(handle, "<div><p>two</p></div>")
+  assert_true(outer.get("success").cast())
+  assert_eq(outer.get("revision").cast(), 2)
+  assert_eq(session_test_nested_texts("session-root-a"), "two")
+  guard inner_result is Some(inner) else {
+    abort("expected re-entrant render callback to fire")
+  }
+  assert_false(inner.get("success").cast())
+  assert_eq(inner.get("error").get("code").to_str(), "RenderInProgress")
+  js_close(handle)
+}
+
+///|
 test "DOM adapter preserves string attributes verbatim" {
   install_session_test_document()
   let (handle, _) = open_test_session(
@@ -662,5 +724,9 @@ test "failed source render after candidate leaves parser uncommitted and recover
     session_test_root_child_identity("session-root-a") !=
     candidate_root_identity,
   )
+  // Source renders following a Projected commit never inherit negative NodeIds.
+  for id in session.mounted_ids {
+    assert_true(id >= 0)
+  }
   js_close(handle)
 }

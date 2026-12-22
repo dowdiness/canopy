@@ -45,15 +45,20 @@ fn clear_element_registry(registry : @js.Any) -> Unit {
 ///|
 /// Apply typed patches to a specific container element and registry. All DOM
 /// state used by this function is supplied by the caller, so separate sessions
-/// cannot retrieve or release each other's nodes.
+/// cannot retrieve or release each other's nodes. When `remount` is true, the
+/// existing registry is cleared inside the same JS exception boundary.
 fn apply_patches_with_registry(
   patches : Array[@jsx_proj.DomPatch],
   container : @js.Any,
   registry : @js.Any,
+  remount~ : Bool,
 ) -> Unit raise DomApplyFailure {
   let mut failure : String? = None
   let ok = catch_js(
     @js.fn0(fn() {
+      if remount {
+        clear_element_registry(registry)
+      }
       apply_patches_unchecked(patches, container, registry) catch {
         DomApplyFailure(message) => failure = Some(message)
       }

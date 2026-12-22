@@ -11,6 +11,7 @@ priv struct JsxSession {
 ///|
 priv enum SessionState {
   Open(LiveSession)
+  Rendering(LiveSession)
   Closed
 }
 
@@ -76,6 +77,27 @@ fn LiveSession::run_js(
 }
 
 ///|
+fn with_open_session(
+  session : JsxSession,
+  action : (LiveSession) -> Array[String] raise SessionError,
+) -> @js.Any {
+  match session.state {
+    Open(live) => {
+      session.state = Rendering(live)
+      defer (match session.state {
+        Rendering(_) => session.state = Open(live)
+        Closed => live.close()
+        Open(_) => ()
+      })
+      live.run_js(() => action(live))
+    }
+    Rendering(live) =>
+      session_err_js(live.baseline.revision, live.mounted_ids, RenderInProgress)
+    Closed => closed_session_error_js()
+  }
+}
+
+///|
 fn session_handle_js(session : JsxSession) -> @js.Any {
   let handle = @js.object()
   handle.set(
@@ -97,7 +119,7 @@ fn session_handle_js(session : JsxSession) -> @js.Any {
 fn inspect_session_js(session : JsxSession) -> @js.Any {
   let result = @js.object()
   match session.state {
-    Open(live) => {
+    Open(live) | Rendering(live) => {
       result.set("closed", @js.any(false))
       result.set("revision", @js.any(live.baseline.revision))
       result.set("mountedIds", int32_array_to_js(live.mounted_ids))
@@ -172,10 +194,12 @@ fn LiveSession::commit_projection(
       raise DryRunError(message~, diagnostics~)
     }
   }
-  if plan.must_remount {
-    clear_element_registry(self.registry)
-  }
-  apply_patches_with_registry(patches, self.container, self.registry) catch {
+  apply_patches_with_registry(
+    patches,
+    self.container,
+    self.registry,
+    remount=plan.must_remount,
+  ) catch {
     DomApplyFailure(message) => {
       self.baseline = plan.finish(DomFail)
       raise DomApplyError(message~, diagnostics~)
@@ -226,13 +250,20 @@ fn LiveSession::render_source(
       (snapshot.syntax, diagnostic_messages(snapshot.diagnostics), None)
     }
   }
+  // Only reconcile against a prior source-backed projection; following a
+  // Projected commit the baseline always remounts, so resetting `prev` avoids
+  // leaking synthetic negative NodeIds into source-backed trees.
+  let prev = if self.baseline.mounted_origin == Source {
+    self.last_proj
+  } else {
+    None
+  }
   let (proj, next_node_id) = @jsx_proj.project_jsx_syntax(
     syntax,
-    prev?=self.last_proj,
+    prev?,
     next_id=self.next_node_id,
   )
-  let transition = self.last_proj is Some(old) &&
-    has_mount_boundary_transition(old, proj)
+  let transition = prev is Some(old) && has_mount_boundary_transition(old, proj)
   let plan = permit.plan(Source, structural_transition=transition)
   let pending = match pending_changes {
     Some(changes) => UpdatedSource(changes~, next_node_id~)
@@ -261,23 +292,23 @@ fn create_session_raw(
 ///|
 #export_name("createSession")
 pub fn create_session(options : @js.Any) -> @js.Any {
-  if options.is_nullish() || options.type_of() != "object" || options.is_array() {
-    return api_error_js(
-      "InvalidOptions", "createSession options must be a plain object",
-    )
-  }
-  let source_val = options.get("source")
-  if source_val.is_nullish() || source_val.type_of() != "string" {
-    return api_error_js("InvalidOptions", "option 'source' must be a string")
-  }
-  let container = options.get("container")
-  if !is_dom_container(container) {
-    return api_error_js(
-      "InvalidOptions", "option 'container' must be a DOM Element",
-    )
-  }
-  let source : String = source_val.cast()
-  try create_session_raw(source, container) catch {
+  try {
+    if options.is_nullish() ||
+      options.type_of() != "object" ||
+      options.is_array() {
+      raise InvalidOptions("createSession options must be a plain object")
+    }
+    let source_val = options.get("source")
+    if source_val.is_nullish() || source_val.type_of() != "string" {
+      raise InvalidOptions("option 'source' must be a string")
+    }
+    let container = options.get("container")
+    if !is_dom_container(container) {
+      raise InvalidOptions("option 'container' must be a DOM Element")
+    }
+    let source : String = source_val.cast()
+    create_session_raw(source, container)
+  } catch {
     err => create_session_error_js(err)
   } noraise {
     (session, envelope) => {
@@ -289,16 +320,12 @@ pub fn create_session(options : @js.Any) -> @js.Any {
 
 ///|
 fn render_session_js(session : JsxSession, source : @js.Any) -> @js.Any {
-  match session.state {
-    Open(live) =>
-      live.run_js(() => {
-        if source.is_nullish() || source.type_of() != "string" {
-          raise InvalidOptions("source must be a string")
-        }
-        live.render_source(Some(source.cast()))
-      })
-    Closed => closed_session_error_js()
-  }
+  with_open_session(session, live => {
+    if source.is_nullish() || source.type_of() != "string" {
+      raise InvalidOptions("source must be a string")
+    }
+    live.render_source(Some(source.cast()))
+  })
 }
 
 ///|
@@ -338,27 +365,26 @@ fn commit_js_tree_to_session(
   base_revision_js : @js.Any,
   tree : @js.Any,
 ) -> @js.Any {
-  match session.state {
-    Open(live) =>
-      live.run_js(() => {
-        guard parse_js_int32(base_revision_js) is Some(base_revision) else {
-          raise InvalidOptions("baseRevision must be a 32-bit integer")
-        }
-        let projection = js_tree_to_projection(tree)
-        live.commit_projected_tree(base_revision, projection)
-      })
-    Closed => closed_session_error_js()
-  }
+  with_open_session(session, live => {
+    guard parse_js_int32(base_revision_js) is Some(base_revision) else {
+      raise InvalidOptions("baseRevision must be a 32-bit integer")
+    }
+    let projection = js_tree_to_projection(tree)
+    live.commit_projected_tree(base_revision, projection)
+  })
 }
 
 ///|
-/// Explicit, idempotent session close.
+/// Explicit, idempotent session close. If called re-entrantly while a render
+/// is in progress, state transitions to `Closed` and DOM cleanup runs as soon
+/// as the in-flight render unwinds.
 fn close_session(session : JsxSession) -> Unit {
   match session.state {
     Open(live) => {
       session.state = Closed
       live.close()
     }
+    Rendering(_) => session.state = Closed
     Closed => ()
   }
 }
