@@ -59,19 +59,25 @@ fn feeding_bus() -> ProposalPurpose {
 }
 
 ///|
-fn ready(decision : ProposalDecision) -> NumericEditReview {
-  match decision {
-    Ready(review) => review
-    Blocked(reason) => abort("expected Ready, got: " + reason.describe())
+fn evaluate_ready(
+  graph : SourceBackedGraph,
+  proposal : NumericEditProposal,
+) -> NumericEditReview {
+  graph.evaluate_proposal(proposal) catch {
+    reason => abort("expected Ready, got: " + reason.describe())
   }
 }
 
 ///|
-fn blocked(decision : ProposalDecision) -> BlockReason {
-  match decision {
-    Ready(review) =>
-      abort("expected Blocked, got Ready: " + review.lowered.new_source())
-    Blocked(reason) => reason
+fn evaluate_blocked(
+  graph : SourceBackedGraph,
+  proposal : NumericEditProposal,
+) -> BlockReason {
+  try graph.evaluate_proposal(proposal) catch {
+    reason => reason
+  } noraise {
+    review =>
+      abort("expected Blocked, got Ready: " + review.change.source_after)
   }
 }
 
@@ -125,24 +131,17 @@ fn osc_freq_of(graph : SourceBackedGraph) -> String {
 test "reviewed edit: unmodified graph is Ready with the exact numeric diff" {
   let (handle, graph) = review_fixture(REVIEW_SOURCE)
   for purpose in [feeding_bus(), FieldOnly] {
-    let review = ready(graph.evaluate_proposal(osc_proposal(graph, purpose)))
+    let review = evaluate_ready(graph, osc_proposal(graph, purpose))
     inspect(review.previous_number, content="440")
-    match review.lowered.replacements() {
-      [replacement] => {
-        inspect(replacement.start(), content="17")
-        inspect(replacement.old_len(), content="3")
-        inspect(replacement.new_text(), content="880")
-      }
-      _ => abort("expected one replacement")
-    }
+    inspect(review.change.from, content="17")
+    inspect(review.change.to - review.change.from, content="3")
+    inspect(review.change.insert, content="880")
     inspect(
-      review.lowered.new_source(),
+      review.change.source_after,
       content="osc = sine(freq: 880Hz)\nsub = sine(freq: 440Hz)\nbus = lowpass(input: osc, cutoff: 1800Hz) -> audio",
     )
   }
-  let review = ready(
-    graph.evaluate_proposal(osc_proposal(graph, feeding_bus())),
-  )
+  let review = evaluate_ready(graph, osc_proposal(graph, feeding_bus()))
   @debug.assert_eq(review.dependency, Some("bus.input references osc"))
   destroy_source_graph(handle)
 }
@@ -152,9 +151,9 @@ test "reviewed edit: unrelated text inserted before osc keeps the target" {
   let (handle, graph) = review_fixture(REVIEW_SOURCE)
   let proposal = osc_proposal(graph, feeding_bus())
   editor_edit(graph, [change(0, 0, "lfo = sine(freq: 2Hz)\n")])
-  let review = ready(graph.evaluate_proposal(proposal))
+  let review = evaluate_ready(graph, proposal)
   inspect(
-    review.lowered.new_source(),
+    review.change.source_after,
     content="lfo = sine(freq: 2Hz)\nosc = sine(freq: 880Hz)\nsub = sine(freq: 440Hz)\nbus = lowpass(input: osc, cutoff: 1800Hz) -> audio",
   )
   destroy_source_graph(handle)
@@ -174,15 +173,12 @@ test "reviewed edit: moving another line above osc preserves the target" {
   )
   // Continuity rests on the untouched binding span, not on Loom's id, which
   // is display-only evidence in either direction.
-  let review = ready(graph.evaluate_proposal(proposal))
+  let review = evaluate_ready(graph, proposal)
   inspect(review.target_node_id, content="node#0:osc")
   // The fresh edit follows osc to its new offset instead of the old one.
-  match review.lowered.replacements() {
-    [replacement] => inspect(replacement.start(), content="41")
-    _ => abort("expected one replacement")
-  }
+  inspect(review.change.from, content="41")
   inspect(
-    review.lowered.new_source(),
+    review.change.source_after,
     content="sub = sine(freq: 440Hz)\nosc = sine(freq: 880Hz)\nbus = lowpass(input: osc, cutoff: 1800Hz) -> audio",
   )
   destroy_source_graph(handle)
@@ -192,7 +188,7 @@ test "reviewed edit: moving another line above osc preserves the target" {
 test "reviewed edit: in-place equal-length swap of osc and sub never edits the old offset" {
   let (handle, graph) = review_fixture(REVIEW_SOURCE)
   let proposal = osc_proposal(graph, FieldOnly)
-  let stale = ready(graph.evaluate_proposal(proposal))
+  let stale = evaluate_ready(graph, proposal)
   let sub_start = OSC_LINE.length()
   editor_edit(graph, [
     change(0, 3, "sub"),
@@ -205,16 +201,9 @@ test "reviewed edit: in-place equal-length swap of osc and sub never edits the o
   // The stale lowered edit is still structurally applicable, and applying it
   // would now change sub.freq: a valid patch is not authorization.
   let doc = ok_current_graph_doc(graph.current_result())
-  let stale_replacement = match stale.lowered.replacements() {
-    [replacement] => replacement
-    _ => abort("expected one replacement")
-  }
   inspect(
     graph.source
-    .exact_view(
-      start=stale_replacement.start(),
-      end=stale_replacement.old_end(),
-    )
+    .exact_view(start=stale.change.from, end=stale.change.to)
     .to_owned(),
     content="440",
   )
@@ -222,14 +211,13 @@ test "reviewed edit: in-place equal-length swap of osc and sub never edits the o
     doc
     .nodes()
     .filter(node => {
-      node.start() <= stale_replacement.start() &&
-      stale_replacement.start() < node.end()
+      node.start() <= stale.change.from && stale.change.from < node.end()
     })
     .map(node => node.binding()),
     ["sub"],
   )
   @debug.assert_eq(
-    blocked(graph.evaluate_proposal(proposal)),
+    evaluate_blocked(graph, proposal),
     TargetContinuity(RangeEdited),
   )
   destroy_source_graph(handle)
@@ -249,7 +237,7 @@ test "reviewed edit: moving osc itself below sub loses continuity" {
     content="sub = sine(freq: 440Hz)\nosc = sine(freq: 440Hz)\nbus = lowpass(input: osc, cutoff: 1800Hz) -> audio",
   )
   @debug.assert_eq(
-    blocked(graph.evaluate_proposal(proposal)),
+    evaluate_blocked(graph, proposal),
     TargetContinuity(RangeEdited),
   )
   destroy_source_graph(handle)
@@ -261,18 +249,18 @@ test "reviewed edit: changed expected value or unit blocks" {
   let proposal = osc_proposal(graph, feeding_bus())
   editor_edit(graph, [change(17, 20, "660")])
   @debug.assert_eq(
-    blocked(graph.evaluate_proposal(proposal)),
+    evaluate_blocked(graph, proposal),
     ValueChanged(expected="440", actual="660"),
   )
   editor_edit(graph, [change(17, 20, "440"), change(20, 22, "kHz")])
   @debug.assert_eq(
-    blocked(graph.evaluate_proposal(proposal)),
+    evaluate_blocked(graph, proposal),
     UnitChanged(expected=Some("Hz"), actual=["kHz"]),
   )
   editor_edit(graph, [change(20, 23, "Hz")])
   inspect(graph.source.has_prefix(OSC_LINE), content="true")
   // Restoring the expected value and unit keeps the original target valid.
-  ignore(ready(graph.evaluate_proposal(proposal)))
+  ignore(evaluate_ready(graph, proposal))
   destroy_source_graph(handle)
 }
 
@@ -285,14 +273,14 @@ test "reviewed edit: deletion, and deletion followed by identical recreation, in
   editor_edit(graph, [change(0, OSC_LINE.length(), "")])
   inspect(graph.current_result() is Ok(_), content="true")
   @debug.assert_eq(
-    blocked(graph.evaluate_proposal(proposal)),
+    evaluate_blocked(graph, proposal),
     TargetContinuity(RangeEdited),
   )
   editor_edit(graph, [change(0, 0, OSC_LINE)])
   inspect(graph.source, content=source)
   inspect(graph.current_result() is Ok(_), content="true")
   @debug.assert_eq(
-    blocked(graph.evaluate_proposal(proposal)),
+    evaluate_blocked(graph, proposal),
     TargetContinuity(RangeEdited),
   )
   destroy_source_graph(handle)
@@ -318,7 +306,7 @@ test "reviewed edit: a binding that left the graph cannot resurrect without touc
   @debug.assert_eq(graph.source, source)
   inspect(graph.current_result() is Ok(_), content="true")
   @debug.assert_eq(
-    blocked(graph.evaluate_proposal(proposal)),
+    evaluate_blocked(graph, proposal),
     TargetContinuity(TargetAbsent),
   )
   destroy_source_graph(handle)
@@ -343,7 +331,7 @@ test "reviewed edit: a binding renamed away and restored byte-for-byte cannot re
   editor_edit(graph, [change(24, 47, "sub = sine(freq: 441Hz)")])
   inspect(graph.current_result() is Ok(_), content="true")
   @debug.assert_eq(
-    blocked(graph.evaluate_proposal(proposal)),
+    evaluate_blocked(graph, proposal),
     TargetContinuity(TargetAbsent),
   )
   destroy_source_graph(handle)
@@ -368,11 +356,8 @@ test "reviewed edit: a multi-range lowered edit keeps continuity of untouched ra
     Err(message) => abort("rename failed: " + message)
   }
   // The renamed binding token was edited; the sub line only shifted.
-  @debug.assert_eq(
-    blocked(graph.evaluate_proposal(osc)),
-    TargetContinuity(RangeEdited),
-  )
-  ignore(ready(graph.evaluate_proposal(sub)))
+  @debug.assert_eq(evaluate_blocked(graph, osc), TargetContinuity(RangeEdited))
+  ignore(evaluate_ready(graph, sub))
   destroy_source_graph(handle)
 }
 
@@ -391,7 +376,7 @@ test "reviewed edit: only the state after a whole editor batch is observed" {
   @debug.assert_eq(graph.source, source)
   // osc's binding characters were never edited and no observed valid state
   // lacked osc, so continuity holds.
-  ignore(ready(graph.evaluate_proposal(proposal)))
+  ignore(evaluate_ready(graph, proposal))
   destroy_source_graph(handle)
 }
 
@@ -407,11 +392,11 @@ test "reviewed edit: whole-source reset with identical text invalidates continui
   // The reset re-issues the very same id string: ids are not continuity.
   @debug.assert_eq(handle_token_str(handle, "osc"), original_id)
   @debug.assert_eq(
-    blocked(graph.evaluate_proposal(proposal)),
+    evaluate_blocked(graph, proposal),
     TargetContinuity(SourceReset),
   )
   // A new proposal from the reset source is evaluated normally.
-  ignore(ready(graph.evaluate_proposal(osc_proposal(graph, FieldOnly))))
+  ignore(evaluate_ready(graph, osc_proposal(graph, FieldOnly)))
   destroy_source_graph(handle)
 }
 
@@ -424,10 +409,7 @@ test "reviewed edit: duplicate freq parameter blocks" {
     graph.source.has_prefix("osc = sine(freq: 440Hz, freq: 440Hz)\n"),
     content="true",
   )
-  @debug.assert_eq(
-    blocked(graph.evaluate_proposal(proposal)),
-    ParameterCount(2),
-  )
+  @debug.assert_eq(evaluate_blocked(graph, proposal), ParameterCount(2))
   let err = try {
     ignore(graph.propose_numeric_edit("osc", "freq", "880", FieldOnly))
     None
@@ -444,7 +426,7 @@ test "reviewed edit: incomplete number blocks while last-good keeps rendering" {
   let proposal = osc_proposal(graph, FieldOnly)
   editor_edit(graph, [change(17, 22, "")])
   inspect(graph.source.has_prefix("osc = sine(freq: )\n"), content="true")
-  match blocked(graph.evaluate_proposal(proposal)) {
+  match evaluate_blocked(graph, proposal) {
     GraphInvalid(_) => ()
     other => abort("expected GraphInvalid, got " + other.describe())
   }
@@ -467,10 +449,7 @@ test "reviewed edit: incomplete number blocks while last-good keeps rendering" {
   }
   // A unit with no number is graph-valid but no longer numeric.
   editor_edit(graph, [change(17, 17, "Hz")])
-  @debug.assert_eq(
-    blocked(graph.evaluate_proposal(proposal)),
-    ParameterNotNumeric,
-  )
+  @debug.assert_eq(evaluate_blocked(graph, proposal), ParameterNotNumeric)
   destroy_source_graph(handle)
 }
 
@@ -483,7 +462,7 @@ test "reviewed edit: semantic errors make acceptance a zero-write refusal" {
   editor_edit(graph, [change(bus_input, bus_input + 3, "nope")])
   let source_before = graph.source
   let revision_before = graph.journal.revision
-  match blocked(graph.evaluate_proposal(osc_proposal_unchecked(graph))) {
+  match evaluate_blocked(graph, osc_proposal_unchecked(graph)) {
     GraphInvalid(_) => ()
     other => abort("expected GraphInvalid, got " + other.describe())
   }
@@ -515,13 +494,13 @@ test "reviewed edit: bus.input switching to sub holds output purpose only" {
     "osc, cutoff: 1800Hz) -> audio".length()
   editor_edit(graph, [change(bus_input, bus_input + 3, "sub")])
   @debug.assert_eq(
-    blocked(graph.evaluate_proposal(audible)),
+    evaluate_blocked(graph, audible),
     DependencyBroken(consumer="bus", port="input", actual=["sub"]),
   )
-  let review = ready(graph.evaluate_proposal(field_only))
+  let review = evaluate_ready(graph, field_only)
   // Field-only still targets the original osc, never sub.
   inspect(
-    review.lowered.new_source(),
+    review.change.source_after,
     content="osc = sine(freq: 880Hz)\nsub = sine(freq: 440Hz)\nbus = lowpass(input: sub, cutoff: 1800Hz) -> audio",
   )
   destroy_source_graph(handle)
@@ -534,14 +513,14 @@ test "reviewed edit: range pin blocks overlap and allows edits at its edges" {
   // Pins ending exactly at the number, and starting exactly after it.
   graph.pin_range(11, 17)
   graph.pin_range(20, 22)
-  ignore(ready(graph.evaluate_proposal(proposal)))
+  ignore(evaluate_ready(graph, proposal))
   // Partial overlap with the number.
   graph.pin_range(18, 21)
-  @debug.assert_eq(blocked(graph.evaluate_proposal(proposal)), RangePinned(2))
+  @debug.assert_eq(evaluate_blocked(graph, proposal), RangePinned(2))
   graph.review.clear_pins()
   // Complete containment of the number.
   graph.pin_range(0, 23)
-  @debug.assert_eq(blocked(graph.evaluate_proposal(proposal)), RangePinned(0))
+  @debug.assert_eq(evaluate_blocked(graph, proposal), RangePinned(0))
   destroy_source_graph(handle)
 }
 
@@ -551,18 +530,15 @@ test "reviewed edit: range pin follows unrelated edits and fails closed when los
   let proposal = osc_proposal(graph, FieldOnly)
   graph.pin_range(17, 20)
   editor_edit(graph, [change(0, 0, "lfo = sine(freq: 2Hz)\n")])
-  @debug.assert_eq(blocked(graph.evaluate_proposal(proposal)), RangePinned(0))
+  @debug.assert_eq(evaluate_blocked(graph, proposal), RangePinned(0))
   // Pinning sub's number does not protect osc's.
   graph.review.clear_pins()
   let sub_number = "lfo = sine(freq: 2Hz)\n".length() + OSC_LINE.length() + 17
   graph.pin_range(sub_number, sub_number + 3)
-  ignore(ready(graph.evaluate_proposal(proposal)))
+  ignore(evaluate_ready(graph, proposal))
   // A human edit to the pinned characters loses the pin; it keeps blocking.
   editor_edit(graph, [change(sub_number, sub_number + 3, "441")])
-  @debug.assert_eq(
-    blocked(graph.evaluate_proposal(proposal)),
-    PinLost(0, RangeEdited),
-  )
+  @debug.assert_eq(evaluate_blocked(graph, proposal), PinLost(0, RangeEdited))
   destroy_source_graph(handle)
 }
 
@@ -572,10 +548,10 @@ test "reviewed edit: domain pin protects osc.freq wherever it moves" {
   let proposal = osc_proposal(graph, FieldOnly)
   graph.pin_field("sub", "freq")
   graph.pin_field("osc", "wave")
-  ignore(ready(graph.evaluate_proposal(proposal)))
+  ignore(evaluate_ready(graph, proposal))
   graph.pin_field("osc", "freq")
   editor_edit(graph, [change(0, 0, "lfo = sine(freq: 2Hz)\n\n")])
-  @debug.assert_eq(blocked(graph.evaluate_proposal(proposal)), DomainPinned(2))
+  @debug.assert_eq(evaluate_blocked(graph, proposal), DomainPinned(2))
   // Losing the pinned node's continuity keeps the pin blocking.
   graph.review.clear_pins()
   graph.pin_field("sub", "freq")
@@ -583,7 +559,7 @@ test "reviewed edit: domain pin protects osc.freq wherever it moves" {
     error => abort(error.to_string())
   }
   @debug.assert_eq(
-    blocked(graph.evaluate_proposal(osc_proposal(graph, FieldOnly))),
+    evaluate_blocked(graph, osc_proposal(graph, FieldOnly)),
     PinLost(0, SourceReset),
   )
   destroy_source_graph(handle)
@@ -634,7 +610,7 @@ test "reviewed edit: stale review after a human edit, refresh, accept, undo" {
     graph.source,
     content="lfo = sine(freq: 2Hz)\nosc = sine(freq: 880Hz)\nsub = sine(freq: 440Hz)\nbus = lowpass(input: osc, cutoff: 1800Hz) -> audio",
   )
-  @debug.assert_eq(graph.source, fresh.lowered.new_source())
+  @debug.assert_eq(graph.source, fresh.change.source_after)
   // Repeated acceptance cannot apply twice.
   @debug.assert_eq(
     accept_through_editor(graph, fresh_id),
@@ -681,7 +657,7 @@ test "reviewed edit: proposals from another session are blocked" {
   let (first_handle, first) = review_fixture(REVIEW_SOURCE)
   let (second_handle, second) = review_fixture(REVIEW_SOURCE)
   @debug.assert_eq(
-    blocked(second.evaluate_proposal(osc_proposal(first, FieldOnly))),
+    evaluate_blocked(second, osc_proposal(first, FieldOnly)),
     WrongSession,
   )
   destroy_source_graph(first_handle)
@@ -702,9 +678,9 @@ test "reviewed edit: UTF-16 surrogate pairs, whitespace, and disjoint edits" {
     graph.source,
     content="lfo = sine(freq: 2Hz, wave: \"🎵🎹\")\nosc  =  sine( freq:   440Hz )\nbus = lowpass(input: osc, cutoff: 1900Hz) -> audio",
   )
-  let review = ready(graph.evaluate_proposal(proposal))
+  let review = evaluate_ready(graph, proposal)
   inspect(
-    review.lowered.new_source(),
+    review.change.source_after,
     content="lfo = sine(freq: 2Hz, wave: \"🎵🎹\")\nosc  =  sine( freq:   880Hz )\nbus = lowpass(input: osc, cutoff: 1900Hz) -> audio",
   )
   destroy_source_graph(handle)
@@ -758,11 +734,11 @@ test "reviewed edit: discarded and repeated previews leave live state unchanged"
   source_graph_pointer_up(handle, osc, "", false)
   let proposal = osc_proposal(graph, feeding_bus())
   let before = probe_live_state(handle, graph)
-  let first = graph.evaluate_proposal(proposal)
+  let first = evaluate_ready(graph, proposal)
   for _ in 0..<3 {
     let (review_id, review) = open_review(graph, proposal)
     // The same candidate evaluates to an equivalent result every time.
-    @debug.assert_eq(Ready(review), first)
+    @debug.assert_eq(review, first)
     graph.discard_review(review_id)
     @debug.assert_eq(probe_live_state(handle, graph), before)
   }
@@ -782,8 +758,16 @@ test "reviewed edit: discarded and repeated previews leave live state unchanged"
 test "reviewed edit: isolated candidate agrees with a fresh live attachment" {
   let (handle, graph) = review_fixture(REVIEW_SOURCE)
   let proposal = osc_proposal(graph, feeding_bus())
-  let review = ready(graph.evaluate_proposal(proposal))
-  let preview_state = graph.live.preview_changes(review.lowered.change_set()) catch {
+  let review = evaluate_ready(graph, proposal)
+  let preview_state = graph.live.preview_changes(
+    @text_change.ChangeSet(source=review.source_before, edits=[
+      {
+        start: review.change.from,
+        end: review.change.to,
+        text: review.change.insert,
+      },
+    ]),
+  ) catch {
     err => abort((err : Error).to_string())
   }
   let isolated = match preview_state {
@@ -792,10 +776,10 @@ test "reviewed edit: isolated candidate agrees with a fresh live attachment" {
   }
   let reference = SourceBackedGraph(
     @diagnostic.SourceId("canopy-test:canvas:review-reference"),
-    review.lowered.new_source(),
+    review.change.source_after,
   )
   let fresh = ok_current_graph_doc(reference.current_result())
-  @debug.assert_eq(graph_shape(isolated), graph_shape(fresh))
+  assert_true(graph_docs_match(isolated, fresh))
   reference.dispose()
   // After acceptance the live, incrementally updated attachment agrees too.
   let (review_id, _) = open_review(graph, proposal)
@@ -803,9 +787,8 @@ test "reviewed edit: isolated candidate agrees with a fresh live attachment" {
     accept_through_editor(graph, review_id) is Accepted(_),
     content="true",
   )
-  @debug.assert_eq(
-    graph_shape(ok_current_graph_doc(graph.current_result())),
-    graph_shape(isolated),
+  assert_true(
+    graph_docs_match(ok_current_graph_doc(graph.current_result()), isolated),
   )
   destroy_source_graph(handle)
 }
@@ -828,7 +811,7 @@ test "reviewed edit: proposing the current value is refused, so accept adds no e
   )
   // The same field, re-proposed against the accepted value, is a no-op.
   @debug.assert_eq(
-    blocked(graph.evaluate_proposal({ ..proposal, expected_number: "880", })),
+    evaluate_blocked(graph, { ..proposal, expected_number: "880", }),
     NoChange,
   )
   destroy_source_graph(handle)

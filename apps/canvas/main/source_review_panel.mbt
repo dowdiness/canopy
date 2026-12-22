@@ -46,27 +46,15 @@ fn review_panel_for(
     Some(Err(reason)) =>
       {
         ..ReviewPanel::empty(),
-        message: "Proposal blocked: " + reason.describe(),
+        message: "Proposal blocked: \{reason.describe()}",
       }
     Some(Ok((id, review))) => {
       let proposal = review.proposal
-      let diff = match review.lowered.replacements() {
-        [replacement] =>
-          "@@ [\{replacement.start()}, \{replacement.old_end()}) @@\n-" +
-          review.previous_number +
-          "\n+" +
-          replacement.new_text()
-        _ => ""
-      }
+      let diff = "@@ [\{review.change.from}, \{review.change.to}) @@\n-\{review.previous_number}\n+\{review.change.insert}"
       let unit = proposal.expected_unit.unwrap_or("")
       {
         review_id: Some(id),
-        target: "\{proposal.target.binding}.\{proposal.parameter} (\{review.target_node_id}): " +
-        review.previous_number +
-        unit +
-        " → " +
-        proposal.proposed_number +
-        unit,
+        target: "\{proposal.target.binding}.\{proposal.parameter} (\{review.target_node_id}): \{review.previous_number}\{unit} → \{proposal.proposed_number}\{unit}",
         diff,
         dependency: review.dependency.unwrap_or("field only: no dependency"),
         message: "Review the exact change, then accept or discard it.",
