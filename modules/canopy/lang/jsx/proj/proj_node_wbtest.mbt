@@ -157,3 +157,12 @@ test "jsx_ops matches Loom 277544f projection traits" {
   inspect((jsx_ops.unparse)(fragment), content="<br/><>hi</>")
   inspect((jsx_ops.unparse)(@jsx.JsxNode::Error("</span>")), content="</span>")
 }
+
+///|
+test "jsx_ops.is_error covers malformed and missing input only" {
+  let is_error = jsx_ops.is_error
+  assert_true(is_error(Error("bad")))
+  assert_true(is_error(Root(children=[])))
+  assert_false(is_error(Root(children=[Text("a")])))
+  assert_false(is_error(Fragment(children=[])))
+}

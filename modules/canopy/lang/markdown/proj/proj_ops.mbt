@@ -281,6 +281,7 @@ pub let markdown_ops : @core.ProjKindOps[@markdown.Node] = @core.ProjKindOps(
   },
   placeholder=_ => "...",
   unparse=unparse_node,
+  is_error=node => node.view() is (Recovered(..) | Unsupported(..) | Raw(..)),
 )
 
 ///|

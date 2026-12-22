@@ -107,7 +107,7 @@ fn compute_insert_child(
   if index < 0 {
     raise Invariant(detail="Negative index")
   }
-  let { source_map, registry, .. } = ctx
+  let { source_text, source_map, registry, .. } = ctx
   let placeholder = placeholder_text_for_kind(kind)
   guard registry.get(parent) is Some(parent_node) else {
     raise NodeNotFound(action="Wrap", node_id=parent)
@@ -117,29 +117,35 @@ fn compute_insert_child(
   }
   match parent_node.kind {
     @ast.Term::Module(_, _) => {
-      // Insert a def between existing defs, with trailing newline separator
-      let insert_text = "let x = " + placeholder + "\n"
-      let insert_pos = if index >= parent_node.children.length() {
-        // Insert before the body (last child)
-        let body = parent_node.children[parent_node.children.length() - 1]
-        match source_map.get(body.id()) {
-          // Synthetic body (empty-def block): body start equals parent end.
-          // Insert before the closing brace instead of after it.
-          Some(r) if r.start < parent_range.end => r.start
-          _ => parent_range.end - 1
+      let definition = "let x = " + placeholder
+      let children = parent_node.children
+      let body_index = children.length() - 1
+      let edit : SpanEdit = if index >= body_index &&
+        body_index > 0 &&
+        source_map.get(children[body_index].id()) is Some(body_range) &&
+        body_range.start == body_range.end {
+        // The body has no source text, so append after the last definition.
+        let previous = children[body_index - 1].id()
+        guard source_map.get(previous) is Some(range) else {
+          raise NodeNotInSourceMap(action="Insert after", node_id=previous)
         }
+        { start: range.end, delete_len: 0, inserted: "\n" + definition, }
       } else {
-        match source_map.get(parent_node.children[index].id()) {
-          Some(r) if r.start < parent_range.end => r.start
-          _ => parent_range.end - 1
+        let next = children[@cmp.minimum(index, body_index)].id()
+        guard source_map.get(next) is Some(range) else {
+          raise NodeNotInSourceMap(action="Insert before", node_id=next)
         }
+        // An empty block's omitted body sits at the end of the block, after
+        // the closing brace if there is one.
+        let start = if children is [{ kind: Unit, .. }] &&
+          source_text[:range.start] is [.., '}'] {
+          range.start - 1
+        } else {
+          range.start
+        }
+        { start, delete_len: 0, inserted: definition + "\n", }
       }
-      Some(
-        (
-          [{ start: insert_pos, delete_len: 0, inserted: insert_text, }],
-          RestoreCursor,
-        ),
-      )
+      Some(([edit], RestoreCursor))
     }
     _ => {
       ensure_replaceable_node_range(ctx, parent)

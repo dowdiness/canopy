@@ -3421,3 +3421,154 @@ test "compute_text_edit: edits around Unit write source that parses" {
     assert_true(errors.is_empty())
   }
 }
+
+///|
+test "compute_text_edit: InsertChild appends after the last definition when the body is omitted" {
+  for
+    case in [
+      ("let y = 1", "let y = 1\nlet x = 0"),
+      ("let y = 1\n", "let y = 1\nlet x = 0\n"),
+      ("let y = 1\nlet z = 2", "let y = 1\nlet z = 2\nlet x = 0"),
+      ("{ let y = 1 }", "{ let y = 1\nlet x = 0 }"),
+      ("{ let y = 1; }", "{ let y = 1\nlet x = 0; }"),
+      ("{ let y = 1\n}", "{ let y = 1\nlet x = 0\n}"),
+      ("fn f() {}", "fn f() {}\nlet x = 0"),
+    ] {
+    let (text, expected) = case
+    let (proj, source_map, registry) = parse_with_token_spans(text)
+    let ctx = make_edit_ctx(text, source_map, registry, proj)
+    let end = proj.children.length()
+    // The body slot and any later index both mean "after the definitions".
+    for index in [end - 1, end] {
+      let op = TreeEditOp::InsertChild(
+        parent=proj.id(),
+        index~,
+        kind=@ast.Term::Int(0),
+      )
+      guard test_edit(op, ctx) is Ok(Some((edits, _))) else {
+        fail("expected edits for " + text)
+      }
+      let new_text = apply_edits(text, edits)
+      assert_eq(new_text, expected)
+      let (_, errors) = parse_to_proj_node(
+        lambda_text_edit_test_source, new_text,
+      )
+      assert_true(errors.is_empty())
+    }
+  }
+}
+
+///|
+test "compute_text_edit: InsertChild appends inside a function body" {
+  let text = "fn f(a) { let y = 1 }\nf"
+  let (proj, source_map, registry) = parse_with_token_spans(text)
+  let blocks = registry
+    .values()
+    .filter(node => node.kind is Module(_, _) && node.id() != proj.id())
+    .collect()
+  guard blocks is [block] else { fail("expected one function body block") }
+  let op = TreeEditOp::InsertChild(
+    parent=block.id(),
+    index=1,
+    kind=@ast.Term::Int(0),
+  )
+  guard test_edit(op, make_edit_ctx(text, source_map, registry, proj))
+    is Ok(Some((edits, _))) else {
+    fail("expected edits")
+  }
+  assert_eq(apply_edits(text, edits), "fn f(a) { let y = 1\nlet x = 0 }\nf")
+}
+
+///|
+test "compute_text_edit: AddBinding appends to a file without a final expression" {
+  let text = "let y = 1"
+  let (proj, source_map, registry) = parse_with_token_spans(text)
+  let result = test_edit(
+    AddBinding(module_node_id=proj.id()),
+    make_edit_ctx(text, source_map, registry, proj),
+  )
+  guard result is Ok(Some((edits, _))) else { fail("expected edits") }
+  assert_eq(apply_edits(text, edits), "let y = 1\nlet x = 0")
+}
+
+///|
+test "compute_text_edit: AddBinding stays inside the targeted block" {
+  // Each source has exactly one block; the root module, if any, starts at 0
+  // with a definition.
+  for
+    case in [
+      ("{}", "{let x = 0\n}"),
+      ("({})", "({let x = 0\n})"),
+      ("(({ }))", "(({ let x = 0\n}))"),
+      ("let a = ({})\na", "let a = ({let x = 0\n})\na"),
+      (
+        "fn f(a) { let y = 1; let z = 2 }\nf", "fn f(a) { let y = 1; let z = 2\nlet x = 0 }\nf",
+      ),
+      (
+        "fn f(a) { let y = 1; let z = 2; z }\nf", "fn f(a) { let y = 1; let z = 2; let x = 0\nz }\nf",
+      ),
+    ] {
+    let (text, expected) = case
+    let (proj, source_map, registry) = parse_with_token_spans(text)
+    let has_root_module = proj.children is [{ kind: LetDef(_, _), .. }, ..]
+    let blocks = registry
+      .values()
+      .filter(node => {
+        node.kind is Module(_, _) &&
+        (!has_root_module || node.id() != proj.id())
+      })
+      .collect()
+    guard blocks is [block] else { fail("expected one block in " + text) }
+    let result = test_edit(
+      AddBinding(module_node_id=block.id()),
+      make_edit_ctx(text, source_map, registry, proj),
+    )
+    guard result is Ok(Some((edits, _))) else {
+      fail("expected edits for " + text)
+    }
+    let new_text = apply_edits(text, edits)
+    assert_eq(new_text, expected)
+    let (_, errors) = parse_to_proj_node(lambda_text_edit_test_source, new_text)
+    assert_true(errors.is_empty())
+  }
+}
+
+///|
+test "compute_text_edit: AddBinding in an unclosed block stays after its brace" {
+  let text = "{"
+  let (proj, source_map, registry) = parse_with_token_spans(text)
+  let result = test_edit(
+    AddBinding(module_node_id=proj.id()),
+    make_edit_ctx(text, source_map, registry, proj),
+  )
+  guard result is Ok(Some((edits, _))) else { fail("expected edits") }
+  assert_eq(apply_edits(text, edits), "{let x = 0\n")
+}
+
+///|
+test "compute_text_edit: AddBinding appends after the last definition when the body is missing" {
+  for
+    case in [
+      ("f ({let a = {})", "f ({let a = {}\nlet x = 0)"),
+      ("f ({let y)", "f ({let y\nlet x = 0)"),
+    ] {
+    let (text, expected) = case
+    let (proj, source_map, registry) = parse_with_token_spans(text)
+    let blocks = registry
+      .values()
+      .filter(node => {
+        node.kind is Module(_, _) &&
+        node.children is [{ kind: LetDef(_, _), .. }, ..]
+      })
+      .collect()
+    guard blocks is [block] else {
+      fail("expected one block with a definition")
+    }
+    let result = test_edit(
+      AddBinding(module_node_id=block.id()),
+      make_edit_ctx(text, source_map, registry, proj),
+    )
+    guard result is Ok(Some((edits, _))) else { fail("expected edits") }
+    assert_eq(apply_edits(text, edits), expected)
+  }
+}

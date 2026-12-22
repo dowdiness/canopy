@@ -17,6 +17,9 @@ pub struct ProjKindOps[T] {
   placeholder : (T) -> String
   /// Source text for the payload.
   unparse : (T) -> String
+  /// Whether the payload stands in for missing or malformed source. Without
+  /// source text, such a node is a gap to fill; any other node is complete.
+  is_error : (T) -> Bool
 }
 
 ///|
@@ -26,6 +29,7 @@ pub fn[T] ProjKindOps::ProjKindOps(
   label~ : (T) -> String,
   placeholder~ : (T) -> String,
   unparse~ : (T) -> String,
+  is_error~ : (T) -> Bool,
 ) -> ProjKindOps[T] {
-  { same_kind, kind_tag, label, placeholder, unparse, }
+  { same_kind, kind_tag, label, placeholder, unparse, is_error, }
 }

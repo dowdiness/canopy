@@ -137,8 +137,9 @@ pub struct ProjKindOps[T] {
   label : (T) -> String
   placeholder : (T) -> String
   unparse : (T) -> String
+  is_error : (T) -> Bool
 }
-pub fn[T] ProjKindOps::ProjKindOps(same_kind~ : (T, T) -> Bool, kind_tag~ : (T) -> String, label~ : (T) -> String, placeholder~ : (T) -> String, unparse~ : (T) -> String) -> Self[T]
+pub fn[T] ProjKindOps::ProjKindOps(same_kind~ : (T, T) -> Bool, kind_tag~ : (T) -> String, label~ : (T) -> String, placeholder~ : (T) -> String, unparse~ : (T) -> String, is_error~ : (T) -> Bool) -> Self[T]
 
 #derive(Eq, @debug.Debug)
 pub struct ProjNode[T] {

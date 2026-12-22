@@ -137,4 +137,5 @@ pub let json_ops : @core.ProjKindOps[@json.JsonValue] = @core.ProjKindOps(
   label=json_label,
   placeholder=json_placeholder,
   unparse=value => json_unparse(value, 0),
+  is_error=value => value is Error(_),
 )

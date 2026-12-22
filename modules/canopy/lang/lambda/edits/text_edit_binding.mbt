@@ -284,7 +284,6 @@ fn compute_add_binding(
   module_node_id : NodeId,
 ) -> EditResult raise EditError {
   let { registry, .. } = ctx
-  let module_view = edit_module_view(ctx)
   // Validate target is a Module node before delegating
   guard registry.get(module_node_id) is Some(node) else {
     raise NodeNotFound(action="Add binding", node_id=module_node_id)
@@ -294,7 +293,7 @@ fn compute_add_binding(
       compute_insert_child(
         ctx,
         module_node_id,
-        module_view.defs.length(),
+        node.children.length() - 1,
         @ast.Term::Int(0),
       )
     _ => raise InvalidTarget(detail="AddBinding target is not a Module node")
