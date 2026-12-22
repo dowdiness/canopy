@@ -19,7 +19,7 @@
 
 ///|
 /// Why the proposed change is wanted, and therefore which facts it needs.
-#derive(Eq, Debug)
+#derive(Eq)
 priv enum ProposalPurpose {
   /// Change the node because it currently feeds `consumer.port`; requires that
   /// input to keep referencing the target.
@@ -39,7 +39,7 @@ priv struct ProposalTarget {
 }
 
 ///|
-#derive(Eq, Debug)
+#derive(Eq)
 priv struct NumericEditProposal {
   source_id : @diagnostic.SourceId
   target : ProposalTarget
@@ -132,8 +132,7 @@ priv struct ReviewedChange {
 ///|
 /// The exact change shown to the human. Acceptance requires a fresh evaluation
 /// to reproduce an equal review at the same `revision`.
-#derive(Eq, Debug)
-#warnings("-unused_value")
+#derive(Eq)
 priv struct NumericEditReview {
   proposal : NumericEditProposal
   revision : Int32
@@ -244,6 +243,16 @@ fn SourceBackedGraph::pin_range(
 }
 
 ///|
+fn SourceBackedGraph::require_valid_doc(
+  self : SourceBackedGraph,
+) -> @graph_dsl.GraphDoc raise BlockReason {
+  match self.current_result() {
+    Ok(doc) => doc
+    Err(message) => raise GraphInvalid(message)
+  }
+}
+
+///|
 /// Pin one field of the node currently bound to `binding`.
 #warnings("-unused_value")
 fn SourceBackedGraph::pin_field(
@@ -251,10 +260,7 @@ fn SourceBackedGraph::pin_field(
   binding : String,
   parameter : String,
 ) -> Unit raise BlockReason {
-  let doc = match self.current_result() {
-    Ok(doc) => doc
-    Err(message) => raise GraphInvalid(message)
-  }
+  let doc = self.require_valid_doc()
   guard single_node_with_binding(doc, binding) is Some(node) else {
     raise TargetMissing
   }
@@ -337,10 +343,7 @@ fn SourceBackedGraph::propose_numeric_edit(
   proposed_number : String,
   purpose : ProposalPurpose,
 ) -> NumericEditProposal raise BlockReason {
-  let doc = match self.current_result() {
-    Ok(doc) => doc
-    Err(message) => raise GraphInvalid(message)
-  }
+  let doc = self.require_valid_doc()
   guard single_node_with_binding(doc, binding) is Some(node) else {
     raise TargetMissing
   }
@@ -465,7 +468,7 @@ fn same_output_tokens(
     match (xs, ys) {
       ([], []) => break true
       ([x, .. x_tail], [y, .. y_tail]) =>
-        if x.text() == y.text() {
+        if x.role() == y.role() && x.text() == y.text() {
           continue x_tail, y_tail
         } else {
           break false
@@ -476,86 +479,98 @@ fn same_output_tokens(
 }
 
 ///|
-fn same_param_tokens(
+fn match_param_tokens(
   a : ArrayView[@graph_dsl.GraphToken],
   b : ArrayView[@graph_dsl.GraphToken],
   expected_number : String?,
-) -> Bool {
-  for xs = a, ys = b {
+) -> Int32? {
+  for xs = a, ys = b, overrides = 0 {
     match (xs, ys) {
-      ([], []) => break true
-      ([x, .. x_tail], [y, .. y_tail]) => {
-        let expected_text = match (expected_number, x.role()) {
-          (Some(num), @graph_dsl.NumericParameter) => num
-          _ => x.text()
+      ([], []) => break Some(overrides)
+      ([x, .. x_tail], [y, .. y_tail]) =>
+        match (expected_number, x.role()) {
+          (Some(num), @graph_dsl.NumericParameter) =>
+            if x.role() == y.role() && y.text() == num {
+              continue x_tail, y_tail, overrides + 1
+            } else {
+              break None
+            }
+          _ =>
+            if x.role() == y.role() && x.text() == y.text() {
+              continue x_tail, y_tail, overrides
+            } else {
+              break None
+            }
         }
-        if x.role() == y.role() && y.text() == expected_text {
-          continue x_tail, y_tail
-        } else {
-          break false
-        }
-      }
-      _ => break false
+      _ => break None
     }
   }
 }
 
 ///|
-fn same_node_params(
+fn match_node_params(
   a : ArrayView[@graph_dsl.GraphParam],
   b : ArrayView[@graph_dsl.GraphParam],
   numeric_override : (String, String)?,
-) -> Bool {
-  for xs = a, ys = b {
+) -> Int32? {
+  for xs = a, ys = b, overrides = 0 {
     match (xs, ys) {
-      ([], []) => break true
+      ([], []) => break Some(overrides)
       ([x, .. x_tail], [y, .. y_tail]) => {
         let expected_number = match numeric_override {
           Some((param_name, proposed_number)) if x.name() == param_name =>
             Some(proposed_number)
           _ => None
         }
-        if x.name() == y.name() &&
-          same_param_tokens(
+        guard x.name() == y.name() && x.value_kind() == y.value_kind() else {
+          break None
+        }
+        match
+          match_param_tokens(
             x.value_tokens()[:],
             y.value_tokens()[:],
             expected_number,
           ) {
-          continue x_tail, y_tail
-        } else {
-          break false
+          Some(count) => continue x_tail, y_tail, overrides + count
+          None => break None
         }
       }
-      _ => break false
+      _ => break None
     }
   }
 }
 
 ///|
-/// Compare two graphs by binding, constructor, parameters, and outputs
-/// (ignoring offsets and ids), optionally allowing one target parameter's
-/// numeric token to equal `proposed_number`.
+/// Compare two graphs by binding, constructor, parameters (names, value kinds,
+/// and token roles/texts), and outputs (ignoring offsets and ids). When
+/// `numeric_override` is provided, requires exactly one matching numeric token
+/// on the target `(binding, parameter)` to equal `proposed_number`.
 fn graph_docs_match(
   before : @graph_dsl.GraphDoc,
   after : @graph_dsl.GraphDoc,
   numeric_override? : (String, String, String),
 ) -> Bool {
-  for xs = before.nodes()[:], ys = after.nodes()[:] {
+  let expected_overrides = match numeric_override {
+    Some(_) => 1
+    None => 0
+  }
+  for xs = before.nodes()[:], ys = after.nodes()[:], overrides = 0 {
     match (xs, ys) {
-      ([], []) => break true
+      ([], []) => break overrides == expected_overrides
       ([x, .. x_tail], [y, .. y_tail]) => {
         let param_override = match numeric_override {
           Some((binding, parameter, proposed_number)) if x.binding() == binding =>
             Some((parameter, proposed_number))
           _ => None
         }
-        if x.binding() == y.binding() &&
+        guard x.binding() == y.binding() &&
           x.constructor_name() == y.constructor_name() &&
-          same_node_params(x.params()[:], y.params()[:], param_override) &&
-          same_output_tokens(x.output_tokens()[:], y.output_tokens()[:]) {
-          continue x_tail, y_tail
-        } else {
+          same_output_tokens(x.output_tokens()[:], y.output_tokens()[:]) else {
           break false
+        }
+        match match_node_params(x.params()[:], y.params()[:], param_override) {
+          Some(count) => continue x_tail, y_tail, overrides + count
+          None => break false
         }
       }
       _ => break false
@@ -574,7 +589,8 @@ fn evaluate_candidate(
   changes : @text_change.ChangeSet,
 ) -> Unit raise BlockReason {
   let preview_state = live.preview_changes(changes) catch {
-    err => raise CandidateRejected((err : Error).to_string())
+    @loom.SourceMismatch =>
+      raise CandidateRejected("live parser source diverged from graph document")
   }
   let candidate = match preview_state {
     Current(doc) => doc
@@ -608,10 +624,7 @@ fn SourceBackedGraph::evaluate_proposal(
     raise GraphInvalid("the graph parser stopped")
   }
   // Last-good data may render, but only the current valid graph authorizes.
-  let doc = match self.current_result() {
-    Ok(doc) => doc
-    Err(message) => raise GraphInvalid(message)
-  }
+  let doc = self.require_valid_doc()
   let node = resolve_target(self.journal, doc, proposal.target)
   let matched_params = params_named(node, proposal.parameter)
   guard matched_params is [param] else {
@@ -700,18 +713,13 @@ fn SourceBackedGraph::set_pending_proposal(
 /// Evaluate the pending proposal and open a review on success.
 fn SourceBackedGraph::preview_pending_proposal(
   self : SourceBackedGraph,
-) -> Result[(Int32, NumericEditReview), BlockReason]? {
+) -> (Int32, NumericEditReview)? raise BlockReason {
   guard self.review.proposal is Some(proposal) else { return None }
-  try self.evaluate_proposal(proposal) catch {
-    reason => Some(Err(reason))
-  } noraise {
-    review => {
-      let id = self.review.next_review_id
-      self.review.next_review_id = id + 1
-      self.review.reviews.set(id, review)
-      Some(Ok((id, review)))
-    }
-  }
+  let review = self.evaluate_proposal(proposal)
+  let id = self.review.next_review_id
+  self.review.next_review_id = id + 1
+  self.review.reviews.set(id, review)
+  Some((id, review))
 }
 
 ///|

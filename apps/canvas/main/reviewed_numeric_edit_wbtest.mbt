@@ -90,9 +90,10 @@ fn open_review(
   if graph.review.proposal != Some(proposal) {
     graph.set_pending_proposal(Some(proposal))
   }
-  match graph.preview_pending_proposal() {
-    Some(Ok(opened)) => opened
-    Some(Err(reason)) => abort("expected review: " + reason.describe())
+  try graph.preview_pending_proposal() catch {
+    reason => abort("expected review: " + reason.describe())
+  } noraise {
+    Some(opened) => opened
     None => abort("expected pending proposal")
   }
 }
@@ -321,9 +322,9 @@ test "reviewed edit: a binding renamed away and restored byte-for-byte cannot re
   inspect(graph.source.has_prefix("alias = osc(freq: 440Hz)\n"), content="true")
   // The intermediate text is graph-valid and binds no osc, so the session
   // observes osc leaving the graph.
-  inspect(
+  @debug.assert_eq(
     graph.current_result().map(doc => doc.find_node("osc") is None),
-    content="Ok(true)",
+    Ok(true),
   )
   editor_edit(graph, [change(0, 8, ""), change(11, 11, " = sine")])
   @debug.assert_eq(graph.source, source)
@@ -599,9 +600,11 @@ test "reviewed edit: stale review after a human edit, refresh, accept, undo" {
     NeedsReview(SourceChanged),
   )
   @debug.assert_eq(graph.source, before_accept)
-  let (fresh_id, fresh) = match graph.preview_pending_proposal() {
-    Some(Ok(opened)) => opened
-    _ => abort("expected a fresh review")
+  let (fresh_id, fresh) = try graph.preview_pending_proposal() catch {
+    reason => abort("expected a fresh review, got: " + reason.describe())
+  } noraise {
+    Some(opened) => opened
+    None => abort("expected a fresh review")
   }
   inspect(fresh_id != stale_id, content="true")
   let outcome = accept_through_editor(graph, fresh_id)
@@ -738,7 +741,7 @@ test "reviewed edit: discarded and repeated previews leave live state unchanged"
   for _ in 0..<3 {
     let (review_id, review) = open_review(graph, proposal)
     // The same candidate evaluates to an equivalent result every time.
-    @debug.assert_eq(review, first)
+    assert_true(review == first)
     graph.discard_review(review_id)
     @debug.assert_eq(probe_live_state(handle, graph), before)
   }
@@ -779,7 +782,7 @@ test "reviewed edit: isolated candidate agrees with a fresh live attachment" {
     review.change.source_after,
   )
   let fresh = ok_current_graph_doc(reference.current_result())
-  assert_true(graph_docs_match(isolated, fresh))
+  assert_graph_docs_match(isolated, fresh)
   reference.dispose()
   // After acceptance the live, incrementally updated attachment agrees too.
   let (review_id, _) = open_review(graph, proposal)
@@ -787,10 +790,60 @@ test "reviewed edit: isolated candidate agrees with a fresh live attachment" {
     accept_through_editor(graph, review_id) is Accepted(_),
     content="true",
   )
-  assert_true(
-    graph_docs_match(ok_current_graph_doc(graph.current_result()), isolated),
+  assert_graph_docs_match(
+    ok_current_graph_doc(graph.current_result()),
+    isolated,
   )
   destroy_source_graph(handle)
+}
+
+///|
+fn assert_graph_docs_match(
+  actual : @graph_dsl.GraphDoc,
+  expected : @graph_dsl.GraphDoc,
+) -> Unit {
+  if !graph_docs_match(actual, expected) {
+    abort(
+      "graph docs diverged:\nactual: \{@debug.to_string(actual)}\nexpected: \{@debug.to_string(expected)}",
+    )
+  }
+}
+
+///|
+test "reviewed edit: candidate preview rejects SourceMismatch without mutating live state" {
+  let (handle, graph) = review_fixture(REVIEW_SOURCE)
+  defer destroy_source_graph(handle)
+  let proposal = osc_proposal(graph, feeding_bus())
+  let doc = ok_current_graph_doc(graph.current_result())
+  let before = probe_live_state(handle, graph)
+  let stale_changes = @text_change.ChangeSet(source="osc = sine(freq: 110Hz)", edits=[
+    { start: 17, end: 20, text: "880", },
+  ])
+  let err = try {
+    evaluate_candidate(graph.live, doc, proposal, stale_changes)
+    None
+  } catch {
+    reason => Some(reason)
+  }
+  @debug.assert_eq(
+    err,
+    Some(CandidateRejected("live parser source diverged from graph document")),
+  )
+  @debug.assert_eq(probe_live_state(handle, graph), before)
+}
+
+///|
+test "reviewed edit: graph_docs_match rejects vacuous numeric overrides" {
+  let (handle, graph) = review_fixture(REVIEW_SOURCE)
+  defer destroy_source_graph(handle)
+  let doc = ok_current_graph_doc(graph.current_result())
+  assert_true(graph_docs_match(doc, doc))
+  assert_false(
+    graph_docs_match(doc, doc, numeric_override=("missing", "freq", "880")),
+  )
+  assert_false(
+    graph_docs_match(doc, doc, numeric_override=("osc", "missing", "880")),
+  )
 }
 
 ///|
