@@ -351,7 +351,7 @@ jobs:
 
 
       - name: Run tests
-        run: ./scripts/check-test-baseline.sh 7 moon test --release
+        run: ./scripts/check-test-baseline.sh 0 moon test --release
 
       - name: Build
         run: moon build --release
@@ -420,7 +420,7 @@ jobs:
         run: moon version --all
 
       - name: Check and test ${{ matrix.name }}
-        run: ./scripts/check-test-baseline.sh 7 ./scripts/run-moon-module.sh "${{ matrix.mode }}" "${{ matrix.path }}"
+        run: ./scripts/check-test-baseline.sh 0 ./scripts/run-moon-module.sh "${{ matrix.mode }}" "${{ matrix.path }}"
 
   test-examples:
     name: Test MoonBit Examples
@@ -457,7 +457,7 @@ jobs:
         run: moon version --all
 
       - name: Check and test ${{ matrix.name }}
-        run: ./scripts/check-test-baseline.sh 7 ./scripts/run-moon-module.sh "${{ matrix.mode }}" "${{ matrix.path }}"
+        run: ./scripts/check-test-baseline.sh 0 ./scripts/run-moon-module.sh "${{ matrix.mode }}" "${{ matrix.path }}"
 
   prove:
     name: Formal Verification
