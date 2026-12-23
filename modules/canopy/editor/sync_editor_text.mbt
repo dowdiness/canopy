@@ -302,7 +302,7 @@ fn[T] SyncEditor::apply_diagnostic_fix_candidate(
   guard self.submit_batch(base, changes, Preserve, Taint) is Some(_) else {
     return false
   }
-  guard self.projection.parser.current_snapshot().source == expected else {
+  guard self.projection.parser.snapshot().source == expected else {
     fail("committed diagnostic fix does not match its expected result")
   }
   true

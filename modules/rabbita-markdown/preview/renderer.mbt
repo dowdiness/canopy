@@ -295,7 +295,11 @@ fn render_node(
           .data_set("loomark-list-marker", ordered_marker(marker)),
         children,
       )
-    @markdown.View::CodeBlock(info~, value~) =>
+    @markdown.View::CodeBlock(kind~, value~) => {
+      let info = match kind {
+        @markdown.CodeBlockKind::Fenced(info=Some(info), ..) => info
+        _ => ""
+      }
       @html.pre(
         attrs=scrollable_block(
           match info {
@@ -308,6 +312,7 @@ fn render_node(
           value,
         ),
       )
+    }
     @markdown.View::HtmlBlock(value~) =>
       @html.pre(
         attrs=scrollable_block("HTML").data_set("loomark-preview-html", "block"),

@@ -217,7 +217,7 @@ test "multi-span authority batch replays once and matches fresh parse" {
     Accept(())
   })
   defer watch.detach()
-  let before = parser.current_snapshot()
+  let before = parser.snapshot()
   let phases : Array[ProjectionObservationPhase] = []
   let (_, accepted) = editor.observe_projection_during(
     phase => phases.push(phase),
@@ -234,7 +234,7 @@ test "multi-span authority batch replays once and matches fresh parse" {
   )
   assert_true(accepted)
   assert_eq(editor.get_text(), "xaby")
-  let after = parser.current_snapshot()
+  let after = parser.snapshot()
   assert_eq(after.revision, before.revision + 1)
   guard parser.edits_between(from=before, to=after) is Recorded([changes]) else {
     fail("expected one recorded batch")
@@ -260,7 +260,7 @@ test "multi-span authority batch replays once and matches fresh parse" {
     ProjectionObservationPhase::ProjectionMirrorSynchronized,
   ])
   assert_true(editor.undo())
-  let undone = parser.current_snapshot()
+  let undone = parser.snapshot()
   assert_eq(undone.source, "ab")
   assert_eq(undone.revision, after.revision + 1)
   guard parser.edits_between(from=after, to=undone) is Recorded([inverse]) else {
@@ -271,7 +271,7 @@ test "multi-span authority batch replays once and matches fresh parse" {
     { start: 3, end: 4, text: "", },
   ])
   assert_true(editor.redo())
-  let redone = parser.current_snapshot()
+  let redone = parser.snapshot()
   assert_eq(redone.source, "xaby")
   assert_eq(redone.revision, undone.revision + 1)
   guard parser.edits_between(from=undone, to=redone) is Recorded([forward]) else {

@@ -9,14 +9,14 @@ test "identical insertions move peers according to the accepted range" {
       Accept(())
     })
     defer watch.detach()
-    let before = parser.current_snapshot()
+    let before = parser.snapshot()
     assert_true(editor.apply_text_edit_exact(start, 0, "x", 1000))
     assert_eq(editor.get_text(), "xx")
     assert_eq(
       editor.get_peer_cursors().get("peer").unwrap().adjusted_cursor,
       expected_peer,
     )
-    guard parser.edits_between(from=before, to=parser.current_snapshot())
+    guard parser.edits_between(from=before, to=parser.snapshot())
       is Recorded([changes]) else {
       fail("missing replay")
     }
@@ -46,7 +46,7 @@ test "replacements replay applied UTF-16 hunks including combining and CRLF clus
       Accept(())
     })
     defer watch.detach()
-    let before = parser.current_snapshot()
+    let before = parser.snapshot()
     assert_true(
       editor.apply_text_edit_exact(
         edit.start,
@@ -55,7 +55,7 @@ test "replacements replay applied UTF-16 hunks including combining and CRLF clus
         1000,
       ),
     )
-    let after = parser.current_snapshot()
+    let after = parser.snapshot()
     assert_eq(after.source, expected)
     assert_eq(
       editor.get_peer_cursors().get("peer").unwrap().adjusted_cursor,

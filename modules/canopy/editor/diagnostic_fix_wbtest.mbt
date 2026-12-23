@@ -230,7 +230,7 @@ test "multi-edit diagnostic fix is one isolated undo group" {
     Accept(())
   })
   defer watch.detach()
-  let before = parser.current_snapshot()
+  let before = parser.snapshot()
   inspect(
     state.apply_diagnostic_fix(
       editor,
@@ -241,7 +241,7 @@ test "multi-edit diagnostic fix is one isolated undo group" {
     ),
     content="true",
   )
-  let after = parser.current_snapshot()
+  let after = parser.snapshot()
   assert_eq(after.revision, before.revision + 1)
   assert_eq(after.source, "XbcZ")
   guard parser.edits_between(from=before, to=after) is Recorded([applied]) else {
@@ -266,9 +266,9 @@ test "multi-edit diagnostic fix is one isolated undo group" {
   inspect(editor.get_text(), content="XbcZ!")
   inspect(editor.undo(), content="true")
   inspect(editor.get_text(), content="XbcZ")
-  let restored = parser.current_snapshot()
+  let restored = parser.snapshot()
   assert_true(editor.undo())
-  let undone = parser.current_snapshot()
+  let undone = parser.snapshot()
   assert_eq(undone.revision, restored.revision + 1)
   assert_eq(undone.source, "abcd")
   guard parser.edits_between(from=restored, to=undone) is Recorded([inverse]) else {
@@ -279,7 +279,7 @@ test "multi-edit diagnostic fix is one isolated undo group" {
     { start: 3, end: 4, text: "d", },
   ])
   assert_true(editor.redo())
-  let redone = parser.current_snapshot()
+  let redone = parser.snapshot()
   assert_eq(redone.revision, undone.revision + 1)
   assert_eq(redone.source, "XbcZ")
   guard parser.edits_between(from=undone, to=redone) is Recorded([forward]) else {

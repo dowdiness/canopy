@@ -80,7 +80,7 @@ fn measure_segmented_remote_admission(
     fail("benchmark transition did not advance authority")
   }
   let preparation_start = @bench.monotonic_clock_start()
-  let parser_source = segmented.target.projection.parser.current_snapshot().source
+  let parser_source = segmented.target.projection.parser.snapshot().source
   segmented.target.observe_authority_acceptance()
   // EGW publishes UTF-16 change sets, so preparation is the parser
   // source read plus extraction of the exact publication.

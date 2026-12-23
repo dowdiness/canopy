@@ -1960,7 +1960,11 @@ fn editable_block_snapshots(
               source_map,
               coordinates,
             )
-          @md_markdown.View::CodeBlock(info~, ..) =>
+          @md_markdown.View::CodeBlock(kind~, ..) => {
+            let info = match kind {
+              @md_markdown.CodeBlockKind::Fenced(info=Some(info), ..) => info
+              _ => ""
+            }
             append_editable_block_snapshot(
               blocks,
               node,
@@ -1969,6 +1973,7 @@ fn editable_block_snapshots(
               source_map,
               coordinates,
             )
+          }
           _ => ()
         }
       }

@@ -779,7 +779,7 @@ test "snapshot seed reseeds a parser whose incremental publication fails" {
     Accept(())
   })
   defer watch.detach()
-  let before = parser.current_snapshot()
+  let before = parser.snapshot()
   let source = @probe.new_test_editor("needs-seed-source")
   source.set_text("remote")
   let transition = admit_unsettled(target, source)
@@ -797,9 +797,7 @@ test "snapshot seed reseeds a parser whose incremental publication fails" {
     ),
   )
   assert_eq(reads, 1)
-  assert_true(
-    parser.edits_between(from=before, to=parser.current_snapshot()) is Lost,
-  )
+  assert_true(parser.edits_between(from=before, to=parser.snapshot()) is Lost)
 
   assert_true(target.is_parser_healthy())
   assert_eq(target.projection.parser.source().read_or_abort(), "remote")
@@ -1319,7 +1317,7 @@ test "runtime listener cannot substitute the remote replay base" {
     assert_eq(target.get_version(), source.get_version())
     assert_true(rejected)
     assert_false(target.is_parser_healthy())
-    assert_eq(target.projection.parser.current_snapshot().source, "ay")
+    assert_eq(target.projection.parser.snapshot().source, "ay")
   }
 }
 
