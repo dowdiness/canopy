@@ -185,7 +185,7 @@ fn unparse_node(node : @markdown.Node) -> String {
       .map(line => if line.is_empty() { "" } else { "    \{line}" })
       .collect()
       .join("\n")
-    @markdown.View::CodeBlock(kind=Fenced(info~, ..), value~) => {
+    @markdown.View::CodeBlock(kind=Fenced(info~, closed~), value~) => {
       let mut max_run = 0
       let mut cur_run = 0
       for i = 0; i < value.length(); i = i + 1 {
@@ -202,7 +202,11 @@ fn unparse_node(node : @markdown.Node) -> String {
       let fence_width = if max_run >= 3 { max_run + 1 } else { 3 }
       let fence = "`".repeat(fence_width)
       let info_str = info.unwrap_or("")
-      "\{fence}\{info_str}\n\{value}\n\{fence}"
+      if closed {
+        "\{fence}\{info_str}\n\{value}\n\{fence}"
+      } else {
+        "\{fence}\{info_str}\n\{value}"
+      }
     }
     @markdown.View::HtmlBlock(value~) => value
     @markdown.View::ThematicBreak => "---"

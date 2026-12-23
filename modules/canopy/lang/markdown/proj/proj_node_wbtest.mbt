@@ -938,9 +938,18 @@ test "markdown_ops preserves CodeBlockKind distinctions across unparse, same_kin
   let unclosed = unclosed_doc.children[0].kind
 
   inspect((markdown_ops.unparse)(indented), content="    alpha\n\n    beta")
+  inspect((markdown_ops.unparse)(closed), content="```\nalpha\n\nbeta\n```")
+  inspect((markdown_ops.unparse)(unclosed), content="```\nalpha\n\nbeta")
   inspect((markdown_ops.kind_tag)(indented), content="Code")
   assert_false((markdown_ops.same_kind)(indented, closed))
   assert_true((markdown_ops.same_kind)(closed, unclosed))
   assert_false(node_semantic_eq(indented, closed))
   assert_false(node_semantic_eq(closed, unclosed))
+  for block in [indented, closed, unclosed] {
+    let (reparsed, _) = parse_to_proj_node(
+      markdown_projection_test_source,
+      (markdown_ops.unparse)(block),
+    )
+    assert_true(node_semantic_eq(block, reparsed.children[0].kind))
+  }
 }
