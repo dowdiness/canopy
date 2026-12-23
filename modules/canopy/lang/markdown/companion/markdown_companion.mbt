@@ -1,6 +1,3 @@
-///|
-pub using @md_proj {type SemanticAttachment}
-
 ///| Companion adapter functions for the Markdown SyncEditor:
 ///   - constructor (`new_markdown_editor`)
 ///   - structural-edit bridge (`apply_markdown_edit`)
@@ -15,22 +12,6 @@ pub fn new_markdown_editor(
   parent_runtime? : @incr.Runtime,
 ) -> @editor.SyncEditor[@markdown.Node] raise {
   @markdown_runtime.new_editor(agent_id, capture_timeout_ms~, parent_runtime?)
-}
-
-///|
-/// Construct the standard Markdown editor and one semantic attachment over
-/// the exact parser created for it. No parser or reactive handle escapes this
-/// Markdown-specific companion boundary.
-pub fn new_markdown_editor_with_semantic_attachment(
-  agent_id : String,
-  capture_timeout_ms~ : Int32 = 500,
-  parent_runtime? : @incr.Runtime,
-) -> (@editor.SyncEditor[@markdown.Node], @md_proj.SemanticAttachment) raise {
-  @markdown_runtime.new_editor_with_semantic_attachment(
-    agent_id,
-    capture_timeout_ms~,
-    parent_runtime?,
-  )
 }
 
 ///|

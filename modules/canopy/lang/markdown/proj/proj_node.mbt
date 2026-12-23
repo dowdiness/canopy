@@ -20,9 +20,9 @@ pub fn parse_to_proj_node(
 }
 
 ///|
-/// Derive the canonical Markdown IR tree from a `@reactive.Parser`.
+/// Derive the canonical Markdown IR tree from a `@loom_reactive.Parser`.
 pub fn derive_markdown_ir(
-  parser : @reactive.Parser,
+  parser : @loom_reactive.Parser,
 ) -> @incr.Derived[@markdown.Node] {
   @incr.Derived::Derived(
     parser.runtime(),
@@ -167,7 +167,7 @@ pub fn proj_to_view_node(
 /// Build the 3-memo pipeline (proj, registry, source_map) for the Markdown
 /// projection.
 pub fn build_markdown_projection_memos(
-  parser : @reactive.Parser,
+  parser : @loom_reactive.Parser,
   ast : @incr.Derived[@markdown.Node],
   identity_hints? : @core.IdentityHintConsumer,
 ) -> (
@@ -196,7 +196,7 @@ priv struct MarkdownProjectionMemoBundle {
 
 ///|
 fn build_markdown_projection_memos_with_heading_side_table(
-  parser : @reactive.Parser,
+  parser : @loom_reactive.Parser,
   ast : @incr.Derived[@markdown.Node],
   identity_hints? : @core.IdentityHintConsumer,
 ) -> MarkdownProjectionMemoBundle {

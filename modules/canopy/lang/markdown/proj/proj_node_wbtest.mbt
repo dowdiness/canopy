@@ -912,7 +912,7 @@ test "markdown_ops parity and offset-independent semantic equality" {
     "\n\n" + source,
   )
   assert_true(proj.children[0].kind != shifted.children[0].kind)
-  assert_true(node_semantic_eq(proj.children[0].kind, shifted.children[0].kind))
+  assert_true(proj.children[0].kind.structural_eq(shifted.children[0].kind))
   // Move payload equality ignores ordered-list item markers across renumbering.
   let item_a = proj.children[2].children[0].kind
   let (renumbered, _) = parse_to_proj_node(
@@ -943,13 +943,13 @@ test "markdown_ops preserves CodeBlockKind distinctions across unparse, same_kin
   inspect((markdown_ops.kind_tag)(indented), content="Code")
   assert_false((markdown_ops.same_kind)(indented, closed))
   assert_true((markdown_ops.same_kind)(closed, unclosed))
-  assert_false(node_semantic_eq(indented, closed))
-  assert_false(node_semantic_eq(closed, unclosed))
+  assert_false(indented.structural_eq(closed))
+  assert_false(closed.structural_eq(unclosed))
   for block in [indented, closed, unclosed] {
     let (reparsed, _) = parse_to_proj_node(
       markdown_projection_test_source,
       (markdown_ops.unparse)(block),
     )
-    assert_true(node_semantic_eq(block, reparsed.children[0].kind))
+    assert_true(block.structural_eq(reparsed.children[0].kind))
   }
 }

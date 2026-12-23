@@ -3,7 +3,7 @@ import {
   "dowdiness/incr",
   "dowdiness/json",
   "dowdiness/diagnostic",
-  "dowdiness/loom_reactive" @reactive,
+  "dowdiness/loom_reactive",
   "dowdiness/seam",
   "moonbitlang/core/json" @core_json,
   "moonbitlang/core/string",

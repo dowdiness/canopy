@@ -4,7 +4,7 @@ import {
   "dowdiness/incr",
   "dowdiness/lambda/ast",
   "dowdiness/lambda/eval" @lambda_eval,
-  "dowdiness/loom_reactive" @reactive,
+  "dowdiness/loom_reactive",
   "dowdiness/pretty",
   "moonbitlang/core/debug",
 }

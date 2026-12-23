@@ -12,7 +12,7 @@ import {
   "dowdiness/event-graph-walker/history",
   "dowdiness/incr",
   "dowdiness/loom",
-  "dowdiness/loom_reactive" @reactive,
+  "dowdiness/loom_reactive",
   "dowdiness/canopy/core",
   "dowdiness/canopy/ephemeral",
   "dowdiness/seam",

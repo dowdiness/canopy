@@ -13,7 +13,7 @@ import {
 
 import {
   "dowdiness/diagnostic",
-  "dowdiness/loom_reactive" @reactive,
+  "dowdiness/loom_reactive",
   "dowdiness/text_change",
   "moonbitlang/core/quickcheck",
   "moonbitlang/core/quickcheck/splitmix",

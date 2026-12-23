@@ -76,11 +76,11 @@ pub(all) enum EditResult {
 /// before behavior) is what eliminates construction-time Ref side-channels.
 pub struct Language[T, Op, E] {
   priv parse : (@diagnostic.SourceId, String, @incr.Runtime?) -> (
-    @reactive.Parser,
+    @loom_reactive.Parser,
     @incr.Derived[T],
   )
   priv project : (
-    @reactive.Parser,
+    @loom_reactive.Parser,
     @incr.Derived[T],
     @core.IdentityHintConsumer,
   ) -> (
@@ -96,11 +96,11 @@ pub struct Language[T, Op, E] {
 ///|
 pub fn[T, Op, E] Language::Language(
   parse~ : (@diagnostic.SourceId, String, @incr.Runtime?) -> (
-    @reactive.Parser,
+    @loom_reactive.Parser,
     @incr.Derived[T],
   ),
   project~ : (
-    @reactive.Parser,
+    @loom_reactive.Parser,
     @incr.Derived[T],
     @core.IdentityHintConsumer,
   ) -> (

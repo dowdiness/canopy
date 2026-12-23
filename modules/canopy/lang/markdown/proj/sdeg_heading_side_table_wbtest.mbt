@@ -842,7 +842,7 @@ fn completed_cell_label(
 
 ///|
 test "sdeg phase1: public projection memos force heading side table through source map" {
-  let parser = @reactive.Parser(
+  let parser = @loom_reactive.Parser(
     "# A\n",
     @md_cst.language,
     source_id=@diagnostic.SourceId(
@@ -880,7 +880,7 @@ test "sdeg phase1: public projection memos force heading side table through sour
 
 ///|
 test "sdeg phase1: production side table memo treats valid delete as absence evidence" {
-  let parser = @reactive.Parser(
+  let parser = @loom_reactive.Parser(
     "# A\n",
     @md_cst.language,
     source_id=@diagnostic.SourceId(
@@ -913,7 +913,7 @@ test "sdeg phase1: production side table memo treats valid delete as absence evi
 
 ///|
 test "sdeg phase1: unmatched reference opener remains a live heading" {
-  let parser = @reactive.Parser(
+  let parser = @loom_reactive.Parser(
     "# A\n",
     @md_cst.language,
     source_id=@diagnostic.SourceId(

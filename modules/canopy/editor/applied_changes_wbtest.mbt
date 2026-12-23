@@ -5,7 +5,7 @@ test "identical insertions move peers according to the accepted range" {
     editor.set_text("x")
     editor.interaction.cursor_view.set_cursor("peer", 1, "Peer", "#000000")
     let parser = editor.projection.parser
-    let watch : @reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
+    let watch : @loom_reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
       Accept(())
     })
     defer watch.detach()
@@ -42,7 +42,7 @@ test "replacements replay applied UTF-16 hunks including combining and CRLF clus
       "#000000",
     )
     let parser = editor.projection.parser
-    let watch : @reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
+    let watch : @loom_reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
       Accept(())
     })
     defer watch.detach()

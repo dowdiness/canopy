@@ -30,7 +30,7 @@ priv struct DefState {
 /// returns Tier 1 results directly (fast path). Otherwise, runs
 /// batch egglog evaluation for suppressed definitions.
 pub fn build_escalation_memo(
-  parser : @reactive.Parser,
+  parser : @loom_reactive.Parser,
   ast : @incr.Derived[@ast.Term],
   eval_memo : @incr.Derived[Array[EvalResult]],
 ) -> @incr.Derived[Array[EvalResult]] {

@@ -305,17 +305,12 @@ fn task_checked(task : @markdown.Task?) -> Bool? {
 }
 
 ///|
-/// Semantic equality over `@markdown.Node` ignoring all source `Origin` offsets.
-/// When `ignore_ordered_item_marker` is true, ordered-list item markers are
-/// ignored at the current node (used when comparing move payloads that renumber).
-pub fn node_semantic_eq(
+/// Semantic payload equality for move matching: ignores source `Origin` offsets
+/// and ordered-list item markers (which renumber on move).
+pub fn node_move_payload_eq(
   left : @markdown.Node,
   right : @markdown.Node,
-  ignore_ordered_item_marker~ : Bool = false,
 ) -> Bool {
-  if !ignore_ordered_item_marker {
-    return left.structural_eq(right)
-  }
   match (left.view(), right.view()) {
     (
       @markdown.View::OrderedListItem(task=lt, ..),
@@ -339,14 +334,4 @@ pub fn node_semantic_eq(
     }
     _ => left.structural_eq(right)
   }
-}
-
-///|
-/// Semantic payload equality for move matching: ignores source `Origin` offsets
-/// and ordered-list item markers (which renumber on move).
-pub fn node_move_payload_eq(
-  left : @markdown.Node,
-  right : @markdown.Node,
-) -> Bool {
-  node_semantic_eq(left, right, ignore_ordered_item_marker=true)
 }
