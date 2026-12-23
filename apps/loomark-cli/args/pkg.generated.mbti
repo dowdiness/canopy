@@ -1,0 +1,48 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/loomark_cli/args"
+
+import {
+  "dowdiness/loomark_doc/ops",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn help_text() -> String
+
+pub fn parse_args(ArrayView[String]) -> Result[Command, String]
+
+pub fn version_text() -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub enum Command {
+  Help
+  Version
+  Read(input~ : InputSource, scopes~ : ReadOnlyArray[@ops.ScopeId], raw~ : Bool, format~ : OutputFormat)
+  Edit(input~ : InputSource, spec~ : SpecSource, dry_run~ : Bool, intent~ : String?, format~ : OutputFormat)
+}
+
+#derive(Eq, @debug.Debug)
+pub enum InputSource {
+  File(String)
+  Stdin
+}
+
+#derive(Eq, @debug.Debug)
+pub enum OutputFormat {
+  Json
+  Text
+}
+
+#derive(Eq, @debug.Debug)
+pub enum SpecSource {
+  File(String)
+  Stdin
+  Inline(String)
+}
+
+// Type aliases
+
+// Traits
