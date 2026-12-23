@@ -6,10 +6,9 @@ pub(all) suberror CliError {
 
 ///|
 #derive(Eq, Debug)
-pub enum OutputFormat {
+pub(all) enum RenderFormat {
   Json
   Text
-  Raw
 }
 
 ///|
@@ -29,19 +28,27 @@ pub enum SpecSource {
 
 ///|
 #derive(Eq, Debug)
+pub enum ReadRequest {
+  Outline(input~ : InputSource, format~ : RenderFormat)
+  Scopes(
+    input~ : InputSource,
+    scopes~ : ReadOnlyArray[@ops.ScopeId],
+    format~ : RenderFormat,
+  )
+  Raw(input~ : InputSource, scope~ : @ops.ScopeId)
+}
+
+///|
+#derive(Eq, Debug)
 pub enum Command {
   Help
   Version
-  Read(
-    input~ : InputSource,
-    scopes~ : ReadOnlyArray[@ops.ScopeId],
-    format~ : OutputFormat,
-  )
+  Read(ReadRequest)
   Edit(
     input~ : InputSource,
     spec~ : SpecSource,
     dry_run~ : Bool,
-    format~ : OutputFormat,
+    format~ : RenderFormat,
   )
 }
 
@@ -73,7 +80,7 @@ pub fn help_text() -> String {
 }
 
 ///|
-fn parse_format(value : StringView) -> OutputFormat raise CliError {
+fn parse_format(value : StringView) -> RenderFormat raise CliError {
   match value {
     "json" => Json
     "text" => Text
@@ -103,10 +110,16 @@ fn parse_spec_file(val : StringView) -> SpecSource {
 }
 
 ///|
-fn set_format(
-  current : OutputFormat?,
-  next : OutputFormat,
-) -> OutputFormat? raise CliError {
+priv enum ReadFormatChoice {
+  Rendered(RenderFormat)
+  RawMode
+}
+
+///|
+fn set_read_format(
+  current : ReadFormatChoice?,
+  next : ReadFormatChoice,
+) -> ReadFormatChoice? raise CliError {
   match current {
     None => Some(next)
     Some(_) => raise CliError("cannot combine --raw and --format")
@@ -128,13 +141,13 @@ fn set_spec(
 fn parse_read(args : ArrayView[String]) -> Command raise CliError {
   let mut input : InputSource? = None
   let scopes : Array[@ops.ScopeId] = []
-  let mut format : OutputFormat? = None
+  let mut format : ReadFormatChoice? = None
   for rest = args {
     match rest {
       [] => break
       ["-h" | "--help", ..] => return Help
       ["--raw", .. next] => {
-        format = set_format(format, Raw)
+        format = set_read_format(format, RawMode)
         continue next
       }
       ["--scope", val, .. next] => {
@@ -143,7 +156,7 @@ fn parse_read(args : ArrayView[String]) -> Command raise CliError {
       }
       ["--scope"] => raise CliError("missing value for --scope")
       ["--format", val, .. next] => {
-        format = set_format(format, parse_format(val[:]))
+        format = set_read_format(format, Rendered(parse_format(val[:])))
         continue next
       }
       ["--format"] => raise CliError("missing value for --format")
@@ -151,7 +164,7 @@ fn parse_read(args : ArrayView[String]) -> Command raise CliError {
         match arg[:] {
           [.. "--scope=", .. val] => scopes.push(@ops.ScopeId(val.to_owned()))
           [.. "--format=", .. val] =>
-            format = set_format(format, parse_format(val))
+            format = set_read_format(format, Rendered(parse_format(val)))
           [.. "-", ..] if arg != "-" =>
             raise CliError("unknown option for read: \{arg}")
           _ =>
@@ -168,15 +181,27 @@ fn parse_read(args : ArrayView[String]) -> Command raise CliError {
   guard input is Some(source) else {
     raise CliError("read requires a document path or '-' for stdin")
   }
-  let resolved_format = format.unwrap_or(Json)
-  if resolved_format is Raw && scopes.length() > 1 {
-    raise CliError("--raw cannot be combined with multiple --scope flags")
+  match format.unwrap_or(Rendered(Json)) {
+    RawMode =>
+      match scopes {
+        [] => Read(Raw(input=source, scope=@ops.ScopeId("doc")))
+        [single] => Read(Raw(input=source, scope=single))
+        _ =>
+          raise CliError("--raw cannot be combined with multiple --scope flags")
+      }
+    Rendered(render_format) =>
+      if scopes.is_empty() {
+        Read(Outline(input=source, format=render_format))
+      } else {
+        Read(
+          Scopes(
+            input=source,
+            scopes=ReadOnlyArray::from_array(scopes),
+            format=render_format,
+          ),
+        )
+      }
   }
-  Read(
-    input=source,
-    scopes=ReadOnlyArray::from_array(scopes),
-    format=resolved_format,
-  )
 }
 
 ///|
@@ -184,7 +209,7 @@ fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
   let mut input : InputSource? = None
   let mut spec : SpecSource? = None
   let mut dry_run = false
-  let mut format = OutputFormat::Json
+  let mut format = RenderFormat::Json
   for rest = args {
     match rest {
       [] => break
@@ -246,6 +271,7 @@ pub fn parse_args(args : ArrayView[String]) -> Command raise CliError {
     ["-V" | "--version", ..] => Version
     ["read", .. rest] => parse_read(rest)
     ["edit", .. rest] => parse_edit(rest)
-    [other, ..] => raise CliError("unknown command \"\{other}\" (run 'loomark --help')")
+    [other, ..] =>
+      raise CliError("unknown command \"\{other}\" (run 'loomark --help')")
   }
 }

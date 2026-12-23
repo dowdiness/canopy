@@ -1,15 +1,13 @@
 ///|
 fn find_exact_occurrences(
   haystack : StringView,
-  needle : StringView,
+  needle : MatchPattern,
 ) -> Array[Int32] {
+  let needle_view = needle.value[:]
+  let needle_len = needle_view.length()
   let matches : Array[Int32] = []
-  let needle_len = needle.length()
-  if needle_len == 0 {
-    return matches
-  }
   for cursor = 0; cursor + needle_len <= haystack.length(); {
-    match haystack[cursor:].find(needle) {
+    match haystack[cursor:].find(needle_view) {
       Some(rel) => {
         let pos = cursor + rel
         matches.push(pos)
@@ -36,10 +34,11 @@ fn resolve_updated_scope(
       } nobreak {
         None
       }
-    Section(depth~) =>
+    Section(depth~, ..) =>
       for scope in after_snapshot.scopes {
         if scope.block_start == target.block_start &&
-          scope.kind == Section(depth~) {
+          scope.kind is Section(depth=after_depth, ..) &&
+          after_depth == depth {
           break Some(scope.id)
         }
       } nobreak {
@@ -70,15 +69,12 @@ pub fn Snapshot::apply_edit(
       guard self.scope(scope) is Some(target) else {
         raise UnknownScope(scope~)
       }
-      if old.is_empty() {
-        raise EmptyMatchPattern(scope~)
-      }
       let slice = self.source[target.span_start:target.span_end]
-      match find_exact_occurrences(slice, old[:]) {
+      match find_exact_occurrences(slice, old) {
         [] => raise NoMatch(scope~)
         [rel] => {
           let start = target.span_start + rel
-          (target, start, start + old.length(), new)
+          (target, start, start + old.value.length(), new)
         }
         matches => {
           let lines = matches.map(rel => {

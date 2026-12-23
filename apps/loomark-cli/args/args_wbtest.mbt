@@ -20,35 +20,33 @@ test "parse_args handles help, version, and unknown commands" {
 }
 
 ///|
-test "parse_args parses read command variants and validates --raw vs --format" {
+test "parse_args parses read command variants into Outline, Scopes, and Raw" {
   assert_eq(
     parse_args(["read", "doc.md"]),
-    Read(
-      input=File("doc.md"),
-      scopes=ReadOnlyArray::from_array([]),
-      format=Json,
-    ),
+    Read(Outline(input=File("doc.md"), format=Json)),
   )
   assert_eq(
     parse_args([
       "read", "-", "--scope", "doc", "--scope=abc123def456", "--format=text",
     ]),
     Read(
-      input=Stdin,
-      scopes=ReadOnlyArray::from_array([
-        @ops.ScopeId("doc"),
-        @ops.ScopeId("abc123def456"),
-      ]),
-      format=Text,
+      Scopes(
+        input=Stdin,
+        scopes=ReadOnlyArray::from_array([
+          @ops.ScopeId("doc"),
+          @ops.ScopeId("abc123def456"),
+        ]),
+        format=Text,
+      ),
     ),
   )
   assert_eq(
-    parse_args(["read", "doc.md", "--scope", "doc", "--raw"]),
-    Read(
-      input=File("doc.md"),
-      scopes=ReadOnlyArray::from_array([@ops.ScopeId("doc")]),
-      format=Raw,
-    ),
+    parse_args(["read", "doc.md", "--raw"]),
+    Read(Raw(input=File("doc.md"), scope=@ops.ScopeId("doc"))),
+  )
+  assert_eq(
+    parse_args(["read", "doc.md", "--scope", "abc123", "--raw"]),
+    Read(Raw(input=File("doc.md"), scope=@ops.ScopeId("abc123"))),
   )
   assert_true(parse_err(["read", "doc.md", "--raw", "--format", "json"]))
   assert_true(

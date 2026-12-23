@@ -24,8 +24,8 @@ pub(all) suberror CliError {
 pub enum Command {
   Help
   Version
-  Read(input~ : InputSource, scopes~ : ReadOnlyArray[@ops.ScopeId], format~ : OutputFormat)
-  Edit(input~ : InputSource, spec~ : SpecSource, dry_run~ : Bool, format~ : OutputFormat)
+  Read(ReadRequest)
+  Edit(input~ : InputSource, spec~ : SpecSource, dry_run~ : Bool, format~ : RenderFormat)
 }
 
 #derive(Eq, @debug.Debug)
@@ -35,10 +35,16 @@ pub enum InputSource {
 }
 
 #derive(Eq, @debug.Debug)
-pub enum OutputFormat {
+pub enum ReadRequest {
+  Outline(input~ : InputSource, format~ : RenderFormat)
+  Scopes(input~ : InputSource, scopes~ : ReadOnlyArray[@ops.ScopeId], format~ : RenderFormat)
+  Raw(input~ : InputSource, scope~ : @ops.ScopeId)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RenderFormat {
   Json
   Text
-  Raw
 }
 
 #derive(Eq, @debug.Debug)

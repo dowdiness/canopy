@@ -184,7 +184,7 @@ fn verify_outer_structure(
           )
         }
       }
-    Section(depth~) => {
+    Section(depth~, ..) => {
       if edited_end <= p {
         raise OuterStructureChanged(
           reason="section heading was removed",

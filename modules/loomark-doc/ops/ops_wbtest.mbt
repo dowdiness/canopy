@@ -1,4 +1,22 @@
 ///|
+fn pat(s : String) -> MatchPattern {
+  MatchPattern::parse(s).unwrap()
+}
+
+///|
+fn hash(s : String) -> SourceHash {
+  SourceHash::parse(s).unwrap()
+}
+
+///|
+test "MatchPattern and SourceHash reject empty strings at parse boundary" {
+  assert_eq(MatchPattern::parse(""), None)
+  assert_eq(SourceHash::parse(""), None)
+  assert_eq(pat("abc").as_str(), "abc")
+  assert_eq(hash("deadbeef").as_str(), "deadbeef")
+}
+
+///|
 test "empty and headingless documents expose only doc scope" {
   let empty = Snapshot::parse("")
   inspect(empty.scopes().length(), content="1")
@@ -6,7 +24,7 @@ test "empty and headingless documents expose only doc scope" {
   assert_eq(doc.id, ScopeId("doc"))
   assert_eq(doc.kind, Document)
   assert_eq(doc.lines, { start: 1, end: 1 })
-  assert_eq(empty.read_scope(ScopeId("doc")), "")
+  assert_eq(empty.read_scope(ScopeId("doc")).content, "")
 
   let plain = Snapshot::parse("Hello world\n\nSecond paragraph\n")
   inspect(plain.scopes().length(), content="1")
@@ -24,18 +42,17 @@ test "preamble and nested sections have accurate lines and distinct duplicate id
 
   assert_eq(scopes[1].kind, Preamble)
   assert_eq(scopes[1].lines, { start: 1, end: 1 })
-  assert_eq(snap.read_scope(scopes[1].id), "Intro line")
+  let preamble_read = snap.read_scope(scopes[1].id)
+  assert_eq(preamble_read.scope, scopes[1])
+  assert_eq(preamble_read.content, "Intro line")
 
-  assert_eq(scopes[2].kind, Section(depth=1))
-  assert_eq(scopes[2].title, Some("Alpha"))
+  assert_eq(scopes[2].kind, Section(depth=1, title="Alpha"))
   assert_eq(scopes[2].lines, { start: 3, end: 9 })
 
-  assert_eq(scopes[3].kind, Section(depth=2))
-  assert_eq(scopes[3].title, Some("Sub"))
+  assert_eq(scopes[3].kind, Section(depth=2, title="Sub"))
   assert_eq(scopes[3].lines, { start: 7, end: 9 })
 
-  assert_eq(scopes[4].kind, Section(depth=1))
-  assert_eq(scopes[4].title, Some("Alpha"))
+  assert_eq(scopes[4].kind, Section(depth=1, title="Alpha"))
   assert_eq(scopes[4].lines, { start: 11, end: 13 })
 
   assert_true(scopes[2].id != scopes[4].id)
@@ -76,16 +93,13 @@ test "decode_utf8 rejects invalid UTF-8 and NUL bytes and preserves CRLF" {
   let section_id = snap.scopes()[1].id
   let outcome = snap.apply_edit({
     expected_hash: snap.source_hash(),
-    op: ReplaceExact(scope=section_id, old="Body", new="Updated"),
+    op: ReplaceExact(scope=section_id, old=pat("Body"), new="Updated"),
   })
   assert_eq(outcome.source, "# Title\r\n\r\nUpdated\r\n")
 }
 
 ///|
-fn capture_refusal(
-  snap : Snapshot,
-  request : EditRequest,
-) -> EditRefusal? {
+fn capture_refusal(snap : Snapshot, request : EditRequest) -> EditRefusal? {
   try {
     ignore(snap.apply_edit(request))
     None
@@ -95,18 +109,21 @@ fn capture_refusal(
 }
 
 ///|
-test "stale source, unknown scope, empty pattern, no match, and overlapping matches" {
+test "stale source, unknown scope, no match, and overlapping matches" {
   let md = "# Sec\n\naaa\n\naaa\n"
   let snap = Snapshot::parse(md)
   let sec = snap.scopes()[1].id
 
   assert_eq(
     capture_refusal(snap, {
-      expected_hash: "wrong-hash",
+      expected_hash: hash("wrong-hash"),
       op: Replace(scope=sec, content="# Sec\n\nbbb"),
     }),
     Some(
-      StaleSource(expected_hash="wrong-hash", actual_hash=snap.source_hash()),
+      StaleSource(
+        expected_hash=hash("wrong-hash"),
+        actual_hash=snap.source_hash(),
+      ),
     ),
   )
 
@@ -121,15 +138,7 @@ test "stale source, unknown scope, empty pattern, no match, and overlapping matc
   assert_eq(
     capture_refusal(snap, {
       expected_hash: snap.source_hash(),
-      op: ReplaceExact(scope=sec, old="", new="x"),
-    }),
-    Some(EmptyMatchPattern(scope=sec)),
-  )
-
-  assert_eq(
-    capture_refusal(snap, {
-      expected_hash: snap.source_hash(),
-      op: ReplaceExact(scope=sec, old="zzz", new="yyy"),
+      op: ReplaceExact(scope=sec, old=pat("zzz"), new="yyy"),
     }),
     Some(NoMatch(scope=sec)),
   )
@@ -137,9 +146,11 @@ test "stale source, unknown scope, empty pattern, no match, and overlapping matc
   assert_eq(
     capture_refusal(snap, {
       expected_hash: snap.source_hash(),
-      op: ReplaceExact(scope=sec, old="aa", new="bb"),
+      op: ReplaceExact(scope=sec, old=pat("aa"), new="bb"),
     }),
-    Some(MultipleMatches(scope=sec, lines=ReadOnlyArray::from_array([3, 3, 5, 5]))),
+    Some(
+      MultipleMatches(scope=sec, lines=ReadOnlyArray::from_array([3, 3, 5, 5])),
+    ),
   )
 }
 
@@ -217,7 +228,7 @@ test "unclosed code fence is rejected as new diagnostic, while pre-existing unto
   let sec_a = pre_broken.scopes()[1].id
   let outcome = pre_broken.apply_edit({
     expected_hash: pre_broken.source_hash(),
-    op: ReplaceExact(scope=sec_a, old="Hello", new="Hello updated"),
+    op: ReplaceExact(scope=sec_a, old=pat("Hello"), new="Hello updated"),
   })
   assert_eq(outcome.diagnostics.length(), 1)
   assert_eq(
@@ -285,7 +296,7 @@ test "QuickCheck invariant 1: no-op round-trip preserves bytes and source_hash" 
     let snap = Snapshot::parse(md)
     try {
       for scope in snap.scopes() {
-        let current = snap.read_scope(scope.id)
+        let current = snap.read_scope(scope.id).content
         let outcome = snap.apply_edit({
           expected_hash: snap.source_hash(),
           op: Replace(scope=scope.id, content=current),
@@ -313,8 +324,7 @@ test "QuickCheck invariant 2: body edit preserves outer scopes byte-for-byte" {
       }
     }
     let target = section_scopes[fixture.target_index % section_scopes.length()]
-    guard target.kind is Section(depth~) else { return false }
-    let title = target.title.unwrap_or("Title")
+    guard target.kind is Section(depth~, title~) else { return false }
     let hashes = String::make(depth, '#')
     let new_content = "\{hashes} \{title}\n\n\{fixture.replacement_body}"
     let outcome = snap.apply_edit({
@@ -362,7 +372,7 @@ test "QuickCheck invariant 4: heading hierarchy escape is always refused" {
       }
     }
     let target = section_scopes[fixture.target_index % section_scopes.length()]
-    guard target.kind is Section(depth~) else { return false }
+    guard target.kind is Section(depth~, ..) else { return false }
     let hashes = String::make(depth, '#')
     let escaped = "\{hashes} Kept\n\nBody\n\n\{hashes} Escaped Sibling\n\nMore"
     capture_refusal(snap, {
@@ -385,7 +395,7 @@ test "QuickCheck invariant 5: UTF-16 surrogate pairs and CJK survive round-trip 
         expected_hash: snap.source_hash(),
         op: ReplaceExact(
           scope=ScopeId("doc"),
-          old="UNIQUE_TOKEN_🎯",
+          old=pat("UNIQUE_TOKEN_🎯"),
           new="REPLACED_👨‍👩‍👧‍👦_完了",
         ),
       })

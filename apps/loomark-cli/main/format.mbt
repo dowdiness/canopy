@@ -5,13 +5,11 @@ fn scope_to_json(scope : @ops.Scope) -> Json {
   match scope.kind {
     Document => obj["kind"] = Json::string("document")
     Preamble => obj["kind"] = Json::string("preamble")
-    Section(depth~) => {
+    Section(depth~, title~) => {
       obj["kind"] = Json::string("section")
       obj["depth"] = Json::number(depth.to_double())
+      obj["title"] = Json::string(title)
     }
-  }
-  if scope.title is Some(title) {
-    obj["title"] = Json::string(title)
   }
   obj["lines"] = [
     Json::number(scope.lines.start.to_double()),
@@ -33,7 +31,7 @@ fn diagnostic_to_json(diag : @ops.DiagnosticItem) -> Json {
 ///|
 fn outline_to_json(snapshot : @ops.Snapshot) -> Json {
   {
-    "source_hash": snapshot.source_hash(),
+    "source_hash": snapshot.source_hash().as_str(),
     "scopes": snapshot.scopes().iter().map(scope_to_json).collect(),
     "diagnostics": snapshot.diagnostics().iter().map(diagnostic_to_json).collect(),
   }
@@ -41,14 +39,13 @@ fn outline_to_json(snapshot : @ops.Snapshot) -> Json {
 
 ///|
 fn scope_content_to_json(
-  source_hash : String,
-  scope : @ops.Scope,
-  content : String,
+  source_hash : @ops.SourceHash,
+  entry : @ops.ScopeContent,
 ) -> Json {
   {
-    "source_hash": source_hash,
-    "scope": scope_to_json(scope),
-    "content": content,
+    "source_hash": source_hash.as_str(),
+    "scope": scope_to_json(entry.scope),
+    "content": entry.content,
   }
 }
 
@@ -63,7 +60,7 @@ fn outcome_to_json(
   if dry_run {
     obj["dry_run"] = Json::boolean(true)
   }
-  obj["source_hash"] = Json::string(outcome.source_hash)
+  obj["source_hash"] = Json::string(outcome.source_hash.as_str())
   if outcome.target_scope is Some(id) {
     obj["target_scope"] = Json::string(id.0)
   }
@@ -83,13 +80,11 @@ fn refusal_to_json(refusal : @ops.EditRefusal) -> Json {
       {
         "status": "refused",
         "code": "stale_source",
-        "expected_hash": expected_hash,
-        "actual_hash": actual_hash,
+        "expected_hash": expected_hash.as_str(),
+        "actual_hash": actual_hash.as_str(),
       }
     UnknownScope(scope~) =>
       { "status": "refused", "code": "unknown_scope", "scope": scope.0 }
-    EmptyMatchPattern(scope~) =>
-      { "status": "refused", "code": "empty_match_pattern", "scope": scope.0 }
     NoMatch(scope~) =>
       { "status": "refused", "code": "no_match", "scope": scope.0 }
     MultipleMatches(scope~, lines~) =>
@@ -123,40 +118,36 @@ fn parse_edit_spec(raw : String) -> @ops.EditRequest raise @args.CliError {
     err => raise @args.CliError("invalid JSON spec: \{err}")
   }
   match parsed {
-    {
-      "expected_hash": String(expected_hash),
-      "scope": String(scope),
-      "content": String(content),
-      "old": _,
-      ..
-    }
-    | {
-      "expected_hash": String(expected_hash),
-      "scope": String(scope),
-      "content": String(content),
-      "new": _,
-      ..
-    } => {
-      ignore((expected_hash, scope, content))
+    { "content": _, "old": _, .. } | { "content": _, "new": _, .. } =>
       raise @args.CliError(
         "edit spec cannot combine \"content\" with \"old\"/\"new\"",
       )
-    }
     {
-      "expected_hash": String(expected_hash),
+      "expected_hash": String(raw_hash),
       "scope": String(scope),
       "content": String(content),
       ..
-    } if !expected_hash.is_empty() && !scope.is_empty() =>
+    } if !scope.is_empty() => {
+      guard @ops.SourceHash::parse(raw_hash) is Some(expected_hash) else {
+        raise @args.CliError(
+          "edit spec field \"expected_hash\" must be non-empty",
+        )
+      }
       { expected_hash, op: Replace(scope=@ops.ScopeId(scope), content~) }
+    }
     {
-      "expected_hash": String(expected_hash),
+      "expected_hash": String(raw_hash),
       "scope": String(scope),
-      "old": String(old),
+      "old": String(raw_old),
       "new": String(new_),
       ..
-    } if !expected_hash.is_empty() && !scope.is_empty() => {
-      if old.is_empty() {
+    } if !scope.is_empty() => {
+      guard @ops.SourceHash::parse(raw_hash) is Some(expected_hash) else {
+        raise @args.CliError(
+          "edit spec field \"expected_hash\" must be non-empty",
+        )
+      }
+      guard @ops.MatchPattern::parse(raw_old) is Some(old) else {
         raise @args.CliError("edit spec field \"old\" must be non-empty")
       }
       {
@@ -173,19 +164,17 @@ fn parse_edit_spec(raw : String) -> @ops.EditRequest raise @args.CliError {
 
 ///|
 fn format_outline_text(snapshot : @ops.Snapshot) -> String {
-  let lines : Array[String] = ["source_hash: \{snapshot.source_hash()}"]
+  let lines : Array[String] = [
+    "source_hash: \{snapshot.source_hash().as_str()}",
+  ]
   for scope in snapshot.scopes() {
-    let kind_str = match scope.kind {
+    let summary = match scope.kind {
       Document => "document"
       Preamble => "preamble"
-      Section(depth~) => "h\{depth}"
-    }
-    let title_part = match scope.title {
-      Some(t) => " \{t}"
-      None => ""
+      Section(depth~, title~) => "h\{depth} \{title}"
     }
     lines.push(
-      "  \{scope.id.0}  \{kind_str}  L\{scope.lines.start}-\{scope.lines.end}\{title_part}",
+      "  \{scope.id.0}  L\{scope.lines.start}-\{scope.lines.end}  \{summary}",
     )
   }
   let diags = snapshot.diagnostics()
@@ -202,11 +191,9 @@ fn format_outline_text(snapshot : @ops.Snapshot) -> String {
 fn format_refusal_text(refusal : @ops.EditRefusal) -> String {
   match refusal {
     StaleSource(expected_hash~, actual_hash~) =>
-      "refused [stale_source]: expected \{expected_hash}, actual \{actual_hash}\n"
+      "refused [stale_source]: expected \{expected_hash.as_str()}, actual \{actual_hash.as_str()}\n"
     UnknownScope(scope~) =>
       "refused [unknown_scope]: unknown scope \"\{scope.0}\"\n"
-    EmptyMatchPattern(scope~) =>
-      "refused [empty_match_pattern]: empty match pattern for scope \"\{scope.0}\"\n"
     NoMatch(scope~) =>
       "refused [no_match]: target text not found in scope \"\{scope.0}\"\n"
     MultipleMatches(scope~, lines~) => {

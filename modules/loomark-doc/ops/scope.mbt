@@ -60,7 +60,7 @@ fn compute_scope_id(
   let payload = match kind {
     Document => return ScopeId("doc")
     Preamble => "preamble:0:\{ordinal}:\{slice}"
-    Section(depth~) => "section:\{depth}:\{ordinal}:\{slice}"
+    Section(depth~, ..) => "section:\{depth}:\{ordinal}:\{slice}"
   }
   let hex = @crypto.bytes_to_hex_string(@crypto.sha256(@utf8.encode(payload[:])))
   ScopeId(hex[0:12].to_owned())
@@ -78,7 +78,6 @@ fn build_scopes(
   scopes.push({
     id: ScopeId("doc"),
     kind: Document,
-    title: None,
     lines: span_to_lines(line_index, 0, doc_end),
     span_start: 0,
     span_end: doc_end,
@@ -102,7 +101,6 @@ fn build_scopes(
     scopes.push({
       id,
       kind: Preamble,
-      title: None,
       lines: span_to_lines(line_index, 0, span_end),
       span_start: 0,
       span_end,
@@ -124,7 +122,7 @@ fn build_scopes(
       let span_start = blocks[i].origin().start
       let raw_end = blocks[block_end - 1].origin().end
       let span_end = trim_trailing_eol_end(source, span_start, raw_end)
-      let kind = Section(depth~)
+      let kind = Section(depth~, title=heading_title(blocks[i], source))
       let id = compute_scope_id(
         kind,
         section_ordinal,
@@ -134,7 +132,6 @@ fn build_scopes(
       scopes.push({
         id,
         kind,
-        title: Some(heading_title(blocks[i], source)),
         lines: span_to_lines(line_index, span_start, span_end),
         span_start,
         span_end,

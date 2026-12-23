@@ -1,7 +1,7 @@
 ///|
 priv suberror ExitWith {
   Usage(String)
-  Refusal(@ops.EditRefusal, @args.OutputFormat)
+  Refusal(@ops.EditRefusal, @args.RenderFormat)
 }
 
 ///|
@@ -74,46 +74,50 @@ async fn write_stdout(text : String) -> Unit raise ExitWith {
 }
 
 ///|
-async fn run_read(
+async fn load_snapshot(
   input : @args.InputSource,
-  scopes : ReadOnlyArray[@ops.ScopeId],
-  format : @args.OutputFormat,
-) -> Unit raise ExitWith {
+  format : @args.RenderFormat,
+) -> @ops.Snapshot raise ExitWith {
   let bytes = read_input_bytes(input)
-  let snapshot = @ops.Snapshot::from_bytes(bytes) catch {
+  @ops.Snapshot::from_bytes(bytes) catch {
     refusal => raise Refusal(refusal, format)
   }
-  match format {
-    Raw => {
-      let id = if scopes.is_empty() { @ops.ScopeId("doc") } else { scopes[0] }
-      let content = snapshot.read_scope(id) catch {
-        refusal => raise Refusal(refusal, format)
+}
+
+///|
+async fn run_read(request : @args.ReadRequest) -> Unit raise ExitWith {
+  match request {
+    Raw(input~, scope~) => {
+      let snapshot = load_snapshot(input, Json)
+      let entry = snapshot.read_scope(scope) catch {
+        refusal => raise Refusal(refusal, Json)
       }
-      write_stdout(content)
+      write_stdout(entry.content)
     }
-    Json | Text if scopes.is_empty() => {
+    Outline(input~, format~) => {
+      let snapshot = load_snapshot(input, format)
       let out = match format {
         Json => outline_to_json(snapshot).stringify() + "\n"
         Text => format_outline_text(snapshot)
-        Raw => ""
       }
       write_stdout(out)
     }
-    Json | Text => {
-      let entries : Array[(@ops.Scope, String)] = []
+    Scopes(input~, scopes~, format~) => {
+      let snapshot = load_snapshot(input, format)
+      let entries : Array[@ops.ScopeContent] = []
       for id in scopes {
-        let content = snapshot.read_scope(id) catch {
+        let entry = snapshot.read_scope(id) catch {
           refusal => raise Refusal(refusal, format)
         }
-        entries.push((snapshot.scope(id).unwrap(), content))
+        entries.push(entry)
       }
       let builder = StringBuilder()
       for i in 0..<entries.length() {
-        let (scope, content) = entries[i]
+        let entry = entries[i]
         match format {
           Json => {
             builder.write_string(
-              scope_content_to_json(snapshot.source_hash(), scope, content).stringify(),
+              scope_content_to_json(snapshot.source_hash(), entry).stringify(),
             )
             builder.write_char('\n')
           }
@@ -121,12 +125,11 @@ async fn run_read(
             if i > 0 {
               builder.write_char('\n')
             }
-            builder.write_string(content)
-            if !content.has_suffix("\n"[:]) {
+            builder.write_string(entry.content)
+            if !entry.content.has_suffix("\n"[:]) {
               builder.write_char('\n')
             }
           }
-          Raw => ()
         }
       }
       write_stdout(builder.to_string())
@@ -139,16 +142,13 @@ async fn run_edit(
   input : @args.InputSource,
   spec : @args.SpecSource,
   dry_run : Bool,
-  format : @args.OutputFormat,
+  format : @args.RenderFormat,
 ) -> Unit raise ExitWith {
   let raw_spec = read_spec_string(spec)
   let request = parse_edit_spec(raw_spec) catch {
     @args.CliError(msg) => raise Usage(msg)
   }
-  let bytes = read_input_bytes(input)
-  let snapshot = @ops.Snapshot::from_bytes(bytes) catch {
-    refusal => raise Refusal(refusal, format)
-  }
+  let snapshot = load_snapshot(input, format)
   let outcome = snapshot.apply_edit(request) catch {
     refusal => raise Refusal(refusal, format)
   }
@@ -169,9 +169,8 @@ async fn run_edit(
         Some(id) => " target_scope=\{id.0}"
         None => ""
       }
-      "\{mode} source_hash=\{outcome.source_hash}\{scope_str}\n"
+      "\{mode} source_hash=\{outcome.source_hash.as_str()}\{scope_str}\n"
     }
-    (Raw, _) => outcome.source
   }
   write_stdout(out)
 }
@@ -184,7 +183,7 @@ async fn run(cli_args : ArrayView[String]) -> Unit raise ExitWith {
   match cmd {
     Help => write_stdout(@args.help_text())
     Version => write_stdout(@args.version_text() + "\n")
-    Read(input~, scopes~, format~) => run_read(input, scopes, format)
+    Read(request) => run_read(request)
     Edit(input~, spec~, dry_run~, format~) =>
       run_edit(input, spec, dry_run, format)
   }
@@ -202,7 +201,7 @@ async fn main {
     Refusal(refusal, format) => {
       let out = match format {
         Text => format_refusal_text(refusal)
-        Json | Raw => refusal_to_json(refusal).stringify() + "\n"
+        Json => refusal_to_json(refusal).stringify() + "\n"
       }
       @stdio.stdout.write(out) catch {
         _ => ()

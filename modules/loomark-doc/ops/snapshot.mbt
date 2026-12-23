@@ -14,11 +14,51 @@ pub struct SourceLineSpan {
 pub(all) struct ScopeId(String)
 
 ///|
+#derive(Eq, Hash, Debug)
+pub struct SourceHash {
+  priv value : String
+}
+
+///|
+pub fn SourceHash::parse(raw : String) -> SourceHash? {
+  if raw.is_empty() {
+    None
+  } else {
+    Some({ value: raw })
+  }
+}
+
+///|
+pub fn SourceHash::as_str(self : SourceHash) -> String {
+  self.value
+}
+
+///|
+#derive(Eq, Hash, Debug)
+pub struct MatchPattern {
+  priv value : String
+}
+
+///|
+pub fn MatchPattern::parse(raw : String) -> MatchPattern? {
+  if raw.is_empty() {
+    None
+  } else {
+    Some({ value: raw })
+  }
+}
+
+///|
+pub fn MatchPattern::as_str(self : MatchPattern) -> String {
+  self.value
+}
+
+///|
 #derive(Eq, Debug)
 pub enum ScopeKind {
   Document
   Preamble
-  Section(depth~ : Int32)
+  Section(depth~ : Int32, title~ : String)
 }
 
 ///|
@@ -26,12 +66,18 @@ pub enum ScopeKind {
 pub struct Scope {
   id : ScopeId
   kind : ScopeKind
-  title : String?
   lines : SourceLineSpan
   priv span_start : Int32
   priv span_end : Int32
   priv block_start : Int32
   priv block_end : Int32
+}
+
+///|
+#derive(Eq, Debug)
+pub struct ScopeContent {
+  scope : Scope
+  content : String
 }
 
 ///|
@@ -49,22 +95,21 @@ pub struct DiagnosticItem {
 #derive(Eq, Debug)
 pub(all) enum EditOp {
   Replace(scope~ : ScopeId, content~ : String)
-  ReplaceExact(scope~ : ScopeId, old~ : String, new~ : String)
+  ReplaceExact(scope~ : ScopeId, old~ : MatchPattern, new~ : String)
 }
 
 ///|
 #derive(Eq, Debug)
 pub(all) struct EditRequest {
-  expected_hash : String
+  expected_hash : SourceHash
   op : EditOp
 }
 
 ///|
 #derive(Eq, Debug)
 pub suberror EditRefusal {
-  StaleSource(expected_hash~ : String, actual_hash~ : String)
+  StaleSource(expected_hash~ : SourceHash, actual_hash~ : SourceHash)
   UnknownScope(scope~ : ScopeId)
-  EmptyMatchPattern(scope~ : ScopeId)
   NoMatch(scope~ : ScopeId)
   MultipleMatches(scope~ : ScopeId, lines~ : ReadOnlyArray[Int32])
   InvalidEncoding(reason~ : String)
@@ -76,7 +121,7 @@ pub suberror EditRefusal {
 #derive(Eq, Debug)
 pub struct EditOutcome {
   source : String
-  source_hash : String
+  source_hash : SourceHash
   target_scope : ScopeId?
   diagnostics : ReadOnlyArray[DiagnosticItem]
 }
@@ -84,7 +129,7 @@ pub struct EditOutcome {
 ///|
 pub struct Snapshot {
   priv source : String
-  priv source_hash : String
+  priv source_hash : SourceHash
   priv document : @markdown.Document
   priv line_index : @diagnostic.LineIndex
   priv scopes : ReadOnlyArray[Scope]
@@ -104,8 +149,10 @@ pub fn decode_utf8(bytes : Bytes) -> String raise EditRefusal {
 }
 
 ///|
-pub fn compute_source_hash(source : String) -> String {
-  @crypto.bytes_to_hex_string(@crypto.sha256(@utf8.encode(source[:])))
+pub fn compute_source_hash(source : String) -> SourceHash {
+  {
+    value: @crypto.bytes_to_hex_string(@crypto.sha256(@utf8.encode(source[:]))),
+  }
 }
 
 ///|
@@ -140,7 +187,7 @@ pub fn Snapshot::source(self : Snapshot) -> String {
 }
 
 ///|
-pub fn Snapshot::source_hash(self : Snapshot) -> String {
+pub fn Snapshot::source_hash(self : Snapshot) -> SourceHash {
   self.source_hash
 }
 
@@ -169,7 +216,7 @@ pub fn Snapshot::scope(self : Snapshot, id : ScopeId) -> Scope? {
 pub fn Snapshot::read_scope(
   self : Snapshot,
   id : ScopeId,
-) -> String raise EditRefusal {
+) -> ScopeContent raise EditRefusal {
   guard self.scope(id) is Some(scope) else { raise UnknownScope(scope=id) }
-  self.source[scope.span_start:scope.span_end].to_owned()
+  { scope, content: self.source[scope.span_start:scope.span_end].to_owned() }
 }
