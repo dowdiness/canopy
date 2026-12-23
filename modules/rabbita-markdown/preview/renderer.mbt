@@ -296,21 +296,17 @@ fn render_node(
         children,
       )
     @markdown.View::CodeBlock(kind~, value~) => {
-      let info = match kind {
-        @markdown.CodeBlockKind::Fenced(info=Some(info), ..) => info
-        _ => ""
+      let (label, code_attrs) = match kind {
+        Fenced(info=Some(info), ..) =>
+          (
+            "\{info} code",
+            @html.Attrs::build().data_set("loomark-code-info", info),
+          )
+        _ => ("Code", @html.Attrs::build())
       }
       @html.pre(
-        attrs=scrollable_block(
-          match info {
-            "" => "Code"
-            info => "\{info} code"
-          },
-        ),
-        @html.code(
-          attrs=@html.Attrs::build().data_set("loomark-code-info", info),
-          value,
-        ),
+        attrs=scrollable_block(label),
+        @html.code(attrs=code_attrs, value),
       )
     }
     @markdown.View::HtmlBlock(value~) =>

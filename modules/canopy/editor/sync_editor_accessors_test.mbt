@@ -7,7 +7,7 @@ test "SyncEditor keeps its projection graph and parser views rooted across runti
   let registry = editor.registry_memo()
   let source_map = editor.source_map_memo()
   let ast = editor.parser_ast()
-  let snapshot = editor.parser_snapshot()
+  let snapshot = editor.parser_state()
   let source = editor.parser_source()
   let syntax = editor.parser_syntax_tree()
   let diagnostics = editor.parser_diagnostics()

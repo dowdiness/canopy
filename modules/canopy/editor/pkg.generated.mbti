@@ -181,9 +181,9 @@ pub fn[T] SyncEditor::on_watchdog_fire(Self[T], Int32) -> Unit
 pub fn[T] SyncEditor::parser_ast(Self[T]) -> @cells.Derived[T] raise Failure
 pub fn[T] SyncEditor::parser_diagnostics(Self[T]) -> @cells.Derived[@loom.DiagnosticSet] raise Failure
 pub fn[T] SyncEditor::parser_runtime(Self[T]) -> @cells.Runtime raise Failure
-pub fn[T] SyncEditor::parser_snapshot(Self[T]) -> @cells.Derived[@loom.ParseSnapshot] raise Failure
 pub fn[T] SyncEditor::parser_source(Self[T]) -> @cells.Derived[String] raise Failure
 pub fn[T] SyncEditor::parser_source_id(Self[T]) -> @diagnostic.SourceId
+pub fn[T] SyncEditor::parser_state(Self[T]) -> @cells.Derived[@loom.ParseSnapshot] raise Failure
 pub fn[T] SyncEditor::parser_syntax_tree(Self[T]) -> @cells.Derived[@seam.SyntaxNode] raise Failure
 pub fn[T] SyncEditor::redo(Self[T]) -> Bool raise Failure
 pub fn[T] SyncEditor::redo_and_export(Self[T]) -> @text.SyncMessage? raise Failure

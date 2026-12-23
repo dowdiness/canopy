@@ -45,12 +45,12 @@ pub(all) enum MarkdownPostCommitIssue {
 ///|
 /// Stable editable block kinds exposed by the Markdown façade.
 #derive(Eq, Debug)
-pub(all) enum MarkdownBlockKind {
+pub enum MarkdownBlockKind {
   Paragraph
   Heading(level~ : Int32)
   UnorderedListItem
   OrderedListItem(start~ : Int32, delimiter~ : String)
-  CodeBlock(info~ : String)
+  CodeBlock(info~ : String?)
 }
 
 ///|
@@ -1960,11 +1960,7 @@ fn editable_block_snapshots(
               source_map,
               coordinates,
             )
-          @md_markdown.View::CodeBlock(kind~, ..) => {
-            let info = match kind {
-              @md_markdown.CodeBlockKind::Fenced(info=Some(info), ..) => info
-              _ => ""
-            }
+          @md_markdown.View::CodeBlock(kind=Fenced(info~, closed=true), ..) =>
             append_editable_block_snapshot(
               blocks,
               node,
@@ -1973,7 +1969,6 @@ fn editable_block_snapshots(
               source_map,
               coordinates,
             )
-          }
           _ => ()
         }
       }

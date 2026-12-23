@@ -373,7 +373,7 @@ fn[T] ProjectionState::parser_source_id(
 }
 
 ///|
-fn[T] ProjectionState::parser_snapshot(
+fn[T] ProjectionState::parser_state(
   self : ProjectionState[T],
 ) -> @incr.Derived[@loom.ParseSnapshot] raise Failure {
   self.ensure_parser_healthy()
@@ -439,10 +439,10 @@ pub fn[T] SyncEditor::parser_source_id(
 
 ///|
 /// Reactive view of the parser's complete coherent snapshot.
-pub fn[T] SyncEditor::parser_snapshot(
+pub fn[T] SyncEditor::parser_state(
   self : SyncEditor[T],
 ) -> @incr.Derived[@loom.ParseSnapshot] raise Failure {
-  self.projection.parser_snapshot()
+  self.projection.parser_state()
 }
 
 ///|

@@ -441,7 +441,7 @@ pub fn[T] ViewUpdateState::compute_view_patches(
     Some(get_decos) => get_decos()
     None => []
   }
-  let parser_snapshot = editor.parser_snapshot().read_or_abort()
+  let parser_snapshot = editor.parser_state().read_or_abort()
   let semantic_snapshot = match editor.projection.capabilities.get_diagnostics {
     Some(get_diagnostics) => get_diagnostics()
     None => None

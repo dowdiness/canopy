@@ -179,7 +179,7 @@ test "1075 RED: mixed list and fenced-code snapshots expose typed ranges" {
     _ => fail("expected a non-1 ordered list item snapshot")
   }
   match blocks[2].kind() {
-    MarkdownBlockKind::CodeBlock(info~) => assert_eq(info, "moonbit")
+    MarkdownBlockKind::CodeBlock(info~) => assert_eq(info, Some("moonbit"))
     _ => fail("expected a fenced-code snapshot")
   }
   assert_eq(blocks[0].text(), "one")
@@ -715,7 +715,7 @@ test "empty fenced code exposes a zero-length payload and preserves delimiters" 
   let blocks = editor.snapshot().blocks().to_array()
   assert_eq(blocks.length(), 1)
   match blocks[0].kind() {
-    MarkdownBlockKind::CodeBlock(info~) => assert_eq(info, "")
+    MarkdownBlockKind::CodeBlock(info~) => assert_eq(info, None)
     _ => fail("expected an empty fenced-code snapshot")
   }
   assert_eq(blocks[0].text(), "")
