@@ -9,19 +9,23 @@ import {
 // Values
 pub fn help_text() -> String
 
-pub fn parse_args(ArrayView[String]) -> Result[Command, String]
+pub fn parse_args(ArrayView[String]) -> Command raise CliError
 
 pub fn version_text() -> String
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror CliError {
+  CliError(String)
+}
 
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub enum Command {
   Help
   Version
-  Read(input~ : InputSource, scopes~ : ReadOnlyArray[@ops.ScopeId], raw~ : Bool, format~ : OutputFormat)
-  Edit(input~ : InputSource, spec~ : SpecSource, dry_run~ : Bool, intent~ : String?, format~ : OutputFormat)
+  Read(input~ : InputSource, scopes~ : ReadOnlyArray[@ops.ScopeId], format~ : OutputFormat)
+  Edit(input~ : InputSource, spec~ : SpecSource, dry_run~ : Bool, format~ : OutputFormat)
 }
 
 #derive(Eq, @debug.Debug)
@@ -34,6 +38,7 @@ pub enum InputSource {
 pub enum OutputFormat {
   Json
   Text
+  Raw
 }
 
 #derive(Eq, @debug.Debug)

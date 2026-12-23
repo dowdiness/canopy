@@ -1,37 +1,41 @@
 ///|
-async fn read_input_bytes(input : @args.InputSource) -> Result[Bytes, String] {
+priv suberror ExitWith {
+  Usage(String)
+  Refusal(@ops.EditRefusal, @args.OutputFormat)
+}
+
+///|
+async fn read_input_bytes(input : @args.InputSource) -> Bytes raise ExitWith {
   match input {
     Stdin =>
-      try Ok(@stdio.stdin.read_all().binary()) catch {
-        err => Err("failed to read stdin: \{err}")
+      @stdio.stdin.read_all().binary() catch {
+        err => raise Usage("failed to read stdin: \{err}")
       }
     File(path) =>
-      try Ok(@fs.read_file(path[:]).binary()) catch {
-        err => Err("failed to read file \"\{path}\": \{err}")
+      @fs.read_file(path[:]).binary() catch {
+        err => raise Usage("failed to read file \"\{path}\": \{err}")
       }
   }
 }
 
 ///|
-async fn read_spec_string(spec : @args.SpecSource) -> Result[String, String] {
+async fn read_spec_string(spec : @args.SpecSource) -> String raise ExitWith {
   match spec {
-    Inline(raw) => Ok(raw)
+    Inline(raw) => raw
     Stdin => {
-      let bytes = try @stdio.stdin.read_all().binary() catch {
-        err => return Err("failed to read spec from stdin: \{err}")
+      let bytes = @stdio.stdin.read_all().binary() catch {
+        err => raise Usage("failed to read spec from stdin: \{err}")
       }
-      match @ops.decode_utf8(bytes) {
-        Ok(text) => Ok(text)
-        Err(_) => Err("edit spec on stdin is not valid UTF-8")
+      @ops.decode_utf8(bytes) catch {
+        _ => raise Usage("edit spec on stdin is not valid UTF-8")
       }
     }
     File(path) => {
-      let bytes = try @fs.read_file(path[:]).binary() catch {
-        err => return Err("failed to read spec file \"\{path}\": \{err}")
+      let bytes = @fs.read_file(path[:]).binary() catch {
+        err => raise Usage("failed to read spec file \"\{path}\": \{err}")
       }
-      match @ops.decode_utf8(bytes) {
-        Ok(text) => Ok(text)
-        Err(_) => Err("edit spec file \"\{path}\" is not valid UTF-8")
+      @ops.decode_utf8(bytes) catch {
+        _ => raise Usage("edit spec file \"\{path}\" is not valid UTF-8")
       }
     }
   }
@@ -41,7 +45,7 @@ async fn read_spec_string(spec : @args.SpecSource) -> Result[String, String] {
 async fn write_file_atomic(
   path : String,
   content : String,
-) -> Result[Unit, String] {
+) -> Unit raise ExitWith {
   let tmp_path = "\{path}.loomark.tmp.\{@env.now()}"
   let bytes = @utf8.encode(content[:])
   try {
@@ -52,166 +56,81 @@ async fn write_file_atomic(
       permission=0o644,
     )
     @fs.rename(tmp_path[:], path[:], replace=true)
-    Ok(())
   } catch {
     err => {
       @fs.remove(tmp_path[:], allow_missing=true) catch {
         _ => ()
       }
-      Err("failed to write file \"\{path}\": \{err}")
+      raise Usage("failed to write file \"\{path}\": \{err}")
     }
   }
 }
 
 ///|
-fn format_outline_text(snapshot : @ops.Snapshot) -> String {
-  let lines : Array[String] = []
-  lines.push("source_hash: \{snapshot.source_hash()}")
-  for scope in snapshot.scopes() {
-    let kind_str = match scope.kind {
-      Document => "document"
-      Preamble => "preamble"
-      Section(depth~) => "h\{depth}"
-    }
-    let title_part = match scope.title {
-      Some(t) => " \{t}"
-      None => ""
-    }
-    lines.push(
-      "  \{scope.id.0}  \{kind_str}  L\{scope.lines.start}-\{scope.lines.end}\{title_part}",
-    )
+async fn write_stdout(text : String) -> Unit raise ExitWith {
+  @stdio.stdout.write(text) catch {
+    err => raise Usage("failed to write stdout: \{err}")
   }
-  let diags = snapshot.diagnostics()
-  if !diags.is_empty() {
-    lines.push("diagnostics:")
-    for d in diags {
-      lines.push("  L\{d.line}:\{d.column} [\{d.code}] \{d.message}")
-    }
-  }
-  lines.join("\n") + "\n"
-}
-
-///|
-fn format_refusal_text(refusal : @ops.EditRefusal) -> String {
-  match refusal {
-    StaleSource(expected_hash~, actual_hash~) =>
-      "refused [stale_source]: expected \{expected_hash}, actual \{actual_hash}\n"
-    UnknownScope(scope~) =>
-      "refused [unknown_scope]: unknown scope \"\{scope.0}\"\n"
-    NoMatch(scope~) =>
-      "refused [no_match]: target text not found in scope \"\{scope.0}\"\n"
-    MultipleMatches(scope~, lines~) => {
-      let line_list = lines.iter().map(l => l.to_string()).collect().join(", ")
-      "refused [multiple_matches]: multiple matches in scope \"\{scope.0}\" at lines \{line_list}\n"
-    }
-    InvalidEncoding(reason~) =>
-      "refused [invalid_encoding]: \{reason}\n"
-    OuterStructureChanged(reason~, line~) =>
-      "refused [outer_structure_changed]: \{reason} (line \{line})\n"
-    NewDiagnostics(diagnostics~) => {
-      let lines : Array[String] = ["refused [new_diagnostics]:"]
-      for d in diagnostics {
-        lines.push("  L\{d.line}:\{d.column} [\{d.code}] \{d.message}")
-      }
-      lines.join("\n") + "\n"
-    }
-  }
-}
-
-///|
-async fn emit_refusal(
-  refusal : @ops.EditRefusal,
-  format : @args.OutputFormat,
-) -> Unit {
-  let out = match format {
-    Json => refusal.to_json().stringify() + "\n"
-    Text => format_refusal_text(refusal)
-  }
-  @stdio.stdout.write(out) catch {
-    _ => ()
-  }
-  @env.exit(2)
-}
-
-///|
-async fn emit_error(message : String) -> Unit {
-  @stdio.stderr.write("error: \{message}\n") catch {
-    _ => ()
-  }
-  @env.exit(1)
 }
 
 ///|
 async fn run_read(
   input : @args.InputSource,
   scopes : ReadOnlyArray[@ops.ScopeId],
-  raw : Bool,
   format : @args.OutputFormat,
-) -> Unit {
-  let bytes = match read_input_bytes(input) {
-    Ok(b) => b
-    Err(msg) => return emit_error(msg)
+) -> Unit raise ExitWith {
+  let bytes = read_input_bytes(input)
+  let snapshot = @ops.Snapshot::from_bytes(bytes) catch {
+    refusal => raise Refusal(refusal, format)
   }
-  let snapshot = match @ops.Snapshot::from_bytes(bytes) {
-    Ok(s) => s
-    Err(refusal) => return emit_refusal(refusal, format)
-  }
-  if raw {
-    let target_id = if scopes.is_empty() {
-      @ops.ScopeId("doc")
-    } else {
-      scopes[0]
-    }
-    match snapshot.read_scope(target_id) {
-      Ok(content) =>
-        @stdio.stdout.write(content) catch {
-          err => return emit_error("failed to write stdout: \{err}")
-        }
-      Err(refusal) => return emit_refusal(refusal, format)
-    }
-    return
-  }
-  if scopes.is_empty() {
-    let out = match format {
-      Json => snapshot.outline_json().stringify() + "\n"
-      Text => format_outline_text(snapshot)
-    }
-    @stdio.stdout.write(out) catch {
-      err => return emit_error("failed to write stdout: \{err}")
-    }
-    return
-  }
-  let entries : Array[(Json, String)] = []
-  for id in scopes {
-    match snapshot.scope_content_json(id) {
-      Ok(json) => {
-        let content = snapshot.read_scope(id).unwrap()
-        entries.push((json, content))
+  match format {
+    Raw => {
+      let id = if scopes.is_empty() { @ops.ScopeId("doc") } else { scopes[0] }
+      let content = snapshot.read_scope(id) catch {
+        refusal => raise Refusal(refusal, format)
       }
-      Err(refusal) => return emit_refusal(refusal, format)
+      write_stdout(content)
     }
-  }
-  let builder = StringBuilder()
-  for i in 0..<entries.length() {
-    let (json, content) = entries[i]
-    match format {
-      Json => {
-        builder.write_string(json.stringify())
-        builder.write_char('\n')
+    Json | Text if scopes.is_empty() => {
+      let out = match format {
+        Json => outline_to_json(snapshot).stringify() + "\n"
+        Text => format_outline_text(snapshot)
+        Raw => ""
       }
-      Text => {
-        if i > 0 {
-          builder.write_string("\n")
+      write_stdout(out)
+    }
+    Json | Text => {
+      let entries : Array[(@ops.Scope, String)] = []
+      for id in scopes {
+        let content = snapshot.read_scope(id) catch {
+          refusal => raise Refusal(refusal, format)
         }
-        builder.write_string(content)
-        if !content.has_suffix("\n"[:]) {
-          builder.write_char('\n')
+        entries.push((snapshot.scope(id).unwrap(), content))
+      }
+      let builder = StringBuilder()
+      for i in 0..<entries.length() {
+        let (scope, content) = entries[i]
+        match format {
+          Json => {
+            builder.write_string(
+              scope_content_to_json(snapshot.source_hash(), scope, content).stringify(),
+            )
+            builder.write_char('\n')
+          }
+          Text => {
+            if i > 0 {
+              builder.write_char('\n')
+            }
+            builder.write_string(content)
+            if !content.has_suffix("\n"[:]) {
+              builder.write_char('\n')
+            }
+          }
+          Raw => ()
         }
       }
+      write_stdout(builder.to_string())
     }
-  }
-  @stdio.stdout.write(builder.to_string()) catch {
-    err => return emit_error("failed to write stdout: \{err}")
   }
 }
 
@@ -220,45 +139,31 @@ async fn run_edit(
   input : @args.InputSource,
   spec : @args.SpecSource,
   dry_run : Bool,
-  intent : String?,
   format : @args.OutputFormat,
-) -> Unit {
-  let raw_spec = match read_spec_string(spec) {
-    Ok(s) => s
-    Err(msg) => return emit_error(msg)
+) -> Unit raise ExitWith {
+  let raw_spec = read_spec_string(spec)
+  let request = parse_edit_spec(raw_spec) catch {
+    @args.CliError(msg) => raise Usage(msg)
   }
-  let request = match
-    @ops.parse_edit_request_json(raw_spec, intent_override=intent) {
-    Ok(r) => r
-    Err(msg) => return emit_error(msg)
+  let bytes = read_input_bytes(input)
+  let snapshot = @ops.Snapshot::from_bytes(bytes) catch {
+    refusal => raise Refusal(refusal, format)
   }
-  let bytes = match read_input_bytes(input) {
-    Ok(b) => b
-    Err(msg) => return emit_error(msg)
+  let outcome = snapshot.apply_edit(request) catch {
+    refusal => raise Refusal(refusal, format)
   }
-  let snapshot = match @ops.Snapshot::from_bytes(bytes) {
-    Ok(s) => s
-    Err(refusal) => return emit_refusal(refusal, format)
+  if !dry_run && input is File(path) {
+    write_file_atomic(path, outcome.source)
   }
-  let outcome = match snapshot.apply_edit(request) {
-    Ok(o) => o
-    Err(refusal) => return emit_refusal(refusal, format)
-  }
-  if !dry_run {
-    match input {
-      File(path) =>
-        match write_file_atomic(path, outcome.source) {
-          Ok(_) => ()
-          Err(msg) => return emit_error(msg)
-        }
-      Stdin => ()
-    }
-  }
-  let include_content = input is Stdin
-  let out = match format {
-    Json =>
-      outcome.to_json(dry_run~, include_content~).stringify() + "\n"
-    Text => {
+  let out = match (format, input) {
+    (Json, Stdin) =>
+      outcome_to_json(outcome, dry_run~, include_content=true).stringify() +
+      "\n"
+    (Json, File(_)) =>
+      outcome_to_json(outcome, dry_run~, include_content=false).stringify() +
+      "\n"
+    (Text, Stdin) => outcome.source
+    (Text, File(_)) => {
       let mode = if dry_run { "ok (dry-run)" } else { "ok" }
       let scope_str = match outcome.target_scope {
         Some(id) => " target_scope=\{id.0}"
@@ -266,9 +171,22 @@ async fn run_edit(
       }
       "\{mode} source_hash=\{outcome.source_hash}\{scope_str}\n"
     }
+    (Raw, _) => outcome.source
   }
-  @stdio.stdout.write(out) catch {
-    err => return emit_error("failed to write stdout: \{err}")
+  write_stdout(out)
+}
+
+///|
+async fn run(cli_args : ArrayView[String]) -> Unit raise ExitWith {
+  let cmd = @args.parse_args(cli_args) catch {
+    @args.CliError(msg) => raise Usage(msg)
+  }
+  match cmd {
+    Help => write_stdout(@args.help_text())
+    Version => write_stdout(@args.version_text() + "\n")
+    Read(input~, scopes~, format~) => run_read(input, scopes, format)
+    Edit(input~, spec~, dry_run~, format~) =>
+      run_edit(input, spec, dry_run, format)
   }
 }
 
@@ -280,19 +198,22 @@ async fn main {
   } else {
     []
   }
-  match @args.parse_args(cli_args) {
-    Err(msg) => emit_error(msg)
-    Ok(Help) =>
-      @stdio.stdout.write(@args.help_text()) catch {
-        err => emit_error("failed to write stdout: \{err}")
+  run(cli_args) catch {
+    Refusal(refusal, format) => {
+      let out = match format {
+        Text => format_refusal_text(refusal)
+        Json | Raw => refusal_to_json(refusal).stringify() + "\n"
       }
-    Ok(Version) =>
-      @stdio.stdout.write(@args.version_text() + "\n") catch {
-        err => emit_error("failed to write stdout: \{err}")
+      @stdio.stdout.write(out) catch {
+        _ => ()
       }
-    Ok(Read(input~, scopes~, raw~, format~)) =>
-      run_read(input, scopes, raw, format)
-    Ok(Edit(input~, spec~, dry_run~, intent~, format~)) =>
-      run_edit(input, spec, dry_run, intent, format)
+      @env.exit(2)
+    }
+    Usage(msg) => {
+      @stdio.stderr.write("error: \{msg}\n") catch {
+        _ => ()
+      }
+      @env.exit(1)
+    }
   }
 }

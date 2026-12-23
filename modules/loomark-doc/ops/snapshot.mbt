@@ -28,10 +28,10 @@ pub struct Scope {
   kind : ScopeKind
   title : String?
   lines : SourceLineSpan
-  span_start : Int32
-  span_end : Int32
-  block_start : Int32
-  block_end : Int32
+  priv span_start : Int32
+  priv span_end : Int32
+  priv block_start : Int32
+  priv block_end : Int32
 }
 
 ///|
@@ -41,8 +41,8 @@ pub struct DiagnosticItem {
   message : String
   line : Int32
   column : Int32
-  span_start : Int32
-  span_end : Int32
+  priv span_start : Int32
+  priv span_end : Int32
 }
 
 ///|
@@ -57,14 +57,14 @@ pub(all) enum EditOp {
 pub(all) struct EditRequest {
   expected_hash : String
   op : EditOp
-  intent : String?
 }
 
 ///|
 #derive(Eq, Debug)
-pub enum EditRefusal {
+pub suberror EditRefusal {
   StaleSource(expected_hash~ : String, actual_hash~ : String)
   UnknownScope(scope~ : ScopeId)
+  EmptyMatchPattern(scope~ : ScopeId)
   NoMatch(scope~ : ScopeId)
   MultipleMatches(scope~ : ScopeId, lines~ : ReadOnlyArray[Int32])
   InvalidEncoding(reason~ : String)
@@ -85,23 +85,22 @@ pub struct EditOutcome {
 pub struct Snapshot {
   priv source : String
   priv source_hash : String
-  priv update : @markdown.DocumentUpdate
+  priv document : @markdown.Document
   priv line_index : @diagnostic.LineIndex
   priv scopes : ReadOnlyArray[Scope]
   priv diagnostics : ReadOnlyArray[DiagnosticItem]
 }
 
 ///|
-pub fn decode_utf8(bytes : Bytes) -> Result[String, EditRefusal] {
+pub fn decode_utf8(bytes : Bytes) -> String raise EditRefusal {
   for byte in bytes {
     if byte == b'\x00' {
-      return Err(InvalidEncoding(reason="source contains NUL byte"))
+      raise InvalidEncoding(reason="source contains NUL byte")
     }
   }
-  let text = @utf8.decode(bytes[:]) catch {
-    _ => return Err(InvalidEncoding(reason="invalid UTF-8 byte sequence"))
+  @utf8.decode(bytes[:]) catch {
+    _ => raise InvalidEncoding(reason="invalid UTF-8 byte sequence")
   }
-  Ok(text)
 }
 
 ///|
@@ -110,19 +109,20 @@ pub fn compute_source_hash(source : String) -> String {
 }
 
 ///|
-fn Snapshot::from_update(
-  source : String,
-  update : @markdown.DocumentUpdate,
-) -> Snapshot {
+pub fn Snapshot::parse(source : String) -> Snapshot {
+  let document = @markdown.parse(
+    source,
+    source_id=ops_source_id,
+    extensions=@markdown.Extensions::task_list(),
+  )
   let line_index = @diagnostic.LineIndex::LineIndex(source)
-  let document = update.document()
-  let blocks = update.top_level_blocks()
+  let blocks = document.root().children()
   let scopes = build_scopes(source, blocks, line_index)
   let diagnostics = collect_diagnostics(document, line_index)
   {
     source,
     source_hash: compute_source_hash(source),
-    update,
+    document,
     line_index,
     scopes,
     diagnostics,
@@ -130,21 +130,8 @@ fn Snapshot::from_update(
 }
 
 ///|
-pub fn Snapshot::parse(source : String) -> Snapshot {
-  let parser = @markdown.IncrementalParser::IncrementalParser(
-    source,
-    source_id=ops_source_id,
-    extensions=@markdown.Extensions::task_list(),
-  )
-  Snapshot::from_update(source, parser.latest_update())
-}
-
-///|
-pub fn Snapshot::from_bytes(bytes : Bytes) -> Result[Snapshot, EditRefusal] {
-  match decode_utf8(bytes) {
-    Ok(source) => Ok(Snapshot::parse(source))
-    Err(refusal) => Err(refusal)
-  }
+pub fn Snapshot::from_bytes(bytes : Bytes) -> Snapshot raise EditRefusal {
+  Snapshot::parse(decode_utf8(bytes))
 }
 
 ///|
@@ -171,20 +158,18 @@ pub fn Snapshot::diagnostics(self : Snapshot) -> ReadOnlyArray[DiagnosticItem] {
 pub fn Snapshot::scope(self : Snapshot, id : ScopeId) -> Scope? {
   for scope in self.scopes {
     if scope.id == id {
-      return Some(scope)
+      break Some(scope)
     }
+  } nobreak {
+    None
   }
-  None
 }
 
 ///|
 pub fn Snapshot::read_scope(
   self : Snapshot,
   id : ScopeId,
-) -> Result[String, EditRefusal] {
-  match self.scope(id) {
-    Some(scope) =>
-      Ok(self.source[scope.span_start:scope.span_end].to_owned())
-    None => Err(UnknownScope(scope=id))
-  }
+) -> String raise EditRefusal {
+  guard self.scope(id) is Some(scope) else { raise UnknownScope(scope=id) }
+  self.source[scope.span_start:scope.span_end].to_owned()
 }

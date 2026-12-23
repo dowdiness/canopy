@@ -125,136 +125,88 @@ fn nodes_structurally_equal(a : @markdown.Node, b : @markdown.Node) -> Bool {
 }
 
 ///|
-fn block_unchanged(
-  before_blocks : ArrayView[@markdown.TopLevelBlock],
-  after_block : @markdown.TopLevelBlock,
-  expected_prev_index : Int32,
-) -> Bool {
-  if after_block.matched_previous_block_index == Some(expected_prev_index) {
-    return true
-  }
-  nodes_structurally_equal(
-    before_blocks[expected_prev_index].node,
-    after_block.node,
-  )
+fn line_of(line_index : @diagnostic.LineIndex, node : @markdown.Node) -> Int32 {
+  line_index.line_col(node.origin().start).line + 1
 }
 
 ///|
 fn verify_outer_structure(
   target : Scope,
-  before_blocks : ArrayView[@markdown.TopLevelBlock],
-  after_blocks : ArrayView[@markdown.TopLevelBlock],
+  before_blocks : ReadOnlyArray[@markdown.Node],
+  after_blocks : ReadOnlyArray[@markdown.Node],
   after_line_index : @diagnostic.LineIndex,
-) -> EditRefusal? {
+) -> Unit raise EditRefusal {
   if target.kind is Document {
-    return None
+    return
   }
   let p = target.block_start
   let q = target.block_end
-  let n = before_blocks.length()
-  let s = n - q
+  let s = before_blocks.length() - q
   let m = after_blocks.length()
   if m < p + s {
     let line = if p < m {
-      after_line_index.line_col(after_blocks[p].node.origin().start).line + 1
+      line_of(after_line_index, after_blocks[p])
     } else {
       target.lines.start
     }
-    return Some(
-      OuterStructureChanged(
-        reason="edit merged or removed blocks outside target scope",
-        line~,
-      ),
+    raise OuterStructureChanged(
+      reason="edit merged or removed blocks outside target scope",
+      line~,
     )
   }
   for i in 0..<p {
-    if !block_unchanged(before_blocks, after_blocks[i], i) {
-      let line = after_line_index.line_col(after_blocks[i].node.origin().start).line +
-        1
-      return Some(
-        OuterStructureChanged(
-          reason="block before target scope changed structure",
-          line~,
-        ),
+    if !nodes_structurally_equal(before_blocks[i], after_blocks[i]) {
+      raise OuterStructureChanged(
+        reason="block before target scope changed structure",
+        line=line_of(after_line_index, after_blocks[i]),
       )
     }
   }
   for k in 0..<s {
-    let prev_idx = q + k
-    let after_idx = m - s + k
-    if !block_unchanged(before_blocks, after_blocks[after_idx], prev_idx) {
-      let line = after_line_index.line_col(
-          after_blocks[after_idx].node.origin().start,
-        ).line +
-        1
-      return Some(
-        OuterStructureChanged(
-          reason="block after target scope changed structure",
-          line~,
-        ),
+    let before_node = before_blocks[q + k]
+    let after_node = after_blocks[m - s + k]
+    if !nodes_structurally_equal(before_node, after_node) {
+      raise OuterStructureChanged(
+        reason="block after target scope changed structure",
+        line=line_of(after_line_index, after_node),
       )
     }
   }
   let edited_end = m - s
   match target.kind {
-    Document => None
-    Preamble => {
+    Document => ()
+    Preamble =>
       for i in p..<edited_end {
-        if after_blocks[i].node.view() is @markdown.View::Heading(..) {
-          let line = after_line_index.line_col(
-              after_blocks[i].node.origin().start,
-            ).line +
-            1
-          return Some(
-            OuterStructureChanged(
-              reason="preamble edit introduced a heading",
-              line~,
-            ),
+        if after_blocks[i].view() is @markdown.View::Heading(..) {
+          raise OuterStructureChanged(
+            reason="preamble edit introduced a heading",
+            line=line_of(after_line_index, after_blocks[i]),
           )
         }
       }
-      None
-    }
     Section(depth~) => {
       if edited_end <= p {
-        return Some(
-          OuterStructureChanged(
-            reason="section heading was removed",
-            line=target.lines.start,
-          ),
+        raise OuterStructureChanged(
+          reason="section heading was removed",
+          line=target.lines.start,
         )
       }
-      match after_blocks[p].node.view() {
-        @markdown.View::Heading(depth=new_depth) if new_depth == depth => ()
-        _ => {
-          let line = after_line_index.line_col(
-              after_blocks[p].node.origin().start,
-            ).line +
-            1
-          return Some(
-            OuterStructureChanged(
-              reason="section heading was removed or changed depth",
-              line~,
-            ),
-          )
-        }
+      guard after_blocks[p].view() is @markdown.View::Heading(depth=new_depth) &&
+        new_depth == depth else {
+        raise OuterStructureChanged(
+          reason="section heading was removed or changed depth",
+          line=line_of(after_line_index, after_blocks[p]),
+        )
       }
       for i in (p + 1)..<edited_end {
-        if after_blocks[i].node.view() is @markdown.View::Heading(depth=inner_d) &&
+        if after_blocks[i].view() is @markdown.View::Heading(depth=inner_d) &&
           inner_d <= depth {
-          let line = after_line_index.line_col(
-              after_blocks[i].node.origin().start,
-            ).line +
-            1
-          return Some(
-            OuterStructureChanged(
-              reason="section edit introduced a sibling or higher-level heading",
-              line~,
-            ),
+          raise OuterStructureChanged(
+            reason="section edit introduced a sibling or higher-level heading",
+            line=line_of(after_line_index, after_blocks[i]),
           )
         }
       }
-      None
     }
   }
 }
@@ -280,20 +232,19 @@ fn find_new_diagnostics(
       _ => true
     }
     if !touches {
-      let projected = try Some(change_set.project_range(d.span_start, d.span_end)) catch {
+      let projected = try
+        Some(change_set.project_range(d.span_start, d.span_end))
+      catch {
         _ => None
       }
-      match projected {
-        Some((proj_start, proj_end)) => {
-          let key : DiagKey = {
-            code: d.code,
-            message: d.message,
-            span_start: proj_start,
-            span_end: proj_end,
-          }
-          surviving[key] = surviving.get(key).unwrap_or(0) + 1
+      if projected is Some((proj_start, proj_end)) {
+        let key : DiagKey = {
+          code: d.code,
+          message: d.message,
+          span_start: proj_start,
+          span_end: proj_end,
         }
-        None => ()
+        surviving[key] = surviving.get(key).unwrap_or(0) + 1
       }
     }
   }

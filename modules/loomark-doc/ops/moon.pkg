@@ -3,7 +3,6 @@ import {
   "dowdiness/markdown",
   "dowdiness/text_change",
   "moonbitlang/core/encoding/utf8",
-  "moonbitlang/core/json",
   "moonbitlang/x/crypto",
 }
 

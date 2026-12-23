@@ -1,15 +1,10 @@
 ///|
-fn trim_trailing_eol(source : String, min_end : Int32, raw_end : Int32) -> Int32 {
-  let mut end = raw_end
-  while end > min_end {
-    let cu = source.code_unit_at(end - 1)
-    if cu == '\n'.to_int().to_uint16() || cu == '\r'.to_int().to_uint16() {
-      end -= 1
-    } else {
-      break
-    }
-  }
-  end
+fn trim_trailing_eol_end(
+  source : String,
+  start : Int32,
+  raw_end : Int32,
+) -> Int32 {
+  start + source[start:raw_end].trim_end(chars="\r\n"[:]).length()
 }
 
 ///|
@@ -62,29 +57,19 @@ fn compute_scope_id(
   ordinal : Int32,
   slice : StringView,
 ) -> ScopeId {
-  match kind {
-    Document => ScopeId("doc")
-    Preamble => {
-      let payload = "preamble:0:\{ordinal}:\{slice}"
-      let hex = @crypto.bytes_to_hex_string(
-        @crypto.sha256(@utf8.encode(payload[:])),
-      )
-      ScopeId(hex[0:12].to_owned())
-    }
-    Section(depth~) => {
-      let payload = "section:\{depth}:\{ordinal}:\{slice}"
-      let hex = @crypto.bytes_to_hex_string(
-        @crypto.sha256(@utf8.encode(payload[:])),
-      )
-      ScopeId(hex[0:12].to_owned())
-    }
+  let payload = match kind {
+    Document => return ScopeId("doc")
+    Preamble => "preamble:0:\{ordinal}:\{slice}"
+    Section(depth~) => "section:\{depth}:\{ordinal}:\{slice}"
   }
+  let hex = @crypto.bytes_to_hex_string(@crypto.sha256(@utf8.encode(payload[:])))
+  ScopeId(hex[0:12].to_owned())
 }
 
 ///|
 fn build_scopes(
   source : String,
-  blocks : ArrayView[@markdown.TopLevelBlock],
+  blocks : ReadOnlyArray[@markdown.Node],
   line_index : @diagnostic.LineIndex,
 ) -> ReadOnlyArray[Scope] {
   let scopes : Array[Scope] = []
@@ -100,19 +85,19 @@ fn build_scopes(
     block_start: 0,
     block_end: total_blocks,
   })
-  let mut first_heading : Int32? = None
-  for i in 0..<total_blocks {
-    if blocks[i].node.view() is @markdown.View::Heading(..) {
-      first_heading = Some(i)
-      break
+  let first_heading = for i in 0..<total_blocks {
+    if blocks[i].view() is @markdown.View::Heading(..) {
+      break Some(i)
     }
+  } nobreak {
+    None
   }
   guard first_heading is Some(heading_start) else {
     return ReadOnlyArray::from_array(scopes)
   }
   if heading_start > 0 {
-    let raw_end = blocks[heading_start - 1].node.origin().end
-    let span_end = trim_trailing_eol(source, 0, raw_end)
+    let raw_end = blocks[heading_start - 1].origin().end
+    let span_end = trim_trailing_eol_end(source, 0, raw_end)
     let id = compute_scope_id(Preamble, 0, source[0:span_end])
     scopes.push({
       id,
@@ -127,40 +112,35 @@ fn build_scopes(
   }
   let mut section_ordinal = 0
   for i in heading_start..<total_blocks {
-    match blocks[i].node.view() {
-      @markdown.View::Heading(depth~) => {
-        let mut block_end = total_blocks
-        for j in (i + 1)..<total_blocks {
-          match blocks[j].node.view() {
-            @markdown.View::Heading(depth=next_depth) if next_depth <= depth => {
-              block_end = j
-              break
-            }
-            _ => ()
-          }
+    if blocks[i].view() is @markdown.View::Heading(depth~) {
+      let block_end = for j in (i + 1)..<total_blocks {
+        if blocks[j].view() is @markdown.View::Heading(depth=next_depth) &&
+          next_depth <= depth {
+          break j
         }
-        let span_start = blocks[i].node.origin().start
-        let raw_end = blocks[block_end - 1].node.origin().end
-        let span_end = trim_trailing_eol(source, span_start, raw_end)
-        let kind = Section(depth~)
-        let id = compute_scope_id(
-          kind,
-          section_ordinal,
-          source[span_start:span_end],
-        )
-        section_ordinal += 1
-        scopes.push({
-          id,
-          kind,
-          title: Some(heading_title(blocks[i].node, source)),
-          lines: span_to_lines(line_index, span_start, span_end),
-          span_start,
-          span_end,
-          block_start: i,
-          block_end,
-        })
+      } nobreak {
+        total_blocks
       }
-      _ => ()
+      let span_start = blocks[i].origin().start
+      let raw_end = blocks[block_end - 1].origin().end
+      let span_end = trim_trailing_eol_end(source, span_start, raw_end)
+      let kind = Section(depth~)
+      let id = compute_scope_id(
+        kind,
+        section_ordinal,
+        source[span_start:span_end],
+      )
+      section_ordinal += 1
+      scopes.push({
+        id,
+        kind,
+        title: Some(heading_title(blocks[i], source)),
+        lines: span_to_lines(line_index, span_start, span_end),
+        span_start,
+        span_end,
+        block_start: i,
+        block_end,
+      })
     }
   }
   ReadOnlyArray::from_array(scopes)

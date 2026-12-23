@@ -1,8 +1,15 @@
 ///|
 #derive(Eq, Debug)
+pub(all) suberror CliError {
+  CliError(String)
+}
+
+///|
+#derive(Eq, Debug)
 pub enum OutputFormat {
   Json
   Text
+  Raw
 }
 
 ///|
@@ -28,14 +35,12 @@ pub enum Command {
   Read(
     input~ : InputSource,
     scopes~ : ReadOnlyArray[@ops.ScopeId],
-    raw~ : Bool,
     format~ : OutputFormat,
   )
   Edit(
     input~ : InputSource,
     spec~ : SpecSource,
     dry_run~ : Bool,
-    intent~ : String?,
     format~ : OutputFormat,
   )
 }
@@ -51,8 +56,8 @@ pub fn help_text() -> String {
     "loomark - headless Markdown scope reader and verified editor",
     "",
     "USAGE:",
-    "  loomark read <path|-> [--scope <id>]... [--raw] [--format json|text]",
-    "  loomark edit <path|-> (--spec <file|-> | -j/--json <JSON>) [--dry-run] [--intent <text>] [--format json|text]",
+    "  loomark read <path|-> [--scope <id>]... [--raw | --format json|text]",
+    "  loomark edit <path|-> (--spec <file|-> | -j/--json <JSON>) [--dry-run] [--format json|text]",
     "  loomark --help | --version",
     "",
     "EXIT CODES:",
@@ -68,11 +73,14 @@ pub fn help_text() -> String {
 }
 
 ///|
-fn parse_format(value : String) -> Result[OutputFormat, String] {
+fn parse_format(value : StringView) -> OutputFormat raise CliError {
   match value {
-    "json" => Ok(Json)
-    "text" => Ok(Text)
-    _ => Err("invalid --format value \"\{value}\" (expected \"json\" or \"text\")")
+    "json" => Json
+    "text" => Text
+    _ =>
+      raise CliError(
+        "invalid --format value \"\{value}\" (expected \"json\" or \"text\")",
+      )
   }
 }
 
@@ -86,174 +94,158 @@ fn parse_input_source(arg : String) -> InputSource {
 }
 
 ///|
-fn split_flag_value(arg : String, flag : String) -> String? {
-  let prefix = flag + "="
-  if arg.has_prefix(prefix[:]) {
-    Some(arg[prefix.length():].to_owned())
+fn parse_spec_file(val : StringView) -> SpecSource {
+  if val == "-" {
+    SpecSource::Stdin
   } else {
-    None
+    SpecSource::File(val.to_owned())
   }
 }
 
 ///|
-fn parse_read(args : ArrayView[String]) -> Result[Command, String] {
+fn set_format(
+  current : OutputFormat?,
+  next : OutputFormat,
+) -> OutputFormat? raise CliError {
+  match current {
+    None => Some(next)
+    Some(_) => raise CliError("cannot combine --raw and --format")
+  }
+}
+
+///|
+fn set_spec(
+  current : SpecSource?,
+  next : SpecSource,
+) -> SpecSource? raise CliError {
+  match current {
+    None => Some(next)
+    Some(_) => raise CliError("cannot specify both --spec and -j/--json")
+  }
+}
+
+///|
+fn parse_read(args : ArrayView[String]) -> Command raise CliError {
   let mut input : InputSource? = None
   let scopes : Array[@ops.ScopeId] = []
-  let mut raw = false
-  let mut format = OutputFormat::Json
-  let mut i = 0
-  while i < args.length() {
-    let arg = args[i]
-    if arg == "-h" || arg == "--help" {
-      return Ok(Help)
-    } else if arg == "--raw" {
-      raw = true
-      i += 1
-    } else if arg == "--scope" {
-      if i + 1 >= args.length() {
-        return Err("missing value for --scope")
+  let mut format : OutputFormat? = None
+  for rest = args {
+    match rest {
+      [] => break
+      ["-h" | "--help", ..] => return Help
+      ["--raw", .. next] => {
+        format = set_format(format, Raw)
+        continue next
       }
-      scopes.push(@ops.ScopeId(args[i + 1]))
-      i += 2
-    } else if split_flag_value(arg, "--scope") is Some(val) {
-      scopes.push(@ops.ScopeId(val))
-      i += 1
-    } else if arg == "--format" {
-      if i + 1 >= args.length() {
-        return Err("missing value for --format")
+      ["--scope", val, .. next] => {
+        scopes.push(@ops.ScopeId(val))
+        continue next
       }
-      match parse_format(args[i + 1]) {
-        Ok(f) => format = f
-        Err(msg) => return Err(msg)
+      ["--scope"] => raise CliError("missing value for --scope")
+      ["--format", val, .. next] => {
+        format = set_format(format, parse_format(val[:]))
+        continue next
       }
-      i += 2
-    } else if split_flag_value(arg, "--format") is Some(val) {
-      match parse_format(val) {
-        Ok(f) => format = f
-        Err(msg) => return Err(msg)
+      ["--format"] => raise CliError("missing value for --format")
+      [arg, .. next] => {
+        match arg[:] {
+          [.. "--scope=", .. val] => scopes.push(@ops.ScopeId(val.to_owned()))
+          [.. "--format=", .. val] =>
+            format = set_format(format, parse_format(val))
+          [.. "-", ..] if arg != "-" =>
+            raise CliError("unknown option for read: \{arg}")
+          _ =>
+            match input {
+              None => input = Some(parse_input_source(arg))
+              Some(_) =>
+                raise CliError("unexpected extra positional argument: \{arg}")
+            }
+        }
+        continue next
       }
-      i += 1
-    } else if arg != "-" && arg.has_prefix("-"[:]) {
-      return Err("unknown option for read: \{arg}")
-    } else {
-      match input {
-        None => input = Some(parse_input_source(arg))
-        Some(_) => return Err("unexpected extra positional argument: \{arg}")
-      }
-      i += 1
     }
   }
   guard input is Some(source) else {
-    return Err("read requires a document path or '-' for stdin")
+    raise CliError("read requires a document path or '-' for stdin")
   }
-  if raw && scopes.length() > 1 {
-    return Err("--raw cannot be combined with multiple --scope flags")
+  let resolved_format = format.unwrap_or(Json)
+  if resolved_format is Raw && scopes.length() > 1 {
+    raise CliError("--raw cannot be combined with multiple --scope flags")
   }
-  Ok(Read(input=source, scopes=ReadOnlyArray::from_array(scopes), raw~, format~))
+  Read(
+    input=source,
+    scopes=ReadOnlyArray::from_array(scopes),
+    format=resolved_format,
+  )
 }
 
 ///|
-fn parse_edit(args : ArrayView[String]) -> Result[Command, String] {
+fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
   let mut input : InputSource? = None
   let mut spec : SpecSource? = None
   let mut dry_run = false
-  let mut intent : String? = None
   let mut format = OutputFormat::Json
-  let mut i = 0
-  while i < args.length() {
-    let arg = args[i]
-    if arg == "-h" || arg == "--help" {
-      return Ok(Help)
-    } else if arg == "--dry-run" {
-      dry_run = true
-      i += 1
-    } else if arg == "--spec" {
-      if i + 1 >= args.length() {
-        return Err("missing value for --spec")
+  for rest = args {
+    match rest {
+      [] => break
+      ["-h" | "--help", ..] => return Help
+      ["--dry-run", .. next] => {
+        dry_run = true
+        continue next
       }
-      if spec is Some(_) {
-        return Err("cannot specify both --spec and -j/--json")
+      ["--spec", val, .. next] => {
+        spec = set_spec(spec, parse_spec_file(val[:]))
+        continue next
       }
-      let val = args[i + 1]
-      spec = Some(if val == "-" { SpecSource::Stdin } else { SpecSource::File(val) })
-      i += 2
-    } else if split_flag_value(arg, "--spec") is Some(val) {
-      if spec is Some(_) {
-        return Err("cannot specify both --spec and -j/--json")
+      ["--spec"] => raise CliError("missing value for --spec")
+      ["-j" | "--json", val, .. next] => {
+        spec = set_spec(spec, SpecSource::Inline(val))
+        continue next
       }
-      spec = Some(if val == "-" { SpecSource::Stdin } else { SpecSource::File(val) })
-      i += 1
-    } else if arg == "-j" || arg == "--json" {
-      if i + 1 >= args.length() {
-        return Err("missing value for \{arg}")
+      ["-j" | "--json"] => raise CliError("missing value for -j/--json")
+      ["--format", val, .. next] => {
+        format = parse_format(val[:])
+        continue next
       }
-      if spec is Some(_) {
-        return Err("cannot specify both --spec and -j/--json")
+      ["--format"] => raise CliError("missing value for --format")
+      [arg, .. next] => {
+        match arg[:] {
+          [.. "--spec=", .. val] => spec = set_spec(spec, parse_spec_file(val))
+          [.. "--json=", .. val] =>
+            spec = set_spec(spec, SpecSource::Inline(val.to_owned()))
+          [.. "--format=", .. val] => format = parse_format(val)
+          [.. "-", ..] if arg != "-" =>
+            raise CliError("unknown option for edit: \{arg}")
+          _ =>
+            match input {
+              None => input = Some(parse_input_source(arg))
+              Some(_) =>
+                raise CliError("unexpected extra positional argument: \{arg}")
+            }
+        }
+        continue next
       }
-      spec = Some(SpecSource::Inline(args[i + 1]))
-      i += 2
-    } else if split_flag_value(arg, "--json") is Some(val) {
-      if spec is Some(_) {
-        return Err("cannot specify both --spec and -j/--json")
-      }
-      spec = Some(SpecSource::Inline(val))
-      i += 1
-    } else if arg == "--intent" {
-      if i + 1 >= args.length() {
-        return Err("missing value for --intent")
-      }
-      intent = Some(args[i + 1])
-      i += 2
-    } else if split_flag_value(arg, "--intent") is Some(val) {
-      intent = Some(val)
-      i += 1
-    } else if arg == "--format" {
-      if i + 1 >= args.length() {
-        return Err("missing value for --format")
-      }
-      match parse_format(args[i + 1]) {
-        Ok(f) => format = f
-        Err(msg) => return Err(msg)
-      }
-      i += 2
-    } else if split_flag_value(arg, "--format") is Some(val) {
-      match parse_format(val) {
-        Ok(f) => format = f
-        Err(msg) => return Err(msg)
-      }
-      i += 1
-    } else if arg != "-" && arg.has_prefix("-"[:]) {
-      return Err("unknown option for edit: \{arg}")
-    } else {
-      match input {
-        None => input = Some(parse_input_source(arg))
-        Some(_) => return Err("unexpected extra positional argument: \{arg}")
-      }
-      i += 1
     }
   }
   guard input is Some(source) else {
-    return Err("edit requires a document path or '-' for stdin")
+    raise CliError("edit requires a document path or '-' for stdin")
   }
   guard spec is Some(edit_spec) else {
-    return Err("edit requires --spec <file|-> or -j/--json <JSON>")
+    raise CliError("edit requires --spec <file|-> or -j/--json <JSON>")
   }
   if source is Stdin && edit_spec is SpecSource::Stdin {
-    return Err("cannot read both document and --spec from stdin ('-')")
+    raise CliError("cannot read both document and --spec from stdin ('-')")
   }
-  Ok(Edit(input=source, spec=edit_spec, dry_run~, intent~, format~))
+  Edit(input=source, spec=edit_spec, dry_run~, format~)
 }
 
 ///|
-pub fn parse_args(args : ArrayView[String]) -> Result[Command, String] {
-  if args.is_empty() {
-    return Ok(Help)
-  }
-  match args[0] {
-    "-h" | "--help" | "help" => Ok(Help)
-    "-V" | "--version" => Ok(Version)
-    "read" => parse_read(args[1:])
-    "edit" => parse_edit(args[1:])
-    other => Err("unknown command \"\{other}\" (run 'loomark --help')")
+pub fn parse_args(args : ArrayView[String]) -> Command raise CliError {
+  match args {
+    [] | ["-h" | "--help" | "help", ..] => Help
+    ["-V" | "--version", ..] => Version
+    ["read", .. rest] => parse_read(rest)
+    ["edit", .. rest] => parse_edit(rest)
+    [other, ..] => raise CliError("unknown command \"\{other}\" (run 'loomark --help')")
   }
 }

@@ -3,17 +3,25 @@ package "dowdiness/loomark_doc/ops"
 
 import {
   "moonbitlang/core/debug",
-  "moonbitlang/core/json",
 }
 
 // Values
 pub fn compute_source_hash(String) -> String
 
-pub fn decode_utf8(Bytes) -> Result[String, EditRefusal]
-
-pub fn parse_edit_request_json(String, intent_override? : String?) -> Result[EditRequest, String]
+pub fn decode_utf8(Bytes) -> String raise EditRefusal
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub suberror EditRefusal {
+  StaleSource(expected_hash~ : String, actual_hash~ : String)
+  UnknownScope(scope~ : ScopeId)
+  EmptyMatchPattern(scope~ : ScopeId)
+  NoMatch(scope~ : ScopeId)
+  MultipleMatches(scope~ : ScopeId, lines~ : ReadOnlyArray[Int32])
+  InvalidEncoding(reason~ : String)
+  OuterStructureChanged(reason~ : String, line~ : Int32)
+  NewDiagnostics(diagnostics~ : ReadOnlyArray[DiagnosticItem])
+}
 
 // Types and methods
 #derive(Eq, @debug.Debug)
@@ -22,10 +30,8 @@ pub struct DiagnosticItem {
   message : String
   line : Int32
   column : Int32
-  span_start : Int32
-  span_end : Int32
+  // private fields
 }
-pub fn DiagnosticItem::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum EditOp {
@@ -40,25 +46,11 @@ pub struct EditOutcome {
   target_scope : ScopeId?
   diagnostics : ReadOnlyArray[DiagnosticItem]
 }
-pub fn EditOutcome::to_json(Self, dry_run? : Bool, include_content? : Bool) -> @json.Json
-
-#derive(Eq, @debug.Debug)
-pub enum EditRefusal {
-  StaleSource(expected_hash~ : String, actual_hash~ : String)
-  UnknownScope(scope~ : ScopeId)
-  NoMatch(scope~ : ScopeId)
-  MultipleMatches(scope~ : ScopeId, lines~ : ReadOnlyArray[Int32])
-  InvalidEncoding(reason~ : String)
-  OuterStructureChanged(reason~ : String, line~ : Int32)
-  NewDiagnostics(diagnostics~ : ReadOnlyArray[DiagnosticItem])
-}
-pub fn EditRefusal::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct EditRequest {
   expected_hash : String
   op : EditOp
-  intent : String?
 }
 
 #derive(Eq, @debug.Debug)
@@ -67,10 +59,7 @@ pub struct Scope {
   kind : ScopeKind
   title : String?
   lines : SourceLineSpan
-  span_start : Int32
-  span_end : Int32
-  block_start : Int32
-  block_end : Int32
+  // private fields
 }
 
 #derive(Eq, Hash, @debug.Debug)
@@ -86,14 +75,12 @@ pub enum ScopeKind {
 pub struct Snapshot {
   // private fields
 }
-pub fn Snapshot::apply_edit(Self, EditRequest) -> Result[EditOutcome, EditRefusal]
+pub fn Snapshot::apply_edit(Self, EditRequest) -> EditOutcome raise EditRefusal
 pub fn Snapshot::diagnostics(Self) -> ReadOnlyArray[DiagnosticItem]
-pub fn Snapshot::from_bytes(Bytes) -> Result[Self, EditRefusal]
-pub fn Snapshot::outline_json(Self) -> @json.Json
+pub fn Snapshot::from_bytes(Bytes) -> Self raise EditRefusal
 pub fn Snapshot::parse(String) -> Self
-pub fn Snapshot::read_scope(Self, ScopeId) -> Result[String, EditRefusal]
+pub fn Snapshot::read_scope(Self, ScopeId) -> String raise EditRefusal
 pub fn Snapshot::scope(Self, ScopeId) -> Scope?
-pub fn Snapshot::scope_content_json(Self, ScopeId) -> Result[@json.Json, EditRefusal]
 pub fn Snapshot::scopes(Self) -> ReadOnlyArray[Scope]
 pub fn Snapshot::source(Self) -> String
 pub fn Snapshot::source_hash(Self) -> String
