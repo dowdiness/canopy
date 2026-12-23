@@ -64,7 +64,9 @@ test "parse_args parses edit command variants and rejects collisions" {
     ]),
     Edit(
       input=File("doc.md"),
-      spec=Inline("{\"expected_hash\":\"h\",\"scope\":\"doc\",\"content\":\"x\"}"),
+      spec=Inline(
+        "{\"expected_hash\":\"h\",\"scope\":\"doc\",\"content\":\"x\"}",
+      ),
       dry_run=true,
       format=Json,
     ),

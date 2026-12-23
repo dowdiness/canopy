@@ -20,10 +20,7 @@ fn find_exact_occurrences(
 }
 
 ///|
-fn resolve_updated_scope(
-  target : Scope,
-  after_snapshot : Snapshot,
-) -> ScopeId? {
+fn resolve_updated_scope(target : Scope, after_snapshot : Snapshot) -> ScopeId? {
   match target.kind {
     Document => Some(ScopeId("doc"))
     Preamble =>
@@ -80,10 +77,7 @@ pub fn Snapshot::apply_edit(
           let lines = matches.map(rel => {
             self.line_index.line_col(target.span_start + rel).line + 1
           })
-          raise MultipleMatches(
-            scope~,
-            lines=ReadOnlyArray::from_array(lines),
-          )
+          raise MultipleMatches(scope~, lines=ReadOnlyArray::from_array(lines))
         }
       }
     }

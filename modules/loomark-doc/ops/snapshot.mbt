@@ -1,5 +1,7 @@
 ///|
-let ops_source_id : @diagnostic.SourceId = @diagnostic.SourceId("loomark-doc-ops")
+let ops_source_id : @diagnostic.SourceId = @diagnostic.SourceId(
+  "loomark-doc-ops",
+)
 
 ///|
 #valtype
@@ -24,7 +26,7 @@ pub fn SourceHash::parse(raw : String) -> SourceHash? {
   if raw.is_empty() {
     None
   } else {
-    Some({ value: raw })
+    Some({ value: raw, })
   }
 }
 
@@ -44,7 +46,7 @@ pub fn MatchPattern::parse(raw : String) -> MatchPattern? {
   if raw.is_empty() {
     None
   } else {
-    Some({ value: raw })
+    Some({ value: raw, })
   }
 }
 
@@ -218,5 +220,5 @@ pub fn Snapshot::read_scope(
   id : ScopeId,
 ) -> ScopeContent raise EditRefusal {
   guard self.scope(id) is Some(scope) else { raise UnknownScope(scope=id) }
-  { scope, content: self.source[scope.span_start:scope.span_end].to_owned() }
+  { scope, content: self.source[scope.span_start:scope.span_end].to_owned(), }
 }

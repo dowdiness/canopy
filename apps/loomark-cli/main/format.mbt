@@ -33,7 +33,11 @@ fn outline_to_json(snapshot : @ops.Snapshot) -> Json {
   {
     "source_hash": snapshot.source_hash().as_str(),
     "scopes": snapshot.scopes().iter().map(scope_to_json).collect(),
-    "diagnostics": snapshot.diagnostics().iter().map(diagnostic_to_json).collect(),
+    "diagnostics": snapshot
+    .diagnostics()
+    .iter()
+    .map(diagnostic_to_json)
+    .collect(),
   }
 }
 
@@ -133,7 +137,7 @@ fn parse_edit_spec(raw : String) -> @ops.EditRequest raise @args.CliError {
           "edit spec field \"expected_hash\" must be non-empty",
         )
       }
-      { expected_hash, op: Replace(scope=@ops.ScopeId(scope), content~) }
+      { expected_hash, op: Replace(scope=@ops.ScopeId(scope), content~), }
     }
     {
       "expected_hash": String(raw_hash),

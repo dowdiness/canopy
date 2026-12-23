@@ -23,12 +23,12 @@ test "empty and headingless documents expose only doc scope" {
   let doc = empty.scopes()[0]
   assert_eq(doc.id, ScopeId("doc"))
   assert_eq(doc.kind, Document)
-  assert_eq(doc.lines, { start: 1, end: 1 })
+  assert_eq(doc.lines, { start: 1, end: 1, })
   assert_eq(empty.read_scope(ScopeId("doc")).content, "")
 
   let plain = Snapshot::parse("Hello world\n\nSecond paragraph\n")
   inspect(plain.scopes().length(), content="1")
-  assert_eq(plain.scopes()[0].lines, { start: 1, end: 3 })
+  assert_eq(plain.scopes()[0].lines, { start: 1, end: 3, })
 }
 
 ///|
@@ -38,22 +38,22 @@ test "preamble and nested sections have accurate lines and distinct duplicate id
   let scopes = snap.scopes()
   assert_eq(scopes.length(), 5)
   assert_eq(scopes[0].kind, Document)
-  assert_eq(scopes[0].lines, { start: 1, end: 13 })
+  assert_eq(scopes[0].lines, { start: 1, end: 13, })
 
   assert_eq(scopes[1].kind, Preamble)
-  assert_eq(scopes[1].lines, { start: 1, end: 1 })
+  assert_eq(scopes[1].lines, { start: 1, end: 1, })
   let preamble_read = snap.read_scope(scopes[1].id)
   assert_eq(preamble_read.scope, scopes[1])
   assert_eq(preamble_read.content, "Intro line")
 
   assert_eq(scopes[2].kind, Section(depth=1, title="Alpha"))
-  assert_eq(scopes[2].lines, { start: 3, end: 9 })
+  assert_eq(scopes[2].lines, { start: 3, end: 9, })
 
   assert_eq(scopes[3].kind, Section(depth=2, title="Sub"))
-  assert_eq(scopes[3].lines, { start: 7, end: 9 })
+  assert_eq(scopes[3].lines, { start: 7, end: 9, })
 
   assert_eq(scopes[4].kind, Section(depth=1, title="Alpha"))
-  assert_eq(scopes[4].lines, { start: 11, end: 13 })
+  assert_eq(scopes[4].lines, { start: 11, end: 13, })
 
   assert_true(scopes[2].id != scopes[4].id)
 }
@@ -264,7 +264,7 @@ fn DocFixture::render(self : DocFixture) -> String {
 }
 
 ///|
-impl @quickcheck.Arbitrary for DocFixture with arbitrary(size, rs) {
+impl @quickcheck.Arbitrary for DocFixture with fn arbitrary(size, rs) {
   let words = [
     "alpha", "beta", "gamma", "delta", "日本語", "テスト", "🚀rocket", "café",
     "line1\nline2",

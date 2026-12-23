@@ -66,10 +66,8 @@ fn views_structurally_equal(a : @markdown.View, b : @markdown.View) -> Bool {
     | (Emphasis, Emphasis)
     | (SoftBreak, SoftBreak) => true
     (Heading(depth=d1), Heading(depth=d2)) => d1 == d2
-    (
-      UnorderedList(spread=s1, marker=m1),
-      UnorderedList(spread=s2, marker=m2),
-    ) => s1 == s2 && m1 == m2
+    (UnorderedList(spread=s1, marker=m1), UnorderedList(spread=s2, marker=m2)) =>
+      s1 == s2 && m1 == m2
     (OrderedList(spread=s1, marker=m1), OrderedList(spread=s2, marker=m2)) =>
       s1 == s2 && m1 == m2
     (
@@ -232,9 +230,7 @@ fn find_new_diagnostics(
       _ => true
     }
     if !touches {
-      let projected = try
-        Some(change_set.project_range(d.span_start, d.span_end))
-      catch {
+      let projected = Some(change_set.project_range(d.span_start, d.span_end)) catch {
         _ => None
       }
       if projected is Some((proj_start, proj_end)) {

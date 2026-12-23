@@ -24,8 +24,8 @@ async fn read_spec_string(spec : @args.SpecSource) -> String raise ExitWith {
     Inline(raw) => raw
     Stdin => {
       let bytes = @stdio.stdin.read_all().binary() catch {
-        err => raise Usage("failed to read spec from stdin: \{err}")
-      }
+          err => raise Usage("failed to read spec from stdin: \{err}")
+        }
       @ops.decode_utf8(bytes) catch {
         _ => raise Usage("edit spec on stdin is not valid UTF-8")
       }

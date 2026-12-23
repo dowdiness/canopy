@@ -60,20 +60,11 @@ pub fn version_text() -> String {
 ///|
 pub fn help_text() -> String {
   let lines = [
-    "loomark - headless Markdown scope reader and verified editor",
-    "",
-    "USAGE:",
-    "  loomark read <path|-> [--scope <id>]... [--raw | --format json|text]",
-    "  loomark edit <path|-> (--spec <file|-> | -j/--json <JSON>) [--dry-run] [--format json|text]",
-    "  loomark --help | --version",
-    "",
-    "EXIT CODES:",
-    "  0  Success (JSONL or text on stdout)",
-    "  1  Usage, JSON spec, or I/O error (message on stderr)",
-    "  2  Semantic refusal (structured JSON on stdout)",
-    "",
-    "EDIT SPEC EXAMPLES:",
-    "  {\"expected_hash\":\"<sha256>\",\"scope\":\"<id>\",\"content\":\"## Title\\n\\nBody\"}",
+    "loomark - headless Markdown scope reader and verified editor", "", "USAGE:",
+    "  loomark read <path|-> [--scope <id>]... [--raw | --format json|text]", "  loomark edit <path|-> (--spec <file|-> | -j/--json <JSON>) [--dry-run] [--format json|text]",
+    "  loomark --help | --version", "", "EXIT CODES:", "  0  Success (JSONL or text on stdout)",
+    "  1  Usage, JSON spec, or I/O error (message on stderr)", "  2  Semantic refusal (structured JSON on stdout)",
+    "", "EDIT SPEC EXAMPLES:", "  {\"expected_hash\":\"<sha256>\",\"scope\":\"<id>\",\"content\":\"## Title\\n\\nBody\"}",
     "  {\"expected_hash\":\"<sha256>\",\"scope\":\"<id>\",\"old\":\"before\",\"new\":\"after\"}",
   ]
   lines.join("\n") + "\n"

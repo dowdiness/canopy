@@ -16,7 +16,7 @@ fn span_to_lines(
   let start_line = line_index.line_col(start).line + 1
   let end_offset = if end > start { end - 1 } else { start }
   let end_line = line_index.line_col(end_offset).line + 1
-  { start: start_line, end: end_line }
+  { start: start_line, end: end_line, }
 }
 
 ///|
@@ -62,7 +62,9 @@ fn compute_scope_id(
     Preamble => "preamble:0:\{ordinal}:\{slice}"
     Section(depth~, ..) => "section:\{depth}:\{ordinal}:\{slice}"
   }
-  let hex = @crypto.bytes_to_hex_string(@crypto.sha256(@utf8.encode(payload[:])))
+  let hex = @crypto.bytes_to_hex_string(
+    @crypto.sha256(@utf8.encode(payload[:])),
+  )
   ScopeId(hex[0:12].to_owned())
 }
 
