@@ -33,8 +33,8 @@ test "parse_args parses read command variants into Outline, Scopes, and Raw" {
       Scopes(
         input=Stdin,
         scopes=ReadOnlyArray::from_array([
-          @ops.ScopeId("doc"),
-          @ops.ScopeId("abc123def456"),
+          @ops.ScopeId::doc(),
+          @ops.ScopeId::parse("abc123def456").unwrap(),
         ]),
         format=Text,
       ),
@@ -42,11 +42,13 @@ test "parse_args parses read command variants into Outline, Scopes, and Raw" {
   )
   assert_eq(
     parse_args(["read", "doc.md", "--raw"]),
-    Read(Raw(input=File("doc.md"), scope=@ops.ScopeId("doc"))),
+    Read(Raw(input=File("doc.md"), scope=@ops.ScopeId::doc())),
   )
   assert_eq(
     parse_args(["read", "doc.md", "--scope", "abc123", "--raw"]),
-    Read(Raw(input=File("doc.md"), scope=@ops.ScopeId("abc123"))),
+    Read(
+      Raw(input=File("doc.md"), scope=@ops.ScopeId::parse("abc123").unwrap()),
+    ),
   )
   assert_true(parse_err(["read", "doc.md", "--raw", "--format", "json"]))
   assert_true(
@@ -106,4 +108,56 @@ test "version_text and help_text are embedded from moon.mod and HELP.md" {
   assert_true(help_text().contains("## Usage"))
   assert_true(help_text().contains("## Exit Codes"))
   assert_true(help_text().contains("## Edit Spec Examples"))
+}
+
+///|
+fn parse_err_msg(args : ArrayView[String]) -> String? {
+  try {
+    ignore(parse_args(args))
+    None
+  } catch {
+    CliError(msg) => Some(msg)
+  }
+}
+
+///|
+test "parse_args distinguishes duplicate flags from conflicting flags and rejects empty scope" {
+  assert_eq(
+    parse_err_msg(["read", "doc.md", "--scope", ""]),
+    Some("--scope value must be non-empty"),
+  )
+  assert_eq(
+    parse_err_msg(["read", "doc.md", "--scope="]),
+    Some("--scope value must be non-empty"),
+  )
+  assert_eq(
+    parse_err_msg(["read", "doc.md", "--format", "json", "--format", "text"]),
+    Some("duplicate --format flag"),
+  )
+  assert_eq(
+    parse_err_msg(["read", "doc.md", "--raw", "--raw"]),
+    Some("duplicate --raw flag"),
+  )
+  assert_eq(
+    parse_err_msg(["read", "doc.md", "--raw", "--format", "json"]),
+    Some("cannot combine --raw and --format"),
+  )
+  assert_eq(
+    parse_err_msg(["edit", "doc.md", "--spec", "a.json", "--spec", "b.json"]),
+    Some("duplicate --spec flag"),
+  )
+  assert_eq(
+    parse_err_msg(["edit", "doc.md", "-j", "{}", "--json", "{}"]),
+    Some("duplicate -j/--json flag"),
+  )
+  assert_eq(
+    parse_err_msg(["edit", "doc.md", "--spec", "a.json", "-j", "{}"]),
+    Some("cannot specify both --spec and -j/--json"),
+  )
+  assert_eq(
+    parse_err_msg([
+      "edit", "doc.md", "-j", "{}", "--format", "json", "--format", "text",
+    ]),
+    Some("duplicate --format flag"),
+  )
 }

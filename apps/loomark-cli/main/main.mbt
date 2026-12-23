@@ -166,7 +166,7 @@ async fn run_edit(
     (Text, File(_)) => {
       let mode = if dry_run { "ok (dry-run)" } else { "ok" }
       let scope_str = match outcome.target_scope {
-        Some(id) => " target_scope=\{id.0}"
+        Some(id) => " target_scope=\{id.as_str()}"
         None => ""
       }
       "\{mode} source_hash=\{outcome.source_hash.as_str()}\{scope_str}\n"

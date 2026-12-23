@@ -112,6 +112,14 @@ fn parse_input_source(arg : String) -> InputSource {
 }
 
 ///|
+fn parse_scope_id(value : StringView) -> @ops.ScopeId raise CliError {
+  match @ops.ScopeId::parse(value.to_owned()) {
+    Some(id) => id
+    None => raise CliError("--scope value must be non-empty")
+  }
+}
+
+///|
 fn parse_spec_file(val : StringView) -> SpecSource {
   if val == "-" {
     SpecSource::Stdin
@@ -131,9 +139,24 @@ fn set_read_format(
   current : ReadFormatChoice?,
   next : ReadFormatChoice,
 ) -> ReadFormatChoice? raise CliError {
+  match (current, next) {
+    (None, _) => Some(next)
+    (Some(RawMode), RawMode) => raise CliError("duplicate --raw flag")
+    (Some(Rendered(_)), Rendered(_)) =>
+      raise CliError("duplicate --format flag")
+    (Some(RawMode), Rendered(_)) | (Some(Rendered(_)), RawMode) =>
+      raise CliError("cannot combine --raw and --format")
+  }
+}
+
+///|
+fn set_edit_format(
+  current : RenderFormat?,
+  next : RenderFormat,
+) -> RenderFormat? raise CliError {
   match current {
     None => Some(next)
-    Some(_) => raise CliError("cannot combine --raw and --format")
+    Some(_) => raise CliError("duplicate --format flag")
   }
 }
 
@@ -142,9 +165,12 @@ fn set_spec(
   current : SpecSource?,
   next : SpecSource,
 ) -> SpecSource? raise CliError {
-  match current {
-    None => Some(next)
-    Some(_) => raise CliError("cannot specify both --spec and -j/--json")
+  match (current, next) {
+    (None, _) => Some(next)
+    (Some(Inline(_)), Inline(_)) => raise CliError("duplicate -j/--json flag")
+    (Some(File(_) | Stdin), File(_) | Stdin) =>
+      raise CliError("duplicate --spec flag")
+    _ => raise CliError("cannot specify both --spec and -j/--json")
   }
 }
 
@@ -162,7 +188,7 @@ fn parse_read(args : ArrayView[String]) -> Command raise CliError {
         continue next
       }
       ["--scope", val, .. next] => {
-        scopes.push(@ops.ScopeId(val))
+        scopes.push(parse_scope_id(val[:]))
         continue next
       }
       ["--scope"] => raise CliError("missing value for --scope")
@@ -173,7 +199,7 @@ fn parse_read(args : ArrayView[String]) -> Command raise CliError {
       ["--format"] => raise CliError("missing value for --format")
       [arg, .. next] => {
         match arg[:] {
-          [.. "--scope=", .. val] => scopes.push(@ops.ScopeId(val.to_owned()))
+          [.. "--scope=", .. val] => scopes.push(parse_scope_id(val))
           [.. "--format=", .. val] =>
             format = set_read_format(format, Rendered(parse_format(val)))
           [.. "-", ..] if arg != "-" =>
@@ -195,7 +221,7 @@ fn parse_read(args : ArrayView[String]) -> Command raise CliError {
   match format.unwrap_or(Rendered(Json)) {
     RawMode =>
       match scopes {
-        [] => Read(Raw(input=source, scope=@ops.ScopeId("doc")))
+        [] => Read(Raw(input=source, scope=@ops.ScopeId::doc()))
         [single] => Read(Raw(input=source, scope=single))
         _ =>
           raise CliError("--raw cannot be combined with multiple --scope flags")
@@ -220,7 +246,7 @@ fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
   let mut input : InputSource? = None
   let mut spec : SpecSource? = None
   let mut dry_run = false
-  let mut format = RenderFormat::Json
+  let mut format : RenderFormat? = None
   for rest = args {
     match rest {
       [] => break
@@ -240,7 +266,7 @@ fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
       }
       ["-j" | "--json"] => raise CliError("missing value for -j/--json")
       ["--format", val, .. next] => {
-        format = parse_format(val[:])
+        format = set_edit_format(format, parse_format(val[:]))
         continue next
       }
       ["--format"] => raise CliError("missing value for --format")
@@ -249,7 +275,8 @@ fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
           [.. "--spec=", .. val] => spec = set_spec(spec, parse_spec_file(val))
           [.. "--json=", .. val] =>
             spec = set_spec(spec, SpecSource::Inline(val.to_owned()))
-          [.. "--format=", .. val] => format = parse_format(val)
+          [.. "--format=", .. val] =>
+            format = set_edit_format(format, parse_format(val))
           [.. "-", ..] if arg != "-" =>
             raise CliError("unknown option for edit: \{arg}")
           _ =>
@@ -272,7 +299,7 @@ fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
   if source is Stdin && edit_spec is SpecSource::Stdin {
     raise CliError("cannot read both document and --spec from stdin ('-')")
   }
-  Edit(input=source, spec=edit_spec, dry_run~, format~)
+  Edit(input=source, spec=edit_spec, dry_run~, format=format.unwrap_or(Json))
 }
 
 ///|

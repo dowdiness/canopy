@@ -58,14 +58,14 @@ fn compute_scope_id(
   slice : StringView,
 ) -> ScopeId {
   let payload = match kind {
-    Document => return ScopeId("doc")
+    Document => return ScopeId::doc()
     Preamble => "preamble:0:\{ordinal}:\{slice}"
     Section(depth~, ..) => "section:\{depth}:\{ordinal}:\{slice}"
   }
   let hex = @crypto.bytes_to_hex_string(
     @crypto.sha256(@utf8.encode(payload[:])),
   )
-  ScopeId(hex[0:12].to_owned())
+  { value: hex[0:12].to_owned(), }
 }
 
 ///|
@@ -78,7 +78,7 @@ fn build_scopes(
   let total_blocks = blocks.length()
   let doc_end = source.length()
   scopes.push({
-    id: ScopeId("doc"),
+    id: ScopeId::doc(),
     kind: Document,
     lines: span_to_lines(line_index, 0, doc_end),
     span_start: 0,

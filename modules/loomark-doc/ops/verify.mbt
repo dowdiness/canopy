@@ -128,15 +128,12 @@ fn line_of(line_index : @diagnostic.LineIndex, node : @markdown.Node) -> Int32 {
 }
 
 ///|
-fn verify_outer_structure(
+fn verify_surrounding_blocks(
   target : Scope,
   before_blocks : ReadOnlyArray[@markdown.Node],
   after_blocks : ReadOnlyArray[@markdown.Node],
   after_line_index : @diagnostic.LineIndex,
-) -> Unit raise EditRefusal {
-  if target.kind is Document {
-    return
-  }
+) -> Int32 raise EditRefusal {
   let p = target.block_start
   let q = target.block_end
   let s = before_blocks.length() - q
@@ -170,11 +167,23 @@ fn verify_outer_structure(
       )
     }
   }
-  let edited_end = m - s
+  m - s
+}
+
+///|
+fn verify_outer_structure(
+  target : Scope,
+  before_blocks : ReadOnlyArray[@markdown.Node],
+  after_blocks : ReadOnlyArray[@markdown.Node],
+  after_line_index : @diagnostic.LineIndex,
+) -> Unit raise EditRefusal {
   match target.kind {
     Document => ()
-    Preamble =>
-      for i in p..<edited_end {
+    Preamble => {
+      let edited_end = verify_surrounding_blocks(
+        target, before_blocks, after_blocks, after_line_index,
+      )
+      for i in target.block_start..<edited_end {
         if after_blocks[i].view() is @markdown.View::Heading(..) {
           raise OuterStructureChanged(
             reason="preamble edit introduced a heading",
@@ -182,7 +191,12 @@ fn verify_outer_structure(
           )
         }
       }
+    }
     Section(depth~, ..) => {
+      let edited_end = verify_surrounding_blocks(
+        target, before_blocks, after_blocks, after_line_index,
+      )
+      let p = target.block_start
       if edited_end <= p {
         raise OuterStructureChanged(
           reason="section heading was removed",
@@ -227,21 +241,23 @@ fn find_new_diagnostics(
   let surviving : Map[DiagKey, Int32] = Map([])
   for d in before_diags {
     let touches = change_set.overlaps(d.span_start, d.span_end) catch {
-      _ => true
+      err => abort("internal ChangeSet overlaps invariant violated: \{err}")
     }
     if !touches {
-      let projected = Some(change_set.project_range(d.span_start, d.span_end)) catch {
-        _ => None
+      let (proj_start, proj_end) = change_set.project_range(
+        d.span_start,
+        d.span_end,
+      ) catch {
+        err =>
+          abort("internal ChangeSet project_range invariant violated: \{err}")
       }
-      if projected is Some((proj_start, proj_end)) {
-        let key : DiagKey = {
-          code: d.code,
-          message: d.message,
-          span_start: proj_start,
-          span_end: proj_end,
-        }
-        surviving[key] = surviving.get(key).unwrap_or(0) + 1
+      let key : DiagKey = {
+        code: d.code,
+        message: d.message,
+        span_start: proj_start,
+        span_end: proj_end,
       }
+      surviving[key] = surviving.get(key).unwrap_or(0) + 1
     }
   }
   let added : Array[DiagnosticItem] = []

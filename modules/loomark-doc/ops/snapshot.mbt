@@ -13,7 +13,28 @@ pub struct SourceLineSpan {
 
 ///|
 #derive(Eq, Hash, Debug)
-pub(all) struct ScopeId(String)
+pub struct ScopeId {
+  priv value : String
+}
+
+///|
+pub fn ScopeId::doc() -> ScopeId {
+  { value: "doc", }
+}
+
+///|
+pub fn ScopeId::parse(raw : String) -> ScopeId? {
+  if raw.is_empty() {
+    None
+  } else {
+    Some({ value: raw, })
+  }
+}
+
+///|
+pub fn ScopeId::as_str(self : ScopeId) -> String {
+  self.value
+}
 
 ///|
 #derive(Eq, Hash, Debug)

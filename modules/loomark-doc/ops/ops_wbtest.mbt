@@ -21,10 +21,10 @@ test "empty and headingless documents expose only doc scope" {
   let empty = Snapshot::parse("")
   inspect(empty.scopes().length(), content="1")
   let doc = empty.scopes()[0]
-  assert_eq(doc.id, ScopeId("doc"))
+  assert_eq(doc.id, ScopeId::doc())
   assert_eq(doc.kind, Document)
   assert_eq(doc.lines, { start: 1, end: 1, })
-  assert_eq(empty.read_scope(ScopeId("doc")).content, "")
+  assert_eq(empty.read_scope(ScopeId::doc()).content, "")
 
   let plain = Snapshot::parse("Hello world\n\nSecond paragraph\n")
   inspect(plain.scopes().length(), content="1")
@@ -130,9 +130,9 @@ test "stale source, unknown scope, no match, and overlapping matches" {
   assert_eq(
     capture_refusal(snap, {
       expected_hash: snap.source_hash(),
-      op: Replace(scope=ScopeId("deadbeef0000"), content="x"),
+      op: Replace(scope=ScopeId::parse("deadbeef0000").unwrap(), content="x"),
     }),
-    Some(UnknownScope(scope=ScopeId("deadbeef0000"))),
+    Some(UnknownScope(scope=ScopeId::parse("deadbeef0000").unwrap())),
   )
 
   assert_eq(
@@ -349,7 +349,7 @@ test "QuickCheck invariant 3: unclosed code fence is always refused" {
       capture_refusal(snap, {
         expected_hash: snap.source_hash(),
         op: Replace(
-          scope=ScopeId("doc"),
+          scope=ScopeId::doc(),
           content=md + "\n```moonbit\nlet broken = 1",
         ),
       }) {
@@ -394,7 +394,7 @@ test "QuickCheck invariant 5: UTF-16 surrogate pairs and CJK survive round-trip 
       let outcome = snap.apply_edit({
         expected_hash: snap.source_hash(),
         op: ReplaceExact(
-          scope=ScopeId("doc"),
+          scope=ScopeId::doc(),
           old=pat("UNIQUE_TOKEN_🎯"),
           new="REPLACED_👨‍👩‍👧‍👦_完了",
         ),

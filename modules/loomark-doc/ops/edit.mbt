@@ -22,7 +22,7 @@ fn find_exact_occurrences(
 ///|
 fn resolve_updated_scope(target : Scope, after_snapshot : Snapshot) -> ScopeId? {
   match target.kind {
-    Document => Some(ScopeId("doc"))
+    Document => Some(ScopeId::doc())
     Preamble =>
       for scope in after_snapshot.scopes {
         if scope.kind is Preamble {

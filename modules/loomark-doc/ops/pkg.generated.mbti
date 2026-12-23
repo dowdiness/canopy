@@ -74,7 +74,12 @@ pub struct ScopeContent {
 }
 
 #derive(Eq, Hash, @debug.Debug)
-pub(all) struct ScopeId(String)
+pub struct ScopeId {
+  // private fields
+}
+pub fn ScopeId::as_str(Self) -> String
+pub fn ScopeId::doc() -> Self
+pub fn ScopeId::parse(String) -> Self?
 
 #derive(Eq, @debug.Debug)
 pub enum ScopeKind {
