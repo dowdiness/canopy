@@ -71,3 +71,80 @@ test "parse_edit_spec rejects unknown fields, empty invariants, and invalid shap
     is Some(_),
   )
 }
+
+///|
+test "scope_to_json and refusal_to_json match wire contract" {
+  let snap = @ops.Snapshot::parse("Intro\n\n## Title\n\nBody\n")
+  let scopes_json = snap.scopes().iter().map(scope_to_json).collect()
+  match scopes_json {
+    [doc, preamble, section] => {
+      json_inspect(doc, content={
+        "id": "doc",
+        "kind": "document",
+        "lines": [1, 5],
+      })
+      match preamble {
+        { "kind": "preamble", "lines": [1, 1], "id": String(id), .. } =>
+          assert_eq(id.length(), 12)
+        _ => fail("unexpected preamble json")
+      }
+      match section {
+        {
+          "kind": "section",
+          "depth": 2,
+          "title": "Title",
+          "lines": [3, 5],
+          "id": String(id),
+          ..
+        } => assert_eq(id.length(), 12)
+        _ => fail("unexpected section json")
+      }
+    }
+    _ => fail("expected 3 scopes")
+  }
+  let stale_json : Json? = try {
+    ignore(
+      snap.apply_edit({
+        expected_hash: @ops.SourceHash::parse("wrong").unwrap(),
+        op: Replace(scope=@ops.ScopeId::doc(), content="x"),
+      }),
+    )
+    None
+  } catch {
+    refusal => Some(refusal_to_json(refusal))
+  }
+  match stale_json {
+    Some(
+      {
+        "status": "refused",
+        "code": "stale_source",
+        "expected_hash": "wrong",
+        "actual_hash": String(actual),
+        ..
+      },
+    ) => assert_eq(actual, snap.source_hash().as_str())
+    _ => fail("unexpected stale_source json")
+  }
+  let multi_snap = @ops.Snapshot::parse("dup\n\ndup\n")
+  let multi_json : Json? = try {
+    ignore(
+      multi_snap.apply_edit({
+        expected_hash: multi_snap.source_hash(),
+        op: ReplaceExact(
+          scope=@ops.ScopeId::doc(),
+          old=@ops.MatchPattern::parse("dup").unwrap(),
+          new="one",
+        ),
+      }),
+    )
+    None
+  } catch {
+    refusal => Some(refusal_to_json(refusal))
+  }
+  json_inspect(multi_json.unwrap(), content={
+    "status": "refused",
+    "code": "multiple_matches",
+    "scope": "doc",
+    "lines": [1, 3],
+  })
+}

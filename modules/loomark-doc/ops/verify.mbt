@@ -224,6 +224,7 @@ fn verify_outer_structure(
 }
 
 ///|
+#valtype
 #derive(Eq, Hash)
 priv struct DiagKey {
   code : String

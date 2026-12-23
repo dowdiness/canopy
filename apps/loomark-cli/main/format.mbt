@@ -1,21 +1,18 @@
 ///|
 fn scope_to_json(scope : @ops.Scope) -> Json {
-  let obj : Map[String, Json] = Map([])
-  obj["id"] = Json::string(scope.id.as_str())
+  let lines : Json = [scope.lines.start, scope.lines.end]
   match scope.kind {
-    Document => obj["kind"] = Json::string("document")
-    Preamble => obj["kind"] = Json::string("preamble")
-    Section(depth~, title~) => {
-      obj["kind"] = Json::string("section")
-      obj["depth"] = Json::number(depth.to_double())
-      obj["title"] = Json::string(title)
-    }
+    Document => { "id": scope.id.as_str(), "kind": "document", "lines": lines }
+    Preamble => { "id": scope.id.as_str(), "kind": "preamble", "lines": lines }
+    Section(depth~, title~) =>
+      {
+        "id": scope.id.as_str(),
+        "kind": "section",
+        "depth": depth,
+        "title": title,
+        "lines": lines,
+      }
   }
-  obj["lines"] = [
-    Json::number(scope.lines.start.to_double()),
-    Json::number(scope.lines.end.to_double()),
-  ]
-  Json::object(obj)
 }
 
 ///|

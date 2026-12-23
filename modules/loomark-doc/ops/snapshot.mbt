@@ -12,6 +12,7 @@ pub struct SourceLineSpan {
 }
 
 ///|
+#valtype
 #derive(Eq, Hash, Debug)
 pub struct ScopeId {
   priv value : String
@@ -37,6 +38,7 @@ pub fn ScopeId::as_str(self : ScopeId) -> String {
 }
 
 ///|
+#valtype
 #derive(Eq, Hash, Debug)
 pub struct SourceHash {
   priv value : String
@@ -57,6 +59,7 @@ pub fn SourceHash::as_str(self : SourceHash) -> String {
 }
 
 ///|
+#valtype
 #derive(Eq, Hash, Debug)
 pub struct MatchPattern {
   priv value : String
@@ -97,6 +100,7 @@ pub struct Scope {
 }
 
 ///|
+#valtype
 #derive(Eq, Debug)
 pub struct ScopeContent {
   scope : Scope
