@@ -16,7 +16,7 @@ import {
   "dowdiness/lambda/ast",
   "dowdiness/lambda/typecheck",
   "dowdiness/loom",
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive" @reactive,
   "dowdiness/pretty",
   "dowdiness/seam",
   "moonbitlang/core/debug",
@@ -35,7 +35,7 @@ import {
   "moonbitlang/quickcheck" @qc,
   "dowdiness/incr",
   "dowdiness/loom",
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive" @reactive,
 } for "wbtest"
 
 warnings = "-2-6-29"

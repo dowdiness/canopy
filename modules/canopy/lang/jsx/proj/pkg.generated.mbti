@@ -6,14 +6,14 @@ import {
   "dowdiness/diagnostic",
   "dowdiness/incr/cells",
   "dowdiness/jsx",
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive",
   "dowdiness/seam",
   "moonbitlang/core/debug",
   "moonbitlang/core/ref",
 }
 
 // Values
-pub fn build_jsx_projection_memos(@reactive.ReactiveParser) -> (@cells.Derived[@core.ProjNode[@jsx.JsxNode]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@jsx.JsxNode]]], @cells.Derived[@core.SourceMap])
+pub fn build_jsx_projection_memos(@loom_reactive.Parser) -> (@cells.Derived[@core.ProjNode[@jsx.JsxNode]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@jsx.JsxNode]]], @cells.Derived[@core.SourceMap])
 
 pub fn dom_patches_to_json(Array[DomPatch]) -> String
 

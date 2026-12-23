@@ -73,7 +73,7 @@ pub(all) enum PortableCommitOutcome {
 let plain_language : @lang_runtime.Language[
   @markdown.Node,
   @md_edits.MarkdownEditOp,
-  @markdown.DocumentUpdates?,
+  @md_proj.SemanticAttachment?,
 ] = make_language(false)
 
 ///|
@@ -82,11 +82,11 @@ fn make_language(
 ) -> @lang_runtime.Language[
   @markdown.Node,
   @md_edits.MarkdownEditOp,
-  @markdown.DocumentUpdates?,
+  @md_proj.SemanticAttachment?,
 ] {
   @lang_runtime.Language::Language(
     parse=(source_id, source, runtime) => {
-      let parser = @reactive.ReactiveParser(
+      let parser = @reactive.Parser(
         source,
         @md_cst.language,
         source_id~,
@@ -102,7 +102,7 @@ fn make_language(
         identity_hints=hints,
       )
       let attachment = if with_attachment {
-        Some(@markdown.DocumentUpdates(parser))
+        Some(@md_proj.SemanticAttachment(parser))
       } else {
         None
       }
@@ -170,7 +170,7 @@ pub fn new_editor_with_semantic_attachment(
   agent_id : String,
   capture_timeout_ms~ : Int32 = 500,
   parent_runtime? : @incr.Runtime,
-) -> (@editor.SyncEditor[@markdown.Node], @markdown.DocumentUpdates) raise {
+) -> (@editor.SyncEditor[@markdown.Node], @md_proj.SemanticAttachment) raise {
   let (editor, attachment) = make_language(true).build(
     agent_id,
     capture_timeout_ms~,

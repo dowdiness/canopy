@@ -11,7 +11,7 @@ pub struct LambdaCompanion {
   // construction-time Ref side-channels.
   priv cached_proj_node : @incr.Derived[@core.ProjNode[@ast.Term]?]
   priv source_map_memo : @incr.Derived[@core.SourceMap]
-  priv parser : @reactive.ReactiveParser
+  priv parser : @reactive.Parser
   // Escalation memo merges Tier 1 (direct) + Tier 2 (egglog) results.
   // Falls back to Tier 1 results when no definitions are Suppressed.
   priv escalation_memo : @incr.Derived[Array[@lambda_eval.EvalResult]]
@@ -33,7 +33,7 @@ let lambda_language : @lang_runtime.Language[
   LambdaCompanion,
 ] = @lang_runtime.Language::Language(
   parse=(source_id, source, runtime) => {
-    let parser = @reactive.ReactiveParser(
+    let parser = @reactive.Parser(
       source,
       @parser.lambda_language,
       source_id~,

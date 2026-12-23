@@ -16,7 +16,7 @@ let json_lang : @lang_runtime.Language[
   Unit,
 ] = @lang_runtime.Language::Language(
   parse=(source_id, source, runtime) => {
-    let parser = @reactive.ReactiveParser(
+    let parser = @reactive.Parser(
       source,
       @json.json_language,
       source_id~,

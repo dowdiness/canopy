@@ -4,8 +4,8 @@ package "dowdiness/canopy/lang/markdown/companion"
 import {
   "dowdiness/canopy/editor",
   "dowdiness/canopy/lang/markdown/edits",
+  "dowdiness/canopy/lang/markdown/proj",
   "dowdiness/incr/cells",
-  "dowdiness/markdown",
   "dowdiness/markdown/ir",
 }
 
@@ -16,12 +16,13 @@ pub fn export_markdown_text(@editor.SyncEditor[@ir.Node]) -> String raise Failur
 
 pub fn new_markdown_editor(String, capture_timeout_ms? : Int32, parent_runtime? : @cells.Runtime) -> @editor.SyncEditor[@ir.Node] raise
 
-pub fn new_markdown_editor_with_semantic_attachment(String, capture_timeout_ms? : Int32, parent_runtime? : @cells.Runtime) -> (@editor.SyncEditor[@ir.Node], @markdown.DocumentUpdates) raise
+pub fn new_markdown_editor_with_semantic_attachment(String, capture_timeout_ms? : Int32, parent_runtime? : @cells.Runtime) -> (@editor.SyncEditor[@ir.Node], @proj.SemanticAttachment) raise
 
 // Errors
 
 // Types and methods
 
 // Type aliases
+pub using @proj {type SemanticAttachment}
 
 // Traits

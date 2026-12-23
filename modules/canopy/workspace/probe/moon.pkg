@@ -4,7 +4,7 @@ import {
   "dowdiness/incr",
   "dowdiness/diagnostic",
   "dowdiness/loom",
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive" @reactive,
   "dowdiness/seam",
   "moonbitlang/core/debug",
 }

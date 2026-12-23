@@ -3,7 +3,7 @@ import {
   "dowdiness/canopy/editor",
   "dowdiness/incr",
   "dowdiness/diagnostic",
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive" @reactive,
 }
 
 import {
@@ -11,5 +11,5 @@ import {
   "dowdiness/canopy/lang/json/proj" @json_proj,
   "dowdiness/incr",
   "dowdiness/json" @djson,
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive" @reactive,
 } for "test"

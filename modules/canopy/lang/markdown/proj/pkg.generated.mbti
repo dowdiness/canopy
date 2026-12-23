@@ -7,16 +7,17 @@ import {
   "dowdiness/diagnostic",
   "dowdiness/incr/cells",
   "dowdiness/loom",
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive",
+  "dowdiness/markdown",
   "dowdiness/markdown/ir",
   "dowdiness/seam",
   "moonbitlang/core/ref",
 }
 
 // Values
-pub fn build_markdown_projection_memos(@reactive.ReactiveParser, @cells.Derived[@ir.Node], identity_hints? : @core.IdentityHintConsumer) -> (@cells.Derived[@core.ProjNode[@ir.Node]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@ir.Node]]], @cells.Derived[@core.SourceMap])
+pub fn build_markdown_projection_memos(@loom_reactive.Parser, @cells.Derived[@ir.Node], identity_hints? : @core.IdentityHintConsumer) -> (@cells.Derived[@core.ProjNode[@ir.Node]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@ir.Node]]], @cells.Derived[@core.SourceMap])
 
-pub fn derive_markdown_ir(@reactive.ReactiveParser) -> @cells.Derived[@ir.Node]
+pub fn derive_markdown_ir(@loom_reactive.Parser) -> @cells.Derived[@ir.Node]
 
 pub let markdown_ops : @core.ProjKindOps[@ir.Node]
 
@@ -37,6 +38,11 @@ pub fn syntax_to_proj_node(@diagnostic.SourceId, @seam.SyntaxNode, @ref.Ref[Int3
 // Errors
 
 // Types and methods
+pub struct SemanticAttachment {
+  // private fields
+}
+pub fn SemanticAttachment::SemanticAttachment(@loom_reactive.Parser, extensions? : @ir.Extensions) -> Self
+pub fn SemanticAttachment::document_update(Self) -> @markdown.DocumentUpdate
 
 // Type aliases
 

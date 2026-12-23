@@ -43,7 +43,7 @@ fn AuthorityCore::get_text(self : AuthorityCore) -> String raise Failure {
 
 ///|
 priv struct ProjectionState[T] {
-  parser : @reactive.ReactiveParser
+  parser : @reactive.Parser
   // The language's AST, derived from `parser`'s syntax tree.
   ast : @incr.Derived[T]
   // Commands settle immediately, while the reactive input remains at the
@@ -182,11 +182,11 @@ struct SyncEditor[T] {
 pub fn[T, E] SyncEditor::new_with_builder(
   agent_id : String,
   make_parser : (@diagnostic.SourceId, String, @incr.Runtime?) -> (
-    @reactive.ReactiveParser,
+    @reactive.Parser,
     @incr.Derived[T],
   ),
   build_parts : (
-    @reactive.ReactiveParser,
+    @reactive.Parser,
     @incr.Derived[T],
     @core.IdentityHintConsumer,
   ) -> (

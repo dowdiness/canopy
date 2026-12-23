@@ -6,7 +6,7 @@ import {
   "dowdiness/diagnostic",
   "dowdiness/incr/cells",
   "dowdiness/lambda/ast",
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive",
   "dowdiness/seam",
   "moonbitlang/core/ref",
 }
@@ -26,7 +26,7 @@ pub const PARAM_ROLE : String = "param"
 
 pub const REFERENCE_NAME_ROLE : String = "reference:name"
 
-pub fn build_lambda_projection_memos(@reactive.ReactiveParser, identity_hints? : @core.IdentityHintConsumer, trace_ref? : @ref.Ref[Array[@core.ReconcileTraceEvent]]?) -> (@cells.Derived[@core.ProjNode[@ast.Term]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@ast.Term]]], @cells.Derived[@core.SourceMap])
+pub fn build_lambda_projection_memos(@loom_reactive.Parser, identity_hints? : @core.IdentityHintConsumer, trace_ref? : @ref.Ref[Array[@core.ReconcileTraceEvent]]?) -> (@cells.Derived[@core.ProjNode[@ast.Term]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@ast.Term]]], @cells.Derived[@core.SourceMap])
 
 pub let lambda_ops : @core.ProjKindOps[@ast.Term]
 

@@ -51,78 +51,6 @@ fn collect_unclosed_fences(
 }
 
 ///|
-fn task_checked(task : @markdown.Task?) -> Bool? {
-  task.map(t => t.checked)
-}
-
-///|
-fn views_structurally_equal(a : @markdown.View, b : @markdown.View) -> Bool {
-  match (a, b) {
-    (Document, Document)
-    | (Paragraph, Paragraph)
-    | (BlockQuote, BlockQuote)
-    | (ThematicBreak, ThematicBreak)
-    | (Strong, Strong)
-    | (Emphasis, Emphasis)
-    | (SoftBreak, SoftBreak) => true
-    (Heading(depth=d1), Heading(depth=d2)) => d1 == d2
-    (UnorderedList(spread=s1, marker=m1), UnorderedList(spread=s2, marker=m2)) =>
-      s1 == s2 && m1 == m2
-    (OrderedList(spread=s1, marker=m1), OrderedList(spread=s2, marker=m2)) =>
-      s1 == s2 && m1 == m2
-    (
-      ListItem(spread=s1, marker=m1, task=t1),
-      ListItem(spread=s2, marker=m2, task=t2),
-    ) => s1 == s2 && m1 == m2 && task_checked(t1) == task_checked(t2)
-    (
-      OrderedListItem(spread=s1, marker=m1, task=t1),
-      OrderedListItem(spread=s2, marker=m2, task=t2),
-    ) => s1 == s2 && m1 == m2 && task_checked(t1) == task_checked(t2)
-    (CodeBlock(value=v1, kind=k1), CodeBlock(value=v2, kind=k2)) =>
-      v1 == v2 && k1 == k2
-    (HtmlBlock(value=v1), HtmlBlock(value=v2))
-    | (Text(value=v1), Text(value=v2))
-    | (InlineCode(value=v1), InlineCode(value=v2))
-    | (InlineHtml(value=v1), InlineHtml(value=v2))
-    | (Raw(value=v1), Raw(value=v2))
-    | (Recovered(value=v1), Recovered(value=v2)) => v1 == v2
-    (
-      Link(destination=d1, title=t1, surface=s1),
-      Link(destination=d2, title=t2, surface=s2),
-    )
-    | (
-      Image(destination=d1, title=t1, surface=s1),
-      Image(destination=d2, title=t2, surface=s2),
-    ) => d1 == d2 && t1 == t2 && s1.form == s2.form
-    (
-      Autolink(kind=k1, display=disp1, destination=dest1, ..),
-      Autolink(kind=k2, display=disp2, destination=dest2, ..),
-    ) => k1 == k2 && disp1 == disp2 && dest1 == dest2
-    (HardBreak(surface=s1), HardBreak(surface=s2)) => s1 == s2
-    (Unsupported(message=m1), Unsupported(message=m2)) => m1 == m2
-    _ => false
-  }
-}
-
-///|
-fn nodes_structurally_equal(a : @markdown.Node, b : @markdown.Node) -> Bool {
-  if !views_structurally_equal(a.view(), b.view()) {
-    return false
-  }
-  let a_children = a.children()
-  let b_children = b.children()
-  if a_children.length() != b_children.length() {
-    return false
-  }
-  for i in 0..<a_children.length() {
-    if !nodes_structurally_equal(a_children[i], b_children[i]) {
-      return false
-    }
-  }
-  true
-}
-
-///|
 fn line_of(line_index : @diagnostic.LineIndex, node : @markdown.Node) -> Int32 {
   line_index.line_col(node.origin().start).line + 1
 }
@@ -150,7 +78,7 @@ fn verify_surrounding_blocks(
     )
   }
   for i in 0..<p {
-    if !nodes_structurally_equal(before_blocks[i], after_blocks[i]) {
+    if !before_blocks[i].structural_eq(after_blocks[i]) {
       raise OuterStructureChanged(
         reason="block before target scope changed structure",
         line=line_of(after_line_index, after_blocks[i]),
@@ -160,7 +88,7 @@ fn verify_surrounding_blocks(
   for k in 0..<s {
     let before_node = before_blocks[q + k]
     let after_node = after_blocks[m - s + k]
-    if !nodes_structurally_equal(before_node, after_node) {
+    if !before_node.structural_eq(after_node) {
       raise OuterStructureChanged(
         reason="block after target scope changed structure",
         line=line_of(after_line_index, after_node),

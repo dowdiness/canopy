@@ -679,7 +679,7 @@ pub fn MarkdownEditor::MarkdownEditor(
 pub fn MarkdownEditor::with_semantic_attachment(
   agent_id~ : String,
   source~ : String,
-) -> (MarkdownEditor, @md_markdown.DocumentUpdates) raise {
+) -> (MarkdownEditor, @md_companion.SemanticAttachment) raise {
   let (editor, attachment) = @md_companion.new_markdown_editor_with_semantic_attachment(
     agent_id,
   ) catch {
@@ -791,7 +791,7 @@ pub fn MarkdownEditor::open_with_semantic_attachment(
   agent_id~ : String,
   history~ : MarkdownDocumentHistory,
   open_limits~ : MarkdownArchiveOpenLimits,
-) -> (MarkdownEditor, @md_markdown.DocumentUpdates) raise {
+) -> (MarkdownEditor, @md_companion.SemanticAttachment) raise {
   let (editor, attachment) = @md_companion.new_markdown_editor_with_semantic_attachment(
     agent_id,
   ) catch {

@@ -7,6 +7,7 @@ members = [
   "../../modules/skyline",
   "../../modules/canvas-layout",
   "../../deps/loom/core/loom",
+  "../../deps/loom/core/reactive",
   "../../modules/rabbita_codemirror",
   "../../deps/loom/vendor/incr/incr",
   "../../modules/rabbita-menu",

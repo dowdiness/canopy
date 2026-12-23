@@ -103,7 +103,7 @@ fn range_contains(outer : @core.Range, inner : @core.Range) -> Bool {
 }
 
 ///|
-fn heading_leaf(obs : HeadingObservation) -> @loomproj.LeafSpan raise {
+fn heading_leaf(obs : HeadingObservation) -> @loomproj.LeafSpan[String] raise {
   @loomproj.LeafSpan(
     range=@diagnostic.TextRange::from_offsets(obs.range.start, obs.range.end),
     key=heading_key(obs),
@@ -113,7 +113,7 @@ fn heading_leaf(obs : HeadingObservation) -> @loomproj.LeafSpan raise {
 ///|
 fn stable_heading_leaf(
   obs : HeadingObservation,
-) -> @loomproj.IdentifiedLeaf[@core.NodeId] raise {
+) -> @loomproj.IdentifiedLeaf[String, @core.NodeId] raise {
   @loomproj.IdentifiedLeaf(
     range=@diagnostic.TextRange::from_offsets(obs.range.start, obs.range.end),
     key=heading_key(obs),
@@ -124,8 +124,8 @@ fn stable_heading_leaf(
 ///|
 fn heading_baseline(
   observations : Array[HeadingObservation],
-) -> @loomproj.IdentityBaseline[@core.NodeId] raise {
-  let leaves : Array[@loomproj.IdentifiedLeaf[@core.NodeId]] = []
+) -> @loomproj.IdentityBaseline[String, @core.NodeId] raise {
+  let leaves : Array[@loomproj.IdentifiedLeaf[String, @core.NodeId]] = []
   for obs in observations {
     leaves.push(stable_heading_leaf(obs))
   }
@@ -134,17 +134,17 @@ fn heading_baseline(
 
 ///|
 fn realign_headings_with_edits(
-  baseline : @loomproj.IdentityBaseline[@core.NodeId],
+  baseline : @loomproj.IdentityBaseline[String, @core.NodeId],
   changes : ArrayView[@text_change.ChangeSet],
   observations : Array[HeadingObservation],
   fresh_start : Int32,
 ) -> Array[HeadingObservation] raise {
   let fresh_counter : Ref[Int32] = Ref(fresh_start)
-  let leaves : Array[@loomproj.LeafSpan] = []
+  let leaves : Array[@loomproj.LeafSpan[String]] = []
   for obs in observations {
     leaves.push(heading_leaf(obs))
   }
-  let realigned = baseline.follow_edits(changes, to=leaves[:], allocate=_ => {
+  let realigned = baseline.follow_or_rescue(changes, to=leaves[:], allocate=_ => {
     let id = @core.NodeId::from_int(fresh_counter.val)
     fresh_counter.val = fresh_counter.val + 1
     id
@@ -157,12 +157,12 @@ fn realign_headings_with_edits(
 
 ///|
 fn rematch_headings_by_unique_key(
-  baseline : @loomproj.IdentityBaseline[@core.NodeId],
+  baseline : @loomproj.IdentityBaseline[String, @core.NodeId],
   observations : Array[HeadingObservation],
   fresh_start : Int32,
 ) -> Array[HeadingObservation] raise {
   let fresh_counter : Ref[Int32] = Ref(fresh_start)
-  let leaves : Array[@loomproj.LeafSpan] = []
+  let leaves : Array[@loomproj.LeafSpan[String]] = []
   for obs in observations {
     leaves.push(heading_leaf(obs))
   }

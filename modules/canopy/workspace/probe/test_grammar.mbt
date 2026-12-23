@@ -271,8 +271,8 @@ fn test_parser(
   source : String,
   runtime : @incr.Runtime?,
   language : @loom.Language[TestToken, TestKind],
-) -> (@reactive.ReactiveParser, @incr.Derived[TestExpr]) {
-  let parser = @reactive.ReactiveParser(source, language, source_id~, runtime?)
+) -> (@reactive.Parser, @incr.Derived[TestExpr]) {
+  let parser = @reactive.Parser(source, language, source_id~, runtime?)
   (parser, parser.derive_ast(test_fold_node))
 }
 
@@ -322,7 +322,7 @@ fn syntax_to_test_proj(
 /// language-specific token sub-spans — the no-op filler leaves node ranges
 /// to the generic machinery).
 fn build_test_projection_memos(
-  parser : @reactive.ReactiveParser,
+  parser : @reactive.Parser,
 ) -> (
   @incr.Derived[@core.ProjNode[TestExpr]?],
   @incr.Derived[Map[@core.NodeId, @core.ProjNode[TestExpr]]],
@@ -344,7 +344,7 @@ fn build_test_projection_memos(
 /// Adapt the neutral projection pipeline to `SyncEditor::new_with_builder`.
 /// The probe language emits no identity hints and owns no companion extras.
 fn build_test_editor_parts(
-  parser : @reactive.ReactiveParser,
+  parser : @reactive.Parser,
   _ast : @incr.Derived[TestExpr],
   _identity_hints : @core.IdentityHintConsumer,
 ) -> (

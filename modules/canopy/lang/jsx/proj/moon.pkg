@@ -5,7 +5,7 @@ import {
   "dowdiness/jsx",
   "dowdiness/jsx/syntax",
   "dowdiness/loom",
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive" @reactive,
   "dowdiness/seam",
 }
 

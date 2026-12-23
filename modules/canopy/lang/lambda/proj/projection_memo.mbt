@@ -132,7 +132,7 @@ fn reconcile_lambda_projection_hinted(
 /// reconcile (T4). When omitted by isolated callers, an empty hint batch
 /// degrades to ordinary Lambda reconciliation.
 pub fn build_lambda_projection_memos(
-  parser : @reactive.ReactiveParser,
+  parser : @reactive.Parser,
   identity_hints? : @core.IdentityHintConsumer,
   trace_ref~ : Ref[Array[@core.ReconcileTraceEvent]]? = None,
 ) -> (
