@@ -84,3 +84,26 @@ test "parse_args parses edit command variants and rejects collisions" {
   assert_true(parse_err(["edit", "doc.md", "--spec", "s.json", "-j", "{}"]))
   assert_true(parse_err(["edit", "doc.md"]))
 }
+
+///|
+test "extract_mod_version parses moon.mod version and ignores non-matching keys" {
+  assert_eq(
+    extract_mod_version("name = \"x\"\nversion = \"1.2.3\"\n"),
+    Some("1.2.3"),
+  )
+  assert_eq(
+    extract_mod_version("version_extra = \"9.9.9\"\nversion = \"0.4.0\"\r\n"),
+    Some("0.4.0"),
+  )
+  assert_eq(extract_mod_version("version = \"\"\n"), None)
+  assert_eq(extract_mod_version("name = \"x\"\n"), None)
+}
+
+///|
+test "version_text and help_text are embedded from moon.mod and HELP.md" {
+  assert_eq(version_text(), "loomark 0.1.0")
+  assert_true(help_text().contains("# loomark"))
+  assert_true(help_text().contains("## Usage"))
+  assert_true(help_text().contains("## Exit Codes"))
+  assert_true(help_text().contains("## Edit Spec Examples"))
+}

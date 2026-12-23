@@ -53,21 +53,41 @@ pub enum Command {
 }
 
 ///|
+fn extract_mod_version(mod_source : String) -> String? {
+  for line in mod_source.split("\n") {
+    match line.trim(chars=" \t\r"[:]) {
+      [.. "version", .. rest] =>
+        match rest.trim_start(chars=" \t"[:]) {
+          ['=', .. after_eq] =>
+            match after_eq.trim(chars=" \t"[:]) {
+              ['"', .. inner, '"'] =>
+                if !inner.is_empty() {
+                  return Some(inner.to_owned())
+                }
+              _ => ()
+            }
+          _ => ()
+        }
+      _ => ()
+    }
+  }
+  None
+}
+
+///|
+let cli_version : String = match extract_mod_version(embedded_moon_mod) {
+  Some(v) => v
+  None => abort("apps/loomark-cli/moon.mod is missing a valid version field")
+}
+
+///|
 pub fn version_text() -> String {
-  "loomark 0.1.0"
+  "loomark \{cli_version}"
 }
 
 ///|
 pub fn help_text() -> String {
-  let lines = [
-    "loomark - headless Markdown scope reader and verified editor", "", "USAGE:",
-    "  loomark read <path|-> [--scope <id>]... [--raw | --format json|text]", "  loomark edit <path|-> (--spec <file|-> | -j/--json <JSON>) [--dry-run] [--format json|text]",
-    "  loomark --help | --version", "", "EXIT CODES:", "  0  Success (JSONL or text on stdout)",
-    "  1  Usage, JSON spec, or I/O error (message on stderr)", "  2  Semantic refusal (structured JSON on stdout)",
-    "", "EDIT SPEC EXAMPLES:", "  {\"expected_hash\":\"<sha256>\",\"scope\":\"<id>\",\"content\":\"## Title\\n\\nBody\"}",
-    "  {\"expected_hash\":\"<sha256>\",\"scope\":\"<id>\",\"old\":\"before\",\"new\":\"after\"}",
-  ]
-  lines.join("\n") + "\n"
+  embedded_help_md
 }
 
 ///|
