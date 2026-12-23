@@ -15,7 +15,16 @@ cp -a "$ROOT/apps/loomark" "$TMP/apps/loomark"
 for name in ideal block-editor; do ln -s "$ROOT/apps/$name" "$TMP/apps/$name"; done
 for name in examples tools; do ln -s "$ROOT/$name" "$TMP/$name"; done
 cp "$ROOT/moon.work" "$ROOT/.moonbit-toolchain" "$TMP/"
-for name in deps modules _build .mooncakes; do ln -s "$ROOT/$name" "$TMP/$name"; done
+mkdir -p "$TMP/modules"
+for module in "$ROOT"/modules/*; do
+  name=$(basename "$module")
+  if [ "$name" = "loomark-doc" ]; then
+    cp -a "$module" "$TMP/modules/$name"
+  else
+    ln -s "$module" "$TMP/modules/$name"
+  fi
+done
+for name in deps _build .mooncakes; do ln -s "$ROOT/$name" "$TMP/$name"; done
 python3 - "$TMP/apps/loomark/main/moon.pkg" "$TMP/apps/loomark/main/main.mbt" \
   "$ROOT/apps/loomark/examples/vanilla/fixtures/recent-dialog-demand.mbt" <<'PY'
 from pathlib import Path
