@@ -1,0 +1,119 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/loomark_doc/ops"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn compute_source_hash(String) -> SourceHash
+
+pub fn decode_utf8(Bytes) -> String raise EditRefusal
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror EditRefusal {
+  StaleSource(expected_hash~ : SourceHash, actual_hash~ : SourceHash)
+  UnknownScope(scope~ : ScopeId)
+  NoMatch(scope~ : ScopeId)
+  MultipleMatches(scope~ : ScopeId, lines~ : ReadOnlyArray[Int32])
+  InvalidEncoding(reason~ : String)
+  OuterStructureChanged(reason~ : String, line~ : Int32)
+  NewDiagnostics(diagnostics~ : ReadOnlyArray[DiagnosticItem])
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct DiagnosticItem {
+  code : String
+  message : String
+  line : Int32
+  column : Int32
+  // private fields
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EditOp {
+  Replace(scope~ : ScopeId, content~ : String)
+  ReplaceExact(scope~ : ScopeId, old~ : MatchPattern, new~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct EditOutcome {
+  source : String
+  source_hash : SourceHash
+  target_scope : ScopeId?
+  diagnostics : ReadOnlyArray[DiagnosticItem]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EditRequest {
+  expected_hash : SourceHash
+  op : EditOp
+}
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct MatchPattern {
+  // private fields
+}
+pub fn MatchPattern::as_str(Self) -> String
+pub fn MatchPattern::parse(String) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub struct Scope {
+  id : ScopeId
+  kind : ScopeKind
+  lines : SourceLineSpan
+  // private fields
+}
+
+#derive(Eq, @debug.Debug)
+pub struct ScopeContent {
+  scope : Scope
+  content : String
+}
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct ScopeId {
+  // private fields
+}
+pub fn ScopeId::as_str(Self) -> String
+pub fn ScopeId::doc() -> Self
+pub fn ScopeId::parse(String) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub enum ScopeKind {
+  Document
+  Preamble
+  Section(depth~ : Int32, title~ : String)
+}
+
+pub struct Snapshot {
+  // private fields
+}
+pub fn Snapshot::apply_edit(Self, EditRequest) -> EditOutcome raise EditRefusal
+pub fn Snapshot::diagnostics(Self) -> ReadOnlyArray[DiagnosticItem]
+pub fn Snapshot::from_bytes(Bytes) -> Self raise EditRefusal
+pub fn Snapshot::parse(String) -> Self
+pub fn Snapshot::read_scope(Self, ScopeId) -> ScopeContent raise EditRefusal
+pub fn Snapshot::scope(Self, ScopeId) -> Scope?
+pub fn Snapshot::scopes(Self) -> ReadOnlyArray[Scope]
+pub fn Snapshot::source(Self) -> String
+pub fn Snapshot::source_hash(Self) -> SourceHash
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct SourceHash {
+  // private fields
+}
+pub fn SourceHash::as_str(Self) -> String
+pub fn SourceHash::parse(String) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub struct SourceLineSpan {
+  start : Int32
+  end : Int32
+}
+
+// Type aliases
+
+// Traits

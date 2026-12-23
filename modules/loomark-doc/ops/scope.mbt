@@ -1,0 +1,146 @@
+///|
+fn trim_trailing_eol_end(
+  source : String,
+  start : Int32,
+  raw_end : Int32,
+) -> Int32 {
+  start + source[start:raw_end].trim_end(chars="\r\n"[:]).length()
+}
+
+///|
+fn span_to_lines(
+  line_index : @diagnostic.LineIndex,
+  start : Int32,
+  end : Int32,
+) -> SourceLineSpan {
+  let start_line = line_index.line_col(start).line + 1
+  let end_offset = if end > start { end - 1 } else { start }
+  let end_line = line_index.line_col(end_offset).line + 1
+  { start: start_line, end: end_line, }
+}
+
+///|
+fn heading_title(node : @markdown.Node, source : String) -> String {
+  let builder = StringBuilder()
+  append_heading_text(node, source, builder)
+  builder.to_string().trim().to_owned()
+}
+
+///|
+fn append_heading_text(
+  node : @markdown.Node,
+  source : String,
+  builder : StringBuilder,
+) -> Unit {
+  match node.view() {
+    @markdown.View::Text(value~)
+    | @markdown.View::InlineCode(value~)
+    | @markdown.View::Autolink(display=value, ..)
+    | @markdown.View::Raw(value~)
+    | @markdown.View::Recovered(value~) => builder.write_string(value)
+    @markdown.View::SoftBreak | @markdown.View::HardBreak(..) =>
+      builder.write_char(' ')
+    @markdown.View::Unsupported(..) => {
+      let origin = node.origin()
+      builder.write_string(source[origin.start:origin.end].to_owned())
+    }
+    _ =>
+      for child in node.children() {
+        append_heading_text(child, source, builder)
+      }
+  }
+}
+
+///|
+fn compute_scope_id(
+  kind : ScopeKind,
+  ordinal : Int32,
+  slice : StringView,
+) -> ScopeId {
+  let payload = match kind {
+    Document => return ScopeId::doc()
+    Preamble => "preamble:0:\{ordinal}:\{slice}"
+    Section(depth~, ..) => "section:\{depth}:\{ordinal}:\{slice}"
+  }
+  let hex = @crypto.bytes_to_hex_string(
+    @crypto.sha256(@utf8.encode(payload[:])),
+  )
+  { value: hex[0:12].to_owned(), }
+}
+
+///|
+fn build_scopes(
+  source : String,
+  blocks : ReadOnlyArray[@markdown.Node],
+  line_index : @diagnostic.LineIndex,
+) -> ReadOnlyArray[Scope] {
+  let scopes : Array[Scope] = []
+  let total_blocks = blocks.length()
+  let doc_end = source.length()
+  scopes.push({
+    id: ScopeId::doc(),
+    kind: Document,
+    lines: span_to_lines(line_index, 0, doc_end),
+    span_start: 0,
+    span_end: doc_end,
+    block_start: 0,
+    block_end: total_blocks,
+  })
+  let first_heading = for i in 0..<total_blocks {
+    if blocks[i].view() is @markdown.View::Heading(..) {
+      break Some(i)
+    }
+  } nobreak {
+    None
+  }
+  guard first_heading is Some(heading_start) else {
+    return ReadOnlyArray::from_array(scopes)
+  }
+  if heading_start > 0 {
+    let raw_end = blocks[heading_start - 1].origin().end
+    let span_end = trim_trailing_eol_end(source, 0, raw_end)
+    let id = compute_scope_id(Preamble, 0, source[0:span_end])
+    scopes.push({
+      id,
+      kind: Preamble,
+      lines: span_to_lines(line_index, 0, span_end),
+      span_start: 0,
+      span_end,
+      block_start: 0,
+      block_end: heading_start,
+    })
+  }
+  let mut section_ordinal = 0
+  for i in heading_start..<total_blocks {
+    if blocks[i].view() is @markdown.View::Heading(depth~) {
+      let block_end = for j in (i + 1)..<total_blocks {
+        if blocks[j].view() is @markdown.View::Heading(depth=next_depth) &&
+          next_depth <= depth {
+          break j
+        }
+      } nobreak {
+        total_blocks
+      }
+      let span_start = blocks[i].origin().start
+      let raw_end = blocks[block_end - 1].origin().end
+      let span_end = trim_trailing_eol_end(source, span_start, raw_end)
+      let kind = Section(depth~, title=heading_title(blocks[i], source))
+      let id = compute_scope_id(
+        kind,
+        section_ordinal,
+        source[span_start:span_end],
+      )
+      section_ordinal += 1
+      scopes.push({
+        id,
+        kind,
+        lines: span_to_lines(line_index, span_start, span_end),
+        span_start,
+        span_end,
+        block_start: i,
+        block_end,
+      })
+    }
+  }
+  ReadOnlyArray::from_array(scopes)
+}

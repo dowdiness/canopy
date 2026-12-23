@@ -1,0 +1,14 @@
+import {
+  "dowdiness/diagnostic",
+  "dowdiness/markdown",
+  "dowdiness/text_change",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/x/crypto",
+}
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/quickcheck",
+  "moonbitlang/core/quickcheck/shrink",
+  "moonbitlang/quickcheck" @qc,
+} for "wbtest"
