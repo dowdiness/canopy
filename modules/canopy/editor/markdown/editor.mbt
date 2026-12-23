@@ -674,7 +674,7 @@ pub fn MarkdownEditor::MarkdownEditor(
 }
 
 ///|
-/// Seed source and projection identically for every façade construction path.
+/// Seed source and projection for a newly constructed Markdown façade.
 fn initialize_markdown_editor(
   editor : @editor.SyncEditor[@md_markdown.Node],
   source : String,
@@ -744,8 +744,7 @@ pub fn MarkdownEditor::open(
 }
 
 ///|
-/// Admit a complete archive into a freshly constructed editor. Keeping this
-/// boundary shared prevents ordinary and semantic reopen from drifting.
+/// Admit a complete archive into a freshly constructed editor.
 fn open_markdown_editor(
   editor : @editor.SyncEditor[@md_markdown.Node],
   history : MarkdownDocumentHistory,
