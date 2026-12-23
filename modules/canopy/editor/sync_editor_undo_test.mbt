@@ -205,12 +205,12 @@ test "all-stale history has no export or revision and partial compensation stays
     assert_true(peer.delete_at(0, 1002))
     editor.apply_sync(peer.export_all())
     let version = editor.get_version()
-    let revision = editor.parser_snapshot().read_or_abort().revision
+    let revision = editor.parser_state().read_or_abort().revision
     if source == "a" {
       assert_true(editor.undo_and_export() is None)
       assert_false(editor.can_redo())
       assert_eq(editor.get_version(), version)
-      assert_eq(editor.parser_snapshot().read_or_abort().revision, revision)
+      assert_eq(editor.parser_state().read_or_abort().revision, revision)
     } else {
       assert_true(editor.undo())
       assert_eq(editor.get_text(), "")

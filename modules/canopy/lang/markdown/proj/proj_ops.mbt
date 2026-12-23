@@ -179,7 +179,13 @@ fn unparse_node(node : @markdown.Node) -> String {
       ordered_marker_text(marker, 1, @markdown.OrderedListDelimiter::Period) +
       " " +
       list_item_inline_text(node)
-    @markdown.View::CodeBlock(info~, value~) => {
+    @markdown.View::CodeBlock(kind=Indented, value~) =>
+      value
+      .split("\n")
+      .map(line => if line.is_empty() { "" } else { "    \{line}" })
+      .collect()
+      .join("\n")
+    @markdown.View::CodeBlock(kind=Fenced(info~, closed~), value~) => {
       let mut max_run = 0
       let mut cur_run = 0
       for i = 0; i < value.length(); i = i + 1 {
@@ -195,7 +201,12 @@ fn unparse_node(node : @markdown.Node) -> String {
       }
       let fence_width = if max_run >= 3 { max_run + 1 } else { 3 }
       let fence = "`".repeat(fence_width)
-      fence + info + "\n" + value + "\n" + fence
+      let info_str = info.unwrap_or("")
+      if closed {
+        "\{fence}\{info_str}\n\{value}\n\{fence}"
+      } else {
+        "\{fence}\{info_str}\n\{value}"
+      }
     }
     @markdown.View::HtmlBlock(value~) => value
     @markdown.View::ThematicBreak => "---"
@@ -222,8 +233,12 @@ pub let markdown_ops : @core.ProjKindOps[@markdown.Node] = @core.ProjKindOps(
       (@markdown.View::OrderedListItem(..), @markdown.View::OrderedListItem(..)) =>
         true
       (
-        @markdown.View::CodeBlock(info=a, ..),
-        @markdown.View::CodeBlock(info=b, ..),
+        @markdown.View::CodeBlock(kind=Indented, ..),
+        @markdown.View::CodeBlock(kind=Indented, ..),
+      ) => true
+      (
+        @markdown.View::CodeBlock(kind=Fenced(info=a, closed=_), ..),
+        @markdown.View::CodeBlock(kind=Fenced(info=b, closed=_), ..),
       ) => a == b
       (@markdown.View::HtmlBlock(..), @markdown.View::HtmlBlock(..)) => true
       (@markdown.View::ThematicBreak, @markdown.View::ThematicBreak) => true
@@ -243,12 +258,9 @@ pub let markdown_ops : @core.ProjKindOps[@markdown.Node] = @core.ProjKindOps(
       @markdown.View::OrderedList(..) => "OrderedList"
       @markdown.View::ListItem(..) => "UnorderedListItem"
       @markdown.View::OrderedListItem(..) => "OrderedListItem"
-      @markdown.View::CodeBlock(info~, ..) =>
-        if info.length() > 0 {
-          "Code(" + info + ")"
-        } else {
-          "Code"
-        }
+      @markdown.View::CodeBlock(kind=Fenced(info=Some(info), ..), ..) =>
+        "Code(\{info})"
+      @markdown.View::CodeBlock(..) => "Code"
       @markdown.View::HtmlBlock(..) => "HtmlBlock"
       @markdown.View::ThematicBreak => "ThematicBreak"
       @markdown.View::Recovered(..)
@@ -329,9 +341,9 @@ pub fn node_semantic_eq(
         ls == rs && lm == rm && task_checked(lt) == task_checked(rt)
       }
     (
-      @markdown.View::CodeBlock(info=li, value=lv),
-      @markdown.View::CodeBlock(info=ri, value=rv),
-    ) => li == ri && lv == rv
+      @markdown.View::CodeBlock(kind=lk, value=lv),
+      @markdown.View::CodeBlock(kind=rk, value=rv),
+    ) => lk == rk && lv == rv
     (@markdown.View::HtmlBlock(value=lv), @markdown.View::HtmlBlock(value=rv)) =>
       lv == rv
     (@markdown.View::ThematicBreak, @markdown.View::ThematicBreak) => true

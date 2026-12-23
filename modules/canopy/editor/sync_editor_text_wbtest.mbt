@@ -418,7 +418,7 @@ test "word navigation: landing snapped to grapheme boundary" {
 test "empty exact splice moves the caret without causal or parser progress" {
   let editor = @probe.new_test_editor("empty-exact")
   editor.set_text("ab")
-  let before = editor.parser_snapshot().read_or_abort()
+  let before = editor.parser_state().read_or_abort()
   let version = editor.get_version()
   let phases = []
   let (accepted, observed) = editor.observe_projection_during(
@@ -430,7 +430,7 @@ test "empty exact splice moves the caret without causal or parser progress" {
   assert_true(phases.is_empty())
   assert_eq(editor.get_version(), version)
   assert_eq(editor.get_cursor(), 1)
-  assert_eq(editor.parser_snapshot().read_or_abort().revision, before.revision)
+  assert_eq(editor.parser_state().read_or_abort().revision, before.revision)
   assert_false(editor.can_undo())
 }
 
@@ -636,7 +636,7 @@ test "equal replacement retains applied coordinates without replay" {
   )
   let editor = @probe.new_test_editor("equal-replacement")
   editor.set_text("a😀b")
-  let before = editor.parser_snapshot().read_or_abort()
+  let before = editor.parser_state().read_or_abort()
   let version = editor.get_version()
   let phases = []
   let (accepted, observed) = editor.observe_projection_during(
@@ -650,10 +650,10 @@ test "equal replacement retains applied coordinates without replay" {
     ProjectionMirrorSynchronized,
   ])
   assert_true(editor.get_version() != version)
-  assert_eq(editor.parser_snapshot().read_or_abort().revision, before.revision)
+  assert_eq(editor.parser_state().read_or_abort().revision, before.revision)
   assert_true(editor.undo())
   assert_eq(editor.get_text(), "a😀b")
-  assert_eq(editor.parser_snapshot().read_or_abort().revision, before.revision)
+  assert_eq(editor.parser_state().read_or_abort().revision, before.revision)
 }
 
 ///|
@@ -779,7 +779,7 @@ test "snapshot seed reseeds a parser whose incremental publication fails" {
     Accept(())
   })
   defer watch.detach()
-  let before = parser.current_snapshot()
+  let before = parser.snapshot()
   let source = @probe.new_test_editor("needs-seed-source")
   source.set_text("remote")
   let transition = admit_unsettled(target, source)
@@ -797,9 +797,7 @@ test "snapshot seed reseeds a parser whose incremental publication fails" {
     ),
   )
   assert_eq(reads, 1)
-  assert_true(
-    parser.edits_between(from=before, to=parser.current_snapshot()) is Lost,
-  )
+  assert_true(parser.edits_between(from=before, to=parser.snapshot()) is Lost)
 
   assert_true(target.is_parser_healthy())
   assert_eq(target.projection.parser.source().read_or_abort(), "remote")
@@ -816,7 +814,7 @@ fn assert_rejected_span_batch(
   let prior = @core.IdentityTransform::Wrap(inner=@core.NodeId::from_int(7))
   editor.projection.push_identity_hint(prior)
   let before_version = editor.get_version()
-  let before_revision = editor.parser_snapshot().read_or_abort().revision
+  let before_revision = editor.parser_state().read_or_abort().revision
   let phases : Array[ProjectionObservationPhase] = []
   let failed = try {
     ignore(
@@ -833,7 +831,7 @@ fn assert_rejected_span_batch(
   assert_eq(editor.get_text(), source)
   assert_true(editor.is_parser_healthy())
   assert_eq(editor.get_version(), before_version)
-  assert_eq(editor.parser_snapshot().read_or_abort().revision, before_revision)
+  assert_eq(editor.parser_state().read_or_abort().revision, before_revision)
   assert_eq(editor.parser_source().read_or_abort(), source)
   assert_eq(editor.get_cursor(), 0)
   assert_false(editor.can_undo())
@@ -1319,7 +1317,7 @@ test "runtime listener cannot substitute the remote replay base" {
     assert_eq(target.get_version(), source.get_version())
     assert_true(rejected)
     assert_false(target.is_parser_healthy())
-    assert_eq(target.projection.parser.current_snapshot().source, "ay")
+    assert_eq(target.projection.parser.snapshot().source, "ay")
   }
 }
 

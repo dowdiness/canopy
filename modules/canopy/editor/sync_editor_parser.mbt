@@ -63,10 +63,10 @@ fn[T] ProjectionState::publish_document_version(
 /// The derived snapshot has its own key, distinct from both input undo keys.
 fn[T] SyncEditor::finish_parser_publication(self : SyncEditor[T]) -> Unit {
   let parser = self.projection.parser
-  self.projection.settled_parser_revision = parser.current_snapshot().revision
+  self.projection.settled_parser_revision = parser.snapshot().revision
   parser
   .runtime()
-  .record_batch_rollback(parser.snapshot().id(), () => {
+  .record_batch_rollback(parser.state().id(), () => {
     if self.projection.parser_failure is None {
       self.authority.last_recorded = None
       self.projection.parser_failure = Some(
@@ -199,7 +199,7 @@ fn[T] ProjectionState::verify_parser_base(
   source : String,
 ) -> Unit raise Failure {
   self.ensure_parser_healthy()
-  let live = self.parser.current_snapshot()
+  let live = self.parser.snapshot()
   guard live.revision == self.settled_parser_revision && live.source == source else {
     fail(PARSER_DIVERGED)
   }
@@ -216,9 +216,7 @@ fn[T] ProjectionState::apply_parser_changes(
   self.parser.apply_changes(changes) catch {
     @loom.SourceMismatch => fail(PARSER_DIVERGED)
   }
-  guard self.parser.current_snapshot().source == expected else {
-    fail(PARSER_DIVERGED)
-  }
+  guard self.parser.snapshot().source == expected else { fail(PARSER_DIVERGED) }
 }
 
 ///|
@@ -375,11 +373,11 @@ fn[T] ProjectionState::parser_source_id(
 }
 
 ///|
-fn[T] ProjectionState::parser_snapshot(
+fn[T] ProjectionState::parser_state(
   self : ProjectionState[T],
 ) -> @incr.Derived[@loom.ParseSnapshot] raise Failure {
   self.ensure_parser_healthy()
-  self.parser.snapshot()
+  self.parser.state()
 }
 
 ///|
@@ -441,10 +439,10 @@ pub fn[T] SyncEditor::parser_source_id(
 
 ///|
 /// Reactive view of the parser's complete coherent snapshot.
-pub fn[T] SyncEditor::parser_snapshot(
+pub fn[T] SyncEditor::parser_state(
   self : SyncEditor[T],
 ) -> @incr.Derived[@loom.ParseSnapshot] raise Failure {
-  self.projection.parser_snapshot()
+  self.projection.parser_state()
 }
 
 ///|

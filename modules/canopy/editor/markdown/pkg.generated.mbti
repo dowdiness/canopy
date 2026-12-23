@@ -63,12 +63,12 @@ pub struct MarkdownArchiveOpenLimits {
 pub fn MarkdownArchiveOpenLimits::MarkdownArchiveOpenLimits(max_encoded_bytes~ : Int32, max_decoded_operations~ : Int32, max_pending_operations~ : Int32, max_parents_per_operation~ : Int32) -> Self raise MarkdownArchiveOpenLimitsError
 
 #derive(Eq, @debug.Debug)
-pub(all) enum MarkdownBlockKind {
+pub enum MarkdownBlockKind {
   Paragraph
   Heading(level~ : Int32)
   UnorderedListItem
   OrderedListItem(start~ : Int32, delimiter~ : String)
-  CodeBlock(info~ : String)
+  CodeBlock(info~ : String?)
 }
 
 #derive(Eq, @debug.Debug)

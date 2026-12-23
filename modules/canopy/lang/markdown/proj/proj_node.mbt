@@ -26,7 +26,7 @@ pub fn derive_markdown_ir(
 ) -> @incr.Derived[@markdown.Node] {
   @incr.Derived::Derived(
     parser.runtime(),
-    () => @md_ir.from_syntax_snapshot(parser.snapshot().get_or_abort()),
+    () => @md_ir.from_syntax_snapshot(parser.state().get_or_abort()),
     label="markdown_ir",
   )
 }

@@ -224,7 +224,7 @@ pub fn[T, E] SyncEditor::new_with_builder(
   ignore(lifetime.watch(registry_memo))
   ignore(lifetime.watch(source_map_memo))
   ignore(lifetime.watch(ast))
-  ignore(lifetime.watch(parser.snapshot()))
+  ignore(lifetime.watch(parser.state()))
   ignore(lifetime.watch(parser.source()))
   ignore(lifetime.watch(parser.syntax_tree()))
   ignore(lifetime.watch(parser.diagnostics()))
@@ -232,7 +232,7 @@ pub fn[T, E] SyncEditor::new_with_builder(
     parser,
     ast,
     settled_version,
-    settled_parser_revision: parser.current_snapshot().revision,
+    settled_parser_revision: parser.snapshot().revision,
     document_version,
     cached_proj_node,
     registry_memo,
@@ -1022,7 +1022,7 @@ fn[T] SyncEditor::settle_admission(
 ) -> @text.SyncReport raise {
   // Capture the live base before observers run. The derived source can lag
   // behind the last publication inside a shared runtime batch.
-  let parser_source = self.projection.parser.current_snapshot().source
+  let parser_source = self.projection.parser.snapshot().source
   let authority_advanced = after != before
   if authority_advanced {
     self.observe_authority_acceptance()

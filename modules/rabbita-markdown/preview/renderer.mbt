@@ -295,19 +295,20 @@ fn render_node(
           .data_set("loomark-list-marker", ordered_marker(marker)),
         children,
       )
-    @markdown.View::CodeBlock(info~, value~) =>
+    @markdown.View::CodeBlock(kind~, value~) => {
+      let (label, code_attrs) = match kind {
+        Fenced(info=Some(lang), ..) =>
+          (
+            "\{lang} code",
+            @html.Attrs::build().data_set("loomark-code-info", lang),
+          )
+        _ => ("Code", @html.Attrs::build())
+      }
       @html.pre(
-        attrs=scrollable_block(
-          match info {
-            "" => "Code"
-            info => "\{info} code"
-          },
-        ),
-        @html.code(
-          attrs=@html.Attrs::build().data_set("loomark-code-info", info),
-          value,
-        ),
+        attrs=scrollable_block(label),
+        @html.code(attrs=code_attrs, value),
       )
+    }
     @markdown.View::HtmlBlock(value~) =>
       @html.pre(
         attrs=scrollable_block("HTML").data_set("loomark-preview-html", "block"),
