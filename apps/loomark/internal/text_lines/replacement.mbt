@@ -100,10 +100,11 @@ pub fn TextLines::replace_text(self : TextLines, text : String) -> LineEdit? {
       self.lines[index - inserted.length() + removed]
     }
   })
+  let readonly_lines = ReadOnlyArray::from_array(lines)
   Some({
-    source: index_lines(text, lines[:]),
+    source: index_lines(text, readonly_lines),
     first,
     removed,
-    inserted: lines[first:first + inserted.length()],
+    inserted: readonly_lines[first:first + inserted.length()],
   })
 }

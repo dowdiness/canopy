@@ -115,7 +115,7 @@ pub fn measure_caret(
   offset : Int32,
 ) -> CaretPosition raise MeasurementError {
   let (mirror, measured) = prepare(area)
-  let position = measured.source.position(offset)
+  let position = try! measured.source.position(offset)
   let line = mirror.line_rect(position.line)
   let (edge, top, height) = match
     @text_lines.caret_glyph(measured.source[position.line], position.column) {

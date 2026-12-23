@@ -263,7 +263,7 @@ fn TextMirror::line_top(
   offset : Int32,
   line_height : Double,
 ) -> Double {
-  let position = self.source.position(offset)
+  let position = try! self.source.position(offset)
   let line = self.line_rect(position.line)
   let text = self.source[position.line]
   if text.is_empty() {

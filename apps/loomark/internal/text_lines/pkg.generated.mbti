@@ -45,7 +45,7 @@ pub fn TextLines::TextLines(String) -> Self
 #alias("_[_]")
 pub fn TextLines::at(Self, Int32) -> String
 pub fn TextLines::lines(Self) -> ArrayView[String]
-pub fn TextLines::position(Self, Int32) -> TextPosition
+pub fn TextLines::position(Self, Int32) -> TextPosition raise InvalidSelection
 pub fn TextLines::replace_text(Self, String) -> LineEdit?
 pub fn TextLines::selected_lines(Self, start~ : Int32, end~ : Int32) -> SelectedLines raise InvalidSelection
 pub fn TextLines::text(Self) -> String

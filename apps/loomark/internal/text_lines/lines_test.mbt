@@ -28,8 +28,16 @@ test "text positions after a line break belong to the following line" {
 }
 
 ///|
-test "panic an offset outside the text is a caller error" {
-  @text_lines.TextLines("abc").position(4) |> ignore
+test "an offset outside the text raises OutsideText" {
+  let raised = try {
+    @text_lines.TextLines("abc").position(4) |> ignore
+    None
+  } catch {
+    err => Some(err)
+  }
+  guard raised is Some(@text_lines.OutsideText(start=4, end=4, length=3)) else {
+    fail("expected OutsideText(start=4, end=4, length=3)")
+  }
 }
 
 ///|
