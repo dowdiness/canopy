@@ -129,7 +129,7 @@ priv struct Card[K] {
   href : String
   text : String
   changed_at : Double
-  lead : @document_lead.DocumentLead
+  lead : @lead.DocumentLead
   japanese : Bool
   search_text : @text_search.Searchable
   notice : Notice
@@ -147,7 +147,7 @@ priv struct Columns {
 #derive(Eq, Hash)
 priv struct CardMeasure {
   width : Int32
-  lead : @document_lead.DocumentLead
+  lead : @lead.DocumentLead
   japanese : Bool
 }
 
@@ -272,7 +272,7 @@ fn[K] Card::of(seed : Seed[K], previous : Card[K]?) -> Card[K] {
       (card.lead, card.search_text, card.japanese)
     _ =>
       (
-        @document_lead.extract(seed.text),
+        @lead.extract(seed.text),
         @text_search.Searchable::of(seed.text),
         is_japanese(seed.text),
       )
@@ -319,7 +319,7 @@ fn[K] card_label(card : Card[K]) -> String {
 }
 
 ///|
-fn is_wide(lead : @document_lead.DocumentLead) -> Bool {
+fn is_wide(lead : @lead.DocumentLead) -> Bool {
   if lead.form is Code {
     lead.primary.split("\n").any(line => line.length() > 44)
   } else {
@@ -627,7 +627,7 @@ pub fn[K : Show] card_delete_dom_id(key : K) -> String {
 
 ///|
 fn[K] derived_name(card : Card[K]) -> String {
-  match @document_lead.derive_name(card.text) {
+  match @lead.derive_name(card.text) {
     "" => "Unnamed document"
     name => name
   }

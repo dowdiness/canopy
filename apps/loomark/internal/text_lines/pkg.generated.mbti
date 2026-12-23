@@ -1,15 +1,24 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "dowdiness/loomark/internal/text_lines"
 
+import {
+  "dowdiness/text_change",
+  "moonbitlang/core/debug",
+}
+
 // Values
 pub fn caret_glyph(String, Int32) -> CaretGlyph
 
+pub fn diff_edit(String, String) -> @text_change.Edit?
+
 // Errors
+#derive(Eq, @debug.Debug)
 pub suberror InvalidSelection {
   OutsideText(start~ : Int32, end~ : Int32, length~ : Int32)
 }
 
 // Types and methods
+#derive(Eq, @debug.Debug)
 pub enum CaretGlyph {
   EmptyLine
   Before(start~ : Int32, end~ : Int32)
@@ -23,17 +32,11 @@ pub struct LineEdit {
   inserted : ArrayView[String]
 }
 
+#derive(Eq, @debug.Debug)
 pub enum SelectedLines {
   Caret(Int32)
   Span(first~ : Int32, last~ : Int32)
 }
-
-pub struct TextChange {
-  start : Int32
-  old_end : Int32
-  new_end : Int32
-}
-pub fn TextChange::TextChange(String, String) -> Self
 
 pub struct TextLines {
   // private fields
@@ -47,6 +50,7 @@ pub fn TextLines::replace_text(Self, String) -> LineEdit?
 pub fn TextLines::selected_lines(Self, start~ : Int32, end~ : Int32) -> SelectedLines raise InvalidSelection
 pub fn TextLines::text(Self) -> String
 
+#derive(Eq, @debug.Debug)
 pub struct TextPosition {
   line : Int32
   column : Int32

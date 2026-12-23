@@ -1,5 +1,7 @@
 ///|
 /// The glyph whose edge marks a caret in a line of text.
+#valtype
+#derive(Eq, @debug.Debug)
 pub enum CaretGlyph {
   EmptyLine
   Before(start~ : Int32, end~ : Int32)

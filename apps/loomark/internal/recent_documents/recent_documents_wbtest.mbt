@@ -19,7 +19,7 @@ test "rendered duplicate bounded labels match confirmation labels" {
     ),
   ])
   let presented = rows_presented(
-    seeds.map(seed => { seed, lead: @document_lead.extract(seed.source), }),
+    seeds.map(seed => { seed, lead: @lead.extract(seed.source), }),
   ).to_array()
   let first = @rabbita_testing.server_side_render(() => {
     render_row("one", presented[0], @cmd.Emit(_ => @cmd.none), @cmd.none)
@@ -105,7 +105,7 @@ test "delete controls reflect availability in SSR" {
       status=RowStatus::Saved,
     )
     let presented = rows_presented(
-        @vector.Vector([{ seed, lead: @document_lead.extract(source), }]),
+        @vector.Vector([{ seed, lead: @lead.extract(source), }]),
       ).to_array()[0]
     let rendered = @rabbita_testing.server_side_render(() => {
       render_row("document", presented, @cmd.Emit(_ => @cmd.none), @cmd.none)
@@ -129,7 +129,7 @@ test "bounded lead labels do not expose omitted source" {
     deletion=DeletionAvailability::Available(ThisBrowser),
     status=RowStatus::Saved,
   )
-  let lead = @document_lead.extract(seed.source)
+  let lead = @lead.extract(seed.source)
   assert_false(lead.primary.contains("SECRET"))
   assert_true(lead.primary_truncated)
   assert_true(row_base_label({ seed, lead, }) != "Empty document")

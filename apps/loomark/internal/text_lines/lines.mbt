@@ -8,12 +8,12 @@ pub struct TextLines {
 
 ///|
 fn index_lines(text : String, lines : ArrayView[String]) -> TextLines {
-  let starts : Array[Int32] = []
-  lines.fold(init=0, (offset, line) => {
+  let starts : Array[Int32] = Array(capacity=lines.length())
+  let mut offset = 0
+  for line in lines {
     starts.push(offset)
-    offset + line.length() + 1
-  })
-  |> ignore
+    offset += line.length() + 1
+  }
   { text, lines, starts: starts[:], }
 }
 
@@ -49,6 +49,8 @@ fn TextLines::line_at(self : TextLines, offset : Int32) -> Int32 {
 }
 
 ///|
+#valtype
+#derive(Eq, @debug.Debug)
 pub struct TextPosition {
   line : Int32
   column : Int32
@@ -68,12 +70,15 @@ pub fn TextLines::position(self : TextLines, offset : Int32) -> TextPosition {
 ///|
 /// The lines touched by a selection in this immutable source. A range's end
 /// is exclusive; a caret on a line break belongs to the preceding line.
+#valtype
+#derive(Eq, @debug.Debug)
 pub enum SelectedLines {
   Caret(Int32)
   Span(first~ : Int32, last~ : Int32)
 }
 
 ///|
+#derive(Eq, @debug.Debug)
 pub suberror InvalidSelection {
   OutsideText(start~ : Int32, end~ : Int32, length~ : Int32)
 }

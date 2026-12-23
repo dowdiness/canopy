@@ -1,6 +1,6 @@
 import {
   "dowdiness/loomark/internal/browser",
-  "dowdiness/loomark/internal/document_lead",
+  "dowdiness/loomark_doc/lead",
   "dowdiness/loomark/internal/recent_documents",
   "dowdiness/loomark/internal/text_search",
   "dowdiness/loomark/internal/timeout",

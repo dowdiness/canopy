@@ -50,3 +50,20 @@ test "successive replacements preserve line positions" {
   |> ignore
   assert_eq(original.lines().to_owned(), ["first", "", "last"])
 }
+
+///|
+test "diff_edit returns None for equal strings and minimal UTF-16 Edit otherwise" {
+  assert_eq(@text_lines.diff_edit("same", "same"), None)
+  assert_eq(
+    @text_lines.diff_edit("hello world", "hello moon world"),
+    Some({ start: 6, end: 6, text: "moon ", }),
+  )
+  assert_eq(
+    @text_lines.diff_edit("hello moon world", "hello world"),
+    Some({ start: 6, end: 11, text: "", }),
+  )
+  assert_eq(
+    @text_lines.diff_edit("日本語テスト", "日本語のテスト"),
+    Some({ start: 3, end: 3, text: "の", }),
+  )
+}

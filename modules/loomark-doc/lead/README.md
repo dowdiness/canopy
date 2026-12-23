@@ -18,7 +18,7 @@ case covers hard parser-failure fallback because the production parser has no
 stable public fixture that induces failure.
 
 Historical Stage 2 phase and scaling measurements are recorded under
-[`docs/evidence`](../../../../docs/evidence/). Their one-off measurement harnesses
+[`docs/evidence`](../../../docs/evidence/). Their one-off measurement harnesses
 are available at the commits named by those records rather than maintained as
 part of this package. The timings are not additive or a causal attribution of
 the whole extraction cost.

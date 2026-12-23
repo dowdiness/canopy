@@ -52,16 +52,12 @@ fn common_suffix_length(
 }
 
 ///|
-/// The single UTF-16 span that differs: `before[start:old_end]` became
-/// `after[start:new_end]`.
-pub struct TextChange {
-  start : Int32
-  old_end : Int32
-  new_end : Int32
-}
-
-///|
-pub fn TextChange::TextChange(before : String, after : String) -> TextChange {
+/// Returns the minimal UTF-16 `@text_change.Edit` turning `before` into `after`,
+/// or `None` when they are identical.
+pub fn diff_edit(before : String, after : String) -> @text_change.Edit? {
+  if before == after {
+    return None
+  }
   let shared_length = if before.length() < after.length() {
     before.length()
   } else {
@@ -69,30 +65,27 @@ pub fn TextChange::TextChange(before : String, after : String) -> TextChange {
   }
   let start = common_prefix_length(before, after, shared_length)
   let suffix = common_suffix_length(before, after, shared_length - start)
-  {
+  Some({
     start,
-    old_end: before.length() - suffix,
-    new_end: after.length() - suffix,
-  }
+    end: before.length() - suffix,
+    text: after.unsafe_substring(start~, end=after.length() - suffix),
+  })
 }
 
 ///|
 /// Returns a new index without changing `self`; unchanged text returns `None`.
 pub fn TextLines::replace_text(self : TextLines, text : String) -> LineEdit? {
-  if text == self.text {
-    return None
-  }
-  let { start, old_end, new_end, } = TextChange(self.text, text)
-  let first = self.line_at(start)
-  let last = self.line_at(old_end)
+  guard diff_edit(self.text, text) is Some(edit) else { return None }
+  let first = self.line_at(edit.start)
+  let last = self.line_at(edit.end)
   // Native selection and edit offsets may split UTF-16 surrogate pairs.
   let replacement = self.lines[first].unsafe_substring(
       start=0,
-      end=start - self.starts[first],
+      end=edit.start - self.starts[first],
     ) +
-    text.unsafe_substring(start~, end=new_end) +
+    edit.text +
     self.lines[last].unsafe_substring(
-      start=old_end - self.starts[last],
+      start=edit.end - self.starts[last],
       end=self.lines[last].length(),
     )
   let inserted = replacement.split("\n").map(line => line.to_owned()).to_array()

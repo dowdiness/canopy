@@ -63,7 +63,7 @@ if main.count(original_main) != 1:
 main_path.write_text(main.replace(original_main, fixture + "\n" + replacement_main, 1))
 PY
 
-python3 - "$TMP/apps/loomark/internal/document_lead/lead.mbt" <<'PY'
+python3 - "$TMP/modules/loomark-doc/lead/lead.mbt" <<'PY'
 from pathlib import Path
 import sys
 path = Path(sys.argv[1])

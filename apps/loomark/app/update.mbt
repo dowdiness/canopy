@@ -82,7 +82,7 @@ fn decode_import(bytes : Bytes) -> String? {
 ///|
 fn export_payload(model : Model) -> (String, String) {
   let text = model.active_text()
-  let name = @document_lead.derive_name(text)
+  let name = @lead.derive_name(text)
   (if !name.is_empty() { name + ".md" } else { "untitled.md" }, text)
 }
 

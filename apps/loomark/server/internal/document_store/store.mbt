@@ -45,7 +45,7 @@ pub async fn commit(
       (
         0.0,
         Text(text),
-        Text(@document_lead.extract(text).primary),
+        Text(@lead.extract(text).primary),
         Number(changed_at),
         [Json(id), Json(mutation.base_revision), Json(text), Json(changed_at)],
       )

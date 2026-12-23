@@ -37,7 +37,7 @@ fn tidied_lines(text : String) -> String {
 }
 
 ///|
-fn lead_view(lead : @document_lead.DocumentLead) -> (Array[Html], String) {
+fn lead_view(lead : @lead.DocumentLead) -> (Array[Html], String) {
   let text = marked(lead.primary, lead.primary_truncated)
   let (primary, name) = match lead.form {
     Empty => (@html.nothing, "Empty document")
