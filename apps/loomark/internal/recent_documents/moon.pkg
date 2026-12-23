@@ -1,5 +1,5 @@
 import {
-  "dowdiness/loomark/internal/document_lead",
+  "dowdiness/loomark_doc/lead",
   "dowdiness/loomark/internal/sidebar",
   "dowdiness/loomark/internal/view",
   "moonbit-community/rabbita",

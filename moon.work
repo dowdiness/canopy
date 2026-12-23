@@ -1,5 +1,6 @@
 members = [
   "./modules/canopy",
+  "./modules/loomark-doc",
   "./apps/loomark",
   "./modules/rabbita-markdown",
   "./deps/rabbita/rabbita",

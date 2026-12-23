@@ -87,7 +87,7 @@ jobs:
               - 'tools/verification/sync_session/package*.json'
               - 'tools/verification/loomark/**'
               - 'apps/loomark/**'
-              - 'modules/{rabbita-markdown,js-ffi,worker-platform,dom-boundary,skyline}/**'
+              - 'modules/{loomark-doc,rabbita-markdown,js-ffi,worker-platform,dom-boundary,skyline}/**'
               - 'deps/{loom,rabbita}'
               - 'deps/{loom,rabbita}/**'
               - 'moon.work'
@@ -98,6 +98,7 @@ jobs:
               - 'scripts/moon-update.sh'
             run_loomark_standalone_e2e:
               - 'apps/loomark/**'
+              - 'modules/loomark-doc/**'
               - 'modules/rabbita-markdown/**'
               - 'modules/js-ffi/**'
               - 'modules/worker-platform/**'

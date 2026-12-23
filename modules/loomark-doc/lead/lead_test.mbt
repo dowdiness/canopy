@@ -3,8 +3,8 @@ fn assert_lead(
   source : String,
   primary~ : String,
   description~ : String = "",
-) -> @document_lead.DocumentLead raise {
-  let lead = @document_lead.extract(source)
+) -> @lead.DocumentLead raise {
+  let lead = @lead.extract(source)
   assert_eq(lead.primary, primary)
   assert_eq(lead.description, description)
   lead
@@ -113,7 +113,7 @@ test "extract preserves readable structure in the description" {
       ),
     ] {
     let (source, primary, description) = fixture
-    let lead = @document_lead.extract(source)
+    let lead = @lead.extract(source)
     assert_eq(lead.primary, primary)
     assert_eq(lead.description, description)
   }
@@ -129,13 +129,13 @@ test "whitespace-only source has no readable lead" {
 test "lead limits count Unicode scalars rather than UTF-16 units" {
   let primary = "😀".repeat(80)
   let description = "😀".repeat(160)
-  let at_limit = @document_lead.extract("# \{primary}\n\n\{description}\n")
+  let at_limit = @lead.extract("# \{primary}\n\n\{description}\n")
   assert_eq(at_limit.primary, primary)
   assert_eq(at_limit.description, description)
   assert_false(at_limit.primary_truncated)
   assert_false(at_limit.description_truncated)
 
-  let over_limit = @document_lead.extract("# \{primary}x\n\n\{description}x\n")
+  let over_limit = @lead.extract("# \{primary}x\n\n\{description}x\n")
   assert_eq(over_limit.primary, primary)
   assert_eq(over_limit.description, description)
   assert_true(over_limit.primary_truncated)
@@ -146,22 +146,15 @@ test "lead limits count Unicode scalars rather than UTF-16 units" {
 test "lead equality ignores clipped text but distinguishes truncation flags" {
   let primary = "a".repeat(80)
   let description = "b".repeat(160)
+  assert_eq(@lead.extract("# \{primary}x\n"), @lead.extract("# \{primary}y\n"))
   assert_eq(
-    @document_lead.extract("# \{primary}x\n"),
-    @document_lead.extract("# \{primary}y\n"),
-  )
-  assert_eq(
-    @document_lead.extract("# same\n\n\{description}x\n"),
-    @document_lead.extract("# same\n\n\{description}y\n"),
+    @lead.extract("# same\n\n\{description}x\n"),
+    @lead.extract("# same\n\n\{description}y\n"),
   )
 
-  let at_limit = @document_lead.extract("# \{primary}\n\n\{description}\n")
-  let clipped_primary = @document_lead.extract(
-    "# \{primary}x\n\n\{description}\n",
-  )
-  let clipped_description = @document_lead.extract(
-    "# \{primary}\n\n\{description}x\n",
-  )
+  let at_limit = @lead.extract("# \{primary}\n\n\{description}\n")
+  let clipped_primary = @lead.extract("# \{primary}x\n\n\{description}\n")
+  let clipped_description = @lead.extract("# \{primary}\n\n\{description}x\n")
   assert_true(clipped_primary.primary_truncated)
   assert_false(clipped_primary.description_truncated)
   assert_false(clipped_description.primary_truncated)

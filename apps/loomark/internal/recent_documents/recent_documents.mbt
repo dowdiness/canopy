@@ -88,7 +88,7 @@ pub enum Intent[Id] {
 #derive(Eq)
 priv struct Row[Id] {
   seed : Seed[Id]
-  lead : @document_lead.DocumentLead
+  lead : @lead.DocumentLead
 }
 
 ///|
@@ -203,7 +203,7 @@ fn[Id : Show] render_row(
   let attrs = @html.Attrs::build()
   let children = [
     @html.div(
-      class=if row.lead.form is @document_lead.DocumentLeadForm::Code {
+      class=if row.lead.form is @lead.DocumentLeadForm::Code {
         "overflow-hidden whitespace-pre-wrap break-words rounded bg-lm-surface px-1 font-lm-mono text-xs leading-5 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]"
       } else {
         "overflow-hidden whitespace-pre-wrap break-words text-sm leading-5 font-medium text-lm-ink [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]"
@@ -331,7 +331,7 @@ pub fn[Id : Eq + Hash + Show] build(
 ) -> RecentDocumentsFeature {
   let rows = input.assoc_by(
     (_, seed) => {
-      let lead = seed.map(s => s.source).map(@document_lead.extract)
+      let lead = seed.map(s => s.source).map(@lead.extract)
       seed.map2(lead, (seed, lead) => { seed, lead, })
     },
     by=seed => seed.docid,

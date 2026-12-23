@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "dowdiness/loomark/internal/document_lead"
+package "dowdiness/loomark_doc/lead"
 
 import {
   "moonbitlang/core/debug",
