@@ -921,3 +921,26 @@ test "markdown_ops parity and offset-independent semantic equality" {
   let item_a_renumbered = renumbered.children[0].children[0].kind
   assert_true(node_move_payload_eq(item_a, item_a_renumbered))
 }
+
+///|
+test "markdown_ops preserves CodeBlockKind distinctions across unparse, same_kind, and semantic_eq" {
+  let (indented_doc, _) = parse_to_proj_node(
+    markdown_projection_test_source, "    alpha\n\n    beta\n",
+  )
+  let (closed_doc, _) = parse_to_proj_node(
+    markdown_projection_test_source, "```\nalpha\n\nbeta\n```\n",
+  )
+  let (unclosed_doc, _) = parse_to_proj_node(
+    markdown_projection_test_source, "```\nalpha\n\nbeta\n",
+  )
+  let indented = indented_doc.children[0].kind
+  let closed = closed_doc.children[0].kind
+  let unclosed = unclosed_doc.children[0].kind
+
+  inspect((markdown_ops.unparse)(indented), content="    alpha\n\n    beta")
+  inspect((markdown_ops.kind_tag)(indented), content="Code")
+  assert_false((markdown_ops.same_kind)(indented, closed))
+  assert_true((markdown_ops.same_kind)(closed, unclosed))
+  assert_false(node_semantic_eq(indented, closed))
+  assert_false(node_semantic_eq(closed, unclosed))
+}

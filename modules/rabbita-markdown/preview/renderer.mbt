@@ -297,10 +297,10 @@ fn render_node(
       )
     @markdown.View::CodeBlock(kind~, value~) => {
       let (label, code_attrs) = match kind {
-        Fenced(info=Some(info), ..) =>
+        Fenced(info=Some(lang), ..) =>
           (
-            "\{info} code",
-            @html.Attrs::build().data_set("loomark-code-info", info),
+            "\{lang} code",
+            @html.Attrs::build().data_set("loomark-code-info", lang),
           )
         _ => ("Code", @html.Attrs::build())
       }

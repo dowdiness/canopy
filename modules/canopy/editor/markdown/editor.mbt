@@ -1997,11 +1997,15 @@ fn append_editable_block_snapshot(
       }
   }
   let marker_range = source_map.get_token_span(node.id(), "marker")
-  let fence_open_range = source_map.get_token_span(node.id(), "fence_open")
-  let fence_close_range = source_map.get_token_span(node.id(), "fence_close")
-  if kind is MarkdownBlockKind::CodeBlock(_) &&
-    (fence_open_range is None || fence_close_range is None) {
-    return
+  let (fence_open_range, fence_close_range) = if kind
+    is MarkdownBlockKind::CodeBlock(_) {
+    guard source_map.get_token_span(node.id(), "fence_open") is Some(open) &&
+      source_map.get_token_span(node.id(), "fence_close") is Some(close) else {
+      return
+    }
+    (Some(open), Some(close))
+  } else {
+    (None, None)
   }
   let (source_start, source_end) = project_snapshot_range(
     coordinates,

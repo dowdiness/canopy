@@ -180,7 +180,11 @@ fn unparse_node(node : @markdown.Node) -> String {
       " " +
       list_item_inline_text(node)
     @markdown.View::CodeBlock(kind=Indented, value~) =>
-      value.split("\n").map(line => "    \{line}").collect().join("\n")
+      value
+      .split("\n")
+      .map(line => if line.is_empty() { "" } else { "    \{line}" })
+      .collect()
+      .join("\n")
     @markdown.View::CodeBlock(kind=Fenced(info~, ..), value~) => {
       let mut max_run = 0
       let mut cur_run = 0
@@ -197,7 +201,8 @@ fn unparse_node(node : @markdown.Node) -> String {
       }
       let fence_width = if max_run >= 3 { max_run + 1 } else { 3 }
       let fence = "`".repeat(fence_width)
-      fence + info.unwrap_or("") + "\n" + value + "\n" + fence
+      let info_str = info.unwrap_or("")
+      "\{fence}\{info_str}\n\{value}\n\{fence}"
     }
     @markdown.View::HtmlBlock(value~) => value
     @markdown.View::ThematicBreak => "---"
@@ -224,14 +229,13 @@ pub let markdown_ops : @core.ProjKindOps[@markdown.Node] = @core.ProjKindOps(
       (@markdown.View::OrderedListItem(..), @markdown.View::OrderedListItem(..)) =>
         true
       (
-        @markdown.View::CodeBlock(kind=a, ..),
-        @markdown.View::CodeBlock(kind=b, ..),
-      ) =>
-        match (a, b) {
-          (Indented, Indented) => true
-          (Fenced(info=la, ..), Fenced(info=rb, ..)) => la == rb
-          _ => false
-        }
+        @markdown.View::CodeBlock(kind=Indented, ..),
+        @markdown.View::CodeBlock(kind=Indented, ..),
+      ) => true
+      (
+        @markdown.View::CodeBlock(kind=Fenced(info=a, closed=_), ..),
+        @markdown.View::CodeBlock(kind=Fenced(info=b, closed=_), ..),
+      ) => a == b
       (@markdown.View::HtmlBlock(..), @markdown.View::HtmlBlock(..)) => true
       (@markdown.View::ThematicBreak, @markdown.View::ThematicBreak) => true
       (@markdown.View::Recovered(..), @markdown.View::Recovered(..)) => true

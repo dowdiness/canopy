@@ -163,3 +163,13 @@ test "Preview empty state follows semantic children" {
   assert_true(is_empty(preview_test_document("").root()))
   assert_true(!is_empty(preview_test_document("# Heading\n").root()))
 }
+
+///|
+test "Preview renderer omits data-loomark-code-info when a code block has no language" {
+  let plain_fenced = render_preview("```\nplain\n```\n")
+  let indented = render_preview("    indented\n")
+  assert_preview_contains(plain_fenced, "aria-label=\"Code\"")
+  assert_true(!plain_fenced.contains("data-loomark-code-info"))
+  assert_preview_contains(indented, "aria-label=\"Code\"")
+  assert_true(!indented.contains("data-loomark-code-info"))
+}
