@@ -26,6 +26,10 @@ async fn handle_request(
   if request.header("X-Loomark-Account") != Some(owner) {
     return error_response("account_changed", 409)
   }
+  let documents = @document_store.AccountDocuments(
+    db,
+    @protocol.AccountId::parse(owner),
+  )
   let path = request.path()
   let verb = request.verb()
   if path == "/api/documents" && verb == "GET" {
@@ -35,29 +39,22 @@ async fn handle_request(
         let parsed = @protocol.DocumentId::parse(cursor) catch {
           _ => return error_response("invalid_cursor", 400)
         }
-        Some(parsed.value())
+        Some(parsed)
       }
     }
-    let page = @store.list(db, owner, after)
-    let next = match page.next {
-      Some(id) => Json(id)
-      None => Json::null()
-    }
-    return @http.Response::json({
-      "documents": Json(page.documents.map(metadata_json)),
-      "next": next,
-    })
+    return @http.Response::json(
+      @protocol.encode_discovery_page(documents.page(after~)),
+    )
   }
   guard path.strip_prefix("/api/documents/") is Some(raw_id) else {
     return error_response("not_found", 404)
   }
-  let parsed_id = @protocol.DocumentId::parse(raw_id.to_owned()) catch {
+  let id = @protocol.DocumentId::parse(raw_id.to_owned()) catch {
     _ => return error_response("not_found", 404)
   }
-  let id = parsed_id.value()
   if verb == "GET" {
-    return match @store.open(db, owner, id) {
-      Some(document) => @http.Response::json(document_json(document))
+    return match @protocol.encode_remote_document(id, documents.open(id)) {
+      Some(body) => @http.Response::json(body)
       None => error_response("not_found", 404)
     }
   }
@@ -71,7 +68,7 @@ async fn handle_request(
   if content_type.split(";").next().unwrap_or("").trim() != "application/json" {
     return error_response("json_required", 415)
   }
-  let text = request.read_text(max_bytes=MAX_REQUEST_BYTES) catch {
+  let text = request.read_text(max_bytes=@protocol.MAX_REQUEST_BYTES) catch {
     @http.BodyError::TooLarge =>
       return error_response("document_too_large", 413)
     _ => return error_response("invalid_request", 400)
@@ -79,17 +76,20 @@ async fn handle_request(
   let body = @json.parse(text) catch {
     _ => return error_response("invalid_request", 400)
   }
-  guard decode_mutation(body, deleting=verb == "DELETE") is Some(mutation) else {
+  guard @protocol.decode_mutation(body, deleting=verb == "DELETE")
+    is Some(operation) else {
     return error_response("invalid_request", 400)
   }
-  if mutation.content is Some({ text, .. }) &&
-    @utf8.encode(text).length() > MAX_TEXT_BYTES {
+  if operation.content is Save(text, _) &&
+    @utf8.encode(text).length() > @protocol.MAX_TEXT_BYTES {
     return error_response("document_too_large", 413)
   }
-  match @store.commit(db, owner, id, mutation) {
-    Saved(revision~) =>
-      @http.Response::json(receipt_json(id, mutation.operation_id, revision))
-    Conflict => error_response("revision_conflict", 409)
-    OperationReused => error_response("operation_id_reused", 422)
+  match documents.commit(id, operation) {
+    Accepted(revision) =>
+      @http.Response::json(
+        @protocol.encode_receipt({ id, operation_id: operation.id, revision, }),
+      )
+    RevisionConflict => error_response("revision_conflict", 409)
+    OperationIdReused => error_response("operation_id_reused", 422)
   }
 }

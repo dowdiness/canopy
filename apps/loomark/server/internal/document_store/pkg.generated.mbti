@@ -2,66 +2,30 @@
 package "dowdiness/loomark/server/internal/document_store"
 
 import {
+  "dowdiness/sync_store/protocol",
   "dowdiness/worker_platform/d1",
-  "moonbitlang/core/debug",
 }
 
 // Values
-pub async fn commit(@d1.Database, String, String, Mutation) -> CommitResult
-
-pub async fn list(@d1.Database, String, String?) -> Page
-
-pub async fn open(@d1.Database, String, String) -> Document?
-
-pub fn valid_identity(String) -> Bool
 
 // Errors
-#derive(Eq, @debug.Debug)
-pub(all) suberror StoreError {
-  InvalidMutation
-  InvalidStoredData
+pub(all) suberror UnreadableRow {
+  UnreadableRow
 }
 
 // Types and methods
-pub enum CommitResult {
-  Saved(revision~ : Double)
-  Conflict
-  OperationReused
+pub struct AccountDocuments {
+  // private fields
 }
+pub fn AccountDocuments::AccountDocuments(@d1.Database, @protocol.AccountId) -> Self
+pub async fn AccountDocuments::commit(Self, @protocol.DocumentId, @protocol.PendingOp) -> ChangeOutcome
+pub async fn AccountDocuments::open(Self, @protocol.DocumentId) -> @protocol.RemoteDocument
+pub async fn AccountDocuments::page(Self, after~ : @protocol.DocumentId?) -> @protocol.DiscoveryPage
 
-pub struct Content {
-  text : String
-  changed_at : Double
-}
-pub fn Content::Content(String, Double) -> Self raise StoreError
-
-pub struct Document {
-  id : String
-  revision : Double
-  content : Content?
-}
-
-pub struct Metadata {
-  id : String
-  revision : Double
-  summary : Summary?
-}
-
-pub struct Mutation {
-  operation_id : String
-  base_revision : Double
-  content : Content?
-}
-pub fn Mutation::Mutation(String, Double, Content?) -> Self raise StoreError
-
-pub struct Page {
-  documents : ArrayView[Metadata]
-  next : String?
-}
-
-pub struct Summary {
-  preview : String
-  changed_at : Double
+pub enum ChangeOutcome {
+  Accepted(@protocol.SavedRevision)
+  RevisionConflict
+  OperationIdReused
 }
 
 // Type aliases

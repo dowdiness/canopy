@@ -186,3 +186,91 @@ test "error parser rejects ambiguous response shapes" {
     None,
   )
 }
+
+///|
+test "a document or operation ID is a whole UUID of a known version and variant" {
+  for
+    value in [
+      "a2000000-0000-4000-8000-000000000001", "A2000000-0000-4000-B000-000000000001",
+    ] {
+    assert_eq(DocumentId::parse(value).value(), value.to_lower())
+    assert_eq(OperationId::parse(value).value(), value.to_lower())
+  }
+  for
+    value in [
+      "a2000000-0000-9000-8000-000000000001", "a2000000-0000-4000-7000-000000000001",
+      "a2000000-0000-4000-8000-000000000001/x", "00000000-0000-0000-0000-000000000000",
+      "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF",
+    ] {
+    let document_id = Some(DocumentId::parse(value)) catch { _ => None }
+    assert_eq(document_id, None)
+    let operation_id = Some(OperationId::parse(value)) catch { _ => None }
+    assert_eq(operation_id, None)
+  }
+}
+
+///|
+test "revisions are whole numbers that JavaScript represents exactly" {
+  let base = value => {
+    (Some(BaseRevision::parse(value)) catch { _ => None }) is Some(_)
+  }
+  let saved = value => {
+    (Some(SavedRevision::parse(value)) catch { _ => None }) is Some(_)
+  }
+  assert_true(base(0.0))
+  assert_true(base(9007199254740990.0))
+  assert_false(base(9007199254740991.0))
+  assert_false(base(-1.0))
+  assert_false(base(1.5))
+  assert_false(saved(0.0))
+  assert_true(saved(9007199254740991.0))
+  assert_false(saved(9007199254740992.0))
+}
+
+///|
+test "a mutation has exactly the fields its kind needs" {
+  let id = "a2000000-0000-4000-8000-000000000001"
+  let empty_save : Json = {
+    "operationId": Json(id),
+    "baseRevision": 0,
+    "text": "",
+    "changedAt": 1700000000000,
+  }
+  assert_true(
+    decode_mutation(empty_save, deleting=false)
+    is Some({ content: Save("", _), .. }),
+  )
+  let without_time : Json = {
+    "operationId": Json(id),
+    "baseRevision": 0,
+    "text": "text",
+  }
+  assert_true(decode_mutation(without_time, deleting=false) is None)
+  let forged : Json = {
+    "operationId": Json(id),
+    "baseRevision": 0,
+    "owner": "forged",
+  }
+  assert_true(decode_mutation(forged, deleting=false) is None)
+  assert_true(decode_mutation(forged, deleting=true) is None)
+}
+
+///|
+test "a save needs a Change time in whole milliseconds since the epoch" {
+  let changed_at = (value : Json) => {
+    decode_mutation(
+      {
+        "operationId": "a2000000-0000-4000-8000-000000000001",
+        "baseRevision": 0,
+        "text": "text",
+        "changedAt": value,
+      },
+      deleting=false,
+    )
+    is Some(_)
+  }
+  assert_true(changed_at(0))
+  assert_false(changed_at(-1))
+  assert_false(changed_at(1.5))
+  assert_false(changed_at("1"))
+}

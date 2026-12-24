@@ -239,3 +239,61 @@ test("failed D1 document write rolls back its receipt and permits the same retry
   expect((await client.request(`/${id}`, "PUT", body)).status).toBe(200);
   expect(await (await client.request(`/${id}`)).json()).toMatchObject({ revision: 1, text: "recoverable" });
 });
+
+test("a retry is still answered by the receipt an earlier release stored", async () => {
+  const client = await account();
+  const id = crypto.randomUUID();
+  const operationId = crypto.randomUUID();
+  // Written out rather than produced by the server: stored receipts keep this form.
+  const digest = await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode(`["${id}",0,"旧",1000]`),
+  );
+  const requestHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+  await env.AUTH_DB.batch([
+    env.AUTH_DB.prepare(
+      "INSERT INTO loomark_receipt (owner, operation_id, document_id, request_hash, revision) VALUES (?, ?, ?, ?, 1)",
+    ).bind(client.id, operationId, id, requestHash),
+    env.AUTH_DB.prepare(
+      "INSERT INTO loomark_document (owner, id, revision, text, preview, changed_at, deleted) VALUES (?, ?, 1, '旧', '旧', 1000, 0)",
+    ).bind(client.id, id),
+  ]);
+  for (const spelled of [(value: string) => value, (value: string) => value.toUpperCase()]) {
+    const retry = await client.request(`/${spelled(id)}`, "PUT", {
+      operationId: spelled(operationId), baseRevision: 0, changedAt: 1000, text: "旧",
+    });
+    expect(await retry.json()).toEqual({ id, operationId, revision: 1 });
+  }
+});
+
+test("a full page has no next cursor until there is one more document", async () => {
+  const client = await account();
+  const ids = Array.from({ length: 101 }, () => crypto.randomUUID()).sort();
+  const add = (id: string) => env.AUTH_DB.prepare(
+    "INSERT INTO loomark_document (owner, id, revision, deleted) VALUES (?, ?, 2, 1)",
+  ).bind(client.id, id);
+  const page = async (query = "") =>
+    (await client.request(query)).json<{ documents: { id: string }[]; next: string | null }>();
+
+  await env.AUTH_DB.batch(ids.slice(0, 100).map(add));
+  expect(await page()).toMatchObject({ next: null });
+  await add(ids[100]).run();
+  const first = await page();
+  expect(first.documents.map(document => document.id)).toEqual(ids.slice(0, 100));
+  expect(first.next).toBe(ids[99]);
+  expect(await page(`?after=${first.next}`)).toEqual({
+    documents: [{ id: ids[100], revision: 2, deleted: true }], next: null,
+  });
+});
+
+test.each([
+  ["a fractional revision", 1.5, 1],
+  ["a fractional Change time", 1, 1.5],
+])("a stored document with %s is a server error", async (_, revision, changedAt) => {
+  const client = await account();
+  const id = crypto.randomUUID();
+  await env.AUTH_DB.prepare(
+    "INSERT INTO loomark_document (owner, id, revision, text, preview, changed_at, deleted) VALUES (?, ?, ?, 't', 'p', ?, 0)",
+  ).bind(client.id, id, revision, changedAt).run();
+  expect((await client.request("")).status).toBe(503);
+  expect((await client.request(`/${id}`)).status).toBe(503);
+});
