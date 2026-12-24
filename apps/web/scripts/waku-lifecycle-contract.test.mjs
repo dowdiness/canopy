@@ -25,7 +25,10 @@ const require = createRequire(import.meta.url);
 const wakuPackage = require('waku/package.json');
 const clientSourceUrl = import.meta.resolve('waku/router/client');
 const clientSourcePath = fileURLToPath(clientSourceUrl);
-const clientSource = fs.readFileSync(clientSourcePath, 'utf8');
+const navigationSourcePath = fileURLToPath(
+  new URL('./client-utils/navigation.js', clientSourceUrl),
+);
+const navigationSource = fs.readFileSync(navigationSourcePath, 'utf8');
 const providerSource = fs.readFileSync(
   fileURLToPath(new URL('../src/shared/route-lifecycle/browser/provider.tsx', import.meta.url)),
   'utf8',
@@ -36,40 +39,39 @@ const clientTypes = fs.readFileSync(
 );
 
 test('pins the Waku lifecycle seam proved by this migration', () => {
-  assert.equal(wakuPackage.version, '1.0.0-beta.8');
-  assert.match(clientTypes, /type ChangeRouteEvent = 'start' \| 'complete'/);
-  assert.match(clientTypes, /unstable_events: Record<"on" \| "off"/);
+  assert.match(wakuPackage.version, /^1\.0\.0-rc\./);
   assert.match(clientTypes, /scroll\?: boolean/);
-  assert.match(clientTypes, /\(to: RouteHref, options\?: NavigateOptions\): Promise<void>/);
+  assert.match(clientTypes, /type Navigate = \(to: NavigationHref, options\?: NavigateOptions\) => Promise<void>/);
+  assert.match(clientTypes, /export declare function useRouter\(\): \{[\s\S]*?push: Navigate;[\s\S]*?replace: Navigate;[\s\S]*?path: string;[\s\S]*?query: string;[\s\S]*?hash: string;/);
 });
 
-test('emits pre-navigation before work and completion only after route commit', () => {
-  const start = clientSource.indexOf("emitRouteChangeEvent('start', nextRoute)");
-  const resolve = clientSource.indexOf('resolveFollowingErrors(resolveDeps, nextRoute');
-  const commit = clientSource.indexOf('routeRef.current = route', start);
-  const complete = clientSource.indexOf("emitRouteChangeEvent('complete', route)", commit);
-  assert.ok(start >= 0 && resolve > start);
-  assert.ok(commit > start && complete > commit);
-});
-
-test('keeps scroll in Waku and exposes completion as the focus integration point', () => {
+test('dispatches pre-navigation before router push and commits after route state updates', () => {
+  const startIdx = providerSource.indexOf('handleStartRef.current(targetRoute)');
+  const pushIdx = providerSource.indexOf('routerRef.current.push(decision.to)', startIdx);
+  assert.ok(startIdx >= 0 && pushIdx > startIdx);
   assert.match(
-    clientSource,
-    /useLayoutEffect\(\(\)=>\{[\s\S]*?if \(nav\.scroll\) \{[\s\S]*?scrollToRoute/,
+    providerSource,
+    /useLayoutEffect\(\(\) => \{[\s\S]*?handleCompleteRef\.current\(current\);[\s\S]*?\}, \[router\.path, router\.query, router\.hash, recoveryTick\]\);/,
   );
-  assert.doesNotMatch(clientTypes, /ChangeRouteEvent = [^;]*focus/);
+});
+
+test('keeps scroll in Waku and exposes committed route updates as the focus integration point', () => {
+  assert.match(
+    navigationSource,
+    /useLayoutEffect\(\(\)=>\{[\s\S]*?scrollToHash\(/,
+  );
+  assert.doesNotMatch(clientTypes, /focus/);
 });
 
 test('uses navigation rejection and React boundaries because no Waku error event exists', () => {
-  assert.doesNotMatch(clientTypes, /ChangeRouteEvent = [^;]*error/);
-  assert.match(clientTypes, /export declare class ErrorBoundary/);
-  assert.match(clientSource, /setErr\(e2\);[\s\S]*?throw e2/);
+  assert.match(clientTypes, /export \{ ErrorBoundary \}/);
+  assert.match(navigationSource, /setNavigationError\(\{\s*error\s*\}\);[\s\S]*?throw error;/);
 });
 
 test('routes popstate through Waku and leaves route disposal to React unmount cleanup', () => {
-  assert.match(clientSource, /window\.addEventListener\('popstate', callback\)/);
-  assert.match(clientSource, /changeRoute\(nextRoute, \{[\s\S]*?shouldScroll:/);
-  assert.match(clientSource, /return \(\)=>\{[\s\S]*?window\.removeEventListener\('popstate', callback\)/);
+  assert.match(navigationSource, /window\.addEventListener\('popstate', callback\)/);
+  assert.match(navigationSource, /changeRoute\(nextRoute, \{[\s\S]*?shouldScroll:/);
+  assert.match(navigationSource, /return \(\)=>\{[\s\S]*?window\.removeEventListener\('popstate', callback\)/);
 });
 
 test('saves before navigation and disposes the source only after route commit', () => {

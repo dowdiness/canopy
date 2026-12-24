@@ -70,8 +70,27 @@ function safeFocusToken(surface: RegisteredSurface | undefined): string | null {
   return active.closest<HTMLElement>('[data-route-focus]')?.dataset.routeFocus ?? null;
 }
 
+function routeFromUrl(url: URL): CompatibilityRoute {
+  return {
+    path: url.pathname,
+    query: url.search.startsWith('?') ? url.search.slice(1) : url.search,
+    hash: url.hash,
+  };
+}
+
+function routeFromHref(href: string): CompatibilityRoute {
+  return routeFromUrl(new URL(href, window.location.href));
+}
+
+function isSameRoute(a: CompatibilityRoute, b: CompatibilityRoute): boolean {
+  return a.path === b.path && a.query === b.query && a.hash === b.hash;
+}
+
 export function RouteLifecycleProvider({ children }: { readonly children: ReactNode }) {
   const router = useRouter();
+  const routerRef = useRef(router);
+  routerRef.current = router;
+  const disposedRef = useRef(false);
   const lifecycle = useRef(createLifecycleState(demoIdForPath(router.path)));
   const surfaces = useRef(new Map<DemoId, RegisteredSurface>());
   const reactRoutes = useRef(new Map<DemoId, RegisteredReactRoute>());
@@ -79,11 +98,20 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
   const headingBeforeNavigation = useRef<HTMLElement | null>(null);
   const pendingPreCommitFailure = useRef<LifecycleHref | null>(null);
   const compatibilityRedirect = useRef(createCompatibilityRedirectState());
+  const committedRoute = useRef<CompatibilityRoute | null>(null);
+  const lastHandledRecoveryTick = useRef(0);
   const [preCommitError, setPreCommitError] = useState<RouteFailure | null>(null);
   const [ready, setReady] = useState(false);
   const [mountRevision, setMountRevision] = useState(0);
   const [boundaryRevision, setBoundaryRevision] = useState(0);
+  const [recoveryTick, setRecoveryTick] = useState(0);
   const [routeErrorMessage, setRouteErrorMessage] = useState(DEFAULT_ROUTE_ERROR_MESSAGE);
+
+  const handleStartRef = useRef<(route: CompatibilityRoute) => void>(() => {});
+  const handleCompleteRef = useRef<(route: CompatibilityRoute) => void>(() => {});
+  const transitionCompatibilityRef = useRef<
+    (event: CompatibilityRedirectEvent) => CompatibilityRedirectDecision
+  >(() => ({ type: 'none' }));
 
   const executeDecisions = useCallback((decisions: readonly LifecycleDecision[]) => {
     for (const decision of decisions) {
@@ -93,15 +121,31 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
         setRouteErrorMessage(decision.message);
       } else if (decision.type === 'navigate') {
         if (decision.mode === 'push') {
-          void router.push(decision.to).catch(() => {
-            recoverPreCommitNavigation(router, () => {
-              pendingPreCommitFailure.current = decision.to;
-            });
-          });
+          const targetRoute = routeFromHref(decision.to);
+          handleStartRef.current(targetRoute);
+          void routerRef.current.push(decision.to).then(
+            () => {
+              if (disposedRef.current) return;
+              const current: CompatibilityRoute = {
+                path: routerRef.current.path,
+                query: routerRef.current.query,
+                hash: routerRef.current.hash,
+              };
+              if (lifecycle.current.pending !== null && isSameRoute(current, targetRoute)) {
+                handleCompleteRef.current(current);
+              }
+            },
+            () => {
+              if (disposedRef.current) return;
+              recoverPreCommitNavigation(routerRef.current, () => {
+                pendingPreCommitFailure.current = decision.to;
+              });
+            },
+          );
         } else if (decision.mode === 'back') {
-          router.back();
+          routerRef.current.back();
         } else {
-          router.forward();
+          routerRef.current.forward();
         }
       } else if (decision.type === 'focus-route') {
         let attempts = 0;
@@ -136,9 +180,7 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
         setMountRevision((revision) => revision + 1);
       }
     }
-  // `dispatch` reads only refs and this callback; the declaration is intentionally recursive.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [router]);
+  }, []);
 
   function dispatch(event: LifecycleEvent): void {
     const result = reduceLifecycle(lifecycle.current, event);
@@ -147,137 +189,173 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
     executeDecisions(result.decisions);
   }
 
-  useLayoutEffect(() => {
-    let disposed = false;
-    compatibilityRedirect.current = createCompatibilityRedirectState();
+  function transitionCompatibility(
+    event: CompatibilityRedirectEvent,
+  ): CompatibilityRedirectDecision {
+    const result = reduceCompatibilityRedirect(compatibilityRedirect.current, event);
+    compatibilityRedirect.current = result.state;
+    return result.decision;
+  }
 
-    function transitionCompatibility(
-      event: CompatibilityRedirectEvent,
-    ): CompatibilityRedirectDecision {
-      const result = reduceCompatibilityRedirect(compatibilityRedirect.current, event);
-      compatibilityRedirect.current = result.state;
-      return result.decision;
-    }
+  function observeCompatibilityHistory(repairId: number, attempt: number): void {
+    if (disposedRef.current) return;
+    const currentUrl = new URL(window.location.href);
+    executeCompatibilityDecision(transitionCompatibility({
+      type: 'history-observed',
+      repairId,
+      attempt,
+      pathname: currentUrl.pathname,
+      search: currentUrl.search,
+    }));
+  }
 
-    function executeCompatibilityDecision(
-      decision: CompatibilityRedirectDecision,
-    ): void {
-      if (decision.type === 'observe-history') {
-        requestAnimationFrame(() => {
-          observeCompatibilityHistory(decision.repairId, decision.attempt);
-        });
-      } else if (decision.type === 'replace-history') {
-        void router.replace(decision.href).catch(() => {
-          if (disposed) return;
-          executeCompatibilityDecision(transitionCompatibility({
-            type: 'replace-rejected',
-            repairId: decision.repairId,
-          }));
-        });
-      } else if (decision.type === 'recover-navigation') {
-        recoverPreCommitNavigation(router, () => {
-          pendingPreCommitFailure.current = decision.href;
-        });
-      } else if (decision.type === 'commit-navigation') {
-        dispatch({
-          type: 'navigation-committed',
-          destination: demoIdForPath(decision.path),
-          fragment: decision.fragment,
-        });
-        if (!decision.reportPendingFailure) return;
-        const failedTarget = pendingPreCommitFailure.current;
-        if (failedTarget !== null) {
-          pendingPreCommitFailure.current = null;
-          dispatch({
-            type: 'navigation-failed',
-            message: 'The demo could not be loaded.',
-            retryHref: failedTarget,
-          });
-          setBoundaryRevision((revision) => revision + 1);
-        }
-      }
-    }
-
-    function observeCompatibilityHistory(repairId: number, attempt: number): void {
-      if (disposed) return;
-      const currentUrl = new URL(window.location.href);
-      executeCompatibilityDecision(transitionCompatibility({
-        type: 'history-observed',
-        repairId,
-        attempt,
-        pathname: currentUrl.pathname,
-        search: currentUrl.search,
-      }));
-    }
-
-    const markPop = () => {
-      nextMode.current = 'pop';
-    };
-    const handleStart = (route: CompatibilityRoute) => {
-      const compatibilityDecision = transitionCompatibility({
-        type: 'navigation-started',
-        route,
+  function executeCompatibilityDecision(
+    decision: CompatibilityRedirectDecision,
+  ): void {
+    if (decision.type === 'observe-history') {
+      requestAnimationFrame(() => {
+        observeCompatibilityHistory(decision.repairId, decision.attempt);
       });
-      if (compatibilityDecision.type === 'suppress-navigation-start') {
-        nextMode.current = 'push';
-        return;
+    } else if (decision.type === 'replace-history') {
+      const targetRoute = routeFromHref(decision.href);
+      handleStart(targetRoute);
+      void routerRef.current.replace(decision.href).catch(() => {
+        if (disposedRef.current) return;
+        executeCompatibilityDecision(transitionCompatibility({
+          type: 'replace-rejected',
+          repairId: decision.repairId,
+        }));
+      });
+    } else if (decision.type === 'recover-navigation') {
+      recoverPreCommitNavigation(routerRef.current, () => {
+        pendingPreCommitFailure.current = decision.href;
+      });
+    } else if (decision.type === 'commit-navigation') {
+      dispatch({
+        type: 'navigation-committed',
+        destination: demoIdForPath(decision.path),
+        fragment: decision.fragment,
+      });
+      if (!decision.reportPendingFailure) return;
+      const failedTarget = pendingPreCommitFailure.current;
+      if (failedTarget !== null) {
+        pendingPreCommitFailure.current = null;
+        dispatch({
+          type: 'navigation-failed',
+          message: 'The demo could not be loaded.',
+          retryHref: failedTarget,
+        });
+        setBoundaryRevision((revision) => revision + 1);
       }
-      headingBeforeNavigation.current = document.querySelector<HTMLElement>('[data-route-heading]');
-      const sourceDemo = lifecycle.current.activeDemo;
-      const surface = sourceDemo === null ? undefined : surfaces.current.get(sourceDemo);
-      let source: Extract<LifecycleEvent, { type: 'navigation-started' }>['source'];
-      if (sourceDemo !== null && surface !== undefined) {
+    }
+  }
+
+  function handleStart(route: CompatibilityRoute): void {
+    const compatibilityDecision = transitionCompatibility({
+      type: 'navigation-started',
+      route,
+    });
+    if (compatibilityDecision.type === 'suppress-navigation-start') {
+      nextMode.current = 'push';
+      return;
+    }
+    headingBeforeNavigation.current = document.querySelector<HTMLElement>('[data-route-heading]');
+    const sourceDemo = lifecycle.current.activeDemo;
+    const surface = sourceDemo === null ? undefined : surfaces.current.get(sourceDemo);
+    let source: Extract<LifecycleEvent, { type: 'navigation-started' }>['source'];
+    if (sourceDemo !== null && surface !== undefined) {
+      source = {
+        demoId: sourceDemo,
+        snapshot: surface.session.snapshot(),
+        focusToken: safeFocusToken(surface),
+      };
+    } else if (sourceDemo !== null) {
+      const reactRoute = reactRoutes.current.get(sourceDemo);
+      if (reactRoute !== undefined) {
+        const active = document.activeElement;
         source = {
           demoId: sourceDemo,
-          snapshot: surface.session.snapshot(),
-          focusToken: safeFocusToken(surface),
+          snapshot: reactRoute.snapshot(),
+          focusToken: active instanceof HTMLElement
+            ? active.closest<HTMLElement>('[data-route-focus]')?.dataset.routeFocus ?? null
+            : null,
         };
-      } else if (sourceDemo !== null) {
-        const reactRoute = reactRoutes.current.get(sourceDemo);
-        if (reactRoute !== undefined) {
-          const active = document.activeElement;
-          source = {
-            demoId: sourceDemo,
-            snapshot: reactRoute.snapshot(),
-            focusToken: active instanceof HTMLElement
-              ? active.closest<HTMLElement>('[data-route-focus]')?.dataset.routeFocus ?? null
-              : null,
-          };
-        }
       }
-      dispatch({
-        type: 'navigation-started',
-        mode: nextMode.current,
-        to: route.path,
-        destination: demoIdForPath(route.path),
-        ...(source === undefined ? {} : { source }),
-      });
-      nextMode.current = 'push';
-    };
-    const handleComplete = (route: CompatibilityRoute) => {
-      executeCompatibilityDecision(transitionCompatibility({
-        type: 'navigation-completed',
-        route,
-      }));
+    }
+    dispatch({
+      type: 'navigation-started',
+      mode: nextMode.current,
+      to: route.path,
+      destination: demoIdForPath(route.path),
+      ...(source === undefined ? {} : { source }),
+    });
+    nextMode.current = 'push';
+  }
+
+  function handleComplete(route: CompatibilityRoute): void {
+    executeCompatibilityDecision(transitionCompatibility({
+      type: 'navigation-completed',
+      route,
+    }));
+  }
+
+  handleStartRef.current = handleStart;
+  handleCompleteRef.current = handleComplete;
+  transitionCompatibilityRef.current = transitionCompatibility;
+
+  useLayoutEffect(() => {
+    disposedRef.current = false;
+    compatibilityRedirect.current = createCompatibilityRedirectState();
+
+    const handlePopState = () => {
+      nextMode.current = 'pop';
+      const nextRoute = routeFromUrl(new URL(window.location.href));
+      handleStartRef.current(nextRoute);
+      if (
+        pendingPreCommitFailure.current !== null &&
+        committedRoute.current !== null &&
+        isSameRoute(committedRoute.current, nextRoute)
+      ) {
+        setRecoveryTick((tick) => tick + 1);
+      }
     };
 
-    window.addEventListener('popstate', markPop);
-    router.unstable_events.on('start', handleStart);
-    router.unstable_events.on('complete', handleComplete);
+    window.addEventListener('popstate', handlePopState);
     setReady(true);
     return () => {
-      disposed = true;
-      window.removeEventListener('popstate', markPop);
-      router.unstable_events.off('start', handleStart);
-      router.unstable_events.off('complete', handleComplete);
-      transitionCompatibility({ type: 'disposed' });
+      disposedRef.current = true;
+      window.removeEventListener('popstate', handlePopState);
+      transitionCompatibilityRef.current({ type: 'disposed' });
       for (const surface of surfaces.current.values()) surface.session.dispose();
       surfaces.current.clear();
       reactRoutes.current.clear();
     };
-  // The pinned Waku router event registry is stable for the provider lifetime.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [router.unstable_events]);
+  }, []);
+
+  useLayoutEffect(() => {
+    const current: CompatibilityRoute = {
+      path: router.path,
+      query: router.query,
+      hash: router.hash,
+    };
+    if (committedRoute.current === null) {
+      committedRoute.current = current;
+      return;
+    }
+    const routeChanged = !isSameRoute(committedRoute.current, current);
+    if (!routeChanged && recoveryTick === lastHandledRecoveryTick.current) {
+      return;
+    }
+    committedRoute.current = current;
+    lastHandledRecoveryTick.current = recoveryTick;
+    if (
+      pendingPreCommitFailure.current !== null &&
+      routeFromHref(pendingPreCommitFailure.current).path === current.path
+    ) {
+      return;
+    }
+    handleCompleteRef.current(current);
+  }, [router.path, router.query, router.hash, recoveryTick]);
 
   const registerSurface = useCallback((demoId: DemoId, surface: RegisteredSurface) => {
     surfaces.current.get(demoId)?.session.dispose();
