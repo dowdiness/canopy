@@ -57,4 +57,5 @@ test "a refusal is told apart by its code" {
   assert_eq(refusal(404, "not_found"), NotFound)
   assert_eq(refusal(503, "account_unavailable"), Unconfirmed)
   assert_eq(failure(502, "<html>"), Unconfirmed)
+  assert_eq(failure(404, "<html>"), Unconfirmed)
 }

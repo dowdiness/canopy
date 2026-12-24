@@ -256,19 +256,14 @@ fn tokens_view(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
       .aria_labelledby("loomark-cli-token-list-title"),
     [
       @html.h3(id="loomark-cli-token-list-title", "Your tokens"),
-      match visit.tokens {
-        Some([]) if !visit.listing_failed => @html.p("No tokens yet")
-        None if !visit.listing_failed => @html.p("Loading tokens…")
-        known =>
-          @html.ul(
-            Map::from_array(
-              known
-              .unwrap_or([])
-              .map(token => (token.id, token_row(visit, token, emit))),
-            ),
-          )
-      },
-      if visit.listing_failed {
+      @html.ul(
+        Map::from_array(
+          visit.tokens.map(token => (token.id, token_row(visit, token, emit))),
+        ),
+      ),
+      if visit.activity is Listing {
+        @html.p("Loading tokens…")
+      } else if visit.listing_failed {
         @html.div(class="loomark-cli-token-actions", [
           @html.p(
             class="mr-auto",
@@ -284,6 +279,8 @@ fn tokens_view(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
             "Try again",
           ),
         ])
+      } else if visit.tokens.is_empty() {
+        @html.p("No tokens yet")
       } else {
         @html.nothing
       },

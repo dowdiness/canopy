@@ -26,8 +26,8 @@ pub struct Panel {
 priv struct Visit {
   number : Int32
   account : @protocol.AccountId
-  /// As the server last listed them.
-  tokens : Array[CliToken]?
+  /// Those known so far. There may be others unless the last listing worked.
+  tokens : Array[CliToken]
   listing_failed : Bool
   choices : Choices
   name_refused : Bool
@@ -157,7 +157,7 @@ pub fn Panel::update(self : Panel, event : Event) -> (Panel, Array[Effect]) {
       let visit = {
         number,
         account,
-        tokens: None,
+        tokens: [],
         listing_failed: false,
         choices: { name: "", scope: Read, expires_in_days: 90, },
         name_refused: false,
@@ -203,9 +203,7 @@ fn Visit::list(self : Visit) -> (Visit, Array[Effect]) {
 /// A token is created only beside a complete list, so that one whose creation
 /// was never confirmed cannot be missed and created twice.
 fn Visit::may_create(self : Visit) -> Bool {
-  !self.activity.awaits_answer() &&
-  self.tokens is Some(_) &&
-  !self.listing_failed
+  !self.activity.awaits_answer() && !self.listing_failed
 }
 
 ///|
@@ -263,9 +261,7 @@ fn Visit::answered(self : Visit, answer : Answer) -> (Visit, Array[Effect]) {
     Listed(Ok(tokens)) => (ready.with_tokens(tokens), [])
     Listed(Err(_)) => ({ ..ready, listing_failed: true, }, [])
     Created(Ok(created)) => {
-      let visit = ready.with_tokens(
-        [created.token, ..self.tokens.unwrap_or([])],
-      )
+      let visit = ready.with_tokens([created.token, ..self.tokens])
       (
         {
           ..visit,
@@ -279,7 +275,7 @@ fn Visit::answered(self : Visit, answer : Answer) -> (Visit, Array[Effect]) {
       { ..ready, problem: Some(LimitReached), }.list()
     Created(Err(_)) => { ..ready, problem: Some(CreationUnconfirmed), }.list()
     Revoked(id, Ok(_) | Err(NotFound)) => {
-      let others = self.tokens.unwrap_or([]).filter(token => token.id != id)
+      let others = self.tokens.filter(token => token.id != id)
       (ready.with_tokens(others), [Focus(LIST_ID)])
     }
     Revoked(_, Err(_)) => {
@@ -306,7 +302,7 @@ fn Visit::with_tokens(self : Visit, tokens : Array[CliToken]) -> Visit {
   let issued = self.issued.filter(issued => {
     tokens.iter().any(token => token.id == issued.created.token.id)
   })
-  { ..self, tokens: Some(tokens), issued, }
+  { ..self, tokens, issued, }
 }
 
 ///|

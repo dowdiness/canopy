@@ -68,7 +68,11 @@ test "a new secret stays until it is dismissed" {
   let (shown, effects) = creating().update(issued)
   assert_true(effects is [Focus(SECRET_ID)])
   assert_true(rendered(shown).contains(secret))
-  let dismissed = after(shown, [IssuedDismissed])
+  let (dismissed, effects) = shown.update(IssuedDismissed)
+  // The form is empty and ready for the next name.
+  assert_true(effects is [Focus(NAME_ID)])
+  let (_, effects) = dismissed.update(CreateRequested)
+  assert_true(effects is [Focus(NAME_ID)])
   assert_false(rendered(dismissed).contains(secret))
   assert_true(rendered(dismissed).contains(revoke_id("new")))
 }
@@ -114,6 +118,8 @@ test "one request at a time" {
       let (next, effects) = busy.update(event)
       assert_true(next == busy && effects is [])
     }
+    // Create and the row's own controls say so.
+    assert_true(rendered(busy).split("aria-disabled=\"true\"").count() >= 3)
   }
 }
 
@@ -152,7 +158,10 @@ test "a change whose outcome is unknown is looked up, never repeated" {
   for row in rows {
     let (panel, answer, warning) = row
     let (panel, effects) = panel.update(Answered(1, answer))
-    assert_true(effects is [List(_, visit=1), ..])
+    guard effects is [List(_, visit=1), .. focused] else { fail("no listing") }
+    assert_eq(focused is [Focus(LIST_ID)], answer is Revoked(_, _))
+    assert_true(rendered(panel).contains("Loading tokens…"))
+    assert_false(rendered(panel).contains("No tokens yet"))
     // The warning stays through everything but the next change.
     for
       listing in (
@@ -183,6 +192,15 @@ test "a failed listing keeps the rows, offers another try and blocks creation" {
   assert_true(rendered(failed).contains(revoke_id("a")))
   let (unchanged, effects) = failed.update(CreateRequested)
   assert_true(unchanged == failed && effects is [])
+  // Revoking still works, but does not make the list complete.
+  let emptied = after(failed, [
+    RevokeRequested("a"),
+    RevokeConfirmed,
+    Answered(1, Revoked("a", Ok(()))),
+  ])
+  assert_true(rendered(emptied).contains("Couldn’t load your tokens"))
+  assert_false(rendered(emptied).contains("No tokens yet"))
+  assert_true(emptied.update(CreateRequested).1 is [])
   let (retried, effects) = failed.update(ListRequested)
   assert_true(effects is [List(_, visit=1), Focus(LIST_ID)])
   assert_false(rendered(retried).contains("Couldn’t load your tokens"))
@@ -198,7 +216,7 @@ test "revoking asks first, then removes the token and its secret at once" {
   let (asked, effects) = shown.update(RevokeRequested("new"))
   assert_true(effects is [Focus(CANCEL_REVOCATION_ID)])
   let (kept, effects) = asked.update(RevokeCancelled)
-  assert_true(effects is [Focus(_)] && kept == shown)
+  assert_true(effects is [Focus(id)] && id == revoke_id("new") && kept == shown)
   let (revoking, effects) = asked.update(RevokeConfirmed)
   assert_true(effects is [Revoke(_, "new", visit=1)])
   assert_true(rendered(revoking).contains("Revoking…"))
@@ -212,6 +230,31 @@ test "revoking asks first, then removes the token and its secret at once" {
     assert_false(rendered(revoked).contains(revoke_id("new")))
     assert_true(rendered(revoked).contains(revoke_id("a")))
   }
+}
+
+///|
+test "a secret goes when the server no longer lists its token" {
+  let unconfirmed = after(creating(), [
+    issued,
+    RevokeRequested("new"),
+    RevokeConfirmed,
+    Answered(1, Revoked("new", Err(Unconfirmed))),
+  ])
+  assert_true(rendered(unconfirmed).contains(secret))
+  let relisted = after(unconfirmed, [Answered(1, Listed(Ok([])))])
+  assert_false(rendered(relisted).contains(secret))
+}
+
+///|
+test "asking for a token clears what the last change left open" {
+  let warned = after(creating(), [
+    Answered(1, Created(Err(Unconfirmed))),
+    Answered(1, Listed(Ok([]))),
+  ])
+  assert_true(rendered(warned).contains("confirm that"))
+  assert_false(
+    rendered(after(warned, [CreateRequested, issued])).contains("confirm that"),
+  )
 }
 
 ///|
