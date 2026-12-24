@@ -3,6 +3,7 @@
 import {
   createContext,
   type ReactNode,
+  startTransition,
   useCallback,
   useContext,
   useLayoutEffect,
@@ -86,6 +87,10 @@ function isSameRoute(a: CompatibilityRoute, b: CompatibilityRoute): boolean {
   return a.path === b.path && a.query === b.query && a.hash === b.hash;
 }
 
+function routeKey(route: CompatibilityRoute): string {
+  return `${route.path}?${route.query}#${route.hash}`;
+}
+
 export function RouteLifecycleProvider({ children }: { readonly children: ReactNode }) {
   const router = useRouter();
   const routerRef = useRef(router);
@@ -99,6 +104,8 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
   const pendingPreCommitFailure = useRef<LifecycleHref | null>(null);
   const compatibilityRedirect = useRef(createCompatibilityRedirectState());
   const committedRoute = useRef<CompatibilityRoute | null>(null);
+  const scrollPositions = useRef(new Map<string, number>());
+  const pendingRestoreScroll = useRef<number | null>(null);
   const [preCommitError, setPreCommitError] = useState<RouteFailure | null>(null);
   const [ready, setReady] = useState(false);
   const [mountRevision, setMountRevision] = useState(0);
@@ -114,6 +121,7 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
         setRouteErrorMessage(decision.message);
       } else if (decision.type === 'navigate') {
         if (decision.mode === 'push') {
+          pendingRestoreScroll.current = null;
           const targetRoute = routeFromHref(decision.to);
           handleStart(targetRoute);
           void routerRef.current.push(decision.to).then(
@@ -156,6 +164,11 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
           const session = activeDemo === null
             ? undefined
             : surfaces.current.get(activeDemo)?.session ?? reactRoutes.current.get(activeDemo);
+          if (pendingRestoreScroll.current !== null) {
+            const top = pendingRestoreScroll.current;
+            pendingRestoreScroll.current = null;
+            window.scrollTo({ left: 0, top, behavior: 'instant' });
+          }
           applyFocusDecision(decision, {
             document,
             ...(session === undefined ? {} : { session }),
@@ -252,6 +265,9 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
       nextMode.current = 'push';
       return;
     }
+    if (committedRoute.current !== null) {
+      scrollPositions.current.set(routeKey(committedRoute.current), window.scrollY);
+    }
     headingBeforeNavigation.current = document.querySelector<HTMLElement>('[data-route-heading]');
     const sourceDemo = lifecycle.current.activeDemo;
     const surface = sourceDemo === null ? undefined : surfaces.current.get(sourceDemo);
@@ -302,13 +318,19 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
     const handlePopState = () => {
       nextMode.current = 'pop';
       const nextRoute = routeFromUrl(new URL(window.location.href));
+      const savedScroll = nextRoute.hash === ''
+        ? scrollPositions.current.get(routeKey(nextRoute))
+        : undefined;
+      pendingRestoreScroll.current = savedScroll ?? null;
       handlersRef.current.handleStart(nextRoute);
       if (
         pendingPreCommitFailure.current !== null &&
         committedRoute.current !== null &&
         isSameRoute(committedRoute.current, nextRoute)
       ) {
-        setRecoveryTick((tick) => tick + 1);
+        startTransition(() => {
+          setRecoveryTick((tick) => tick + 1);
+        });
       }
     };
 
