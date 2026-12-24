@@ -1,6 +1,12 @@
 ///|
 /// Per-document terminal state that requires user or caller attention after a
 /// headless run reaches quiescence.
+///
+/// Note on `DeleteFailed`: this covers both a cancelled deletion where the
+/// document reverted to `Live` (e.g. local `delete_doc` or tombstone save
+/// failed) and a post-ack local cleanup failure where the remote delete
+/// succeeded and the document remains a `Tombstone`. Callers choosing user
+/// guidance should inspect `doc.lifecycle` in `Runner::workspace()`.
 #derive(Eq, Debug)
 pub enum DocAttention {
   Diverged(id~ : @protocol.DocumentId, remote~ : @protocol.RemoteDocument)
@@ -51,9 +57,10 @@ pub enum Outcome {
 
 ///|
 /// Summary of a completed one-shot run.
-/// `attention` always reflects all documents in the resulting workspace that
-/// failed local persistence or deletion, plus all visible documents that are
-/// not in a clean synced state, sorted by `DocumentId`.
+/// `attention` reflects all documents in the resulting workspace that failed
+/// local persistence, all visible documents not in a clean synced state, and
+/// any `DeleteFailed` events emitted during this run (deletion failures are
+/// reported only on the run in which they occur), sorted by `DocumentId`.
 #derive(Eq, Debug)
 pub struct RunReport {
   outcome : Outcome
