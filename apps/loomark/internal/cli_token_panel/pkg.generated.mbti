@@ -19,7 +19,7 @@ pub fn view(@rabbita.Val[Panel], @cmd.Emit[Event]) -> @rabbita.Val[@html.Html]
 pub enum Answer {
   Listed(Result[Array[@cli_token.CliToken], @account_http.TokenFailure])
   Created(Result[@cli_token.IssuedToken, @account_http.TokenFailure])
-  Revoked(Result[Unit, @account_http.TokenFailure])
+  Revoked(String, Result[Unit, @account_http.TokenFailure])
   Copied(String, Bool)
 }
 

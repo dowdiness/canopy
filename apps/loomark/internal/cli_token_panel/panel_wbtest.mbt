@@ -58,9 +58,6 @@ let issued : Event = Answered(
 )
 
 ///|
-let relisted_with_new : Event = Answered(1, Listed(Ok([token("new")])))
-
-///|
 /// Alice has just asked for a token.
 fn creating() -> Panel {
   after(listed([]), [NameTyped(" laptop "), CreateRequested])
@@ -69,16 +66,11 @@ fn creating() -> Panel {
 ///|
 test "a new secret stays until it is dismissed" {
   let (shown, effects) = creating().update(issued)
-  assert_true(effects is [List(_, visit=1), Focus(SECRET_ID)])
-  for
-    listing in (
-      [Ok([token("new")]), Err(Unconfirmed)] :
-      Array[Result[Array[CliToken], TokenFailure]]) {
-    let shown = after(shown, [Answered(1, Listed(listing))])
-    assert_true(rendered(shown).contains(secret))
-    let dismissed = after(shown, [IssuedDismissed])
-    assert_false(rendered(dismissed).contains(secret))
-  }
+  assert_true(effects is [Focus(SECRET_ID)])
+  assert_true(rendered(shown).contains(secret))
+  let dismissed = after(shown, [IssuedDismissed])
+  assert_false(rendered(dismissed).contains(secret))
+  assert_true(rendered(dismissed).contains(revoke_id("new")))
 }
 
 ///|
@@ -139,61 +131,70 @@ test "a name the server would refuse is refused before asking it" {
 }
 
 ///|
-/// The server's list settles what happened, so no request is repeated.
-test "every change is followed by a new listing" {
+test "a change whose outcome is unknown is looked up, never repeated" {
   let revoking = after(listed([token("a")]), [
     RevokeRequested("a"),
     RevokeConfirmed,
   ])
-  let rows : Array[(Panel, Answer, String?)] = [
-    (creating(), Created(Err(LimitReached)), Some("as many tokens as allowed")),
+  let rows : Array[(Panel, Answer, String)] = [
+    (creating(), Created(Err(LimitReached)), "as many tokens as allowed"),
     (
       creating(),
       Created(Err(Unconfirmed)),
-      Some("confirm that the token was created"),
+      "confirm that the token was created",
     ),
-    (revoking, Revoked(Ok(())), None),
-    (revoking, Revoked(Err(NotFound)), None),
     (
       revoking,
-      Revoked(Err(Unconfirmed)),
-      Some("confirm that the token was revoked"),
+      Revoked("a", Err(Unconfirmed)),
+      "confirm that the token was revoked",
     ),
   ]
   for row in rows {
     let (panel, answer, warning) = row
     let (panel, effects) = panel.update(Answered(1, answer))
     assert_true(effects is [List(_, visit=1), ..])
-    // The warning outlives the listing, whether that works or not.
+    // The warning stays through everything but the next change.
     for
       listing in (
-        [Ok([]), Err(Unconfirmed)] :
+        [Ok([token("a")]), Err(Unconfirmed)] :
         Array[Result[Array[CliToken], TokenFailure]]) {
-      let shown = rendered(after(panel, [Answered(1, Listed(listing))]))
-      match warning {
-        Some(warning) => assert_true(shown.contains(warning))
-        None => assert_false(shown.contains("confirm that"))
-      }
+      let panel = after(panel, [
+        Answered(1, Listed(listing)),
+        NameTyped(""),
+        CreateRequested,
+        NameTyped("desktop"),
+        RevokeRequested("a"),
+      ])
+      assert_true(rendered(panel).contains(warning))
+      let changed = after(panel, [RevokeConfirmed])
+      assert_false(rendered(changed).contains(warning))
     }
   }
 }
 
 ///|
-test "a failed listing keeps the rows and offers another try" {
+test "a failed listing keeps the rows, offers another try and blocks creation" {
   let failed = after(listed([token("a")]), [
+    NameTyped("laptop"),
     ListRequested,
     Answered(1, Listed(Err(Unconfirmed))),
   ])
   assert_true(rendered(failed).contains("Couldn’t load your tokens"))
   assert_true(rendered(failed).contains(revoke_id("a")))
+  let (unchanged, effects) = failed.update(CreateRequested)
+  assert_true(unchanged == failed && effects is [])
   let (retried, effects) = failed.update(ListRequested)
   assert_true(effects is [List(_, visit=1), Focus(LIST_ID)])
   assert_false(rendered(retried).contains("Couldn’t load your tokens"))
 }
 
 ///|
-test "revoking asks first, and a revoked token takes its secret along" {
-  let shown = after(creating(), [issued, relisted_with_new])
+test "revoking asks first, then removes the token and its secret at once" {
+  let shown = after(listed([token("a")]), [
+    NameTyped("laptop"),
+    CreateRequested,
+    issued,
+  ])
   let (asked, effects) = shown.update(RevokeRequested("new"))
   assert_true(effects is [Focus(CANCEL_REVOCATION_ID)])
   let (kept, effects) = asked.update(RevokeCancelled)
@@ -201,12 +202,16 @@ test "revoking asks first, and a revoked token takes its secret along" {
   let (revoking, effects) = asked.update(RevokeConfirmed)
   assert_true(effects is [Revoke(_, "new", visit=1)])
   assert_true(rendered(revoking).contains("Revoking…"))
-  let revoked = after(revoking, [
-    Answered(1, Revoked(Ok(()))),
-    Answered(1, Listed(Ok([]))),
-  ])
-  assert_false(rendered(revoked).contains(secret))
-  assert_true(rendered(revoked).contains("No tokens yet"))
+  // A token already gone counts as revoked.
+  for answer in ([Ok(()), Err(NotFound)] : Array[Result[Unit, TokenFailure]]) {
+    let (revoked, effects) = revoking.update(
+      Answered(1, Revoked("new", answer)),
+    )
+    assert_true(effects is [Focus(LIST_ID)])
+    assert_false(rendered(revoked).contains(secret))
+    assert_false(rendered(revoked).contains(revoke_id("new")))
+    assert_true(rendered(revoked).contains(revoke_id("a")))
+  }
 }
 
 ///|

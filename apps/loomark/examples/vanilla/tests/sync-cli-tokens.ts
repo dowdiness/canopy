@@ -35,10 +35,13 @@ async function holdCreation(page: Page): Promise<{ created: Promise<string>; rel
 
 /**
  * Release the answer and wait until the page has read it and drawn the result.
- * The panel lists the tokens after an answer it accepts, so it must ask nothing.
+ * A panel that heard an answer of another visit could only ask about the tokens
+ * again or show the secret, so neither may happen.
  */
-async function releaseUnseen(page: Page, creation: { release(): void }): Promise<void> {
-  const isCreation = (request: Request) => request.method() === "POST"
+async function releaseUnseen(page: Page, creation: { created: Promise<string>; release(): void }): Promise<void> {
+  const secret = await creation.created
+  const aboutTokens = (request: Request) => request.url().startsWith(`${ORIGIN}/api/cli-tokens`)
+  const isCreation = (request: Request) => aboutTokens(request) && request.method() === "POST"
   // The HTTP library cancels a request it has finished reading, so either
   // event means that the page has the whole answer.
   const read = Promise.race([
@@ -46,7 +49,7 @@ async function releaseUnseen(page: Page, creation: { release(): void }): Promise
     page.waitForEvent("requestfailed", isCreation),
   ])
   const asked: string[] = []
-  const note = (request: Request) => asked.push(`${request.method()} ${request.url()}`)
+  const note = (request: Request) => { if (aboutTokens(request)) asked.push(request.method()) }
   page.on("request", note)
   creation.release()
   await read
@@ -54,6 +57,7 @@ async function releaseUnseen(page: Page, creation: { release(): void }): Promise
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   page.off("request", note)
   expect(asked).toEqual([])
+  expect(await showsSecret(page, secret)).toBe(false)
 }
 
 async function showsSecret(page: Page, secret: string): Promise<boolean> {

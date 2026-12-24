@@ -5,6 +5,9 @@ const DIALOG_ID : String = "loomark-cli-tokens"
 const NAME_ID : String = "loomark-cli-token-name"
 
 ///|
+const NAME_PROBLEM_ID : String = "loomark-cli-token-name-problem"
+
+///|
 const SECRET_ID : String = "loomark-cli-token-secret"
 
 ///|
@@ -114,8 +117,20 @@ fn creation_form(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
         maxlength=@cli_token.MAX_NAME_CHARS,
         placeholder="Laptop",
         auto_complete="off",
+        invalid=visit.name_refused,
+        attrs=@html.Attrs::build().aria_describedby(NAME_PROBLEM_ID),
         on_input=emit.map(name => NameTyped(name)),
       ),
+    ),
+    @html.p(
+      id=NAME_PROBLEM_ID,
+      class="loomark-cli-token-problem",
+      attrs=@html.Attrs::build().role("alert"),
+      if visit.name_refused {
+        "Enter a name of up to \{@cli_token.MAX_NAME_CHARS} characters, without control characters."
+      } else {
+        ""
+      },
     ),
     field(
       "loomark-cli-token-scope",
@@ -159,7 +174,7 @@ fn creation_form(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
     ),
     @rui.button(
       type_="submit",
-      attrs=waiting(visit.activity.awaits_answer()),
+      attrs=waiting(!visit.may_create()),
       if visit.activity is Creating {
         "Creating…"
       } else {
@@ -221,8 +236,6 @@ fn problem_view(problem : Problem?) -> @html.Html {
     attrs=@html.Attrs::build().role("alert"),
     match problem {
       None => ""
-      Some(InvalidName) =>
-        "Enter a name of up to \{@cli_token.MAX_NAME_CHARS} characters."
       Some(LimitReached) =>
         "You already have as many tokens as allowed. Revoke one to create another."
       Some(CreationUnconfirmed) =>
@@ -266,6 +279,7 @@ fn tokens_view(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
             type_="button",
             size=Sm,
             variant=Outline,
+            attrs=waiting(visit.activity.awaits_answer()),
             on_click=emit(ListRequested),
             "Try again",
           ),

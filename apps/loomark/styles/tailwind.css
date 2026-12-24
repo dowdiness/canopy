@@ -1090,6 +1090,7 @@
   gap: 12px;
 }
 .loomark-cli-token-form > :first-child,
+.loomark-cli-token-form > .loomark-cli-token-problem,
 .loomark-cli-token-form > [type="submit"] { grid-column: 1 / -1; }
 .loomark-cli-token-form > [type="submit"] { justify-self: end; }
 .loomark-cli-token-field,
@@ -1118,6 +1119,7 @@
   color: var(--color-lm-danger);
   font-size: 13px;
 }
+.loomark-cli-token-form > .loomark-cli-token-problem { margin: 0; }
 .loomark-cli-token-problem:empty { display: none; }
 .loomark-cli-token-list {
   margin-top: 20px;

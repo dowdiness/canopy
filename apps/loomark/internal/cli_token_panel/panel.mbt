@@ -30,6 +30,7 @@ priv struct Visit {
   tokens : Array[CliToken]?
   listing_failed : Bool
   choices : Choices
+  name_refused : Bool
   /// The token just created, while its secret is on screen.
   issued : Issued?
   activity : Activity
@@ -59,7 +60,8 @@ priv enum CopyOutcome {
 }
 
 ///|
-/// One request at a time in a visit, so its answers cannot overtake each other.
+/// What the panel is doing. It awaits at most one answer at a time, so answers
+/// cannot overtake each other.
 #derive(Eq)
 priv enum Activity {
   Ready
@@ -78,9 +80,9 @@ fn Activity::awaits_answer(self : Activity) -> Bool {
 }
 
 ///|
+/// What the last change left open. It stays until the next change is asked for.
 #derive(Eq)
 priv enum Problem {
-  InvalidName
   LimitReached
   CreationUnconfirmed
   RevocationUnconfirmed
@@ -107,7 +109,7 @@ pub(all) enum Event {
 pub enum Answer {
   Listed(Result[Array[CliToken], TokenFailure])
   Created(Result[IssuedToken, TokenFailure])
-  Revoked(Result[Unit, TokenFailure])
+  Revoked(String, Result[Unit, TokenFailure])
   /// Whether the secret of this token reached the clipboard.
   Copied(String, Bool)
 }
@@ -158,6 +160,7 @@ pub fn Panel::update(self : Panel, event : Event) -> (Panel, Array[Effect]) {
         tokens: None,
         listing_failed: false,
         choices: { name: "", scope: Read, expires_in_days: 90, },
+        name_refused: false,
         issued: None,
         activity: Ready,
         problem: None,
@@ -169,7 +172,7 @@ pub fn Panel::update(self : Panel, event : Event) -> (Panel, Array[Effect]) {
       if answer
         is (Listed(Err(AccountChanged))
         | Created(Err(AccountChanged))
-        | Revoked(Err(AccountChanged))) {
+        | Revoked(_, Err(AccountChanged))) {
         (self.closed(), [CheckAccount])
       } else {
         self.showing(visit.answered(answer))
@@ -197,6 +200,15 @@ fn Visit::list(self : Visit) -> (Visit, Array[Effect]) {
 }
 
 ///|
+/// A token is created only beside a complete list, so that one whose creation
+/// was never confirmed cannot be missed and created twice.
+fn Visit::may_create(self : Visit) -> Bool {
+  !self.activity.awaits_answer() &&
+  self.tokens is Some(_) &&
+  !self.listing_failed
+}
+
+///|
 /// What the person asked for. Nothing new is asked of the server until it has
 /// answered.
 fn Visit::update(self : Visit, event : Event) -> (Visit, Array[Effect]) {
@@ -206,18 +218,16 @@ fn Visit::update(self : Visit, event : Event) -> (Visit, Array[Effect]) {
       let (visit, effects) = self.list()
       (visit, [..effects, Focus(LIST_ID)])
     }
-    NameTyped(name) => {
-      let problem = self.problem.filter(problem => problem != InvalidName)
-      ({ ..self, choices: { ..self.choices, name, }, problem, }, [])
-    }
+    NameTyped(name) =>
+      ({ ..self, choices: { ..self.choices, name, }, name_refused: false, }, [])
     ScopeChosen(scope) => ({ ..self, choices: { ..self.choices, scope, }, }, [])
     LifetimeChosen(expires_in_days) =>
       ({ ..self, choices: { ..self.choices, expires_in_days, }, }, [])
-    CreateRequested if ready => {
+    CreateRequested if self.may_create() => {
       let { name, scope, expires_in_days, } = self.choices
       guard TokenRequest::choose(name~, scope~, expires_in_days~)
         is Some(request) else {
-        return ({ ..self, problem: Some(InvalidName), }, [Focus(NAME_ID)])
+        return ({ ..self, name_refused: true, }, [Focus(NAME_ID)])
       }
       (
         { ..self, activity: Creating, problem: None, },
@@ -244,40 +254,36 @@ fn Visit::update(self : Visit, event : Event) -> (Visit, Array[Effect]) {
 }
 
 ///|
-/// Whatever became of a change, the server's list says what is true now, so
-/// the panel never works that out for itself or repeats the request.
+/// A change the server confirmed is applied to the list. After any other
+/// outcome only the server knows what is true, so it is asked instead of
+/// repeating the change.
 fn Visit::answered(self : Visit, answer : Answer) -> (Visit, Array[Effect]) {
+  let ready = { ..self, activity: Ready, }
   match answer {
-    Listed(Ok(tokens)) => {
-      let issued = self.issued.filter(issued => {
-        tokens.iter().any(token => token.id == issued.created.token.id)
-      })
-      ({ ..self, activity: Ready, tokens: Some(tokens), issued, }, [])
-    }
-    Listed(Err(_)) => ({ ..self, activity: Ready, listing_failed: true, }, [])
+    Listed(Ok(tokens)) => (ready.with_tokens(tokens), [])
+    Listed(Err(_)) => ({ ..ready, listing_failed: true, }, [])
     Created(Ok(created)) => {
-      let (visit, effects) = {
-        ..self,
-        choices: { ..self.choices, name: "", },
-        issued: Some({ created, copy: None, }),
-      }.list()
-      (visit, [..effects, Focus(SECRET_ID)])
+      let visit = ready.with_tokens(
+        [created.token, ..self.tokens.unwrap_or([])],
+      )
+      (
+        {
+          ..visit,
+          choices: { ..self.choices, name: "", },
+          issued: Some({ created, copy: None, }),
+        },
+        [Focus(SECRET_ID)],
+      )
     }
-    Created(Err(failure)) => {
-      let problem = if failure is LimitReached {
-        LimitReached
-      } else {
-        CreationUnconfirmed
-      }
-      { ..self, problem: Some(problem), }.list()
+    Created(Err(LimitReached)) =>
+      { ..ready, problem: Some(LimitReached), }.list()
+    Created(Err(_)) => { ..ready, problem: Some(CreationUnconfirmed), }.list()
+    Revoked(id, Ok(_) | Err(NotFound)) => {
+      let others = self.tokens.unwrap_or([]).filter(token => token.id != id)
+      (ready.with_tokens(others), [Focus(LIST_ID)])
     }
-    Revoked(result) => {
-      let problem = if result is (Ok(_) | Err(NotFound)) {
-        None
-      } else {
-        Some(RevocationUnconfirmed)
-      }
-      let (visit, effects) = { ..self, problem, }.list()
+    Revoked(_, Err(_)) => {
+      let (visit, effects) = { ..ready, problem: Some(RevocationUnconfirmed), }.list()
       (visit, [..effects, Focus(LIST_ID)])
     }
     Copied(id, copied) => {
@@ -292,6 +298,15 @@ fn Visit::answered(self : Visit, answer : Answer) -> (Visit, Array[Effect]) {
       ({ ..self, issued: Some({ ..issued, copy: Some(copy), }), }, effects)
     }
   }
+}
+
+///|
+/// Show these tokens, and no secret of a token that is not among them.
+fn Visit::with_tokens(self : Visit, tokens : Array[CliToken]) -> Visit {
+  let issued = self.issued.filter(issued => {
+    tokens.iter().any(token => token.id == issued.created.token.id)
+  })
+  { ..self, tokens: Some(tokens), issued, }
 }
 
 ///|
@@ -317,7 +332,7 @@ pub fn Effect::run(
       @account_http.revoke_token(
         account,
         id,
-        emit.map(answer => Answered(visit, Revoked(answer))),
+        emit.map(answer => Answered(visit, Revoked(id, answer))),
       )
     Copy({ token, secret, }, visit~) =>
       @clipboard.copy(
