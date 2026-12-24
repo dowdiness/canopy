@@ -134,6 +134,7 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
       } else if (decision.type === 'navigate') {
         if (decision.mode === 'push') {
           pendingRestoreScroll.current = null;
+          saveCurrentScrollPosition();
           const targetRoute = routeFromHref(decision.to);
           handleStart(targetRoute);
           void routerRef.current.push(decision.to).then(
@@ -205,7 +206,6 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
   }
 
   function handleStart(route: RouteLocation): void {
-    saveCurrentScrollPosition();
     headingBeforeNavigation.current = document.querySelector<HTMLElement>('[data-route-heading]');
     const sourceDemo = lifecycle.current.activeDemo;
     const surface = sourceDemo === null ? undefined : surfaces.current.get(sourceDemo);
