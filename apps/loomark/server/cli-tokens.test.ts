@@ -272,6 +272,16 @@ test("a request without a credential, a known action or a valid cursor is refuse
   await expectRefusal("/api/documents?after=x", { headers }, 400, "invalid_cursor");
 });
 
+test("a 401 names the way to authenticate and a 405 the methods there are", async () => {
+  const user = await person();
+  const headersOf = async (path: string, call: Call) => (await send(path, call)).headers;
+  expect((await headersOf("/api/account", {})).get("www-authenticate")).toBe("Bearer");
+  expect((await headersOf("/api/account", { headers: { Authorization: "Bearer x" } })).get("www-authenticate"))
+    .toBe('Bearer error="invalid_token"');
+  expect((await headersOf("/api/cli-tokens", { method: "PUT", headers: user.browser, body: {} })).get("allow"))
+    .toBe("GET, POST");
+});
+
 test("a malformed creation request is refused", async () => {
   const user = await person();
   const create = (body: unknown, headers = user.browser) => ({ method: "POST", headers, body });

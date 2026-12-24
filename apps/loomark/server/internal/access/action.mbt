@@ -37,25 +37,24 @@ pub fn Action::requested_by(
   path~ : String,
 ) -> Action raise Refused {
   guard path is [.. "/api/", .. resource] else { raise Refused(NotFound) }
-  match (verb, resource) {
-    ("GET", "account") => ShowAccount
-    ("GET", "documents") => ReadDocuments(List)
-    ("GET", [.. "documents/", .. id]) => ReadDocuments(Open(document_id(id)))
-    ("PUT", [.. "documents/", .. id]) => ChangeDocument(document_id(id), Save)
-    ("DELETE", [.. "documents/", .. id]) =>
+  match (resource, verb) {
+    ("account", "GET") => ShowAccount
+    ("account", _) => raise Refused(MethodNotAllowed(allow="GET"))
+    ("documents", "GET") => ReadDocuments(List)
+    ("documents", _) => raise Refused(MethodNotAllowed(allow="GET"))
+    ([.. "documents/", .. id], "GET") => ReadDocuments(Open(document_id(id)))
+    ([.. "documents/", .. id], "PUT") => ChangeDocument(document_id(id), Save)
+    ([.. "documents/", .. id], "DELETE") =>
       ChangeDocument(document_id(id), Delete)
-    ("GET", "cli-tokens") => ListCliTokens
-    ("POST", "cli-tokens") => ChangeCliTokens(Create)
-    ("DELETE", [.. "cli-tokens/", .. id]) =>
+    ([.. "documents/", ..], _) =>
+      raise Refused(MethodNotAllowed(allow="GET, PUT, DELETE"))
+    ("cli-tokens", "GET") => ListCliTokens
+    ("cli-tokens", "POST") => ChangeCliTokens(Create)
+    ("cli-tokens", _) => raise Refused(MethodNotAllowed(allow="GET, POST"))
+    ([.. "cli-tokens/", .. id], "DELETE") =>
       ChangeCliTokens(Revoke(id=id.to_owned()))
-    (
-      _,
-      "account"
-      | "documents"
-      | "cli-tokens"
-      | [.. "documents/", ..]
-      | [.. "cli-tokens/", ..],
-    ) => raise Refused(MethodNotAllowed)
+    ([.. "cli-tokens/", ..], _) =>
+      raise Refused(MethodNotAllowed(allow="DELETE"))
     _ => raise Refused(NotFound)
   }
 }

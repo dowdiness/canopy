@@ -7,13 +7,14 @@ let account : Account = {
 }
 
 ///|
-fn token(scope : Scope) -> CliToken {
+fn token(scope : @cli_token.Scope) -> @cli_token.CliToken {
+  let now = @cli_token.Instant::parse(0.0).unwrap()
   {
     id: "t",
     name: "laptop",
     scope,
-    created_at: Instant(0.0),
-    expires_at: Instant(100.0),
+    created_at: now,
+    expires_at: now,
     last_used_at: None,
   }
 }
@@ -108,77 +109,32 @@ test "who may do what" {
 }
 
 ///|
-fn identified(
-  authorization : String?,
-  signed_in : Account?,
-  matching_token : (Account, CliToken)?,
-  now : Double,
-) -> String {
-  try {
-    match
-      Caller::identify(
-        Credential::shown_in(authorization),
-        signed_in~,
-        matching_token~,
-        now=Instant(now),
-      ) {
-      SignedIn(_) => "signed in"
-      TokenHolder(_, _) => "token holder"
-    }
-  } catch {
-    Refused(refusal) => refusal.status_and_code().1
+test "an Authorization header that is not exactly a token is never ignored" {
+  let secret = "loomark_" + "a".repeat(64)
+  assert_true(Credential::shown_in(None) is NoCredential)
+  for header in ["Bearer " + secret, "bEARER " + secret] {
+    assert_true(
+      Credential::shown_in(Some(header)) is CliToken(shown) &&
+      shown.reveal() == secret,
+    )
   }
-}
-
-///|
-test "a shown credential is never replaced by the sign-in" {
-  let bearer = "Bearer loomark_" + "a".repeat(64)
-  let known = Some((account, token(Read)))
-  assert_eq(identified(None, Some(account), None, 0.0), "signed in")
-  assert_eq(identified(None, None, known, 0.0), "sign_in_required")
-  assert_eq(identified(Some(bearer), Some(account), None, 0.0), "invalid_token")
-  assert_eq(
-    identified(Some(bearer), Some(account), known, 99.0),
-    "token holder",
-  )
-  assert_eq(
-    identified(Some(bearer), Some(account), known, 100.0),
-    "invalid_token",
-  )
+  let bearer = "Bearer " + secret
   for
     header in [
       "",
       "Bearer",
       "Basic dTpw",
+      secret,
       bearer + "a",
       bearer + ", " + bearer,
-      "Bearer  loomark_" + "a".repeat(64),
+      "Bearer  " + secret,
       "Bearer loomark_" + "a".repeat(63),
       "Bearer loomark_" + "A".repeat(64),
       " " + bearer,
       bearer + "\n",
     ] {
-    assert_eq(
-      identified(Some(header), Some(account), known, 0.0),
-      "invalid_token",
-    )
+    assert_true(Credential::shown_in(Some(header)) is Unrecognized)
   }
-  assert_eq(
-    identified(Some("bEARER loomark_" + "a".repeat(64)), None, known, 0.0),
-    "token holder",
-  )
-}
-
-///|
-test "last use is recorded at most hourly" {
-  let at = last => { ..token(Read), last_used_at: last, }
-  assert_true(at(None).last_use_is_stale(now=Instant(0.0)))
-  assert_false(
-    at(Some(Instant(1.0))).last_use_is_stale(now=Instant(3_600_000.0)),
-  )
-  assert_true(
-    at(Some(Instant(1.0))).last_use_is_stale(now=Instant(3_600_001.0)),
-  )
 }
 
 ///|
@@ -207,14 +163,15 @@ test "what each request asks for" {
   }
   for
     request in [
-      ("POST", "/api/account"),
-      ("PUT", "/api/documents"),
-      ("POST", "/api/documents/\{id}"),
-      ("HEAD", "/api/documents/\{id}"),
-      ("DELETE", "/api/cli-tokens"),
-      ("GET", "/api/cli-tokens/t"),
+      ("POST", "/api/account", "GET"),
+      ("PUT", "/api/documents", "GET"),
+      ("POST", "/api/documents/\{id}", "GET, PUT, DELETE"),
+      ("HEAD", "/api/documents/\{id}", "GET, PUT, DELETE"),
+      ("DELETE", "/api/cli-tokens", "GET, POST"),
+      ("GET", "/api/cli-tokens/t", "DELETE"),
     ] {
-    assert_eq(requested(request.0, request.1), Err(MethodNotAllowed))
+    let (verb, path, allow) = request
+    assert_eq(requested(verb, path), Err(MethodNotAllowed(allow~)))
   }
   for
     path in [
@@ -236,7 +193,7 @@ test "what each request asks for" {
 test "each refusal keeps its status and code" {
   let answers : Array[(Refusal, Int32, String)] = [
     (NotFound, 404, "not_found"),
-    (MethodNotAllowed, 405, "method_not_allowed"),
+    (MethodNotAllowed(allow="GET"), 405, "method_not_allowed"),
     (SignInRequired, 401, "sign_in_required"),
     (InvalidToken, 401, "invalid_token"),
     (AccountChanged, 409, "account_changed"),

@@ -2,6 +2,7 @@
 package "dowdiness/loomark/server/internal/access"
 
 import {
+  "dowdiness/loomark_doc/cli_token",
   "dowdiness/sync_store/protocol",
   "moonbitlang/core/debug",
 }
@@ -36,25 +37,12 @@ pub struct AuthorizedAction {
 }
 
 #derive(Eq, @debug.Debug)
-pub enum Caller {
+pub(all) enum Caller {
   SignedIn(Account)
-  TokenHolder(Account, CliToken)
+  TokenHolder(Account, @cli_token.CliToken)
 }
 pub fn Caller::account(Self) -> Account
 pub fn Caller::authorize(Self, Action, expected_account~ : String?, from_same_origin~ : Bool) -> AuthorizedAction raise Refused
-pub fn Caller::identify(Credential, signed_in~ : Account?, matching_token~ : (Account, CliToken)?, now~ : Instant) -> Self raise Refused
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CliToken {
-  id : String
-  name : String
-  scope : Scope
-  created_at : Instant
-  expires_at : Instant
-  last_used_at : Instant?
-}
-pub fn CliToken::is_usable(Self, at~ : Instant) -> Bool
-pub fn CliToken::last_use_is_stale(Self, now~ : Instant) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum CliTokenChange {
@@ -62,9 +50,9 @@ pub(all) enum CliTokenChange {
   Revoke(id~ : String)
 }
 
-pub enum Credential {
+pub(all) enum Credential {
   NoCredential
-  CliTokenSecret(TokenSecret)
+  CliToken(@cli_token.Secret)
   Unrecognized
 }
 pub fn Credential::shown_in(String?) -> Self
@@ -81,15 +69,10 @@ pub(all) enum DocumentQuery {
   Open(@protocol.DocumentId)
 }
 
-#derive(Compare, Eq, @debug.Debug)
-pub(all) struct Instant(Double)
-pub fn Instant::days_later(Self, Int32) -> Self
-pub fn Instant::from_stored(Double) -> Self?
-
 #derive(Eq, @debug.Debug)
 pub(all) enum Refusal {
   NotFound
-  MethodNotAllowed
+  MethodNotAllowed(allow~ : String)
   SignInRequired
   InvalidToken
   AccountChanged
@@ -104,19 +87,8 @@ pub(all) enum Refusal {
   JsonRequired
   DocumentTooLarge
 }
+pub fn Refusal::headers(Self) -> Map[String, String]
 pub fn Refusal::status_and_code(Self) -> (Int32, String)
-
-#derive(Eq, @debug.Debug)
-pub(all) enum Scope {
-  Read
-  ReadWrite
-}
-
-pub struct TokenSecret {
-  // private fields
-}
-pub fn TokenSecret::from_random(String) -> Self
-pub fn TokenSecret::reveal(Self) -> String
 
 // Type aliases
 

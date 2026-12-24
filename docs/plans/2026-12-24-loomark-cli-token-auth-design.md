@@ -79,8 +79,9 @@ the opposite of separating the cookie from the token.
 
 | Location | Responsibility |
 |---|---|
+| `modules/loomark-doc/cli_token/` | What a token is: `CliToken`, `Scope`, `Secret`, `TokenRequest` and their JSON. Shared by the server, the browser and the CLI, on every target |
 | `server/internal/access/` | What is asked (`Action`), who asks (`Caller`), whether it is allowed (`authorize`), and why not (`Refusal`). Pure: no HTTP, D1, clock or randomness |
-| `server/internal/cli_tokens/` | Reading a creation request; finding, listing, creating and revoking tokens |
+| `server/internal/cli_tokens/` | `find_usable` turns a secret into its account; `AccountTokens` lists, creates and revokes one account's tokens |
 | `server/internal/document_store/` | One account's documents, in `protocol` types |
 | `server/api/` | The only entry from JavaScript: identify, authorize, perform, answer |
 | `server/index.ts` | Assets, Better Auth, the sign-in lookup, 503, `Set-Cookie`, `no-store` |
@@ -156,9 +157,9 @@ unsupported method on an invalid document ID.
 As before, a refused request from a signed-in browser may still renew its
 session. It changes no document or token.
 
-401 has no `WWW-Authenticate` and 405 no `Allow`. RFC 9110 requires both; this
-is a known deviation. Every client is ours and reads only the error code, and
-the existing answers have neither.
+401 carries `WWW-Authenticate` and 405 carries `Allow`, as RFC 9110 requires.
+The existing answers had neither. `Allow` is written beside the routes it lists,
+in the one `match` that recognizes them.
 
 ### Account lookup with a token
 
@@ -186,6 +187,10 @@ without limit.
 | Public ID | 16 separate random bytes | Reveals nothing about the secret |
 | Expiry | 1 to 365 days, always chosen | The API has no hidden default; the UI starts at 90 |
 | Allowance | 10 usable tokens per account | Creation clears expired rows and counts in one batch |
+
+`AccountTokens` carries its account, as `AccountDocuments` does, so no query can
+forget it. `find_usable` is the one query without an account, because finding
+the account is its purpose.
 
 Stored times must be whole, non-negative and exactly representable. SQLite's
 `INTEGER` also holds text and fractions, and text compares as later than any

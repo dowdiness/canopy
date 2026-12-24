@@ -11,7 +11,11 @@ pub fn respond_to_api_request(
     respond(request, db, sign_in, site_origin) catch {
       @access.Refused(refusal) => {
         let (status, code) = refusal.status_and_code()
-        @http.Response::json(@protocol.encode_error_code(code), status~)
+        @http.Response::json(
+          @protocol.encode_error_code(code),
+          status~,
+          headers=refusal.headers(),
+        )
       }
       failure => raise failure
     }
@@ -35,27 +39,35 @@ async fn respond(
     from_same_origin=request.header("Origin") == Some(site_origin),
   )
   if authorized.caller is TokenHolder(account, token) {
-    @cli_tokens.CliTokens(db).record_use(account, token, now=now())
+    @cli_tokens.AccountTokens(db, account.id).record_use(token, now=now())
   }
   perform(authorized, request, db)
 }
 
 ///|
+/// A bad token is refused even in a signed-in browser: only a request that
+/// shows no credential at all is asked about its sign-in.
 async fn identify_caller(
   request : @http.Request,
   db : @d1.Database,
   sign_in : SignInLookup,
 ) -> @access.Caller {
-  let credential = @access.Credential::shown_in(request.header("Authorization"))
-  let signed_in = match credential {
-    NoCredential => sign_in.account()
-    CliTokenSecret(_) | Unrecognized => None
+  match @access.Credential::shown_in(request.header("Authorization")) {
+    NoCredential => {
+      guard sign_in.account() is Some(account) else {
+        raise @access.Refused(SignInRequired)
+      }
+      SignedIn(account)
+    }
+    CliToken(secret) => {
+      guard @cli_tokens.find_usable(db, secret, now=now())
+        is Some((account, token)) else {
+        raise @access.Refused(InvalidToken)
+      }
+      TokenHolder(account, token)
+    }
+    Unrecognized => raise @access.Refused(InvalidToken)
   }
-  let matching_token = match credential {
-    CliTokenSecret(secret) => @cli_tokens.CliTokens(db).find(secret)
-    NoCredential | Unrecognized => None
-  }
-  @access.Caller::identify(credential, signed_in~, matching_token~, now=now())
 }
 
 ///|
@@ -66,16 +78,16 @@ async fn perform(
 ) -> @http.Response {
   let account = authorized.caller.account()
   let documents = @document_store.AccountDocuments(db, account.id)
-  let tokens = @cli_tokens.CliTokens(db)
+  let tokens = @cli_tokens.AccountTokens(db, account.id)
   match authorized.action {
     ShowAccount => @http.Response::json(account_json(authorized.caller))
     ReadDocuments(List) => list_documents(documents, request)
     ReadDocuments(Open(id)) => open_document(documents, id)
     ChangeDocument(id, change) =>
       change_document(documents, id, change, request)
-    ListCliTokens => list_cli_tokens(tokens, account)
-    ChangeCliTokens(Create) => create_cli_token(tokens, account, request)
-    ChangeCliTokens(Revoke(id~)) => revoke_cli_token(tokens, account, id)
+    ListCliTokens => list_cli_tokens(tokens)
+    ChangeCliTokens(Create) => create_cli_token(tokens, request)
+    ChangeCliTokens(Revoke(id~)) => revoke_cli_token(tokens, id)
   }
 }
 
@@ -84,7 +96,7 @@ fn account_json(caller : @access.Caller) -> Json {
   match caller {
     SignedIn({ id, name, }) => { "id": Json(id.value()), "name": Json(name) }
     TokenHolder({ id, name, }, token) =>
-      { "id": Json(id.value()), "name": Json(name), "token": token_json(token) }
+      { "id": Json(id.value()), "name": Json(name), "token": token.encode() }
   }
 }
 
@@ -109,6 +121,9 @@ async fn read_json(
 }
 
 ///|
-fn now() -> @access.Instant {
-  Instant(@env.now().to_double())
+fn now() -> @cli_token.Instant raise {
+  guard @cli_token.Instant::parse(@env.now().to_double()) is Some(now) else {
+    fail("this host has no usable clock")
+  }
+  now
 }

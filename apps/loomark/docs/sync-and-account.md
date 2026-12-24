@@ -28,7 +28,7 @@ This guide details how Loomark coordinates authentication, background replicatio
 Loomark splits authentication and storage across TypeScript and MoonBit:
 
 - **Authentication & Worker Dispatch (TypeScript):** Better Auth handles Google OAuth handshakes and session cookies. Configuration and routing stay in TypeScript.
-- **Server Domain Logic (MoonBit):** `server/api/` is the only entry from JavaScript: it identifies the caller, asks for permission, performs the action, and encodes the answer. `server/internal/access/` holds the whole access policy without I/O. `server/internal/cli_tokens/` stores CLI tokens. `server/internal/document_store/` manages one account's documents: typed queries, revision checks, tombstones, and durable retry receipts.
+- **Server Domain Logic (MoonBit):** `server/api/` is the only entry from JavaScript: it identifies the caller, asks for permission, performs the action, and encodes the answer. `server/internal/access/` holds the whole access policy without I/O. `server/internal/cli_tokens/` stores CLI tokens, and [`cli_token`](../../../modules/loomark-doc/cli_token/token.mbt) defines them and their JSON for the server, the browser and the CLI. `server/internal/document_store/` manages one account's documents: typed queries, revision checks, tombstones, and durable retry receipts.
 - **Platform Bindings:** Typed HTTP, D1 database, and Web Crypto interfaces live in [`worker-platform`](../../../modules/worker-platform/README.md), built on the project's shared `js_ffi` bridge.
 - **Data Isolation:** Client documents and authentication sessions share a single D1 database, strictly scoped by authenticated user ID.
 
@@ -123,8 +123,9 @@ Deleting a synced document enters a durable `Deleting` state:
 
 A request comes either from a signed-in browser or from the holder of a
 [CLI token](../CONTEXT.md#5-multi-device-synchronization--conflict-recovery).
-`Caller::identify` and `Caller::authorize` in
-[`access`](../server/internal/access/caller.mbt) decide who may do what:
+`identify_caller` in [`api.mbt`](../server/api/api.mbt) decides who asks, and
+`Caller::authorize` in [`access`](../server/internal/access/caller.mbt) what they
+may do:
 
 - **The `Authorization` header wins.** When it is present, the cookie is never
   consulted. A malformed, unknown, expired, or revoked token is 401

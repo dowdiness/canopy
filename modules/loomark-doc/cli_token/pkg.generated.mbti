@@ -1,0 +1,70 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/loomark_doc/cli_token"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn decode_tokens(@json.Json) -> Array[CliToken]?
+
+pub fn encode_tokens(Array[CliToken]) -> @json.Json
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct CliToken {
+  id : String
+  name : String
+  scope : Scope
+  created_at : Instant
+  expires_at : Instant
+  last_used_at : Instant?
+}
+pub fn CliToken::decode(@json.Json) -> Self?
+pub fn CliToken::encode(Self) -> @json.Json
+pub fn CliToken::is_usable(Self, at~ : Instant) -> Bool
+
+#derive(Compare, Eq, @debug.Debug)
+pub struct Instant(Double)
+pub fn Instant::parse(Double) -> Self?
+pub fn Instant::value(Self) -> Double
+
+#derive(Eq)
+pub(all) struct IssuedToken {
+  token : CliToken
+  secret : Secret
+}
+pub fn IssuedToken::decode(@json.Json) -> Self?
+pub fn IssuedToken::encode(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Scope {
+  Read
+  ReadWrite
+}
+pub fn Scope::name(Self) -> String
+pub fn Scope::parse(String) -> Self?
+
+#derive(Eq)
+pub struct Secret {
+  // private fields
+}
+pub fn Secret::parse(String) -> Self?
+pub fn Secret::reveal(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct TokenRequest {
+  name : String
+  scope : Scope
+  expires_in_days : Int32
+}
+pub fn TokenRequest::choose(name~ : String, scope~ : Scope, expires_in_days~ : Int32) -> Self?
+pub fn TokenRequest::decode(@json.Json) -> Self?
+pub fn TokenRequest::encode(Self) -> @json.Json
+
+// Type aliases
+
+// Traits

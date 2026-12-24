@@ -3,6 +3,7 @@ import {
   "dowdiness/loomark/server/internal/cli_tokens",
   "dowdiness/loomark/server/internal/document_store",
   "dowdiness/js_ffi" @js,
+  "dowdiness/loomark_doc/cli_token",
   "dowdiness/sync_store/protocol",
   "dowdiness/worker_platform/http",
   "dowdiness/worker_platform/d1",

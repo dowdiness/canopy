@@ -3,7 +3,7 @@
 #derive(Eq, Debug)
 pub(all) enum Refusal {
   NotFound
-  MethodNotAllowed
+  MethodNotAllowed(allow~ : String)
   SignInRequired
   InvalidToken
   AccountChanged
@@ -29,7 +29,7 @@ pub(all) suberror Refused {
 pub fn Refusal::status_and_code(self : Refusal) -> (Int32, String) {
   match self {
     NotFound => (404, "not_found")
-    MethodNotAllowed => (405, "method_not_allowed")
+    MethodNotAllowed(_) => (405, "method_not_allowed")
     SignInRequired => (401, "sign_in_required")
     InvalidToken => (401, "invalid_token")
     AccountChanged => (409, "account_changed")
@@ -43,5 +43,16 @@ pub fn Refusal::status_and_code(self : Refusal) -> (Int32, String) {
     InvalidRequest => (400, "invalid_request")
     JsonRequired => (415, "json_required")
     DocumentTooLarge => (413, "document_too_large")
+  }
+}
+
+///|
+/// The headers HTTP requires beside a 401 or a 405.
+pub fn Refusal::headers(self : Refusal) -> Map[String, String] {
+  match self {
+    SignInRequired => { "WWW-Authenticate": "Bearer" }
+    InvalidToken => { "WWW-Authenticate": "Bearer error=\"invalid_token\"" }
+    MethodNotAllowed(allow~) => { "Allow": allow }
+    _ => {}
   }
 }

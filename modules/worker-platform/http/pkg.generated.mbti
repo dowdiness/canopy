@@ -27,7 +27,7 @@ pub fn Request::verb(Self) -> String
 
 #external
 pub type Response
-pub fn Response::json(@json.Json, status? : Int32) -> Self raise
+pub fn Response::json(@json.Json, status? : Int32, headers? : Map[String, String]) -> Self raise
 
 // Type aliases
 

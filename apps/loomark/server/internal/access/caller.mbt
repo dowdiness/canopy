@@ -10,39 +10,15 @@ pub(all) struct Account {
 /// not; a CLI sends its token on purpose. Only the browser therefore needs
 /// protection from requests that another site started.
 #derive(Eq, Debug)
-pub enum Caller {
+pub(all) enum Caller {
   SignedIn(Account)
-  TokenHolder(Account, CliToken)
+  TokenHolder(Account, @cli_token.CliToken)
 }
 
 ///|
 pub fn Caller::account(self : Caller) -> Account {
   match self {
     SignedIn(account) | TokenHolder(account, _) => account
-  }
-}
-
-///|
-/// The Authorization header alone decides what kind of caller this is. A bad
-/// token is refused even in a signed-in browser.
-pub fn Caller::identify(
-  credential : Credential,
-  signed_in~ : Account?,
-  matching_token~ : (Account, CliToken)?,
-  now~ : Instant,
-) -> Caller raise Refused {
-  match credential {
-    NoCredential => {
-      guard signed_in is Some(account) else { raise Refused(SignInRequired) }
-      SignedIn(account)
-    }
-    CliTokenSecret(_) => {
-      guard matching_token is Some((account, token)) && token.is_usable(at=now) else {
-        raise Refused(InvalidToken)
-      }
-      TokenHolder(account, token)
-    }
-    Unrecognized => raise Refused(InvalidToken)
   }
 }
 
