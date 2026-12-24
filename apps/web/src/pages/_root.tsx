@@ -26,11 +26,18 @@ const boundedPreloadRecovery = String.raw`
     }
     reloadAttempted = true;
     recoveredPages.add(pageKey);
+    event.preventDefault();
+    event.stopImmediatePropagation();
     try {
       sessionStorage.setItem(recoveryKey, JSON.stringify([...recoveredPages]));
     } catch {
-      event.preventDefault();
-      event.stopImmediatePropagation();
+      return;
+    }
+    const reload = () => location.reload();
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', reload, { once: true });
+    } else {
+      reload();
     }
   }, { capture: true });
 })();
