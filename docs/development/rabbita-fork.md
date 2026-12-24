@@ -21,9 +21,9 @@ follow the normal Canopy PR and CI workflow.
 - **Upstream:** [`moonbit-community/rabbita`](https://github.com/moonbit-community/rabbita)
 - **Downstream branch:** `canopy/upstream-0.17.2-rc1`, reviewed against the new `canopy/rebase-20261128` line seeded at upstream. The earlier RC1 branch, dated rebase branches and `main` remain unchanged so older pins stay reachable.
 - **Upstream base:** `99d91eaf648eddaaa1ede5f94d90159cc77cd1d5` (upstream `main`, 2026-11-27)
-- **Pinned commit:** `b2718a0d26188cc2eaadb9f06308219b62833f6a`
-- **Pin tag:** `canopy-moonbit-rc1-b2718a0d2618`; `canopy-worker-20261004` identifies the earlier Worker binding pin.
-- **History:** 27 previous downstream/compatibility commits replayed on the new upstream base, followed by the popup-focus and toast-test correction; no merge commits. Historical commits are not individually validated; the integration tip is the validation unit.
+- **Pinned commit:** `103f8fd9babe42c42835e827614181bda5181071`
+- **Pin tag:** `canopy-moonbit-rc1-103f8fd9babe`; `canopy-worker-20261004` identifies the earlier Worker binding pin.
+- **History:** 27 previous downstream/compatibility commits replayed on the new upstream base, followed by the popup-focus and toast-test correction and the removed-dialog fix; no merge commits. Historical commits are not individually validated; the integration tip is the validation unit.
 - **Canopy submodule:** `deps/rabbita`
 
 The Canopy `.gitmodules` entry intentionally points at the fork. The
@@ -70,6 +70,8 @@ Set `--rui-font-sans` explicitly when an application requires a different font.
 
 The fork also makes opening popups immediately focusable without animating
 `visibility`; opacity/transform entry and the existing closing transitions remain.
+`@dialog.show` and `@dialog.request_close` ignore a dialog that an update has
+already removed, as `@dialog.close` did before; they no longer abort.
 The unmodified modal-Select regression failed on pristine upstream with the same
 browser before this downstream correction. The retained-slot toast containment
 test now selects visible notifications by accessible role rather than hidden
