@@ -1,10 +1,14 @@
 import {
+  "dowdiness/loomark/server/internal/access",
+  "dowdiness/loomark/server/internal/cli_tokens",
+  "dowdiness/loomark/server/internal/document_store",
+  "dowdiness/js_ffi" @js,
+  "dowdiness/sync_store/protocol",
   "dowdiness/worker_platform/http",
   "dowdiness/worker_platform/d1",
-  "moonbitlang/core/encoding/utf8",
-  "dowdiness/loomark/server/internal/document_store",
   "moonbitlang/async/js_async",
-  "dowdiness/sync_store/protocol",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
   "moonbitlang/core/json",
 }
 

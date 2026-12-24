@@ -640,7 +640,7 @@ Retain existing production checks:
 
 `npm run test:server` and `npm run typecheck:server` in `apps/loomark` build the
 MoonBit server artifact before running integration tests or TypeScript checks.
-Run `NEW_MOON_MOD=0 moon test --target js -p dowdiness/loomark/server/api dowdiness/loomark/server/internal/document_store`
+Run `NEW_MOON_MOD=0 moon test --target js -p dowdiness/loomark/server/internal/access dowdiness/loomark/server/internal/cli_tokens dowdiness/sync_store/protocol`
 for pure codec/model tests, plus the package tests in the
 [worker-platform README](../../modules/worker-platform/README.md).
 `scripts/test-loomark-sync-e2e.sh` now exercises the production artifact and

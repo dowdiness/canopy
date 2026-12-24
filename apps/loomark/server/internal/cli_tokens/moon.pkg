@@ -1,0 +1,11 @@
+import {
+  "dowdiness/loomark/server/internal/access",
+  "dowdiness/worker_platform/d1",
+  "dowdiness/worker_platform/crypto",
+  "dowdiness/sync_store/protocol",
+  "moonbitlang/core/double",
+  "moonbitlang/core/env",
+  "moonbitlang/core/encoding/hex",
+}
+
+supported_targets = "js"

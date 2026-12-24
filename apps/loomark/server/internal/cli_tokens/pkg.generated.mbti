@@ -1,0 +1,43 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/loomark/server/internal/cli_tokens"
+
+import {
+  "dowdiness/loomark/server/internal/access",
+  "dowdiness/worker_platform/d1",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn scope_name(@access.Scope) -> String
+
+// Errors
+pub(all) suberror UnreadableRow {
+  UnreadableRow
+}
+
+// Types and methods
+pub struct CliTokens {
+  // private fields
+}
+pub fn CliTokens::CliTokens(@d1.Database) -> Self
+pub async fn CliTokens::create(Self, @access.Account, TokenRequest, now~ : @access.Instant) -> Creation
+pub async fn CliTokens::find(Self, @access.TokenSecret) -> (@access.Account, @access.CliToken)?
+pub async fn CliTokens::record_use(Self, @access.Account, @access.CliToken, now~ : @access.Instant) -> Unit noraise
+pub async fn CliTokens::revoke(Self, @access.Account, id~ : String) -> Bool
+pub async fn CliTokens::usable_by(Self, @access.Account, now~ : @access.Instant) -> Array[@access.CliToken]
+
+pub enum Creation {
+  Created(@access.CliToken, @access.TokenSecret)
+  LimitReached
+}
+
+pub struct TokenRequest {
+  name : String
+  scope : @access.Scope
+  expires_in_days : Int32
+}
+pub fn TokenRequest::read(@json.Json) -> Self?
+
+// Type aliases
+
+// Traits

@@ -1,10 +1,10 @@
 // Load in request scope: MoonBit's runtime may initialize platform resources.
-// The compiler generates the JS module and its declarations together.
-export async function documentRequest(
-  request: Request, db: D1Database, owner: string, origin: string,
+export type SignInLookup = () => Promise<{ id: string; name: string } | null>;
+export async function respondToApiRequest(
+  request: Request, db: D1Database, signIn: SignInLookup, siteOrigin: string,
 ): Promise<Response> {
-  const { document_request } = await import(
+  const { respond_to_api_request } = await import(
     "../../../_build/js/release/build/dowdiness/loomark/server/api/api.js"
   );
-  return document_request(request, db, owner, origin);
+  return respond_to_api_request(request, db, signIn, siteOrigin);
 }

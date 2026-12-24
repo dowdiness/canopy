@@ -8,11 +8,13 @@ import {
 }
 
 // Values
-pub fn document_request(@http.Request, @d1.Database, String, String) -> @js_async.Promise[@http.Response]
+pub fn respond_to_api_request(@http.Request, @d1.Database, SignInLookup, String) -> @js_async.Promise[@http.Response]
 
 // Errors
 
 // Types and methods
+#external
+pub type SignInLookup
 
 // Type aliases
 

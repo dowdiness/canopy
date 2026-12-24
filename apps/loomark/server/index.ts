@@ -1,5 +1,5 @@
 import { createAuth } from "./auth";
-import { documentRequest } from "./api";
+import { respondToApiRequest } from "./api";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -21,22 +21,18 @@ export default {
             response.headers.set("Location", redirect.href);
           }
         }
-      } else if ((path === "/api/account" && request.method === "GET") ||
-        path === "/api/documents" || path.startsWith("/api/documents/")) {
-        const { response: session, headers } = await createAuth(env).api.getSession({
-          headers: request.headers,
-          returnHeaders: true,
-        });
-        sessionHeaders = headers;
-        if (!session) {
-          response = Response.json({ error: "sign_in_required" }, { status: 401 });
-        } else if (path === "/api/account") {
-          response = Response.json({ id: session.user.id, name: session.user.name });
-        } else {
-          response = await documentRequest(request, env.AUTH_DB, session.user.id, new URL(env.BETTER_AUTH_URL).origin);
-        }
       } else {
-        response = Response.json({ error: "not_found" }, { status: 404 });
+        const lookUpSignIn = async () => {
+          const { response: session, headers } = await createAuth(env).api.getSession({
+            headers: request.headers,
+            returnHeaders: true,
+          });
+          sessionHeaders = headers;
+          return session && { id: session.user.id, name: session.user.name };
+        };
+        response = await respondToApiRequest(
+          request, env.AUTH_DB, lookUpSignIn, new URL(env.BETTER_AUTH_URL).origin,
+        );
       }
     } catch {
       // Do not expose provider errors, cookies, SQL, or identity data in responses/logs.

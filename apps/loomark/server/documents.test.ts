@@ -3,7 +3,7 @@ import { betterAuth } from "better-auth";
 import { testUtils } from "better-auth/plugins";
 import { expect, test } from "vitest";
 import { createAuth } from "./auth";
-import { documentRequest } from "./api";
+import { respondToApiRequest } from "./api";
 import worker from "./index";
 
 async function account() {
@@ -85,7 +85,7 @@ test("a lost response retry cannot overwrite a later PC edit", async () => {
   expect(await replay.json()).toEqual(await accepted.json());
   expect(await (await client.request(`/${id}`)).json()).toMatchObject({ revision: 2, text: "phone + PC" });
   const misuse = await client.request(`/${id}`, "PUT", { ...first, text: "different" });
-  expect(misuse.status).toBe(422);
+  expect([misuse.status, await misuse.json()]).toEqual([422, { error: "operation_id_reused" }]);
   const retimed = await client.request(`/${id}`, "PUT", { ...first, changedAt: 2000 });
   expect(retimed.status).toBe(422);
 });
@@ -124,6 +124,7 @@ test("concurrent saves accept one version and preserve it against stale writes/d
     operationId: crypto.randomUUID(), baseRevision: 1, changedAt: 1000, text,
   })));
   expect(edits.map(response => response.status).sort()).toEqual([200, 409]);
+  expect(await edits.find(response => response.status === 409)!.json()).toEqual({ error: "revision_conflict" });
   expect((await client.request(`/${id}`, "DELETE", {
     operationId: crypto.randomUUID(), baseRevision: 1,
   })).status).toBe(409);
@@ -189,7 +190,14 @@ test.each(["prepare", "batch"])("synchronous D1 %s exceptions reject the FFI pro
       return Reflect.get(target, key, receiver);
     },
   });
-  await expect(documentRequest(request, brokenDb, "account", "https://loomark.test")).rejects.toBeDefined();
+  const signIn = async () => ({ id: "account", name: "Account" });
+  await expect(respondToApiRequest(request, brokenDb, signIn, "https://loomark.test")).rejects.toBeDefined();
+});
+
+test("an incomplete sign-in rejects instead of hanging", async () => {
+  const request = new Request("https://loomark.test/api/account");
+  const signIn = async () => ({ id: "account", name: null as unknown as string });
+  await expect(respondToApiRequest(request, env.AUTH_DB, signIn, "https://loomark.test")).rejects.toBeDefined();
 });
 
 test("Unicode byte limits and invalid UTF-8 reject without replacing saved text", async () => {
@@ -199,9 +207,10 @@ test("Unicode byte limits and invalid UTF-8 reject without replacing saved text"
   expect((await client.request(`/${id}`, "PUT", {
     operationId: crypto.randomUUID(), baseRevision: 0, changedAt: 1000, text,
   })).status).toBe(200);
-  expect((await client.request(`/${id}`, "PUT", {
+  const tooLarge = await client.request(`/${id}`, "PUT", {
     operationId: crypto.randomUUID(), baseRevision: 1, changedAt: 1000, text: text + "a",
-  })).status).toBe(413);
+  });
+  expect([tooLarge.status, await tooLarge.json()]).toEqual([413, { error: "document_too_large" }]);
   const invalid = await worker.fetch(new Request(`https://loomark.test/api/documents/${id}`, {
     method: "PUT", headers: client.headers, body: new Uint8Array([0xff]),
   }), env);
