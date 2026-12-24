@@ -236,6 +236,7 @@ test('repeated route cycles release the surface and detached control listeners',
   });
   await page.goBack();
   await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator('[data-imperative-demo-host="memo"]')).toHaveCount(0);
   await page.evaluate(() => {
     const controls = (window as Window & {
       __memoDetachedControls?: Record<string, HTMLElement>;

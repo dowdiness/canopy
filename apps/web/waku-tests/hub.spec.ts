@@ -121,8 +121,11 @@ test('Back restores the Hub history entry scroll position', async ({ page }) => 
 
   await journeyLink.click();
   await expect(page).toHaveURL(/\/journey$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('How should this journey change?');
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   await page.goBack();
   await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Canopy demos');
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   await page.waitForTimeout(250);
   expect(await page.evaluate(() => window.scrollY)).toBe(hubScroll);
