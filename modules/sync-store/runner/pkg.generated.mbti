@@ -1,0 +1,55 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/sync_store/runner"
+
+import {
+  "dowdiness/sync_store/core",
+  "dowdiness/sync_store/protocol",
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub enum DocAttention {
+  Diverged(id~ : @protocol.DocumentId, remote~ : @protocol.RemoteDocument)
+  UpdateAvailable(id~ : @protocol.DocumentId, remote~ : @protocol.RemoteDocument)
+  Paused(id~ : @protocol.DocumentId, reason~ : @core.PauseReason)
+  RetryWait(id~ : @protocol.DocumentId)
+  SaveFailed(id~ : @protocol.DocumentId)
+  RemoteOpenFailed(id~ : @protocol.DocumentId)
+}
+pub fn DocAttention::document_id(Self) -> @protocol.DocumentId
+
+#derive(Eq, @debug.Debug)
+pub enum Outcome {
+  Synced
+  NeedsAttention
+  AccountChanged(@protocol.AccountId)
+  SignedOut
+  SessionUnavailable
+  CatalogUnavailable
+  SignOutFailed
+  StepLimitExceeded
+}
+
+#derive(Eq, @debug.Debug)
+pub struct RunReport {
+  outcome : Outcome
+  attention : Array[DocAttention]
+  events : Array[@core.Event]
+  steps : Int32
+}
+
+pub struct Runner {
+  // private fields
+}
+pub async fn Runner::apply(Self, (@core.Workspace, @core.IdGen) -> @core.Transition) -> RunReport noraise
+pub async fn Runner::open(storage~ : &@core.StorageDriver, transport~ : &@core.TransportDriver, ids~ : @core.IdGen, max_steps? : Int32) -> Result[(Self, RunReport), @core.OpenFailure] noraise
+pub fn Runner::workspace(Self) -> @core.Workspace
+
+// Type aliases
+
+// Traits

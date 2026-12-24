@@ -126,6 +126,13 @@ pub fn Workspace::find(self : Self, id : DocumentId) -> Doc? {
 }
 
 ///|
+/// Iterate over all local documents in the workspace, including tombstones
+/// and documents belonging to non-active accounts.
+pub fn Workspace::docs(self : Self) -> Iter[Doc] {
+  self.docs.values()
+}
+
+///|
 pub fn Workspace::is_visible(self : Self, doc : Doc) -> Bool {
   match doc.replica {
     None => true
