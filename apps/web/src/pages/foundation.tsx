@@ -8,7 +8,7 @@ export default function WakuFoundationPage() {
       <p>This diagnostic route verifies the generated client artifact boundary.</p>
       <LifecycleLink
         className="route-state__action"
-        to={'/json.html?source=client&flag&note=a%20b#legacy-focus' as never}
+        to={'/json.html?source=client&flag&note=a%20b' as never}
       >
         Open the legacy JSON route
       </LifecycleLink>

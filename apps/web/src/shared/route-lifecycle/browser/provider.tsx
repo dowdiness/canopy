@@ -14,13 +14,6 @@ import {
 import { useRouter } from 'waku/router/client';
 import { demoIdForPath, type DemoId } from '../../catalog/demo-catalog';
 import {
-  type CompatibilityRedirectDecision,
-  type CompatibilityRedirectEvent,
-  type CompatibilityRoute,
-  createCompatibilityRedirectState,
-  reduceCompatibilityRedirect,
-} from '../core/compatibility-redirect';
-import {
   createLifecycleState,
   type LifecycleDecision,
   type LifecycleEvent,
@@ -33,6 +26,12 @@ import { applyFocusDecision } from './focus-manager';
 import type { MountedImperativeSession } from './imperative-session';
 import { recoverPreCommitNavigation } from './navigation-recovery';
 import { RouteRenderBoundary } from './route-render-boundary';
+
+interface RouteLocation {
+  readonly path: string;
+  readonly query: string;
+  readonly hash: string;
+}
 
 interface RegisteredSurface {
   readonly container: HTMLElement;
@@ -63,6 +62,8 @@ interface RouteLifecycleContextValue {
 
 const RouteLifecycleContext = createContext<RouteLifecycleContextValue | null>(null);
 const DEFAULT_ROUTE_ERROR_MESSAGE = 'This demo could not be displayed.';
+const PRE_COMMIT_ERROR_MESSAGE = 'The demo could not be loaded.';
+const SCROLL_STATE_KEY = '__canopyScrollY';
 
 function safeFocusToken(surface: RegisteredSurface | undefined): string | null {
   if (surface === undefined) return null;
@@ -71,7 +72,7 @@ function safeFocusToken(surface: RegisteredSurface | undefined): string | null {
   return active.closest<HTMLElement>('[data-route-focus]')?.dataset.routeFocus ?? null;
 }
 
-function routeFromUrl(url: URL): CompatibilityRoute {
+function routeFromUrl(url: URL): RouteLocation {
   return {
     path: url.pathname,
     query: new URLSearchParams(url.search).toString(),
@@ -79,16 +80,29 @@ function routeFromUrl(url: URL): CompatibilityRoute {
   };
 }
 
-function routeFromHref(href: string): CompatibilityRoute {
+function routeFromHref(href: string): RouteLocation {
   return routeFromUrl(new URL(href, window.location.href));
 }
 
-function isSameRoute(a: CompatibilityRoute, b: CompatibilityRoute): boolean {
+function isSameRoute(a: RouteLocation, b: RouteLocation): boolean {
   return a.path === b.path && a.query === b.query && a.hash === b.hash;
 }
 
-function routeKey(route: CompatibilityRoute): string {
-  return `${route.path}?${route.query}#${route.hash}`;
+function saveCurrentScrollPosition(): void {
+  const state = window.history.state;
+  const nextState = typeof state === 'object' && state !== null
+    ? { ...state, [SCROLL_STATE_KEY]: window.scrollY }
+    : { [SCROLL_STATE_KEY]: window.scrollY };
+  window.history.replaceState(nextState, '', window.location.href);
+}
+
+function readSavedScrollPosition(): number | null {
+  const state: unknown = window.history.state;
+  if (typeof state !== 'object' || state === null || !(SCROLL_STATE_KEY in state)) {
+    return null;
+  }
+  const value = (state as Record<string, unknown>)[SCROLL_STATE_KEY];
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
 export function RouteLifecycleProvider({ children }: { readonly children: ReactNode }) {
@@ -102,9 +116,7 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
   const nextMode = useRef<'push' | 'pop'>('push');
   const headingBeforeNavigation = useRef<HTMLElement | null>(null);
   const pendingPreCommitFailure = useRef<LifecycleHref | null>(null);
-  const compatibilityRedirect = useRef(createCompatibilityRedirectState());
-  const committedRoute = useRef<CompatibilityRoute | null>(null);
-  const scrollPositions = useRef(new Map<string, number>());
+  const committedRoute = useRef<RouteLocation | null>(null);
   const pendingRestoreScroll = useRef<number | null>(null);
   const [preCommitError, setPreCommitError] = useState<RouteFailure | null>(null);
   const [ready, setReady] = useState(false);
@@ -127,13 +139,13 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
           void routerRef.current.push(decision.to).then(
             () => {
               if (disposedRef.current) return;
-              const current: CompatibilityRoute = {
+              const current: RouteLocation = {
                 path: routerRef.current.path,
                 query: routerRef.current.query,
                 hash: routerRef.current.hash,
               };
               if (lifecycle.current.pending !== null && isSameRoute(current, targetRoute)) {
-                handleComplete(current);
+                commitRoute(current);
               }
             },
             () => {
@@ -152,10 +164,7 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
         let attempts = 0;
         const focusCommittedRoute = () => {
           const heading = document.querySelector<HTMLElement>('[data-route-heading]');
-          if (
-            heading === headingBeforeNavigation.current &&
-            attempts < 60
-          ) {
+          if (heading === headingBeforeNavigation.current && attempts < 60) {
             attempts += 1;
             requestAnimationFrame(focusCommittedRoute);
             return;
@@ -195,79 +204,8 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
     executeDecisions(result.decisions);
   }
 
-  function transitionCompatibility(
-    event: CompatibilityRedirectEvent,
-  ): CompatibilityRedirectDecision {
-    const result = reduceCompatibilityRedirect(compatibilityRedirect.current, event);
-    compatibilityRedirect.current = result.state;
-    return result.decision;
-  }
-
-  function observeCompatibilityHistory(repairId: number, attempt: number): void {
-    if (disposedRef.current) return;
-    const currentUrl = new URL(window.location.href);
-    executeCompatibilityDecision(transitionCompatibility({
-      type: 'history-observed',
-      repairId,
-      attempt,
-      pathname: currentUrl.pathname,
-      search: currentUrl.search,
-    }));
-  }
-
-  function executeCompatibilityDecision(
-    decision: CompatibilityRedirectDecision,
-  ): void {
-    if (decision.type === 'observe-history') {
-      requestAnimationFrame(() => {
-        observeCompatibilityHistory(decision.repairId, decision.attempt);
-      });
-    } else if (decision.type === 'replace-history') {
-      const targetRoute = routeFromHref(decision.href);
-      handleStart(targetRoute);
-      void routerRef.current.replace(decision.href).catch(() => {
-        if (disposedRef.current) return;
-        executeCompatibilityDecision(transitionCompatibility({
-          type: 'replace-rejected',
-          repairId: decision.repairId,
-        }));
-      });
-    } else if (decision.type === 'recover-navigation') {
-      recoverPreCommitNavigation(routerRef.current, () => {
-        pendingPreCommitFailure.current = decision.href;
-      });
-    } else if (decision.type === 'commit-navigation') {
-      dispatch({
-        type: 'navigation-committed',
-        destination: demoIdForPath(decision.path),
-        fragment: decision.fragment,
-      });
-      if (!decision.reportPendingFailure) return;
-      const failedTarget = pendingPreCommitFailure.current;
-      if (failedTarget !== null) {
-        pendingPreCommitFailure.current = null;
-        dispatch({
-          type: 'navigation-failed',
-          message: 'The demo could not be loaded.',
-          retryHref: failedTarget,
-        });
-        setBoundaryRevision((revision) => revision + 1);
-      }
-    }
-  }
-
-  function handleStart(route: CompatibilityRoute): void {
-    const compatibilityDecision = transitionCompatibility({
-      type: 'navigation-started',
-      route,
-    });
-    if (compatibilityDecision.type === 'suppress-navigation-start') {
-      nextMode.current = 'push';
-      return;
-    }
-    if (committedRoute.current !== null) {
-      scrollPositions.current.set(routeKey(committedRoute.current), window.scrollY);
-    }
+  function handleStart(route: RouteLocation): void {
+    saveCurrentScrollPosition();
     headingBeforeNavigation.current = document.querySelector<HTMLElement>('[data-route-heading]');
     const sourceDemo = lifecycle.current.activeDemo;
     const surface = sourceDemo === null ? undefined : surfaces.current.get(sourceDemo);
@@ -301,27 +239,36 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
     nextMode.current = 'push';
   }
 
-  function handleComplete(route: CompatibilityRoute): void {
-    executeCompatibilityDecision(transitionCompatibility({
-      type: 'navigation-completed',
-      route,
-    }));
+  function commitRoute(route: RouteLocation): void {
+    dispatch({
+      type: 'navigation-committed',
+      destination: demoIdForPath(route.path),
+      fragment: route.hash.startsWith('#') ? route.hash.slice(1) : null,
+    });
+    const failedTarget = pendingPreCommitFailure.current;
+    if (failedTarget !== null) {
+      pendingPreCommitFailure.current = null;
+      dispatch({
+        type: 'navigation-failed',
+        message: PRE_COMMIT_ERROR_MESSAGE,
+        retryHref: failedTarget,
+      });
+      setBoundaryRevision((revision) => revision + 1);
+    }
   }
 
-  const handlersRef = useRef({ handleStart, handleComplete, transitionCompatibility });
-  handlersRef.current = { handleStart, handleComplete, transitionCompatibility };
+  const handlersRef = useRef({ handleStart, commitRoute });
+  handlersRef.current = { handleStart, commitRoute };
 
   useLayoutEffect(() => {
     disposedRef.current = false;
-    compatibilityRedirect.current = createCompatibilityRedirectState();
 
     const handlePopState = () => {
       nextMode.current = 'pop';
       const nextRoute = routeFromUrl(new URL(window.location.href));
-      const savedScroll = nextRoute.hash === ''
-        ? scrollPositions.current.get(routeKey(nextRoute))
-        : undefined;
-      pendingRestoreScroll.current = savedScroll ?? null;
+      pendingRestoreScroll.current = nextRoute.hash === ''
+        ? readSavedScrollPosition()
+        : null;
       handlersRef.current.handleStart(nextRoute);
       if (
         pendingPreCommitFailure.current !== null &&
@@ -339,7 +286,6 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
     return () => {
       disposedRef.current = true;
       window.removeEventListener('popstate', handlePopState);
-      handlersRef.current.transitionCompatibility({ type: 'disposed' });
       for (const surface of surfaces.current.values()) surface.session.dispose();
       surfaces.current.clear();
       reactRoutes.current.clear();
@@ -347,7 +293,7 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
   }, []);
 
   useLayoutEffect(() => {
-    const current: CompatibilityRoute = {
+    const current: RouteLocation = {
       path: router.path,
       query: router.query,
       hash: router.hash,
@@ -364,14 +310,14 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
     ) {
       return;
     }
-    handlersRef.current.handleComplete(current);
+    handlersRef.current.commitRoute(current);
   }, [router.path, router.query, router.hash]);
 
   useLayoutEffect(() => {
     if (recoveryTick === 0 || disposedRef.current || pendingPreCommitFailure.current === null) {
       return;
     }
-    handlersRef.current.handleComplete(routeFromUrl(new URL(window.location.href)));
+    handlersRef.current.commitRoute(routeFromUrl(new URL(window.location.href)));
   }, [recoveryTick]);
 
   const registerSurface = useCallback((demoId: DemoId, surface: RegisteredSurface) => {

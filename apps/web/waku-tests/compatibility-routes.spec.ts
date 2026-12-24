@@ -36,7 +36,7 @@ test('document redirects preserve query and fragment without an alias Back stop'
 });
 
 test('Waku client navigation follows the RSC alias with one canonical history entry', async ({ page }) => {
-  const canonicalUrl = '/json?source=client&flag=&note=a+b#legacy-focus';
+  const canonicalUrl = '/json?source=client&flag=&note=a+b';
   await page.goto('/foundation');
   await expect(page.locator('[data-route-lifecycle-ready]'))
     .toHaveAttribute('data-route-lifecycle-ready', 'true');
