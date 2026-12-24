@@ -9,9 +9,6 @@ import {
 // Values
 
 // Errors
-pub(all) suberror UnreadableRow {
-  UnreadableRow
-}
 
 // Types and methods
 pub struct AccountDocuments {

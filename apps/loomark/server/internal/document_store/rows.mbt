@@ -1,10 +1,4 @@
 ///|
-/// D1 returned something this server never writes.
-pub(all) suberror UnreadableRow {
-  UnreadableRow
-}
-
-///|
 fn read_document(row : Json) -> @protocol.RemoteDocument raise {
   match row {
     {
@@ -26,7 +20,7 @@ fn read_document(row : Json) -> @protocol.RemoteDocument raise {
       "changed_at": Null,
       ..
     } => Deleted(@protocol.SavedRevision::parse(revision))
-    _ => raise UnreadableRow
+    _ => raise @d1.InvalidResult
   }
 }
 
@@ -59,6 +53,6 @@ fn read_entry(row : Json) -> @protocol.RemoteEntry raise {
         @protocol.DocumentId::parse(id),
         @protocol.SavedRevision::parse(revision),
       )
-    _ => raise UnreadableRow
+    _ => raise @d1.InvalidResult
   }
 }

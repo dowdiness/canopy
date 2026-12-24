@@ -93,7 +93,7 @@ pub async fn AccountDocuments::commit(
         OperationIdReused
       }
     }
-    _ => raise UnreadableRow
+    _ => raise @d1.InvalidResult
   }
 }
 
