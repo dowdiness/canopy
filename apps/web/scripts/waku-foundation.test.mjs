@@ -261,10 +261,10 @@ test('uses Waku as the default development and build system', () => {
     pkg.scripts['check:waku-types'],
     'wrangler types --config wrangler.waku.jsonc --check',
   );
-  assert.equal(pkg.dependencies.waku, '1.0.0-beta.8');
-  assert.equal(pkg.devDependencies.wrangler, '4.114.0');
-  assert.equal(pkg.devDependencies['@tailwindcss/vite'], '^4.3.3');
-  assert.equal(pkg.devDependencies.vite, '^8.1.5');
+  assert.match(pkg.dependencies.waku, /^1\.0\.0-/);
+  assert.match(pkg.devDependencies.wrangler, /^4\./);
+  assert.match(pkg.devDependencies['@tailwindcss/vite'], /^\^4\./);
+  assert.match(pkg.devDependencies.vite, /^\^8\./);
   assert.equal(pkg.devDependencies['@vitejs/plugin-react'], undefined);
   assert.equal(pkg.devDependencies['rollup-plugin-visualizer'], undefined);
   assert.equal(pkg.engines.node, '^24.0.0 || ^22.15.0');

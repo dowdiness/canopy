@@ -743,7 +743,7 @@ jobs:
     if: needs.changes.outputs.run_e2e == 'true'
     runs-on: ubuntu-latest
     container:
-      image: mcr.microsoft.com/playwright:v1.61.1-noble
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
       options: --ipc=host
     env:
       CANOPY_SKIP_MOON_BUILD: 1
@@ -877,7 +877,7 @@ jobs:
     if: needs.changes.outputs.run_e2e == 'true'
     runs-on: ubuntu-latest
     container:
-      image: mcr.microsoft.com/playwright:v1.60.0-noble
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
       options: --ipc=host
     env:
       CANOPY_SKIP_MOON_BUILD: 1
