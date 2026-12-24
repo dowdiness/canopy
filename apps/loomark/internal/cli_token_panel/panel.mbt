@@ -30,6 +30,8 @@ priv struct Visit {
   issued : Issued?
   confirming_revocation : String?
   activity : Activity
+  /// An earlier visit changed the tokens while this one awaited an answer.
+  list_is_outdated : Bool
   problem : Problem?
 }
 
@@ -38,7 +40,8 @@ priv struct Visit {
 priv enum Tokens {
   NotListed
   Listed(Array[CliToken])
-  ListingFailed
+  /// With the tokens known before, which may no longer be all there are.
+  ListingFailed(Array[CliToken])
 }
 
 ///|
@@ -46,7 +49,14 @@ priv enum Tokens {
 priv struct Issued {
   token : CliToken
   secret : String
-  copied : Bool
+  copy : CopyOutcome?
+}
+
+///|
+#derive(Eq)
+priv enum CopyOutcome {
+  Copied
+  NotCopied
 }
 
 ///|
@@ -66,7 +76,6 @@ priv enum Problem {
   LimitReached
   CreationUnconfirmed
   RevocationUnconfirmed
-  NotCopied
 }
 
 ///|
@@ -143,6 +152,7 @@ pub fn Panel::update(self : Panel, event : Event) -> (Panel, Array[Effect]) {
         issued: None,
         confirming_revocation: None,
         activity: Idle,
+        list_is_outdated: false,
         problem: None,
       }
       let (visit, effects) = visit.list()
@@ -153,9 +163,8 @@ pub fn Panel::update(self : Panel, event : Event) -> (Panel, Array[Effect]) {
       match self.visit {
         Some(visit) if visit.number == number => self.answered(visit, answer)
         // An earlier visit's request has only now changed the server's list.
-        Some(visit) if visit.activity is Idle &&
-          answer is (Created(_) | Revoked(_, _)) => {
-          let (visit, effects) = visit.list()
+        Some(visit) if answer is (Created(_) | Revoked(_, _)) => {
+          let (visit, effects) = { ..visit, list_is_outdated: true, }.list_if_outdated()
           ({ ..self, visit: Some(visit), }, effects)
         }
         _ => (self, [])
@@ -181,13 +190,31 @@ fn Panel::answered(
     return (self.closed(), [CheckAccount])
   }
   let (visit, effects) = visit.answered(answer)
-  ({ ..self, visit: Some(visit), }, effects)
+  let (visit, listing) = visit.list_if_outdated()
+  ({ ..self, visit: Some(visit), }, [..effects, ..listing])
 }
 
 ///|
 /// Ask the server for the tokens. Those already shown stay until it answers.
 fn Visit::list(self : Visit) -> (Visit, Array[Effect]) {
-  ({ ..self, activity: Listing, }, [List(self.account, visit=self.number)])
+  let tokens = match self.tokens {
+    ListingFailed([]) => NotListed
+    ListingFailed(known) => Listed(known)
+    other => other
+  }
+  (
+    { ..self, tokens, activity: Listing, list_is_outdated: false, },
+    [List(self.account, visit=self.number)],
+  )
+}
+
+///|
+fn Visit::list_if_outdated(self : Visit) -> (Visit, Array[Effect]) {
+  if self.list_is_outdated && self.activity is Idle {
+    self.list()
+  } else {
+    (self, [])
+  }
 }
 
 ///|
@@ -197,7 +224,7 @@ fn Visit::update(self : Visit, event : Event) -> (Visit, Array[Effect]) {
   let idle = self.activity is Idle
   match event {
     ListRequested if idle => {
-      let (visit, effects) = { ..self, tokens: NotListed, }.list()
+      let (visit, effects) = self.list()
       (visit, [..effects, Focus(LIST_ID)])
     }
     NameTyped(name) =>
@@ -231,26 +258,17 @@ fn Visit::update(self : Visit, event : Event) -> (Visit, Array[Effect]) {
     }
     CopyRequested if self.issued is Some({ token, secret, .. }) =>
       (self, [Copy({ token, secret, }, visit=self.number)])
-    IssuedDismissed =>
-      (
-        {
-          ..self,
-          issued: None,
-          problem: None,
-          choices: { ..self.choices, name: "", },
-        },
-        [Focus(NAME_ID)],
-      )
+    IssuedDismissed => ({ ..self, issued: None, }, [Focus(NAME_ID)])
     RevokeRequested(id) if idle =>
       (
-        { ..self, confirming_revocation: Some(id), problem: None, },
+        { ..self, confirming_revocation: Some(id), },
         [Focus(CANCEL_REVOCATION_ID)],
       )
     RevokeCancelled if idle && self.confirming_revocation is Some(id) =>
       ({ ..self, confirming_revocation: None, }, [Focus(revoke_id(id))])
     RevokeConfirmed if idle && self.confirming_revocation is Some(id) =>
       (
-        { ..self, activity: Revoking(id), },
+        { ..self, activity: Revoking(id), problem: None, },
         [Revoke(self.account, id, visit=self.number)],
       )
     _ => (self, [])
@@ -262,14 +280,25 @@ fn Visit::answered(self : Visit, answer : Answer) -> (Visit, Array[Effect]) {
   let idle = { ..self, activity: Idle, }
   match answer {
     Listed(Ok(tokens)) => idle.listed(tokens)
-    Listed(Err(_)) => ({ ..idle, tokens: ListingFailed, }, [])
+    Listed(Err(_)) => {
+      let known = match self.tokens {
+        Listed(tokens) | ListingFailed(tokens) => tokens
+        NotListed => []
+      }
+      ({ ..idle, tokens: ListingFailed(known), }, [])
+    }
     Created(Ok({ token, secret, })) => {
       let tokens = match self.tokens {
         Listed(tokens) => Tokens::Listed([token, ..tokens])
         other => other
       }
       (
-        { ..idle, tokens, issued: Some({ token, secret, copied: false, }), },
+        {
+          ..idle,
+          tokens,
+          choices: { ..self.choices, name: "", },
+          issued: Some({ token, secret, copy: None, }),
+        },
         [Focus(SECRET_ID)],
       )
     }
@@ -281,12 +310,19 @@ fn Visit::answered(self : Visit, answer : Answer) -> (Visit, Array[Effect]) {
     // The token may exist, so show what the server has instead of retrying.
     Created(Err(_)) => { ..idle, problem: Some(CreationUnconfirmed), }.list()
     Revoked(id, Ok(_) | Err(NotFound)) => {
-      let left = match self.tokens {
-        Listed(tokens) => tokens.filter(token => token.id != id)
-        NotListed | ListingFailed => []
+      let others = (tokens : Array[CliToken]) => {
+        tokens.filter(token => token.id != id)
       }
-      let (visit, _) = idle.listed(left)
-      (visit, [Focus(LIST_ID)])
+      let tokens = match self.tokens {
+        NotListed => NotListed
+        Listed(tokens) => Listed(others(tokens))
+        ListingFailed(tokens) => ListingFailed(others(tokens))
+      }
+      let issued = self.issued.filter(issued => issued.token.id != id)
+      (
+        { ..idle, tokens, issued, confirming_revocation: None, },
+        [Focus(LIST_ID)],
+      )
     }
     Revoked(_, Err(_)) => {
       let (visit, effects) = {
@@ -300,12 +336,15 @@ fn Visit::answered(self : Visit, answer : Answer) -> (Visit, Array[Effect]) {
       guard self.issued is Some(issued) && issued.token.id == id else {
         return (self, [])
       }
-      let issued = Some({ ..issued, copied, })
-      if copied {
-        ({ ..self, issued, problem: None, }, [])
-      } else {
-        ({ ..self, issued, problem: Some(NotCopied), }, [SelectSecret])
-      }
+      let copy = Some(if copied { CopyOutcome::Copied } else { NotCopied })
+      (
+        { ..self, issued: Some({ ..issued, copy, }), },
+        if copied {
+          []
+        } else {
+          [SelectSecret]
+        },
+      )
     }
   }
 }
@@ -322,10 +361,7 @@ fn Visit::listed(
     {
       ..self,
       tokens: Listed(tokens),
-      issued: match self.issued {
-        Some({ token, .. }) if !exists(token.id) => None
-        other => other
-      },
+      issued: self.issued.filter(issued => exists(issued.token.id)),
       confirming_revocation: if confirmed_is_gone {
         None
       } else {

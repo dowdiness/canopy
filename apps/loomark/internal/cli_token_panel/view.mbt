@@ -43,7 +43,7 @@ pub fn view(
         return @rabbita.Val::constant(@html.nothing)
       }
       let (shown, on_close) = @rabbita.create_state_with_init(
-        init=_ => ((), @dialog.show(DIALOG_ID)),
+        init=_ => ((), @browser.show_dialog_if_rendered(DIALOG_ID)),
         update=(_, _ : String, _) => ((), emit(Closed)),
       )
       panel.view2(shown, (panel, _) => {
@@ -194,10 +194,11 @@ fn issued_view(issued : Issued, emit : @cmd.Emit[Event]) -> @html.Html {
       @html.span(
         class="mr-auto text-xs text-lm-muted",
         attrs=@html.Attrs::build().role("status"),
-        if issued.copied {
-          "Copied"
-        } else {
-          ""
+        match issued.copy {
+          None => ""
+          Some(Copied) => "Copied"
+          Some(NotCopied) =>
+            "Couldn’t copy. Select the token and copy it yourself."
         },
       ),
       @rui.button(type_="button", on_click=emit(CopyRequested), "Copy token"),
@@ -225,14 +226,19 @@ fn problem_view(problem : Problem?) -> @html.Html {
         "Couldn’t confirm that the token was created. If it is listed below, revoke it and create another, because its secret was not received."
       Some(RevocationUnconfirmed) =>
         "Couldn’t confirm that the token was revoked. Check the list below."
-      Some(NotCopied) =>
-        "Couldn’t copy. Select the token and copy it yourself."
     },
   )
 }
 
 ///|
 fn tokens_view(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
+  let rows = (tokens : Array[CliToken]) => {
+    @html.ul(
+      Map::from_array(
+        tokens.map(token => (token.id, token_row(visit, token, emit))),
+      ),
+    )
+  }
   @html.section(
     id=LIST_ID,
     class="loomark-cli-token-list",
@@ -243,27 +249,25 @@ fn tokens_view(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
       @html.h3(id="loomark-cli-token-list-title", "Your tokens"),
       match visit.tokens {
         Listed([]) => @html.p("No tokens yet")
-        Listed(tokens) =>
-          @html.ul(
-            Map::from_array(
-              tokens.map(token => (token.id, token_row(visit, token, emit))),
-            ),
-          )
+        Listed(tokens) => rows(tokens)
         NotListed => @html.p("Loading tokens…")
-        ListingFailed =>
-          @html.div(class="loomark-cli-token-actions", [
-            @html.p(
-              class="mr-auto",
-              attrs=@html.Attrs::build().role("alert"),
-              "Couldn’t load your tokens.",
-            ),
-            @rui.button(
-              type_="button",
-              size=Sm,
-              variant=Outline,
-              on_click=emit(ListRequested),
-              "Try again",
-            ),
+        ListingFailed(known) =>
+          @html.div([
+            rows(known),
+            @html.div(class="loomark-cli-token-actions", [
+              @html.p(
+                class="mr-auto",
+                attrs=@html.Attrs::build().role("alert"),
+                "Couldn’t load your tokens.",
+              ),
+              @rui.button(
+                type_="button",
+                size=Sm,
+                variant=Outline,
+                on_click=emit(ListRequested),
+                "Try again",
+              ),
+            ]),
           ])
       },
     ],

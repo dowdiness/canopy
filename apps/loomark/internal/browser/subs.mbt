@@ -66,6 +66,19 @@ pub fn focus_after_render(element_id : String) -> @cmd.Cmd {
 extern "js" fn select_text(field : @dom.HTMLElement) -> Unit = "field => field.select()"
 
 ///|
+/// Show a modal dialog, unless an answer has already closed it by the time the
+/// page is drawn.
+pub fn show_dialog_if_rendered(dialog_id : String) -> @cmd.Cmd {
+  after_render(() => {
+    if @dom.document().get_element_by_id(dialog_id).to_option() is Some(element) &&
+      element.to_html_element() is Some(target) &&
+      target.to_html_dialog_element() is Some(dialog) {
+      dialog.show_modal()
+    }
+  })
+}
+
+///|
 /// Focus an element that may be gone by the time the page is drawn, as when a
 /// dialog closes just after an answer arrives. `select` also selects the text
 /// of a field, ready to copy.

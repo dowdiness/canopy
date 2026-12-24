@@ -65,9 +65,9 @@ test "a late answer never shows a secret outside the visit that asked" {
   let creating = after(listed([]), [NameTyped("laptop"), CreateRequested])
   assert_true(after(creating, [Closed, issued]).visit is None)
   let reopened = after(creating, [Closed, Opened(alice)])
-  assert_true(after(reopened, [issued]) == reopened)
+  assert_false(rendered(after(reopened, [issued])).contains("SECRET"))
   let switched = after(creating.keep_for(bob), [Opened(bob)])
-  assert_true(after(switched, [issued]) == switched)
+  assert_false(rendered(after(switched, [issued])).contains("SECRET"))
   assert_true(creating.keep_for(alice) == creating)
 }
 
@@ -83,6 +83,50 @@ test "a change asked for in an earlier visit refreshes the list" {
   let (panel, effects) = reopened.update(issued)
   assert_true(effects is [List(_, visit=2)])
   assert_true(panel.visit is Some({ issued: None, tokens: Listed([]), .. }))
+}
+
+///|
+test "a change answered while the list is loading is listed afterwards" {
+  let reopened = after(listed([]), [
+    NameTyped("laptop"),
+    CreateRequested,
+    Closed,
+    Opened(alice),
+  ])
+  let (waiting, effects) = reopened.update(issued)
+  assert_true(effects is [])
+  let (again, effects) = waiting.update(Answered(2, Listed(Ok([]))))
+  assert_true(effects is [List(_, visit=2)])
+  // Once is enough.
+  assert_true(again.update(Answered(2, Listed(Ok([token("new")])))).1 is [])
+}
+
+///|
+test "a warning stays until the person acts on the tokens" {
+  let shown = after(listed([token("a")]), [
+    NameTyped("laptop"),
+    CreateRequested,
+    issued,
+    RevokeRequested("a"),
+    RevokeConfirmed,
+    Answered(1, Revoked("a", Err(Unconfirmed))),
+    Answered(1, Listed(Err(Unconfirmed))),
+  ])
+  let warning = "Couldn’t confirm that the token was revoked"
+  for
+    event in (
+      [
+        Answered(1, Copied("new", true)),
+        Answered(1, Copied("new", false)),
+        IssuedDismissed,
+        RevokeRequested("new"),
+      ] : Array[Event]) {
+    assert_true(rendered(after(shown, [event])).contains(warning))
+  }
+  // The rows survive the failed listing, and so does focus inside them.
+  assert_true(rendered(shown).contains(revoke_id("a")))
+  let retried = after(shown, [RevokeRequested("a"), RevokeConfirmed])
+  assert_false(rendered(retried).contains(warning))
 }
 
 ///|

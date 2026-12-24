@@ -39,6 +39,9 @@ async function releaseUnseen(page: Page, creation: { release(): void }): Promise
     response.url() === `${ORIGIN}/api/cli-tokens` && response.request().method() === "GET")
   creation.release()
   await listed
+  // Two frames, so that whatever the answer changed has been drawn.
+  await page.evaluate(() => new Promise<void>(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
 }
 
 async function showsSecret(page: Page, secret: string): Promise<boolean> {
@@ -113,6 +116,23 @@ export function registerCliTokenTests(harness: SyncHarness): void {
     await panel(page).getByRole("button", { name: "Try again" }).click()
     await expect(panel(page).getByText("No tokens yet")).toBeVisible()
     await expect(panel(page).getByRole("region", { name: "Your tokens" })).toBeFocused()
+  })
+
+  test("a sign-in that already ended closes the CLI token panel at once", async () => {
+    const context = await harness.openProfile("cli-tokens-ended")
+    await harness.signIn(context, "primary", { reset: true })
+    const page = context.pages()[0] ?? await context.newPage()
+    const errors: Error[] = []
+    page.on("pageerror", error => errors.push(error))
+    await openWelcome(page)
+    await page.route(`${ORIGIN}/api/cli-tokens`, route =>
+      route.fulfill({ status: 401, json: { error: "authentication-required" } }))
+    await openActions(page)
+    await page.getByRole("button", { name: "CLI tokens" }).click()
+    await expect(page.getByText("CLI tokens closed because your sign-in changed.")).toBeVisible()
+    await expect(panel(page)).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "More actions" })).toBeFocused()
+    expect(errors).toEqual([])
   })
 
   test("the CLI token panel closes when the page is restored", async () => {

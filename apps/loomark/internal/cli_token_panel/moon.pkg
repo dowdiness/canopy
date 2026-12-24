@@ -5,7 +5,6 @@ import {
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/clipboard",
   "moonbit-community/rabbita/cmd",
-  "moonbit-community/rabbita/dialog",
   "moonbit-community/rabbita/html",
   "moonbit-community/rui",
   "moonbitlang/core/string",
