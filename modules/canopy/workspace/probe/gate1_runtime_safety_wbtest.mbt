@@ -59,10 +59,7 @@
 let next_probe_source_identity : Ref[Int32] = { val: 0, }
 
 ///|
-fn json_parser_on(
-  rt : @incr.Runtime,
-  source : String,
-) -> @loom_reactive.Parser {
+fn json_parser_on(rt : @incr.Runtime, source : String) -> @loom_reactive.Parser {
   let identity = next_probe_source_identity.val
   next_probe_source_identity.val = identity + 1
   @loom_reactive.Parser(
