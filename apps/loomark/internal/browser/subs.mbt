@@ -58,43 +58,24 @@ priv suberror SubPayload {
 }
 
 ///|
-pub fn focus_after_render(element_id : String) -> @cmd.Cmd {
-  after_render(() => rendered_element(element_id).focus())
-}
-
-///|
 extern "js" fn select_text(field : @dom.HTMLElement) -> Unit = "field => field.select()"
 
 ///|
-/// Show a modal dialog, unless an answer has already closed it by the time the
-/// page is drawn.
-pub fn show_dialog_if_rendered(dialog_id : String) -> @cmd.Cmd {
-  after_render(() => {
-    if @dom.document().get_element_by_id(dialog_id).to_option() is Some(element) &&
-      element.to_html_element() is Some(target) &&
-      target.to_html_dialog_element() is Some(dialog) {
-      dialog.show_modal()
-    }
-  })
-}
-
-///|
-/// Focus an element that may be gone by the time the page is drawn, as when a
-/// dialog closes just after an answer arrives. `select` also selects the text
-/// of a field, ready to copy.
-pub fn focus_if_rendered(
+/// Focus an element once the page is drawn, unless an update has removed it by
+/// then. `select` also selects the text of a field, ready to copy.
+pub fn focus_after_render(
   element_id : String,
+  prevent_scroll~ : Bool = false,
   select~ : Bool = false,
 ) -> @cmd.Cmd {
   after_render(() => {
-    guard @dom.document().get_element_by_id(element_id).to_option()
+    if @dom.document().get_element_by_id(element_id).to_option()
       is Some(element) &&
-      element.to_html_element() is Some(target) else {
-      return
-    }
-    target.focus()
-    if select {
-      select_text(target)
+      element.to_html_element() is Some(target) {
+      target.focus_with_options(prevent_scroll~)
+      if select {
+        select_text(target)
+      }
     }
   })
 }

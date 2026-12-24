@@ -105,7 +105,12 @@ fn update_sign_in(
         commands.push(@cmd.custom_cmd(_ => load_url(url.value())))
       FocusEditor =>
         if model.page is Editing(editing) {
-          commands.push(focus_after_render(editor_focus_id(editing.mode)))
+          commands.push(
+            @browser.focus_after_render(
+              editor_focus_id(editing.mode),
+              prevent_scroll=true,
+            ),
+          )
         }
       CheckAccount => {
         let (next, ws_cmd) = apply_ws(

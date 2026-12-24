@@ -43,7 +43,7 @@ pub fn view(
         return @rabbita.Val::constant(@html.nothing)
       }
       let (shown, on_close) = @rabbita.create_state_with_init(
-        init=_ => ((), @browser.show_dialog_if_rendered(DIALOG_ID)),
+        init=_ => ((), @dialog.show(DIALOG_ID)),
         update=(_, _ : String, _) => ((), emit(Closed)),
       )
       panel.view2(shown, (panel, _) => {
@@ -111,7 +111,7 @@ fn creation_form(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
       @rui.input(
         id=NAME_ID,
         value=name,
-        maxlength=64,
+        maxlength=@cli_token.MAX_NAME_CHARS,
         placeholder="Laptop",
         auto_complete="off",
         on_input=emit.map(name => NameTyped(name)),
@@ -122,17 +122,15 @@ fn creation_form(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
       "Access",
       @rui.native_select(
         id="loomark-cli-token-scope",
-        on_change=emit.map(value => {
-          ScopeChosen(if value == "read_write" { ReadWrite } else { Read })
-        }),
+        on_change=emit.map(value => ScopeChosen(Scope::parse(value).unwrap())),
         [
           @rui.native_select_option(
-            value="read",
+            value=Scope::Read.name(),
             selected=scope is Read,
             scope_label(Read),
           ),
           @rui.native_select_option(
-            value="read_write",
+            value=Scope::ReadWrite.name(),
             selected=scope is ReadWrite,
             scope_label(ReadWrite),
           ),
@@ -145,7 +143,11 @@ fn creation_form(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
       @rui.native_select(
         id="loomark-cli-token-lifetime",
         on_change=emit.map(value => {
-          LifetimeChosen(@string.parse_int(value) catch { _ => 90 })
+          LifetimeChosen(
+            @string.parse_int(value) catch {
+              _ => abort("not one of the lifetimes offered")
+            },
+          )
         }),
         [
           lifetime(7, "7 days"),
@@ -157,7 +159,7 @@ fn creation_form(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
     ),
     @rui.button(
       type_="submit",
-      attrs=waiting(!(visit.activity is Idle && visit.tokens is Listed(_))),
+      attrs=waiting(visit.activity.awaits_answer()),
       if visit.activity is Creating {
         "Creating…"
       } else {
@@ -180,12 +182,12 @@ fn issued_view(issued : Issued, emit : @cmd.Emit[Event]) -> @html.Html {
   @html.div(class="loomark-cli-token-issued", [
     @html.label(for_=SECRET_ID, [
       @html.text("Copy the token for "),
-      @html.bdi(issued.token.name),
+      @html.bdi(issued.created.token.name),
       @html.text(" now. It cannot be shown again."),
     ]),
     @rui.input(
       id=SECRET_ID,
-      value=issued.secret,
+      value=issued.created.secret.reveal(),
       read_only=true,
       style=["font-family:ui-monospace,monospace"],
       auto_complete="off",
@@ -219,9 +221,10 @@ fn problem_view(problem : Problem?) -> @html.Html {
     attrs=@html.Attrs::build().role("alert"),
     match problem {
       None => ""
-      Some(InvalidName) => "Enter a name of up to 64 characters."
+      Some(InvalidName) =>
+        "Enter a name of up to \{@cli_token.MAX_NAME_CHARS} characters."
       Some(LimitReached) =>
-        "You already have 10 tokens. Revoke one to create another."
+        "You already have as many tokens as allowed. Revoke one to create another."
       Some(CreationUnconfirmed) =>
         "Couldn’t confirm that the token was created. If it is listed below, revoke it and create another, because its secret was not received."
       Some(RevocationUnconfirmed) =>
@@ -232,13 +235,6 @@ fn problem_view(problem : Problem?) -> @html.Html {
 
 ///|
 fn tokens_view(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
-  let rows = (tokens : Array[CliToken]) => {
-    @html.ul(
-      Map::from_array(
-        tokens.map(token => (token.id, token_row(visit, token, emit))),
-      ),
-    )
-  }
   @html.section(
     id=LIST_ID,
     class="loomark-cli-token-list",
@@ -248,27 +244,34 @@ fn tokens_view(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
     [
       @html.h3(id="loomark-cli-token-list-title", "Your tokens"),
       match visit.tokens {
-        Listed([]) => @html.p("No tokens yet")
-        Listed(tokens) => rows(tokens)
-        NotListed => @html.p("Loading tokens…")
-        ListingFailed(known) =>
-          @html.div([
-            rows(known),
-            @html.div(class="loomark-cli-token-actions", [
-              @html.p(
-                class="mr-auto",
-                attrs=@html.Attrs::build().role("alert"),
-                "Couldn’t load your tokens.",
-              ),
-              @rui.button(
-                type_="button",
-                size=Sm,
-                variant=Outline,
-                on_click=emit(ListRequested),
-                "Try again",
-              ),
-            ]),
-          ])
+        Some([]) if !visit.listing_failed => @html.p("No tokens yet")
+        None if !visit.listing_failed => @html.p("Loading tokens…")
+        known =>
+          @html.ul(
+            Map::from_array(
+              known
+              .unwrap_or([])
+              .map(token => (token.id, token_row(visit, token, emit))),
+            ),
+          )
+      },
+      if visit.listing_failed {
+        @html.div(class="loomark-cli-token-actions", [
+          @html.p(
+            class="mr-auto",
+            attrs=@html.Attrs::build().role("alert"),
+            "Couldn’t load your tokens.",
+          ),
+          @rui.button(
+            type_="button",
+            size=Sm,
+            variant=Outline,
+            on_click=emit(ListRequested),
+            "Try again",
+          ),
+        ])
+      } else {
+        @html.nothing
       },
     ],
   )
@@ -297,22 +300,25 @@ fn token_row(
 ) -> @html.Html {
   let last_use = match token.last_used_at {
     None => "Never used"
-    Some(at) => "Last used \{format_day(at)}"
+    Some(at) => "Last used \{format_day(at.value())}"
   }
-  let busy = !(visit.activity is Idle)
+  let busy = visit.activity.awaits_answer()
   let details = "loomark-cli-token-details-\{token.id}"
   @html.li([
     @html.div(id=details, class="loomark-cli-token-details", [
       @html.bdi(token.name),
       @html.span(
-        "\{scope_label(token.scope)} · Expires \{format_day(token.expires_at)} · \{last_use}",
+        "\{scope_label(token.scope)} · Expires \{format_day(token.expires_at.value())} · \{last_use}",
       ),
       @html.span([
-        @html.text("Created \{format_minute(token.created_at)} · ID\u{a0}"),
+        @html.text(
+          "Created \{format_minute(token.created_at.value())} · ID\u{a0}",
+        ),
         @html.code(String::from_iter(token.id.iter().take(8))),
       ]),
     ]),
-    if visit.confirming_revocation == Some(token.id) {
+    if visit.activity is (ConfirmingRevocation(id) | Revoking(id)) &&
+      id == token.id {
       @html.div(class="loomark-cli-token-actions", [
         @html.span(id=REVOCATION_QUESTION_ID, [
           @html.text("Revoke "),
@@ -325,7 +331,7 @@ fn token_row(
           variant=Destructive,
           attrs=waiting(busy).aria_describedby(REVOCATION_QUESTION_ID),
           on_click=emit(RevokeConfirmed),
-          if visit.activity == Revoking(token.id) {
+          if busy {
             "Revoking…"
           } else {
             "Revoke token"

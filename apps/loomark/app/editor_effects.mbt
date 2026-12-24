@@ -85,15 +85,6 @@ fn focus_element(element : @dom.Element) -> Unit {
 }
 
 ///|
-fn focus_after_render(id : String) -> Cmd {
-  @cmd.custom_cmd(kind=AfterRender, _ => {
-    if @dom.document().get_element_by_id(id).to_option() is Some(el) {
-      focus_element(el)
-    }
-  })
-}
-
-///|
 fn focus_editor_after_render(mode : EditorMode) -> Cmd {
   @cmd.custom_cmd(kind=AfterRender, scheduler => {
     let doc = @dom.document()

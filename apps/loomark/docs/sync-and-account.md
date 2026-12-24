@@ -164,8 +164,9 @@ Invariants to keep:
   closed or the account changed.
 - The panel also closes, discarding the secret, when the browser restores a
   page it had kept, as Back does.
-- An unconfirmed creation is never retried. The panel lists the tokens again, so
-  a token whose secret was lost can be revoked.
+- The panel lists the tokens again after every change, whatever the answer. It
+  neither edits the list itself nor retries a change, so a token whose secret was
+  lost shows up and can be revoked.
 - `lastUsedAt` is precise to the hour and only informs people. Failing to record
   it does not fail the request.
 

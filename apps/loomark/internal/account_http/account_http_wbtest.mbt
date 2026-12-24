@@ -46,33 +46,6 @@ test "Google authorization URL parser rejects hostile lookalike origins" {
 }
 
 ///|
-test "token answers are read completely or not at all" {
-  let token : Json = {
-    "id": "t",
-    "name": "laptop",
-    "scope": "read_write",
-    "createdAt": 1,
-    "expiresAt": 2,
-    "lastUsedAt": null,
-  }
-  let read : CliToken = {
-    id: "t",
-    name: "laptop",
-    scope: ReadWrite,
-    created_at: 1.0,
-    expires_at: 2.0,
-    last_used_at: None,
-  }
-  assert_eq(decode_tokens({ "tokens": [token] }), Some([read]))
-  assert_eq(decode_tokens({ "tokens": [token, { "id": "u" }] }), None)
-  assert_true(
-    decode_issued({ "token": token, "secret": "s" })
-    is Some({ secret: "s", .. }),
-  )
-  assert_true(decode_issued({ "token": token }) is None)
-}
-
-///|
 test "a refusal is told apart by its code" {
   let refusal = (status : Int32, code : String) => {
     failure(status, @protocol.encode_error_code(code).stringify())
@@ -80,7 +53,7 @@ test "a refusal is told apart by its code" {
   assert_eq(refusal(401, "sign_in_required"), AccountChanged)
   assert_eq(refusal(409, "account_changed"), AccountChanged)
   assert_eq(refusal(409, "token_limit_reached"), LimitReached)
-  assert_eq(refusal(400, "invalid_request"), InvalidChoices)
+  assert_eq(refusal(400, "invalid_request"), Unconfirmed)
   assert_eq(refusal(404, "not_found"), NotFound)
   assert_eq(refusal(503, "account_unavailable"), Unconfirmed)
   assert_eq(failure(502, "<html>"), Unconfirmed)

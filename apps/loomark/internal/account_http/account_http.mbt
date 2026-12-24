@@ -46,40 +46,37 @@ async fn post_json(url : String, body : String) -> (Int32, String) {
 
 ///|
 extenum @cmd.Extension += {
-  RequestAuthorizationUrl((GoogleAuthorizationUrl?) -> @cmd.Cmd)
+  CallOwnOrigin(async (String) -> @cmd.Cmd noraise)
 }
 
 ///|
 let op : @cmd.Op = @cmd.Op()..on_invoke((ext, ctx) => {
+  guard ext is CallOwnOrigin(call) else { raise @cmd.Unhandled }
   let origin = @base_uri.origin_of_base_uri(ctx.get_base_uri())
-  match ext {
-    RequestAuthorizationUrl(done) =>
-      @cmd.Async(() => {
-        done(
-          try {
-            let (code, body) = post_json(
-              origin + "/api/auth/sign-in/social",
-              "{\"provider\":\"google\",\"callbackURL\":\"/\",\"errorCallbackURL\":\"/\",\"disableRedirect\":true}",
-            )
-            if code is (200..<300) {
-              parse_authorization_url(body)
-            } else {
-              None
-            }
-          } catch {
-            _ => None
-          } noraise {
-            x => x
-          },
-        )
-      })
-    _ => raise @cmd.Unhandled
-  }
+  @cmd.Async(() => call(origin))
 })
 
 ///|
 pub fn request_authorization_url(
   emit : @cmd.Emit[GoogleAuthorizationUrl?],
 ) -> @cmd.Cmd {
-  op.request(RequestAuthorizationUrl(r => emit(r)))
+  op.request(
+    CallOwnOrigin(origin => {
+      emit(
+        try {
+          let (code, body) = post_json(
+            origin + "/api/auth/sign-in/social",
+            "{\"provider\":\"google\",\"callbackURL\":\"/\",\"errorCallbackURL\":\"/\",\"disableRedirect\":true}",
+          )
+          if code is (200..<300) {
+            parse_authorization_url(body)
+          } else {
+            None
+          }
+        } catch {
+          _ => None
+        },
+      )
+    }),
+  )
 }

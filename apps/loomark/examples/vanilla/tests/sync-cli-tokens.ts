@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Page, type Request } from "@playwright/test"
 import { ORIGIN, openActions, openWelcome, type SyncHarness } from "./sync-harness"
 
 const panel = (page: Page) => page.getByRole("dialog", { name: "CLI tokens" })
@@ -33,15 +33,27 @@ async function holdCreation(page: Page): Promise<{ created: Promise<string>; rel
   return { created, release: () => release() }
 }
 
-/** The panel lists the tokens again once it has handled the late answer. */
+/**
+ * Release the answer and wait until the page has read it and drawn the result.
+ * The panel lists the tokens after an answer it accepts, so it must ask nothing.
+ */
 async function releaseUnseen(page: Page, creation: { release(): void }): Promise<void> {
-  const listed = page.waitForResponse(response =>
-    response.url() === `${ORIGIN}/api/cli-tokens` && response.request().method() === "GET")
+  const isCreation = (request: Request) => request.method() === "POST"
+  // The HTTP library cancels a request it has finished reading, so either
+  // event means that the page has the whole answer.
+  const read = Promise.race([
+    page.waitForEvent("requestfinished", isCreation),
+    page.waitForEvent("requestfailed", isCreation),
+  ])
+  const asked: string[] = []
+  const note = (request: Request) => asked.push(`${request.method()} ${request.url()}`)
+  page.on("request", note)
   creation.release()
-  await listed
-  // Two frames, so that whatever the answer changed has been drawn.
+  await read
   await page.evaluate(() => new Promise<void>(resolve =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  page.off("request", note)
+  expect(asked).toEqual([])
 }
 
 async function showsSecret(page: Page, secret: string): Promise<boolean> {

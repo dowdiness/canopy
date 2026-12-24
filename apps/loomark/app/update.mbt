@@ -628,7 +628,10 @@ fn reduce(
       (
         { ..model, page: Editing({ ..editing, menu_open: false, }), },
         if editing.menu_open {
-          focus_after_render("loomark-more-actions")
+          @browser.focus_after_render(
+            "loomark-more-actions",
+            prevent_scroll=true,
+          )
         } else {
           none
         },
@@ -702,7 +705,10 @@ fn reduce(
       editing.delete_target is Some(target) =>
       (
         { ..model, page: Editing({ ..editing, delete_target: None, }), },
-        focus_after_render("loomark-delete-\{target}"),
+        @browser.focus_after_render(
+          "loomark-delete-\{target}",
+          prevent_scroll=true,
+        ),
       )
     DeleteConfirmed(id) if model.page is Editing(editing) &&
       editing.delete_target == Some(id) => {
@@ -855,7 +861,7 @@ fn update_with_io(
       before.generation == editing.generation) =>
       focus_editor_after_render(editing.mode)
     _ if previous.cli_tokens.is_open() && !model.cli_tokens.is_open() =>
-      focus_after_render("loomark-more-actions")
+      @browser.focus_after_render("loomark-more-actions", prevent_scroll=true)
     _ => none
   }
   (model, batch([command, route, sign_in_command, screen_command, focus]), io)
