@@ -85,12 +85,14 @@ pub async fn AccountDocuments::commit(
   ])
   match results[2][:] {
     [] => RevisionConflict
-    [{ "request_hash": String(accepted), "revision": Number(revision, ..), .. }] =>
+    [{ "request_hash": String(accepted), "revision": Number(revision, ..), .. }] => {
+      let revision = @protocol.SavedRevision::parse(revision)
       if accepted == request_hash {
-        Accepted(@protocol.SavedRevision::parse(revision))
+        Accepted(revision)
       } else {
         OperationIdReused
       }
+    }
     _ => raise UnreadableRow
   }
 }

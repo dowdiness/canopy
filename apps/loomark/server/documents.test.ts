@@ -297,3 +297,15 @@ test.each([
   expect((await client.request("")).status).toBe(503);
   expect((await client.request(`/${id}`)).status).toBe(503);
 });
+
+test("a stored receipt with a fractional revision is a server error for any request", async () => {
+  const client = await account();
+  const operationId = crypto.randomUUID();
+  await env.AUTH_DB.prepare(
+    "INSERT INTO loomark_receipt (owner, operation_id, document_id, request_hash, revision) VALUES (?, ?, ?, 'another request', 1.5)",
+  ).bind(client.id, operationId, crypto.randomUUID()).run();
+  const response = await client.request(`/${crypto.randomUUID()}`, "PUT", {
+    operationId, baseRevision: 0, changedAt: 1000, text: "text",
+  });
+  expect(response.status).toBe(503);
+});
