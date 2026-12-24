@@ -99,21 +99,13 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
   const pendingPreCommitFailure = useRef<LifecycleHref | null>(null);
   const compatibilityRedirect = useRef(createCompatibilityRedirectState());
   const committedRoute = useRef<CompatibilityRoute | null>(null);
-  const lastHandledRecoveryTick = useRef(0);
   const [preCommitError, setPreCommitError] = useState<RouteFailure | null>(null);
   const [ready, setReady] = useState(false);
   const [mountRevision, setMountRevision] = useState(0);
   const [boundaryRevision, setBoundaryRevision] = useState(0);
-  const [recoveryTick, setRecoveryTick] = useState(0);
   const [routeErrorMessage, setRouteErrorMessage] = useState(DEFAULT_ROUTE_ERROR_MESSAGE);
 
-  const handleStartRef = useRef<(route: CompatibilityRoute) => void>(() => {});
-  const handleCompleteRef = useRef<(route: CompatibilityRoute) => void>(() => {});
-  const transitionCompatibilityRef = useRef<
-    (event: CompatibilityRedirectEvent) => CompatibilityRedirectDecision
-  >(() => ({ type: 'none' }));
-
-  const executeDecisions = useCallback((decisions: readonly LifecycleDecision[]) => {
+  function executeDecisions(decisions: readonly LifecycleDecision[]): void {
     for (const decision of decisions) {
       if (decision.type === 'dispose-surface') {
         surfaces.current.get(decision.demoId)?.session.dispose();
@@ -122,7 +114,7 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
       } else if (decision.type === 'navigate') {
         if (decision.mode === 'push') {
           const targetRoute = routeFromHref(decision.to);
-          handleStartRef.current(targetRoute);
+          handleStart(targetRoute);
           void routerRef.current.push(decision.to).then(
             () => {
               if (disposedRef.current) return;
@@ -132,7 +124,7 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
                 hash: routerRef.current.hash,
               };
               if (lifecycle.current.pending !== null && isSameRoute(current, targetRoute)) {
-                handleCompleteRef.current(current);
+                handleComplete(current);
               }
             },
             () => {
@@ -180,7 +172,7 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
         setMountRevision((revision) => revision + 1);
       }
     }
-  }, []);
+  }
 
   function dispatch(event: LifecycleEvent): void {
     const result = reduceLifecycle(lifecycle.current, event);
@@ -299,9 +291,8 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
     }));
   }
 
-  handleStartRef.current = handleStart;
-  handleCompleteRef.current = handleComplete;
-  transitionCompatibilityRef.current = transitionCompatibility;
+  const handlersRef = useRef({ handleStart, handleComplete, transitionCompatibility });
+  handlersRef.current = { handleStart, handleComplete, transitionCompatibility };
 
   useLayoutEffect(() => {
     disposedRef.current = false;
@@ -310,13 +301,17 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
     const handlePopState = () => {
       nextMode.current = 'pop';
       const nextRoute = routeFromUrl(new URL(window.location.href));
-      handleStartRef.current(nextRoute);
+      handlersRef.current.handleStart(nextRoute);
       if (
         pendingPreCommitFailure.current !== null &&
         committedRoute.current !== null &&
         isSameRoute(committedRoute.current, nextRoute)
       ) {
-        setRecoveryTick((tick) => tick + 1);
+        queueMicrotask(() => {
+          if (!disposedRef.current && pendingPreCommitFailure.current !== null) {
+            handlersRef.current.handleComplete(nextRoute);
+          }
+        });
       }
     };
 
@@ -325,7 +320,7 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
     return () => {
       disposedRef.current = true;
       window.removeEventListener('popstate', handlePopState);
-      transitionCompatibilityRef.current({ type: 'disposed' });
+      handlersRef.current.transitionCompatibility({ type: 'disposed' });
       for (const surface of surfaces.current.values()) surface.session.dispose();
       surfaces.current.clear();
       reactRoutes.current.clear();
@@ -342,20 +337,16 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
       committedRoute.current = current;
       return;
     }
-    const routeChanged = !isSameRoute(committedRoute.current, current);
-    if (!routeChanged && recoveryTick === lastHandledRecoveryTick.current) {
-      return;
-    }
+    if (isSameRoute(committedRoute.current, current)) return;
     committedRoute.current = current;
-    lastHandledRecoveryTick.current = recoveryTick;
     if (
       pendingPreCommitFailure.current !== null &&
       routeFromHref(pendingPreCommitFailure.current).path === current.path
     ) {
       return;
     }
-    handleCompleteRef.current(current);
-  }, [router.path, router.query, router.hash, recoveryTick]);
+    handlersRef.current.handleComplete(current);
+  }, [router.path, router.query, router.hash]);
 
   const registerSurface = useCallback((demoId: DemoId, surface: RegisteredSurface) => {
     surfaces.current.get(demoId)?.session.dispose();

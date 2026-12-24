@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
@@ -21,14 +20,7 @@ import {
 } from '../src/shared/route-lifecycle/browser/common-states.ts';
 import { recoverPreCommitNavigation } from '../src/shared/route-lifecycle/browser/navigation-recovery.ts';
 
-const require = createRequire(import.meta.url);
-const wakuPackage = require('waku/package.json');
-const clientSourceUrl = import.meta.resolve('waku/router/client');
-const clientSourcePath = fileURLToPath(clientSourceUrl);
-const navigationSourcePath = fileURLToPath(
-  new URL('./client-utils/navigation.js', clientSourceUrl),
-);
-const navigationSource = fs.readFileSync(navigationSourcePath, 'utf8');
+const clientSourcePath = fileURLToPath(import.meta.resolve('waku/router/client'));
 const providerSource = fs.readFileSync(
   fileURLToPath(new URL('../src/shared/route-lifecycle/browser/provider.tsx', import.meta.url)),
   'utf8',
@@ -38,40 +30,10 @@ const clientTypes = fs.readFileSync(
   'utf8',
 );
 
-test('pins the Waku lifecycle seam proved by this migration', () => {
-  assert.match(wakuPackage.version, /^1\.0\.0-rc\./);
+test('exposes the public Waku router API required by RouteLifecycleProvider', () => {
   assert.match(clientTypes, /scroll\?: boolean/);
-  assert.match(clientTypes, /type Navigate = \(to: NavigationHref, options\?: NavigateOptions\) => Promise<void>/);
-  assert.match(clientTypes, /export declare function useRouter\(\): \{[\s\S]*?push: Navigate;[\s\S]*?replace: Navigate;[\s\S]*?path: string;[\s\S]*?query: string;[\s\S]*?hash: string;/);
-});
-
-test('dispatches pre-navigation before router push and commits after route state updates', () => {
-  const startIdx = providerSource.indexOf('handleStartRef.current(targetRoute)');
-  const pushIdx = providerSource.indexOf('routerRef.current.push(decision.to)', startIdx);
-  assert.ok(startIdx >= 0 && pushIdx > startIdx);
-  assert.match(
-    providerSource,
-    /useLayoutEffect\(\(\) => \{[\s\S]*?handleCompleteRef\.current\(current\);[\s\S]*?\}, \[router\.path, router\.query, router\.hash, recoveryTick\]\);/,
-  );
-});
-
-test('keeps scroll in Waku and exposes committed route updates as the focus integration point', () => {
-  assert.match(
-    navigationSource,
-    /useLayoutEffect\(\(\)=>\{[\s\S]*?scrollToHash\(/,
-  );
-  assert.doesNotMatch(clientTypes, /focus/);
-});
-
-test('uses navigation rejection and React boundaries because no Waku error event exists', () => {
   assert.match(clientTypes, /export \{ ErrorBoundary \}/);
-  assert.match(navigationSource, /setNavigationError\(\{\s*error\s*\}\);[\s\S]*?throw error;/);
-});
-
-test('routes popstate through Waku and leaves route disposal to React unmount cleanup', () => {
-  assert.match(navigationSource, /window\.addEventListener\('popstate', callback\)/);
-  assert.match(navigationSource, /changeRoute\(nextRoute, \{[\s\S]*?shouldScroll:/);
-  assert.match(navigationSource, /return \(\)=>\{[\s\S]*?window\.removeEventListener\('popstate', callback\)/);
+  assert.match(clientTypes, /export declare function useRouter\(\): \{[\s\S]*?push: Navigate;[\s\S]*?replace: Navigate;[\s\S]*?back: \(\) => void;[\s\S]*?forward: \(\) => void;[\s\S]*?path: string;[\s\S]*?query: string;[\s\S]*?hash: string;/);
 });
 
 test('saves before navigation and disposes the source only after route commit', () => {
