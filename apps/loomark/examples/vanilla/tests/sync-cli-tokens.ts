@@ -1,0 +1,154 @@
+import { expect, test, type Page } from "@playwright/test"
+import { ORIGIN, openActions, openWelcome, type SyncHarness } from "./sync-harness"
+
+const panel = (page: Page) => page.getByRole("dialog", { name: "CLI tokens" })
+const secretField = (page: Page) => panel(page).getByLabel(/^Copy the token for/)
+
+async function openTokens(page: Page): Promise<void> {
+  await openActions(page)
+  await page.getByRole("button", { name: "CLI tokens" }).click()
+  await expect(panel(page)).toBeVisible()
+  await expect(panel(page).getByText("Loading tokens…")).toHaveCount(0)
+}
+
+async function askToCreate(page: Page, name: string, access = "Read only"): Promise<void> {
+  await panel(page).getByLabel("Name").fill(name)
+  await panel(page).getByLabel("Access").selectOption(access)
+  await panel(page).getByRole("button", { name: "Create token" }).click()
+}
+
+/** Let the server create the token, but hold its answer until `release`. */
+async function holdCreation(page: Page): Promise<{ created: Promise<string>; release(): void }> {
+  let release = () => {}
+  const released = new Promise<void>(resolve => { release = resolve })
+  const created = new Promise<string>(resolve => {
+    void page.route(`${ORIGIN}/api/cli-tokens`, async route => {
+      if (route.request().method() !== "POST") return route.fallback()
+      const response = await route.fetch()
+      resolve((await response.json() as { secret: string }).secret)
+      await released
+      await route.fulfill({ response })
+    })
+  })
+  return { created, release: () => release() }
+}
+
+/** The panel lists the tokens again once it has handled the late answer. */
+async function releaseUnseen(page: Page, creation: { release(): void }): Promise<void> {
+  const listed = page.waitForResponse(response =>
+    response.url() === `${ORIGIN}/api/cli-tokens` && response.request().method() === "GET")
+  creation.release()
+  await listed
+}
+
+async function showsSecret(page: Page, secret: string): Promise<boolean> {
+  return page.evaluate(text =>
+    document.documentElement.outerHTML.includes(text) ||
+    [...document.querySelectorAll("input, textarea")]
+      .some(field => (field as HTMLInputElement).value.includes(text)), secret)
+}
+
+export function registerCliTokenTests(harness: SyncHarness): void {
+  test("a CLI token is created, copied once, used and revoked", async () => {
+    const context = await harness.openProfile("cli-tokens")
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: ORIGIN })
+    const account = await harness.signIn(context, "primary", { reset: true })
+    const page = context.pages()[0] ?? await context.newPage()
+    await openWelcome(page)
+    await openTokens(page)
+    await expect(panel(page).getByText("No tokens yet")).toBeVisible()
+    await expect(panel(page).getByLabel("Name")).toBeFocused()
+
+    await askToCreate(page, "Laptop", "Read, change and delete")
+    await expect(secretField(page)).toBeFocused()
+    const secret = await secretField(page).inputValue()
+    await panel(page).getByRole("button", { name: "Copy token" }).click()
+    await expect(panel(page).getByRole("status")).toHaveText("Copied")
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(secret)
+    await panel(page).getByRole("button", { name: "Done" }).click()
+    await expect.poll(() => showsSecret(page, secret)).toBe(false)
+
+    const useToken = () => fetch(`${ORIGIN}/api/account`, { headers: { Authorization: `Bearer ${secret}` } })
+    expect(await (await useToken()).json())
+      .toMatchObject({ id: account.id, token: { name: "Laptop", scope: "read_write" } })
+
+    await panel(page).getByRole("button", { name: "Revoke Laptop" }).click()
+    await expect(panel(page).getByRole("button", { name: "Cancel" })).toBeFocused()
+    await panel(page).getByRole("button", { name: "Revoke token" }).click()
+    await expect(panel(page).getByText("No tokens yet")).toBeVisible()
+    expect((await useToken()).status).toBe(401)
+
+    await page.keyboard.press("Escape")
+    await expect(panel(page)).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "More actions" })).toBeFocused()
+  })
+
+  test("a late secret does not appear after the panel closes", async () => {
+    const context = await harness.openProfile("cli-tokens-closed")
+    await harness.signIn(context, "primary", { reset: true })
+    const page = context.pages()[0] ?? await context.newPage()
+    await openWelcome(page)
+    await openTokens(page)
+    const creation = await holdCreation(page)
+    await askToCreate(page, "Closed early")
+    const secret = await creation.created
+    await page.keyboard.press("Escape")
+    await openTokens(page)
+    // The answer went unseen, but the token is there to revoke.
+    await expect(panel(page).getByText("Closed early")).toBeVisible()
+    await releaseUnseen(page, creation)
+    await panel(page).getByLabel("Name").fill("Still here")
+    expect(await showsSecret(page, secret)).toBe(false)
+    await expect(secretField(page)).toHaveCount(0)
+  })
+
+  test("a CLI token list that fails to load can be tried again", async () => {
+    const context = await harness.openProfile("cli-tokens-unavailable")
+    await harness.signIn(context, "primary", { reset: true })
+    const page = context.pages()[0] ?? await context.newPage()
+    await openWelcome(page)
+    await page.route(`${ORIGIN}/api/cli-tokens`, route => route.abort(), { times: 1 })
+    await openTokens(page)
+    await expect(panel(page).getByRole("alert").getByText("Couldn’t load your tokens.")).toBeVisible()
+    await panel(page).getByRole("button", { name: "Try again" }).click()
+    await expect(panel(page).getByText("No tokens yet")).toBeVisible()
+    await expect(panel(page).getByRole("region", { name: "Your tokens" })).toBeFocused()
+  })
+
+  test("the CLI token panel closes when the page is restored", async () => {
+    const context = await harness.openProfile("cli-tokens-restored")
+    await harness.signIn(context, "primary", { reset: true })
+    const page = context.pages()[0] ?? await context.newPage()
+    await openWelcome(page)
+    await openTokens(page)
+    await askToCreate(page, "Laptop")
+    const secret = await secretField(page).inputValue()
+    await page.evaluate(() =>
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })))
+    await expect(panel(page)).toHaveCount(0)
+    expect(await showsSecret(page, secret)).toBe(false)
+    await expect(page.getByRole("button", { name: "More actions" })).toBeFocused()
+  })
+
+  test("one account's late secret does not appear for another", async () => {
+    const context = await harness.openProfile("cli-tokens-switch")
+    await harness.signIn(context, "primary", { reset: true })
+    const page = context.pages()[0] ?? await context.newPage()
+    await openWelcome(page)
+    await openTokens(page)
+    const creation = await holdCreation(page)
+    await askToCreate(page, "Primary only")
+    const secret = await creation.created
+
+    await harness.signIn(context, "secondary", { reset: true })
+    // Returning to the tab checks the account again.
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+    await expect(panel(page)).toHaveCount(0)
+    await openTokens(page)
+    await expect(panel(page).getByText("No tokens yet")).toBeVisible()
+    await releaseUnseen(page, creation)
+    await panel(page).getByLabel("Name").fill("Still here")
+    expect(await showsSecret(page, secret)).toBe(false)
+    await expect(panel(page).getByText("Primary only")).toHaveCount(0)
+  })
+}

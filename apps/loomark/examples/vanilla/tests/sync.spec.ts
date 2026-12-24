@@ -6,6 +6,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { registerSyncChaosTests } from "./sync-chaos"
+import { registerCliTokenTests } from "./sync-cli-tokens"
 import {
   ORIGIN,
   captureMutationOperationIds,
@@ -378,3 +379,4 @@ test("switching accounts hides retained replicas and isolates guessed identities
 
 registerSyncModelTests()
 registerSyncChaosTests(harness)
+registerCliTokenTests(harness)

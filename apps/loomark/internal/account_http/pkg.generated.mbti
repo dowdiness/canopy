@@ -2,22 +2,67 @@
 package "dowdiness/loomark/internal/account_http"
 
 import {
+  "dowdiness/sync_store/protocol",
   "moonbit-community/rabbita/cmd",
   "moonbitlang/core/debug",
 }
 
 // Values
+pub fn create_token(@protocol.AccountId, TokenChoices, @cmd.Emit[Result[IssuedToken, TokenFailure]]) -> @cmd.Cmd
+
+pub fn list_tokens(@protocol.AccountId, @cmd.Emit[Result[Array[CliToken], TokenFailure]]) -> @cmd.Cmd
+
 pub fn request_authorization_url(@cmd.Emit[GoogleAuthorizationUrl?]) -> @cmd.Cmd
+
+pub fn revoke_token(@protocol.AccountId, String, @cmd.Emit[Result[Unit, TokenFailure]]) -> @cmd.Cmd
 
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct CliToken {
+  id : String
+  name : String
+  scope : Scope
+  created_at : Double
+  expires_at : Double
+  last_used_at : Double?
+}
+
 #derive(Eq, @debug.Debug)
 pub struct GoogleAuthorizationUrl {
   // private fields
 }
 pub fn GoogleAuthorizationUrl::parse(String) -> Self?
 pub fn GoogleAuthorizationUrl::value(Self) -> String
+
+#derive(Eq)
+pub(all) struct IssuedToken {
+  token : CliToken
+  secret : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Scope {
+  Read
+  ReadWrite
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TokenChoices {
+  name : String
+  scope : Scope
+  expires_in_days : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TokenFailure {
+  AccountChanged
+  LimitReached
+  InvalidChoices
+  NotFound
+  Unconfirmed
+}
 
 // Type aliases
 

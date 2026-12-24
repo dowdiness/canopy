@@ -1077,6 +1077,82 @@
   .loomark-viewport { --rui-dialog-backdrop: oklch(0 0 0 / 0.5); }
 }
 
+#loomark-cli-tokens {
+  border-radius: 16px !important;
+}
+@media (max-width: 641px) {
+  #loomark-cli-tokens :is(button, input, select) { min-height: 44px !important; }
+}
+.loomark-cli-token-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
+  gap: 12px;
+}
+.loomark-cli-token-form > :first-child,
+.loomark-cli-token-form > [type="submit"] { grid-column: 1 / -1; }
+.loomark-cli-token-form > [type="submit"] { justify-self: end; }
+.loomark-cli-token-field,
+.loomark-cli-token-issued {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}
+.loomark-cli-token-issued {
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--color-lm-accent-soft);
+}
+.loomark-cli-token-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.loomark-cli-token-problem {
+  margin: 12px 0 0;
+  color: var(--color-lm-danger);
+  font-size: 13px;
+}
+.loomark-cli-token-problem:empty { display: none; }
+.loomark-cli-token-list {
+  margin-top: 20px;
+  font-size: 14px;
+}
+.loomark-cli-token-list:focus-visible {
+  outline: 2px solid var(--color-lm-accent);
+  outline-offset: 4px;
+}
+#loomark-cli-tokens [aria-disabled="true"] { cursor: default; opacity: 0.6; }
+.loomark-cli-token-list h3 { margin: 0 0 4px; font-weight: 600; }
+.loomark-cli-token-list p { margin: 4px 0; color: var(--color-lm-muted); }
+.loomark-cli-token-list ul { margin: 0; padding: 0; list-style: none; }
+.loomark-cli-token-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 10px;
+  border-top: 1px solid var(--color-lm-rule);
+}
+.loomark-cli-token-details {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.loomark-cli-token-details span,
+.loomark-cli-token-actions > span {
+  color: var(--color-lm-muted);
+  font-size: 12px;
+}
+
 /* A writing measure, not a status: quiet, tabular, and absent on compact
    screens where save attention owns the footer. */
 .loomark-character-count {

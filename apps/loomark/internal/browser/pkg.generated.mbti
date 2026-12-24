@@ -34,6 +34,8 @@ pub fn element_document(@dom.Element) -> @dom.Document
 
 pub fn focus_after_render(String) -> @cmd.Cmd
 
+pub fn focus_if_rendered(String, select? : Bool) -> @cmd.Cmd
+
 pub fn focus_when_drawn(String, @cmd.Cmd) -> @sub.Sub
 
 pub fn fonts_loaded(@dom.EventTarget, @cmd.Cmd) -> @sub.Sub

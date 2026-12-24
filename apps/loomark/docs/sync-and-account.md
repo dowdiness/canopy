@@ -158,6 +158,14 @@ Invariants to keep:
   `withSession`, which may use a replica: revocation would no longer be immediate.
 - Do not enable Better Auth's `bearer` plugin. It would accept `Authorization`
   as an unrestricted session.
+- In the browser, the secret lives only in the open
+  [CLI tokens panel](../internal/cli_token_panel/panel.mbt). An answer counts only
+  for the visit that asked, so a late one cannot show a secret after the panel
+  closed or the account changed.
+- The panel also closes, discarding the secret, when the browser restores a
+  page it had kept, as Back does.
+- An unconfirmed creation is never retried. The panel lists the tokens again, so
+  a token whose secret was lost can be revoked.
 - `lastUsedAt` is precise to the hour and only informs people. Failing to record
   it does not fail the request.
 

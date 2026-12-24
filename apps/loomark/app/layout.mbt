@@ -19,7 +19,7 @@ priv struct LayoutInput {
   toolbar : Html
   editor : Html
   footer : Html
-  dialog : Html
+  dialogs : Html
   creation_action : Html
   /// The Document index, shown over the Editor while `browsing`.
   index : Html
@@ -107,7 +107,7 @@ fn screen_layout(sidebar : @sidebar.SidebarScope, input : LayoutInput) -> Html {
           )
         }
       },
-      input.dialog,
+      input.dialogs,
     ],
   )
 }

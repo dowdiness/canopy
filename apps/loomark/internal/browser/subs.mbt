@@ -63,6 +63,30 @@ pub fn focus_after_render(element_id : String) -> @cmd.Cmd {
 }
 
 ///|
+extern "js" fn select_text(field : @dom.HTMLElement) -> Unit = "field => field.select()"
+
+///|
+/// Focus an element that may be gone by the time the page is drawn, as when a
+/// dialog closes just after an answer arrives. `select` also selects the text
+/// of a field, ready to copy.
+pub fn focus_if_rendered(
+  element_id : String,
+  select~ : Bool = false,
+) -> @cmd.Cmd {
+  after_render(() => {
+    guard @dom.document().get_element_by_id(element_id).to_option()
+      is Some(element) &&
+      element.to_html_element() is Some(target) else {
+      return
+    }
+    target.focus()
+    if select {
+      select_text(target)
+    }
+  })
+}
+
+///|
 fn when_drawn(key : String, draw : () -> @cmd.Cmd) -> @sub.Sub {
   @sub.custom_sub(key, Local, WhenDrawn(draw), (payload, scheduler) => {
     guard payload is WhenDrawn(initial) else { return None }

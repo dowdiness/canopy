@@ -1,0 +1,18 @@
+import {
+  "dowdiness/loomark/internal/account_http",
+  "dowdiness/loomark/internal/browser",
+  "dowdiness/sync_store/protocol",
+  "moonbit-community/rabbita",
+  "moonbit-community/rabbita/clipboard",
+  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/dialog",
+  "moonbit-community/rabbita/html",
+  "moonbit-community/rui",
+  "moonbitlang/core/string",
+}
+
+import {
+  "moonbit-community/rabbita/testing" @rabbita_testing,
+} for "wbtest"
+
+supported_targets = "js"
