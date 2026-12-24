@@ -90,6 +90,10 @@ whether to call it: only for a known action without an `Authorization` header.
 Passing an already resolved session also worked, but TypeScript then needed the
 same precedence rule, and unknown paths renewed the session.
 
+The cost is that a signed-out `GET /api/account` now loads the compiled MoonBit
+server, once per Worker isolate. That took about 75 ms of CPU on a busy
+development machine. Signed-in visitors already paid it when listing documents.
+
 ## 3. Access model
 
 ### Names
@@ -255,6 +259,10 @@ developer tools.
 Tests delay the creation answer, then close the view or change the account, and
 check that the secret does not appear.
 
+A name may contain characters that are invisible or change text direction. The
+list therefore isolates each name (`<bdi>`) and always shows ID and creation
+time beside it.
+
 ### Notes for #1563
 
 - `loomark login` reads the token from standard input or a prompt, never from an
@@ -264,6 +272,9 @@ check that the secret does not appear.
   must check `token.scope` first or gain such a result.
 - 401 becomes `SignedOut` for the account check and `AccountChanged` for
   documents. Both stop syncing; the message should depend on `invalid_token`.
+- `loomark login` rejects text that is not exactly a token before sending it.
+  Local workerd printed a whole `Authorization` value that had a trailing
+  non-breaking space; whether production does is unknown.
 - `loomark logout` only forgets the local secret, and should say so.
 
 ### Out of scope
