@@ -59,7 +59,7 @@ async fn identify_caller(
       }
       SignedIn(account)
     }
-    CliToken(secret) => {
+    CliTokenSecret(secret) => {
       guard @cli_tokens.find_usable(db, secret, now=now())
         is Some((account, token)) else {
         raise @access.Refused(InvalidToken)

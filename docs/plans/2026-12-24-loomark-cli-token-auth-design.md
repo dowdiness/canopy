@@ -289,7 +289,8 @@ log, organization tokens, and tokens that revoke themselves.
 
 ## 7. Acceptance Criteria
 
-- [x] The policy table, precedence rule and action parsing are tested without I/O.
+- [x] The policy table, the reading of the Authorization header and action parsing
+      are tested without I/O; the precedence over the cookie through the Worker.
 - [x] Every refusal's status and code is pinned, and access refusals are tested to
       leave documents, receipts and tokens unchanged.
 - [x] Existing receipts, page boundaries and malformed rows behave as before the

@@ -50,9 +50,9 @@ pub(all) enum CliTokenChange {
   Revoke(id~ : String)
 }
 
-pub(all) enum Credential {
+pub enum Credential {
   NoCredential
-  CliToken(@cli_token.Secret)
+  CliTokenSecret(@cli_token.Secret)
   Unrecognized
 }
 pub fn Credential::shown_in(String?) -> Self

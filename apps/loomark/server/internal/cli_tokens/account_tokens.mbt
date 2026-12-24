@@ -19,9 +19,6 @@ pub fn AccountTokens::AccountTokens(
 const MAX_TOKENS_PER_ACCOUNT : Double = 10.0
 
 ///|
-const ONE_DAY_IN_MS : Double = 86_400_000.0
-
-///|
 const ONE_HOUR_IN_MS : Double = 3_600_000.0
 
 ///|
@@ -51,19 +48,13 @@ pub async fn AccountTokens::create(
   request : @cli_token.TokenRequest,
   now~ : @cli_token.Instant,
 ) -> @cli_token.IssuedToken? {
-  let expires_at = now.value() +
-    request.expires_in_days.to_double() * ONE_DAY_IN_MS
-  guard @cli_token.Secret::parse("loomark_\{random_hex(bytes=32)}")
-    is Some(secret) &&
-    @cli_token.Instant::parse(expires_at) is Some(expires_at) else {
-    fail("this host cannot issue a token")
-  }
+  let secret = @cli_token.Secret::from_random(random_bytes(32))
   let token : @cli_token.CliToken = {
-    id: random_hex(bytes=16),
+    id: @hex.encode(random_bytes(16)),
     name: request.name,
     scope: request.scope,
     created_at: now,
-    expires_at,
+    expires_at: now.days_later(request.expires_in_days),
     last_used_at: None,
   }
   let clear_expired = self.db.prepare(
@@ -136,9 +127,9 @@ pub async fn AccountTokens::record_use(
 }
 
 ///|
-fn random_hex(bytes~ : Int32) -> String raise {
-  guard @env.rand(bytes) is Some(random) else {
+fn random_bytes(count : Int32) -> Bytes raise {
+  guard @env.rand(count) is Some(random) else {
     fail("this host has no secure random source")
   }
-  @hex.encode(random)
+  random
 }

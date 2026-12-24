@@ -16,6 +16,11 @@ pub fn Instant::parse(milliseconds : Double) -> Instant? {
 }
 
 ///|
+pub fn Instant::days_later(self : Instant, days : Int32) -> Instant {
+  Instant(self.0 + days.to_double() * 86_400_000.0)
+}
+
+///|
 pub fn Instant::value(self : Instant) -> Double {
   self.0
 }
@@ -76,6 +81,15 @@ pub fn Secret::parse(text : String) -> Secret? {
   } else {
     None
   }
+}
+
+///|
+/// A new secret. The bytes must be random and exactly 32.
+pub fn Secret::from_random(bytes : Bytes) -> Secret {
+  guard Secret::parse("loomark_" + @hex.encode(bytes)) is Some(secret) else {
+    abort("a secret needs 32 random bytes")
+  }
+  secret
 }
 
 ///|

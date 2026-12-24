@@ -1,3 +1,4 @@
 import {
   "moonbitlang/core/double",
+  "moonbitlang/core/encoding/hex",
 }

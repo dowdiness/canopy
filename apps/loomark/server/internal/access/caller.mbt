@@ -8,7 +8,8 @@ pub(all) struct Account {
 ///|
 /// Who is asking. A browser attaches its cookie to every request, wanted or
 /// not; a CLI sends its token on purpose. Only the browser therefore needs
-/// protection from requests that another site started.
+/// protection from requests that another site started. Build a `TokenHolder`
+/// only from a token that was looked up for this request.
 #derive(Eq, Debug)
 pub(all) enum Caller {
   SignedIn(Account)

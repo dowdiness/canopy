@@ -29,6 +29,7 @@ pub fn CliToken::is_usable(Self, at~ : Instant) -> Bool
 
 #derive(Compare, Eq, @debug.Debug)
 pub struct Instant(Double)
+pub fn Instant::days_later(Self, Int32) -> Self
 pub fn Instant::parse(Double) -> Self?
 pub fn Instant::value(Self) -> Double
 
@@ -52,6 +53,7 @@ pub fn Scope::parse(String) -> Self?
 pub struct Secret {
   // private fields
 }
+pub fn Secret::from_random(Bytes) -> Self
 pub fn Secret::parse(String) -> Self?
 pub fn Secret::reveal(Self) -> String
 

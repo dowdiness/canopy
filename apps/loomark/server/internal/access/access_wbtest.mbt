@@ -114,7 +114,7 @@ test "an Authorization header that is not exactly a token is never ignored" {
   assert_true(Credential::shown_in(None) is NoCredential)
   for header in ["Bearer " + secret, "bEARER " + secret] {
     assert_true(
-      Credential::shown_in(Some(header)) is CliToken(shown) &&
+      Credential::shown_in(Some(header)) is CliTokenSecret(shown) &&
       shown.reveal() == secret,
     )
   }

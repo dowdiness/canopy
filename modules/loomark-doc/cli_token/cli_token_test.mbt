@@ -36,6 +36,10 @@ test "a time is a whole, exact, non-negative number" {
 test "a secret has exactly one form" {
   let hex = "0123456789abcdef".repeat(4)
   assert_true(@cli_token.Secret::parse("loomark_" + hex) is Some(_))
+  assert_eq(
+    @cli_token.Secret::from_random(Bytes::make(32, b'\xab')).reveal(),
+    "loomark_" + "ab".repeat(32),
+  )
   for
     text in [
       "",

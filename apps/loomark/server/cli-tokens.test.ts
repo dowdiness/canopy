@@ -377,6 +377,15 @@ test("the last use is recorded for allowed requests, never backwards, and never 
   expect((await send("/api/documents", { headers, env: databaseFailing(recordsUse) })).status).toBe(200);
   expect(await lastUsed()).toBeNull();
 
+  // Within the hour nothing is written; after it, the time moves on.
+  for (const [minutesAgo, isRecorded] of [[59, false], [61, true]] as const) {
+    const before = Date.now() - minutesAgo * 60_000;
+    await env.AUTH_DB.prepare("UPDATE cli_tokens SET last_used_at = ? WHERE id = ?").bind(before, token.id).run();
+    expect((await send("/api/documents", { headers })).status).toBe(200);
+    expect(await lastUsed() !== before).toBe(isRecorded);
+  }
+  await env.AUTH_DB.prepare("UPDATE cli_tokens SET last_used_at = NULL WHERE id = ?").bind(token.id).run();
+
   // Another request records its use between this one's lookup and its update.
   const newer = Date.now() + 1000;
   const overtaken = databaseWith(sql => {

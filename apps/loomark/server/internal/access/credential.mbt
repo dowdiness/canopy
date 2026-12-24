@@ -1,8 +1,8 @@
 ///|
 /// What the Authorization header shows us.
-pub(all) enum Credential {
+pub enum Credential {
   NoCredential
-  CliToken(@cli_token.Secret)
+  CliTokenSecret(@cli_token.Secret)
   Unrecognized
 }
 
@@ -15,7 +15,7 @@ pub fn Credential::shown_in(authorization : String?) -> Credential {
     Some(header) =>
       if header =~ (re"^(?i:bearer) ", after=text) &&
         @cli_token.Secret::parse(text.to_owned()) is Some(secret) {
-        CliToken(secret)
+        CliTokenSecret(secret)
       } else {
         Unrecognized
       }
