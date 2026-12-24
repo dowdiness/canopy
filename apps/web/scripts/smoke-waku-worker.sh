@@ -207,7 +207,6 @@ assert_status "$asset_path" 200
 
 for missing_path in \
   '/__canopy_worker_probe_missing' \
-  '/RSC/R/__canopy_worker_probe_missing.txt' \
   '/api/ast-grep' \
   '/api/pi-resume-chat' \
   '/api/pi-resume-chat/status' \
@@ -215,6 +214,12 @@ for missing_path in \
   '/signaling/'; do
   assert_status "$missing_path" 404
 done
+
+# Waku 1.0.0-rc.7 serves the custom /404 page RSC payload with HTTP 200 for missing RSC routes.
+assert_status '/RSC/R/__canopy_worker_probe_missing.txt' 200
+if ! grep -Fq 'Demo not found' "$BODY_FILE"; then
+  fail 'Missing RSC route did not serve the custom /404 RSC payload.'
+fi
 
 assert_status '/signaling' 426
 if ! grep -Fq 'Expected WebSocket upgrade' "$BODY_FILE"; then

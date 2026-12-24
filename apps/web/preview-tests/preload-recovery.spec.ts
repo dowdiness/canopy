@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 
-const recoveryKey = 'canopy.preload-recovery.v1';
+const wakuRecoveryKey = 'waku:preload-error-build-id';
 
-test('allows one preload recovery per route and leaves stable route errors', async ({ page }) => {
+test('allows one build-scoped preload recovery reload and leaves stable route errors', async ({ page }) => {
   const documentRequests = new Map<string, number>();
   page.on('request', (request) => {
     const url = new URL(request.url());
@@ -28,17 +28,12 @@ test('allows one preload recovery per route and leaves stable route errors', asy
   await expect(errorHeading).toBeFocused();
   await expect(page.locator('[data-imperative-demo-host="lambda"]')).toHaveCount(0);
 
+  // Waku 1.0.0-rc.7 bounds preload recovery to once per build ID per session.
   await page.goto('/json');
   await expect(errorHeading).toBeFocused({ timeout: 15_000 });
-  expect(documentRequests.get('/json')).toBe(2);
+  expect(documentRequests.get('/json')).toBe(1);
   await expect(page.locator('[data-imperative-demo-host="json"]')).toHaveCount(0);
 
-  const mlRequestsBeforeReturn = documentRequests.get('/ml') ?? 0;
-  await page.goto('/ml');
-  await expect(errorHeading).toBeFocused({ timeout: 15_000 });
-  await page.waitForTimeout(500);
-  expect(documentRequests.get('/ml')).toBe(mlRequestsBeforeReturn + 1);
-  expect(await page.evaluate((key) =>
-    JSON.parse(sessionStorage.getItem(key) ?? '[]'), recoveryKey))
-    .toEqual(['/ml', '/json']);
+  const buildId = await page.evaluate((key) => sessionStorage.getItem(key), wakuRecoveryKey);
+  expect(typeof buildId === 'string' && buildId.length > 0).toBe(true);
 });
