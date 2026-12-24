@@ -188,7 +188,7 @@ fn reconcile_jsx_projection(
 /// projection. Delegates to @core.build_projection_memos exactly per
 /// ADDING_A_LANGUAGE.md Step 4, with JSX-specific exact-subtree matching.
 pub fn build_jsx_projection_memos(
-  parser : @reactive.ReactiveParser,
+  parser : @loom_reactive.Parser,
 ) -> (
   @incr.Derived[@core.ProjNode[@jsx.JsxNode]?],
   @incr.Derived[Map[@core.NodeId, @core.ProjNode[@jsx.JsxNode]]],

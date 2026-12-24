@@ -205,7 +205,7 @@ fn fill_suppressed(
 ///   is preserved, preventing downstream memos (escalation, projection) from
 ///   recomputing unnecessarily.
 pub fn build_eval_memo(
-  parser : @reactive.ReactiveParser,
+  parser : @loom_reactive.Parser,
   ast : @incr.Derived[@ast.Term],
 ) -> @incr.Derived[Array[EvalResult]] {
   let cache : Ref[Array[CachedDef]] = Ref([])

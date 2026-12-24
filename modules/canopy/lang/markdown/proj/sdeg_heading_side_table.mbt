@@ -319,7 +319,7 @@ fn heading_side_table_snapshot_observations(
 
 ///|
 fn build_markdown_heading_side_table_memo(
-  parser : @reactive.ReactiveParser,
+  parser : @loom_reactive.Parser,
   proj_memo : @incr.Derived[@core.ProjNode[@markdown.Node]?],
   source_map_memo : @incr.Derived[@core.SourceMap],
 ) -> @incr.Derived[HeadingSideTable] {

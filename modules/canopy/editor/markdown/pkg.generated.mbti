@@ -176,11 +176,9 @@ pub fn MarkdownEditor::commit_with_receipt(Self, MarkdownEditRequest) -> Result[
 pub fn MarkdownEditor::commit_with_receipt_observing(Self, MarkdownEditRequest, (MarkdownProjectionObservationPhase) -> Unit) -> Result[MarkdownCommitReceipt, MarkdownEditorError] raise
 pub fn MarkdownEditor::history_since(Self, version? : MarkdownDocumentVersion) -> MarkdownDocumentHistory raise MarkdownArchiveError
 pub fn MarkdownEditor::open(agent_id~ : String, history~ : MarkdownDocumentHistory, open_limits~ : MarkdownArchiveOpenLimits) -> Self raise
-pub fn MarkdownEditor::open_with_semantic_attachment(agent_id~ : String, history~ : MarkdownDocumentHistory, open_limits~ : MarkdownArchiveOpenLimits) -> (Self, @dowdiness/markdown.DocumentUpdates) raise
 pub fn MarkdownEditor::portable_markdown(Self) -> String raise Failure
 pub fn MarkdownEditor::snapshot(Self) -> MarkdownDocumentSnapshot raise Failure
 pub fn MarkdownEditor::version(Self) -> MarkdownDocumentVersion
-pub fn MarkdownEditor::with_semantic_attachment(agent_id~ : String, source~ : String) -> (Self, @dowdiness/markdown.DocumentUpdates) raise
 
 #derive(Eq, @debug.Debug)
 pub struct MarkdownNodeId {

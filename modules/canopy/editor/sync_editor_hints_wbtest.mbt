@@ -213,7 +213,7 @@ test "multi-span authority batch replays once and matches fresh parse" {
   let editor = try! @probe.new_test_editor("multi-span-target")
   editor.set_text("ab")
   let parser = editor.projection.parser
-  let watch : @reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
+  let watch : @loom_reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
     Accept(())
   })
   defer watch.detach()

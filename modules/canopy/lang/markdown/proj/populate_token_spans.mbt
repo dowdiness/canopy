@@ -28,8 +28,7 @@ fn find_token_direct_or_descendant(
 ) -> @seam.SyntaxToken? {
   match syntax_node.token(kind.to_raw()) {
     Some(tok) => Some(tok)
-    None =>
-      syntax_node.all_tokens().find_first(tok => tok.kind() == kind.to_raw())
+    None => syntax_node.tokens().find_first(tok => tok.kind() == kind.to_raw())
   }
 }
 
@@ -40,7 +39,7 @@ fn content_end_before_suffix(
 ) -> Int32 {
   let newline_raw = @md_syntax.SyntaxKind::NewlineToken.to_raw()
   let mut content_end = suffix_start
-  for newline in syntax_node.all_tokens() {
+  for newline in syntax_node.tokens() {
     if newline.kind() == newline_raw && newline.end() <= suffix_start {
       content_end = newline.start()
     }
@@ -82,7 +81,7 @@ fn set_content_span(
   }
   // Trim trailing newline if it's at the end
   let newline_raw = @md_syntax.SyntaxKind::NewlineToken.to_raw()
-  for tok in syntax_node.all_tokens() {
+  for tok in syntax_node.tokens() {
     if tok.kind() == newline_raw && tok.end() == content_end {
       content_end = tok.start()
       break
@@ -228,7 +227,7 @@ fn populate_block(
       }
       let newline_raw = @md_syntax.SyntaxKind::NewlineToken.to_raw()
       let mut opening_newline : @seam.SyntaxToken? = None
-      for newline in syntax_node.all_tokens() {
+      for newline in syntax_node.tokens() {
         if newline.kind() == newline_raw &&
           opening_newline is None &&
           newline.start() >= fence_open_end {
@@ -240,7 +239,7 @@ fn populate_block(
         None => fence_open_end
       }
       let mut code_end = fence_close_start
-      for newline in syntax_node.all_tokens() {
+      for newline in syntax_node.tokens() {
         if newline.kind() == newline_raw &&
           newline.start() >= code_start &&
           newline.end() <= fence_close_start {

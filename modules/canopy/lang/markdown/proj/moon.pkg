@@ -9,7 +9,7 @@ import {
   "dowdiness/markdown/syntax" @md_syntax,
   "dowdiness/loom",
   "dowdiness/loom/projection" @loomproj,
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive",
   "dowdiness/seam",
   "moonbitlang/core/cmp",
 }

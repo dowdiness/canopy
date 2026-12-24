@@ -775,7 +775,7 @@ test "snapshot seed reseeds a parser whose incremental publication fails" {
   let target = try! @probe.new_parser_failure_test_editor("needs-seed-target")
 
   let parser = target.projection.parser
-  let watch : @reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
+  let watch : @loom_reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
     Accept(())
   })
   defer watch.detach()

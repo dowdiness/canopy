@@ -674,48 +674,7 @@ pub fn MarkdownEditor::MarkdownEditor(
 }
 
 ///|
-/// Create a Markdown façade and a semantic attachment over the same live
-/// parser. The ordinary constructor remains attachment-free.
-pub fn MarkdownEditor::with_semantic_attachment(
-  agent_id~ : String,
-  source~ : String,
-) -> (MarkdownEditor, @md_markdown.DocumentUpdates) raise {
-  let (editor, attachment) = @md_companion.new_markdown_editor_with_semantic_attachment(
-    agent_id,
-  ) catch {
-    Failure::Failure(_) as failure => raise failure
-    @text.TextError::EmptyReplicaId => raise MarkdownEditorError::InvalidAgentId
-    @text.TextError::InvalidPosition(..) =>
-      raise MarkdownEditorError::InitializationFailed(
-        detail="text editor construction failed",
-      )
-    @text.TextError::InvalidText(..) =>
-      raise MarkdownEditorError::InitializationFailed(
-        detail="text editor construction failed",
-      )
-    @text.TextError::InvalidRange(..) =>
-      raise MarkdownEditorError::InitializationFailed(
-        detail="text editor construction failed",
-      )
-    @text.TextError::SyncFailed(_) =>
-      raise MarkdownEditorError::InitializationFailed(
-        detail="text editor construction failed",
-      )
-    @text.TextError::VersionNotFound =>
-      raise MarkdownEditorError::InitializationFailed(
-        detail="text editor construction failed",
-      )
-    @text.TextError::Internal(..) =>
-      raise MarkdownEditorError::InitializationFailed(
-        detail="text editor construction failed",
-      )
-    error => raise error
-  }
-  (initialize_markdown_editor(editor, source), attachment)
-}
-
-///|
-/// Seed source and projection identically for every façade construction path.
+/// Seed source and projection for a newly constructed Markdown façade.
 fn initialize_markdown_editor(
   editor : @editor.SyncEditor[@md_markdown.Node],
   source : String,
@@ -785,51 +744,7 @@ pub fn MarkdownEditor::open(
 }
 
 ///|
-/// Continue a document while retaining a semantic attachment over the
-/// reopened parser.
-pub fn MarkdownEditor::open_with_semantic_attachment(
-  agent_id~ : String,
-  history~ : MarkdownDocumentHistory,
-  open_limits~ : MarkdownArchiveOpenLimits,
-) -> (MarkdownEditor, @md_markdown.DocumentUpdates) raise {
-  let (editor, attachment) = @md_companion.new_markdown_editor_with_semantic_attachment(
-    agent_id,
-  ) catch {
-    Failure::Failure(_) as failure => raise failure
-    @text.TextError::EmptyReplicaId =>
-      raise MarkdownArchiveError::InvalidAgentId
-    @text.TextError::InvalidPosition(..) =>
-      raise MarkdownArchiveError::WriterCreationFailed(
-        detail="text editor construction failed",
-      )
-    @text.TextError::InvalidText(..) =>
-      raise MarkdownArchiveError::WriterCreationFailed(
-        detail="text editor construction failed",
-      )
-    @text.TextError::InvalidRange(..) =>
-      raise MarkdownArchiveError::WriterCreationFailed(
-        detail="text editor construction failed",
-      )
-    @text.TextError::SyncFailed(_) =>
-      raise MarkdownArchiveError::WriterCreationFailed(
-        detail="text editor construction failed",
-      )
-    @text.TextError::VersionNotFound =>
-      raise MarkdownArchiveError::WriterCreationFailed(
-        detail="text editor construction failed",
-      )
-    @text.TextError::Internal(..) =>
-      raise MarkdownArchiveError::WriterCreationFailed(
-        detail="text editor construction failed",
-      )
-    error => raise error
-  }
-  (open_markdown_editor(editor, history, open_limits), attachment)
-}
-
-///|
-/// Admit a complete archive into a freshly constructed editor. Keeping this
-/// boundary shared prevents ordinary and semantic reopen from drifting.
+/// Admit a complete archive into a freshly constructed editor.
 fn open_markdown_editor(
   editor : @editor.SyncEditor[@md_markdown.Node],
   history : MarkdownDocumentHistory,

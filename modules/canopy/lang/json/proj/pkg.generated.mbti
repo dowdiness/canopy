@@ -6,13 +6,13 @@ import {
   "dowdiness/diagnostic",
   "dowdiness/incr/cells",
   "dowdiness/json",
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive",
   "dowdiness/seam",
   "moonbitlang/core/ref",
 }
 
 // Values
-pub fn build_json_projection_memos(@reactive.ReactiveParser) -> (@cells.Derived[@core.ProjNode[@json.JsonValue]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@json.JsonValue]]], @cells.Derived[@core.SourceMap])
+pub fn build_json_projection_memos(@loom_reactive.Parser) -> (@cells.Derived[@core.ProjNode[@json.JsonValue]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@json.JsonValue]]], @cells.Derived[@core.SourceMap])
 
 pub let json_ops : @core.ProjKindOps[@json.JsonValue]
 

@@ -1,7 +1,7 @@
 import {
   "dowdiness/canopy/editor",
   "dowdiness/canopy/lang/markdown/proj" @md_proj,
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive",
   "dowdiness/markdown",
   "dowdiness/markdown/cst" @md_cst,
 }

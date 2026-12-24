@@ -18,7 +18,7 @@ fn module_binding_ids(
 
 ///|
 test "build_lambda_projection_memos: reordered defs preserve binding ids" {
-  let parser = @reactive.ReactiveParser(
+  let parser = @loom_reactive.Parser(
     "let x = 1\nlet y = 2\nx",
     @parser.lambda_language,
     source_id=@diagnostic.SourceId(
@@ -53,7 +53,7 @@ fn module_binding_ids_in_order(
 
 ///|
 test "build_lambda_projection_memos: duplicate defs preserve occurrence binding ids" {
-  let parser = @reactive.ReactiveParser(
+  let parser = @loom_reactive.Parser(
     "let x = 1\nlet x = 2\nx",
     @parser.lambda_language,
     source_id=@diagnostic.SourceId(
@@ -71,7 +71,7 @@ test "build_lambda_projection_memos: duplicate defs preserve occurrence binding 
 
 ///|
 test "build_lambda_projection_memos: inserted def gets fresh id while neighbors stay stable" {
-  let parser = @reactive.ReactiveParser(
+  let parser = @loom_reactive.Parser(
     "let x = 1\nlet z = 3\nz",
     @parser.lambda_language,
     source_id=@diagnostic.SourceId(
@@ -89,7 +89,7 @@ test "build_lambda_projection_memos: inserted def gets fresh id while neighbors 
 
 ///|
 test "build_lambda_projection_memos: root module id stays stable across rebuild" {
-  let parser = @reactive.ReactiveParser(
+  let parser = @loom_reactive.Parser(
     "let x = 1\nx",
     @parser.lambda_language,
     source_id=@diagnostic.SourceId("canopy-test:lambda-projection-memo-root"),
@@ -103,7 +103,7 @@ test "build_lambda_projection_memos: root module id stays stable across rebuild"
 
 ///|
 test "build_lambda_projection_memos: root block module keeps outer span" {
-  let parser = @reactive.ReactiveParser(
+  let parser = @loom_reactive.Parser(
     "{ let x = 1\n  x }",
     @parser.lambda_language,
     source_id=@diagnostic.SourceId("canopy-test:lambda-projection-memo-block"),
@@ -118,7 +118,7 @@ test "build_lambda_projection_memos: root block module keeps outer span" {
 
 ///|
 test "build_lambda_projection_memos: explicit Unit body keeps span" {
-  let parser = @reactive.ReactiveParser(
+  let parser = @loom_reactive.Parser(
     "let x = 1\n{}",
     @parser.lambda_language,
     source_id=@diagnostic.SourceId("canopy-test:lambda-projection-memo-unit"),

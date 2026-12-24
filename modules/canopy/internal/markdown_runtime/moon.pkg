@@ -6,7 +6,7 @@ import {
   "dowdiness/canopy/lang/markdown/sentinel" @md_sentinel,
   "dowdiness/canopy/lang/runtime" @lang_runtime,
   "dowdiness/incr",
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive",
   "dowdiness/markdown",
   "dowdiness/markdown/cst" @md_cst,
 }

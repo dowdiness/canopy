@@ -45,7 +45,7 @@ priv struct PreviewOutput {
 priv enum EngineState {
   NoPair
   Healthy(
-    parser~ : @reactive.ReactiveParser,
+    parser~ : @loom.Parser,
     updates~ : @markdown.DocumentUpdates,
     source~ : String,
   )
@@ -101,13 +101,12 @@ fn PreviewEngine::owns(self : PreviewEngine, generation : Int32) -> Bool {
 
 ///|
 fn create_parser_state(source : String) -> Result[EngineState, PreviewFailure] {
-  let parser = @reactive.ReactiveParser(
+  let parser = @loom.Parser(
     source,
     @cst.language,
     source_id=@diagnostic.SourceId("loomark-preview"),
   )
   let updates = @markdown.DocumentUpdates(
-    parser,
     extensions=@markdown.Extensions::task_list(),
   )
   Ok(Healthy(parser~, updates~, source~))
@@ -149,12 +148,13 @@ fn markdown_matches_are_valid(
 ///|
 fn PreviewEngine::output(
   self : PreviewEngine,
+  parser : @loom.Parser,
   updates : @markdown.DocumentUpdates,
 ) -> PreviewOutput {
   // Build the semantic update only when rendering: `top_level_blocks` matches
   // against the direct previous update alone, so an update per applied edit
   // would leave the accepted render's update behind and drop its lazy keys.
-  let update = updates.document_update()
+  let update = updates.update(parser.snapshot())
   let previous = self.accepted_render.map(state => state.previous)
   let previous_keys = self.accepted_render.map_or([], state => state.lazy_keys)
   let blocks = update.top_level_blocks(previous?)
@@ -230,9 +230,9 @@ fn PreviewEngine::prepare(
           Err(failure)
         }
       }
-    Healthy(source=known_source, updates~, ..) =>
+    Healthy(parser~, source=known_source, updates~) =>
       if known_source == source {
-        Ok(self.output(updates))
+        Ok(self.output(parser, updates))
       } else {
         self.break_parser()
         Err(OutOfSync)
@@ -263,7 +263,7 @@ fn PreviewEngine::apply(
             _ => Ok(())
           }
         @text_area.ReplaceAll(_) => {
-          parser.replace_source(new_source)
+          ignore(parser.replace_source(new_source))
           Ok(())
         }
       }
@@ -292,9 +292,9 @@ fn PreviewEngine::refresh(
 ) -> Result[PreviewOutput, PreviewFailure] {
   match self.state {
     NoPair | Broken => self.prepare(source)
-    Healthy(source=known_source, updates~, ..) =>
+    Healthy(parser~, source=known_source, updates~) =>
       if known_source == source {
-        Ok(self.output(updates))
+        Ok(self.output(parser, updates))
       } else {
         self.break_parser()
         Err(OutOfSync)

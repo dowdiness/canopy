@@ -191,7 +191,7 @@ pub fn parse_to_proj_node(
 /// Memo builder for JSON projection pipeline.
 /// Returns the 3-memo projection stack consumed by the JSON `Language`.
 pub fn build_json_projection_memos(
-  parser : @reactive.ReactiveParser,
+  parser : @loom_reactive.Parser,
 ) -> (
   @incr.Derived[ProjNode[@json.JsonValue]?],
   @incr.Derived[Map[NodeId, ProjNode[@json.JsonValue]]],

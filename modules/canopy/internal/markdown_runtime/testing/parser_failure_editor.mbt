@@ -11,7 +11,7 @@ pub fn new_parser_failure_editor(
   let (editor, _) = @editor.SyncEditor::new_with_builder(
     agent_id,
     (source_id, _source, runtime) => {
-      let parser = @reactive.ReactiveParser(
+      let parser = @loom_reactive.Parser(
         " ",
         @md_cst.language,
         source_id~,

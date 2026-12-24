@@ -5,7 +5,7 @@ import {
   "dowdiness/lambda" @parser,
   "dowdiness/lambda/ast",
   "dowdiness/lambda/syntax",
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive",
   "dowdiness/seam",
   "moonbitlang/core/cmp",
   "moonbitlang/core/debug",

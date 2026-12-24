@@ -26,7 +26,7 @@
 /// long-lived Deriveds). The anchor reads terminal memos inside a tracked
 /// closure so one Watch can root the chain if a test later forces GC.
 struct LevelBStack {
-  parser : @reactive.ReactiveParser
+  parser : @loom_reactive.Parser
   cached_proj_node : @incr.Derived[@core.ProjNode[@ast.Term]?]
   registry_memo : @incr.Derived[Map[@core.NodeId, @core.ProjNode[@ast.Term]]]
   source_map_memo : @incr.Derived[@core.SourceMap]
@@ -38,7 +38,7 @@ fn LevelBStack::LevelBStack(
   source_id : @diagnostic.SourceId,
   source : String,
 ) -> LevelBStack {
-  let parser = @reactive.ReactiveParser(
+  let parser = @loom_reactive.Parser(
     source,
     @parser.lambda_language,
     source_id~,

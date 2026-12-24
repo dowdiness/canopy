@@ -11,7 +11,7 @@ let jsx_token_span_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
 fn source_map_for(
   text : String,
 ) -> (@core.ProjNode[@jsx.JsxNode], @core.SourceMap) {
-  let parser = @reactive.ReactiveParser(
+  let parser = @loom_reactive.Parser(
     text,
     @jsx.jsx_language,
     source_id=jsx_token_span_test_source,

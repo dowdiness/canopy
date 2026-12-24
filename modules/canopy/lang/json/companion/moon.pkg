@@ -6,6 +6,6 @@ import {
   "dowdiness/canopy/lang/runtime" @lang_runtime,
   "dowdiness/incr",
   "dowdiness/json",
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive",
   "moonbitlang/core/bench",
 }

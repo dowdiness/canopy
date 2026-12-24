@@ -15,6 +15,7 @@ import {
   "dowdiness/moji@0.1.0",
   "dowdiness/lambda@0.1.0",
   "dowdiness/loom@0.1.0",
+  "dowdiness/loom_reactive@0.1.0",
   "dowdiness/seam@0.1.0",
   "dowdiness/json@0.1.0",
   "dowdiness/order-tree@0.3.0",

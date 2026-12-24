@@ -9,7 +9,7 @@
 ///|
 /// Default projection: the real JSON 3-memo pipeline, E = Unit.
 fn default_json_project(
-  parser : @reactive.ReactiveParser,
+  parser : @loom_reactive.Parser,
   _ast : @incr.Derived[@djson.JsonValue],
   _hints : @core.IdentityHintConsumer,
 ) -> (
@@ -28,7 +28,7 @@ fn default_json_project(
 fn stub_lang(
   edit : (String, @runtime.EditContext[@djson.JsonValue]) -> @runtime.EditResult raise @core.EditError,
   project~ : (
-    @reactive.ReactiveParser,
+    @loom_reactive.Parser,
     @incr.Derived[@djson.JsonValue],
     @core.IdentityHintConsumer,
   ) -> (
@@ -40,7 +40,7 @@ fn stub_lang(
 ) -> @runtime.Language[@djson.JsonValue, String, Unit] {
   @runtime.Language::Language(
     parse=(source_id, source, runtime) => {
-      let parser = @reactive.ReactiveParser(
+      let parser = @loom_reactive.Parser(
         source,
         @djson.json_language,
         source_id~,

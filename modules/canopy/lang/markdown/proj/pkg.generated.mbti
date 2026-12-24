@@ -7,22 +7,20 @@ import {
   "dowdiness/diagnostic",
   "dowdiness/incr/cells",
   "dowdiness/loom",
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive",
   "dowdiness/markdown/ir",
   "dowdiness/seam",
   "moonbitlang/core/ref",
 }
 
 // Values
-pub fn build_markdown_projection_memos(@reactive.ReactiveParser, @cells.Derived[@ir.Node], identity_hints? : @core.IdentityHintConsumer) -> (@cells.Derived[@core.ProjNode[@ir.Node]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@ir.Node]]], @cells.Derived[@core.SourceMap])
+pub fn build_markdown_projection_memos(@loom_reactive.Parser, @cells.Derived[@ir.Node], identity_hints? : @core.IdentityHintConsumer) -> (@cells.Derived[@core.ProjNode[@ir.Node]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@ir.Node]]], @cells.Derived[@core.SourceMap])
 
-pub fn derive_markdown_ir(@reactive.ReactiveParser) -> @cells.Derived[@ir.Node]
+pub fn derive_markdown_ir(@loom_reactive.Parser) -> @cells.Derived[@ir.Node]
 
 pub let markdown_ops : @core.ProjKindOps[@ir.Node]
 
 pub fn node_move_payload_eq(@ir.Node, @ir.Node) -> Bool
-
-pub fn node_semantic_eq(@ir.Node, @ir.Node, ignore_ordered_item_marker? : Bool) -> Bool
 
 pub fn parse_to_proj_node(@diagnostic.SourceId, String) -> (@core.ProjNode[@ir.Node], Array[String])
 

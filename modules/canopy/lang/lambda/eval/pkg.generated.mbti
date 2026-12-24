@@ -5,15 +5,15 @@ import {
   "dowdiness/egglog/src",
   "dowdiness/incr/cells",
   "dowdiness/lambda/ast",
-  "dowdiness/loom/reactive",
+  "dowdiness/loom_reactive",
   "dowdiness/pretty",
   "moonbitlang/core/debug",
 }
 
 // Values
-pub fn build_escalation_memo(@reactive.ReactiveParser, @cells.Derived[@ast.Term], @cells.Derived[Array[EvalResult]]) -> @cells.Derived[Array[EvalResult]]
+pub fn build_escalation_memo(@loom_reactive.Parser, @cells.Derived[@ast.Term], @cells.Derived[Array[EvalResult]]) -> @cells.Derived[Array[EvalResult]]
 
-pub fn build_eval_memo(@reactive.ReactiveParser, @cells.Derived[@ast.Term]) -> @cells.Derived[Array[EvalResult]]
+pub fn build_eval_memo(@loom_reactive.Parser, @cells.Derived[@ast.Term]) -> @cells.Derived[Array[EvalResult]]
 
 pub fn eval_annotation_layout(EvalResult) -> @pretty.Layout[@pretty.SyntaxCategory]?
 

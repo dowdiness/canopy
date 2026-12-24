@@ -226,7 +226,7 @@ test "multi-edit diagnostic fix is one isolated undo group" {
   )
   guard rows is [row] else { fail("expected one diagnostic row") }
   let parser = editor.projection.parser
-  let watch : @reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
+  let watch : @loom_reactive.LastGood[Unit, Unit] = parser.keep_last_good(_ => {
     Accept(())
   })
   defer watch.detach()

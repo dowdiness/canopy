@@ -5,7 +5,6 @@ import {
   "dowdiness/canopy/editor",
   "dowdiness/canopy/lang/markdown/edits",
   "dowdiness/incr/cells",
-  "dowdiness/markdown",
   "dowdiness/markdown/ir",
 }
 
@@ -15,8 +14,6 @@ pub fn apply_markdown_edit(@editor.SyncEditor[@ir.Node], @edits.MarkdownEditOp, 
 pub fn export_markdown_text(@editor.SyncEditor[@ir.Node]) -> String raise Failure
 
 pub fn new_markdown_editor(String, capture_timeout_ms? : Int32, parent_runtime? : @cells.Runtime) -> @editor.SyncEditor[@ir.Node] raise
-
-pub fn new_markdown_editor_with_semantic_attachment(String, capture_timeout_ms? : Int32, parent_runtime? : @cells.Runtime) -> (@editor.SyncEditor[@ir.Node], @markdown.DocumentUpdates) raise
 
 // Errors
 

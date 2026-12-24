@@ -24,7 +24,7 @@ let streaming_prefixes : Array[String] = [
 
 ///|
 test "streaming: element identity stable from first complete-tag-name appearance" {
-  let parser = @reactive.ReactiveParser(
+  let parser = @loom_reactive.Parser(
     streaming_prefixes[0],
     @jsx.jsx_language,
     source_id=@diagnostic.SourceId("canopy-test:jsx-streaming-elements"),
@@ -78,7 +78,7 @@ test "streaming: element identity stable from first complete-tag-name appearance
 /// stability across an unclosed prefix growing into a closed one.
 test "streaming: ExprSpan identity stable across unclosed-to-closed growth" {
   let prefixes : Array[String] = ["<h1>{titl", "<h1>{title", "<h1>{title}"]
-  let parser = @reactive.ReactiveParser(
+  let parser = @loom_reactive.Parser(
     prefixes[0],
     @jsx.jsx_language,
     source_id=@diagnostic.SourceId(
@@ -107,7 +107,7 @@ test "streaming: ExprSpan identity stable across unclosed-to-closed growth" {
 /// never passes through an unclosed intermediate state).
 test "streaming: ExprSpan identity stable across closed-content growth" {
   let prefixes : Array[String] = ["<h1>{a}", "<h1>{ab}", "<h1>{abc}"]
-  let parser = @reactive.ReactiveParser(
+  let parser = @loom_reactive.Parser(
     prefixes[0],
     @jsx.jsx_language,
     source_id=@diagnostic.SourceId(
@@ -129,7 +129,7 @@ test "streaming: ExprSpan identity stable across closed-content growth" {
 /// Repeated structural siblings must have distinct identities, and appending
 /// another equal-kind sibling must not retarget the existing two.
 test "streaming: duplicate siblings keep distinct identities" {
-  let parser = @reactive.ReactiveParser(
+  let parser = @loom_reactive.Parser(
     "<div><span>a</span><span>b</span></div>",
     @jsx.jsx_language,
     source_id=@diagnostic.SourceId(

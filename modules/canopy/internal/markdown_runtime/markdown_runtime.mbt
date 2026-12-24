@@ -73,70 +73,54 @@ pub(all) enum PortableCommitOutcome {
 let plain_language : @lang_runtime.Language[
   @markdown.Node,
   @md_edits.MarkdownEditOp,
-  @markdown.DocumentUpdates?,
-] = make_language(false)
-
-///|
-fn make_language(
-  with_attachment : Bool,
-) -> @lang_runtime.Language[
-  @markdown.Node,
-  @md_edits.MarkdownEditOp,
-  @markdown.DocumentUpdates?,
-] {
-  @lang_runtime.Language::Language(
-    parse=(source_id, source, runtime) => {
-      let parser = @reactive.ReactiveParser(
-        source,
-        @md_cst.language,
-        source_id~,
-        runtime?,
-      )
-      let ast = @md_proj.derive_markdown_ir(parser)
-      (parser, ast)
-    },
-    project=(parser, ast, hints) => {
-      let memos = @md_proj.build_markdown_projection_memos(
-        parser,
-        ast,
-        identity_hints=hints,
-      )
-      let attachment = if with_attachment {
-        Some(@markdown.DocumentUpdates(parser))
-      } else {
-        None
-      }
-      (memos.0, memos.1, memos.2, attachment)
-    },
-    edit=(op, ctx) => {
-      match
-        @md_edits.compute_markdown_edit(
-          op,
-          ctx.source_text,
-          ctx.proj_node,
-          ctx.source_map,
-        ) {
-        Some((edits, focus_hint)) =>
-          @lang_runtime.EditResult::Edits(
-            edits,
-            focus_hint,
-            markdown_identity_hint(op),
-          )
-        None => @lang_runtime.EditResult::NoEdit
-      }
-    },
-    capabilities=_ => {
-      @editor.LanguageCapabilities(@md_proj.markdown_ops, to_view_node=(
-        proj,
-        source_map,
-        annotations,
-        source_text,
-      ) => {
-        @md_proj.proj_to_view_node(proj, source_map, annotations~, source_text~)
-      })
-    },
-  )
-}
+  Unit,
+] = @lang_runtime.Language::Language(
+  parse=(source_id, source, runtime) => {
+    let parser = @loom_reactive.Parser(
+      source,
+      @md_cst.language,
+      source_id~,
+      runtime?,
+    )
+    let ast = @md_proj.derive_markdown_ir(parser)
+    (parser, ast)
+  },
+  project=(parser, ast, hints) => {
+    let memos = @md_proj.build_markdown_projection_memos(
+      parser,
+      ast,
+      identity_hints=hints,
+    )
+    (memos.0, memos.1, memos.2, ())
+  },
+  edit=(op, ctx) => {
+    match
+      @md_edits.compute_markdown_edit(
+        op,
+        ctx.source_text,
+        ctx.proj_node,
+        ctx.source_map,
+      ) {
+      Some((edits, focus_hint)) =>
+        @lang_runtime.EditResult::Edits(
+          edits,
+          focus_hint,
+          markdown_identity_hint(op),
+        )
+      None => @lang_runtime.EditResult::NoEdit
+    }
+  },
+  capabilities=_ => {
+    @editor.LanguageCapabilities(@md_proj.markdown_ops, to_view_node=(
+      proj,
+      source_map,
+      annotations,
+      source_text,
+    ) => {
+      @md_proj.proj_to_view_node(proj, source_map, annotations~, source_text~)
+    })
+  },
+)
 
 ///|
 fn markdown_identity_hint(
@@ -162,21 +146,6 @@ pub fn new_editor(
     parent_runtime?,
   )
   editor
-}
-
-///|
-/// Construct a Markdown editor and semantic attachment over one live parser.
-pub fn new_editor_with_semantic_attachment(
-  agent_id : String,
-  capture_timeout_ms~ : Int32 = 500,
-  parent_runtime? : @incr.Runtime,
-) -> (@editor.SyncEditor[@markdown.Node], @markdown.DocumentUpdates) raise {
-  let (editor, attachment) = make_language(true).build(
-    agent_id,
-    capture_timeout_ms~,
-    parent_runtime?,
-  )
-  (editor, attachment.unwrap())
 }
 
 ///|

@@ -21,6 +21,7 @@ members = [
   "./deps/loom/grammars/lambda",
   "./deps/loom/examples/graph-dsl",
   "./deps/loom/core/loom",
+  "./deps/loom/core/reactive",
   "./deps/loom/core/seam",
   "./deps/loom/libs/pretty",
   "./deps/loom/libs/viz",

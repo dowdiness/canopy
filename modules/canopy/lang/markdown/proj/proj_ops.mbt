@@ -305,107 +305,33 @@ fn task_checked(task : @markdown.Task?) -> Bool? {
 }
 
 ///|
-/// Semantic equality over `@markdown.Node` ignoring all source `Origin` offsets.
-/// When `ignore_ordered_item_marker` is true, ordered-list item markers are
-/// ignored at the current node (used when comparing move payloads that renumber).
-pub fn node_semantic_eq(
-  left : @markdown.Node,
-  right : @markdown.Node,
-  ignore_ordered_item_marker~ : Bool = false,
-) -> Bool {
-  let view_eq = match (left.view(), right.view()) {
-    (@markdown.View::Document, @markdown.View::Document) => true
-    (@markdown.View::Heading(depth=ld), @markdown.View::Heading(depth=rd)) =>
-      ld == rd
-    (@markdown.View::Paragraph, @markdown.View::Paragraph) => true
-    (@markdown.View::BlockQuote, @markdown.View::BlockQuote) => true
-    (
-      @markdown.View::UnorderedList(spread=ls, marker=lm),
-      @markdown.View::UnorderedList(spread=rs, marker=rm),
-    ) => ls == rs && lm == rm
-    (
-      @markdown.View::OrderedList(spread=ls, marker=lm),
-      @markdown.View::OrderedList(spread=rs, marker=rm),
-    ) => ls == rs && lm == rm
-    (
-      @markdown.View::ListItem(spread=ls, marker=lm, task=lt),
-      @markdown.View::ListItem(spread=rs, marker=rm, task=rt),
-    ) => ls == rs && lm == rm && task_checked(lt) == task_checked(rt)
-    (
-      @markdown.View::OrderedListItem(spread=ls, marker=lm, task=lt),
-      @markdown.View::OrderedListItem(spread=rs, marker=rm, task=rt),
-    ) =>
-      if ignore_ordered_item_marker {
-        task_checked(lt) == task_checked(rt)
-      } else {
-        ls == rs && lm == rm && task_checked(lt) == task_checked(rt)
-      }
-    (
-      @markdown.View::CodeBlock(kind=lk, value=lv),
-      @markdown.View::CodeBlock(kind=rk, value=rv),
-    ) => lk == rk && lv == rv
-    (@markdown.View::HtmlBlock(value=lv), @markdown.View::HtmlBlock(value=rv)) =>
-      lv == rv
-    (@markdown.View::ThematicBreak, @markdown.View::ThematicBreak) => true
-    (@markdown.View::Text(value=lv), @markdown.View::Text(value=rv)) => lv == rv
-    (@markdown.View::Strong, @markdown.View::Strong) => true
-    (@markdown.View::Emphasis, @markdown.View::Emphasis) => true
-    (@markdown.View::InlineCode(value=lv), @markdown.View::InlineCode(value=rv)) =>
-      lv == rv
-    (
-      @markdown.View::Link(destination=ld, title=lt, surface=ls),
-      @markdown.View::Link(destination=rd, title=rt, surface=rs),
-    ) => ld == rd && lt == rt && ls.form == rs.form
-    (
-      @markdown.View::Image(destination=ld, title=lt, surface=ls),
-      @markdown.View::Image(destination=rd, title=rt, surface=rs),
-    ) => ld == rd && lt == rt && ls.form == rs.form
-    (
-      @markdown.View::Autolink(kind=lk, display=ld, destination=ldest, ..),
-      @markdown.View::Autolink(kind=rk, display=rd, destination=rdest, ..),
-    ) => lk == rk && ld == rd && ldest == rdest
-    (@markdown.View::InlineHtml(value=lv), @markdown.View::InlineHtml(value=rv)) =>
-      lv == rv
-    (@markdown.View::SoftBreak, @markdown.View::SoftBreak) => true
-    (
-      @markdown.View::HardBreak(surface=ls),
-      @markdown.View::HardBreak(surface=rs),
-    ) => ls == rs
-    (
-      @markdown.View::Unsupported(message=lm),
-      @markdown.View::Unsupported(message=rm),
-    ) => lm == rm
-    (@markdown.View::Raw(value=lv), @markdown.View::Raw(value=rv)) => lv == rv
-    (@markdown.View::Recovered(value=lv), @markdown.View::Recovered(value=rv)) =>
-      lv == rv
-    _ => false
-  }
-  if !view_eq {
-    return false
-  }
-  let left_children = left.children()
-  let right_children = right.children()
-  if left_children.length() != right_children.length() {
-    return false
-  }
-  for i in 0..<left_children.length() {
-    if !node_semantic_eq(
-        left_children[i],
-        right_children[i],
-        ignore_ordered_item_marker=false,
-      ) {
-      return false
-    }
-  }
-  true
-}
-
-///|
 /// Semantic payload equality for move matching: ignores source `Origin` offsets
 /// and ordered-list item markers (which renumber on move).
 pub fn node_move_payload_eq(
   left : @markdown.Node,
   right : @markdown.Node,
 ) -> Bool {
-  node_semantic_eq(left, right, ignore_ordered_item_marker=true)
+  match (left.view(), right.view()) {
+    (
+      @markdown.View::OrderedListItem(task=lt, ..),
+      @markdown.View::OrderedListItem(task=rt, ..),
+    ) => {
+      if task_checked(lt) != task_checked(rt) {
+        return false
+      }
+      let left_children = left.children()
+      let right_children = right.children()
+      if left_children.length() != right_children.length() {
+        return false
+      }
+      for i in 0..<left_children.length() {
+        if !left_children[i].structural_eq(right_children[i]) {
+          break false
+        }
+      } nobreak {
+        true
+      }
+    }
+    _ => left.structural_eq(right)
+  }
 }

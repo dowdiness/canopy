@@ -15,22 +15,6 @@ pub fn new_markdown_editor(
 }
 
 ///|
-/// Construct the standard Markdown editor and one semantic attachment over
-/// the exact parser created for it. No parser or reactive handle escapes this
-/// Markdown-specific companion boundary.
-pub fn new_markdown_editor_with_semantic_attachment(
-  agent_id : String,
-  capture_timeout_ms~ : Int32 = 500,
-  parent_runtime? : @incr.Runtime,
-) -> (@editor.SyncEditor[@markdown.Node], @markdown.DocumentUpdates) raise {
-  @markdown_runtime.new_editor_with_semantic_attachment(
-    agent_id,
-    capture_timeout_ms~,
-    parent_runtime?,
-  )
-}
-
-///|
 /// Return markdown text with ZWSP placeholder lines stripped structurally.
 ///
 /// Identifies sentinel paragraphs (those whose AST is exactly

@@ -16,11 +16,6 @@ fn archive_open_limits(
 }
 
 ///|
-fn fresh_markdown_ir(source : String) -> @md_markdown.Node {
-  @md_markdown.parse(source).root()
-}
-
-///|
 fn new_post_commit_failure_test_editor(
   agent_id : String,
 ) -> MarkdownEditor raise {
@@ -118,35 +113,6 @@ test "Markdown document UTF-16 selection rejects mid-grapheme endpoints" {
   assert_true(
     combining_invalid
     is Err(MarkdownDocumentUtf16SelectionError::MidGraphemeBoundary(offset=1)),
-  )
-}
-
-///|
-test "semantic attachment follows MarkdownEditor source commits" {
-  let source = "# Heading [ref]\n\nBefore\n\n[ref]: /one \"title\"\n"
-  let (editor, attachment) = try! MarkdownEditor::with_semantic_attachment(
-    agent_id="markdown-semantic-facade",
-    source~,
-  )
-
-  assert_eq(
-    attachment.document_update().document().root(),
-    fresh_markdown_ir(source),
-  )
-
-  let updated = "# Heading [ref]\n\nAfter\n\n[ref]: /two \"changed\"\n"
-  match editor.commit(MarkdownEditRequest::ReplaceSource(updated)) {
-    Ok(MarkdownCommitResult::Applied(_, None)) => ()
-    _ => fail("expected source replacement to commit")
-  }
-  // snapshot observes both the projection and its SourceMap after attachment
-  // collection has run on the shared parser runtime.
-  let snapshot = editor.snapshot()
-  assert_eq(snapshot.source(), updated)
-  assert_eq(snapshot.blocks().to_array()[1].text(), "After")
-  assert_eq(
-    attachment.document_update().document().root(),
-    fresh_markdown_ir(updated),
   )
 }
 
@@ -1824,46 +1790,6 @@ test "archive open limits reject a negative resource dimension" {
         value=-1,
       ),
     ),
-  )
-}
-
-///|
-test "reopened semantic facade preserves history and continues editing" {
-  let source = "# Title\n\nbody\n"
-  let (original, _) = try! MarkdownEditor::with_semantic_attachment(
-    agent_id="semantic-open-source",
-    source~,
-  )
-  assert_true(
-    original.commit(
-      MarkdownEditRequest::ReplaceText(start=8, delete_len=0, inserted="!"),
-    )
-    is Ok(_),
-  )
-  let history = try! original.history_since()
-  let expected_source = original.snapshot().source()
-
-  let (reopened, attachment) = try! MarkdownEditor::open_with_semantic_attachment(
-    agent_id="semantic-open-fresh-writer",
-    history~,
-    open_limits=archive_open_limits(),
-  )
-  assert_eq(reopened.snapshot().source(), expected_source)
-  assert_true(reopened.history_since() == history)
-  assert_eq(
-    attachment.document_update().document().root(),
-    fresh_markdown_ir(expected_source),
-  )
-
-  assert_true(
-    reopened.commit(
-      MarkdownEditRequest::ReplaceSource(expected_source + "\ncontinued"),
-    )
-    is Ok(_),
-  )
-  assert_eq(
-    attachment.document_update().document().root(),
-    fresh_markdown_ir(reopened.snapshot().source()),
   )
 }
 
