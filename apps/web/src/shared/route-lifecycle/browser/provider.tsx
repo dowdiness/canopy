@@ -73,7 +73,7 @@ function safeFocusToken(surface: RegisteredSurface | undefined): string | null {
 function routeFromUrl(url: URL): CompatibilityRoute {
   return {
     path: url.pathname,
-    query: url.search.startsWith('?') ? url.search.slice(1) : url.search,
+    query: new URLSearchParams(url.search).toString(),
     hash: url.hash,
   };
 }
