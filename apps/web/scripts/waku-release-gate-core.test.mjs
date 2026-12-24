@@ -1,3 +1,4 @@
+import packageJson from '../package.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -54,7 +55,7 @@ function greenFacts() {
       headSha,
       runId: '123456',
       runAttempt: '2',
-      tools: { waku: '1.0.0-beta.8', wrangler: '4.114.0' },
+      tools: { waku: packageJson.dependencies.waku, wrangler: packageJson.devDependencies.wrangler },
       artifact: { root: 'dist', sha256: artifactSha256 },
       config: { path: 'wrangler.waku.jsonc', sha256: configSha256 },
     },
