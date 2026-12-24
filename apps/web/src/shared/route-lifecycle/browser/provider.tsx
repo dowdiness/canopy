@@ -103,6 +103,7 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
   const [ready, setReady] = useState(false);
   const [mountRevision, setMountRevision] = useState(0);
   const [boundaryRevision, setBoundaryRevision] = useState(0);
+  const [recoveryTick, setRecoveryTick] = useState(0);
   const [routeErrorMessage, setRouteErrorMessage] = useState(DEFAULT_ROUTE_ERROR_MESSAGE);
 
   function executeDecisions(decisions: readonly LifecycleDecision[]): void {
@@ -307,11 +308,7 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
         committedRoute.current !== null &&
         isSameRoute(committedRoute.current, nextRoute)
       ) {
-        queueMicrotask(() => {
-          if (!disposedRef.current && pendingPreCommitFailure.current !== null) {
-            handlersRef.current.handleComplete(nextRoute);
-          }
-        });
+        setRecoveryTick((tick) => tick + 1);
       }
     };
 
@@ -347,6 +344,13 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
     }
     handlersRef.current.handleComplete(current);
   }, [router.path, router.query, router.hash]);
+
+  useLayoutEffect(() => {
+    if (recoveryTick === 0 || disposedRef.current || pendingPreCommitFailure.current === null) {
+      return;
+    }
+    handlersRef.current.handleComplete(routeFromUrl(new URL(window.location.href)));
+  }, [recoveryTick]);
 
   const registerSurface = useCallback((demoId: DemoId, surface: RegisteredSurface) => {
     surfaces.current.get(demoId)?.session.dispose();
