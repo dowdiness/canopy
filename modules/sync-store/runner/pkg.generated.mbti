@@ -19,6 +19,8 @@ pub enum DocAttention {
   Paused(id~ : @protocol.DocumentId, reason~ : @core.PauseReason)
   RetryWait(id~ : @protocol.DocumentId)
   SaveFailed(id~ : @protocol.DocumentId)
+  DeleteFailed(id~ : @protocol.DocumentId)
+  FetchFailed(id~ : @protocol.DocumentId, remote_revision~ : @protocol.SavedRevision)
   RemoteOpenFailed(id~ : @protocol.DocumentId)
 }
 pub fn DocAttention::document_id(Self) -> @protocol.DocumentId

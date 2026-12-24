@@ -11,6 +11,11 @@ pub enum DocAttention {
   Paused(id~ : @protocol.DocumentId, reason~ : @core.PauseReason)
   RetryWait(id~ : @protocol.DocumentId)
   SaveFailed(id~ : @protocol.DocumentId)
+  DeleteFailed(id~ : @protocol.DocumentId)
+  FetchFailed(
+    id~ : @protocol.DocumentId,
+    remote_revision~ : @protocol.SavedRevision,
+  )
   RemoteOpenFailed(id~ : @protocol.DocumentId)
 }
 
@@ -22,12 +27,16 @@ pub fn DocAttention::document_id(self : DocAttention) -> @protocol.DocumentId {
     | Paused(id~, ..)
     | RetryWait(id~)
     | SaveFailed(id~)
+    | DeleteFailed(id~)
+    | FetchFailed(id~, ..)
     | RemoteOpenFailed(id~) => id
   }
 }
 
 ///|
 /// Run-level terminal outcome of a one-shot run-to-quiescence invocation.
+/// `AccountChanged` carries the account that was active before the transport
+/// reported the account mismatch.
 #derive(Eq, Debug)
 pub enum Outcome {
   Synced
@@ -42,8 +51,9 @@ pub enum Outcome {
 
 ///|
 /// Summary of a completed one-shot run.
-/// `attention` always reflects all visible documents in the resulting workspace
-/// that are not in a clean synced state, sorted by `DocumentId`.
+/// `attention` always reflects all documents in the resulting workspace that
+/// failed local persistence or deletion, plus all visible documents that are
+/// not in a clean synced state, sorted by `DocumentId`.
 #derive(Eq, Debug)
 pub struct RunReport {
   outcome : Outcome
@@ -59,20 +69,41 @@ priv enum HaltReason {
 }
 
 ///|
-fn collect_attention(ws : @core.Workspace) -> Array[DocAttention] {
+fn collect_attention(
+  ws : @core.Workspace,
+  events : Array[@core.Event],
+) -> Array[DocAttention] {
   let items : Array[DocAttention] = []
+  let delete_failed : Map[@protocol.DocumentId, Bool] = Map([])
+  for event in events {
+    match event {
+      DeleteCompleted(id, false) | DeleteSaveFailed(id) =>
+        delete_failed[id] = true
+      _ => ()
+    }
+  }
+  for id, _ in delete_failed {
+    items.push(DeleteFailed(id~))
+  }
   for doc in ws.docs() {
-    guard ws.is_visible(doc) else { continue }
     if doc.save is SaveFailed {
       items.push(SaveFailed(id=doc.id))
     }
+    guard ws.is_visible(doc) else { continue }
     match doc.sync_phase() {
       Some(Diverged(remote)) => items.push(Diverged(id=doc.id, remote~))
       Some(UpdateAvailable(remote)) =>
         items.push(UpdateAvailable(id=doc.id, remote~))
       Some(Paused(reason)) => items.push(Paused(id=doc.id, reason~))
       Some(RetryWait(_)) => items.push(RetryWait(id=doc.id))
-      Some(Ready | Staging(_) | Sending(_)) | None => ()
+      Some(Ready) =>
+        if doc.lifecycle is Live && ws.remote_entry(doc.id) is Some(entry) {
+          let local_rev = doc.baseline().revision().map_or(0.0, r => r.value())
+          if entry.revision().value() > local_rev {
+            items.push(FetchFailed(id=doc.id, remote_revision=entry.revision()))
+          }
+        }
+      Some(Staging(_) | Sending(_)) | None => ()
     }
   }
   if ws.remote_open() is Failed(id) {

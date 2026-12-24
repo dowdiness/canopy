@@ -64,6 +64,8 @@ priv struct FakeStorage {
   open_failure : @core.OpenFailure?
   records : Map[String, String]
   mut fail_save : Bool
+  mut fail_saves_remaining : Int32
+  mut fail_delete : Bool
   saved_ids : Array[@protocol.DocumentId]
   forked_pairs : Array[(@protocol.DocumentId, @protocol.DocumentId)]
   deleted_ids : Array[@protocol.DocumentId]
@@ -75,6 +77,8 @@ fn FakeStorage::FakeStorage(open_failure? : @core.OpenFailure) -> FakeStorage {
     open_failure,
     records: Map([]),
     fail_save: false,
+    fail_saves_remaining: 0,
+    fail_delete: false,
     saved_ids: [],
     forked_pairs: [],
     deleted_ids: [],
@@ -108,6 +112,10 @@ impl @core.StorageDriver for FakeStorage with fn open(self) {
 ///|
 impl @core.StorageDriver for FakeStorage with fn save_doc(self, doc) {
   self.saved_ids.push(doc.id)
+  if self.fail_saves_remaining > 0 {
+    self.fail_saves_remaining -= 1
+    return false
+  }
   if self.fail_save {
     return false
   }
@@ -136,6 +144,9 @@ impl @core.StorageDriver for FakeStorage with fn commit_fork(
 ///|
 impl @core.StorageDriver for FakeStorage with fn delete_doc(self, id, account) {
   self.deleted_ids.push(id)
+  if self.fail_delete {
+    return false
+  }
   let key = match account {
     Some(acc) => @core.replica_storage_key(acc, id)
     None => @core.local_storage_key(id)
@@ -751,4 +762,138 @@ async test "editing one document does not implicitly retry SaveFailed on another
   @debug.assert_eq(r2.attention, [SaveFailed(id=id_a)])
   assert_false(storage.saved_ids.contains(id_a))
   assert_true(storage.saved_ids.contains(id_b))
+}
+
+///|
+async test "halted runner retains AccountChanged and StepLimitExceeded across subsequent apply calls" {
+  let acc = test_account("acc-1")
+  let id = test_id("1")
+
+  // 1. AccountChanged during open -> subsequent apply(edit) keeps reporting AccountChanged with 0 deliveries.
+  let s1 = FakeStorage()
+  seed_synced_doc(s1, acc, id, "v1")
+  let t1 = FakeTransport(account=Resolved(acc, "Alice"))
+  t1.discover_result = AccountChanged
+  guard Runner::open(storage=s1, transport=t1, ids=test_ids())
+    is Ok((r1, open_rep)) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(open_rep.outcome, AccountChanged(acc))
+  let edit_rep = r1.apply((ws, _ids) => ws.edit(id, "v2", test_time(2000.0)))
+  @debug.assert_eq(edit_rep.outcome, AccountChanged(acc))
+  @debug.assert_eq(t1.deliver_calls, 0)
+  @debug.assert_eq(t1.resolve_calls, 1)
+
+  // 2. StepLimitExceeded -> subsequent no-op apply keeps reporting StepLimitExceeded.
+  let s2 = FakeStorage()
+  seed_synced_doc(s2, acc, id, "base")
+  let t2 = FakeTransport(account=Resolved(acc, "Alice"))
+  guard Runner::open(storage=s2, transport=t2, ids=test_ids(), max_steps=6)
+    is Ok((r2, _)) else {
+    fail("expected Ok")
+  }
+  t2.deliver_overrides[id] = OperationRejected
+  let loop_rep = r2.apply((ws, _ids) => ws.edit(id, "edited", test_time(2000.0)))
+  @debug.assert_eq(loop_rep.outcome, StepLimitExceeded)
+  let noop_rep = r2.apply((ws, _ids) => @core.Transition::pure(ws))
+  @debug.assert_eq(noop_rep.outcome, StepLimitExceeded)
+}
+
+///|
+async test "remote update fetch failure surfaces FetchFailed instead of Synced" {
+  let acc = test_account("acc-1")
+  let id = test_id("1")
+  let storage = FakeStorage()
+  seed_synced_doc(storage, acc, id, "v1")
+
+  let transport = FakeTransport(account=Resolved(acc, "Alice"), entries=[
+    Present(id, test_rev(2.0), "v2", test_time(2000.0)),
+  ])
+  transport.remote_docs[id] = Unavailable
+  guard Runner::open(storage~, transport~, ids=test_ids()) is Ok((_, report)) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(report.outcome, NeedsAttention)
+  @debug.assert_eq(report.attention, [
+    FetchFailed(id~, remote_revision=test_rev(2.0)),
+  ])
+}
+
+///|
+async test "SaveFailed on account-linked doc is reported even when SessionUnavailable" {
+  let acc = test_account("acc-1")
+  let id = test_id("1")
+  let storage = FakeStorage()
+  seed_synced_doc(storage, acc, id, "v1")
+
+  let transport = FakeTransport(account=AccountUnavailable)
+  guard Runner::open(storage~, transport~, ids=test_ids())
+    is Ok((runner, open_rep)) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(open_rep.outcome, SessionUnavailable)
+  storage.fail_save = true
+  let edit_rep = runner.apply((ws, _ids) => ws.edit(id, "v2", test_time(2000.0)))
+  @debug.assert_eq(edit_rep.outcome, SessionUnavailable)
+  @debug.assert_eq(edit_rep.attention, [SaveFailed(id~)])
+}
+
+///|
+async test "local delete_doc failure and synced DeleteSaveFailed surface DeleteFailed" {
+  let acc = test_account("acc-1")
+  let local_id = test_id("7")
+  let synced_id = test_id("8")
+  let storage = FakeStorage()
+  seed_synced_doc(storage, acc, synced_id, "synced")
+  let transport = FakeTransport(account=Resolved(acc, "Alice"))
+  guard Runner::open(storage~, transport~, ids=test_ids()) is Ok((runner, _)) else {
+    fail("expected Ok")
+  }
+  let _ = runner.apply((ws, _ids) => {
+    ws.create_doc(local_id, "local only", test_time(1000.0)).unwrap()
+  })
+
+  // 1. Local delete_doc failure -> DeleteCompleted(id, false) -> DeleteFailed
+  storage.fail_delete = true
+  let local_del = runner.apply((ws, ids) => ws.delete(local_id, ids~))
+  @debug.assert_eq(local_del.outcome, NeedsAttention)
+  @debug.assert_eq(local_del.attention, [DeleteFailed(id=local_id)])
+  storage.fail_delete = false
+
+  // 2. Synced tombstone save failure -> DeleteSaveFailed(id) -> DeleteFailed
+  storage.fail_save = true
+  let synced_del = runner.apply((ws, ids) => ws.delete(synced_id, ids~))
+  @debug.assert_eq(synced_del.outcome, NeedsAttention)
+  @debug.assert_eq(synced_del.attention, [DeleteFailed(id=synced_id)])
+}
+
+///|
+async test "Runner::open flush_all retries a transient save failure during startup sync" {
+  let acc = test_account("acc-1")
+  let id = test_id("1")
+  let storage = FakeStorage()
+  seed_synced_doc(storage, acc, id, "v1")
+
+  // Stage an offline WAL edit so reopening delivers and persists the acknowledged baseline.
+  let offline = FakeTransport(account=Resolved(acc, "Alice"))
+  offline.deliver_overrides[id] = Unavailable
+  guard Runner::open(storage~, transport=offline, ids=test_ids()) is Ok((r0, _)) else {
+    fail("expected Ok")
+  }
+  let _ = r0.apply((ws, _ids) => ws.edit(id, "v2", test_time(2000.0)))
+
+  // Fail the first save_doc during open (post-ack persistence); trailing flush_all must retry and succeed.
+  storage.fail_saves_remaining = 1
+  storage.saved_ids.clear()
+  let online = FakeTransport(account=Resolved(acc, "Alice"), next_rev=2.0)
+  guard Runner::open(storage~, transport=online, ids=test_ids())
+    is Ok((runner, report)) else {
+    fail("expected Ok")
+  }
+  @debug.assert_eq(report.outcome, Synced)
+  @debug.assert_eq(report.attention, [])
+  @debug.assert_eq(storage.saved_ids.length(), 2)
+  guard runner.workspace().find(id) is Some(doc) else { fail("missing doc") }
+  assert_true(doc.save is Saved)
+  @debug.assert_eq(doc.baseline().revision(), Some(test_rev(2.0)))
 }

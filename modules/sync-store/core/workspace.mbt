@@ -133,6 +133,12 @@ pub fn Workspace::docs(self : Self) -> Iter[Doc] {
 }
 
 ///|
+/// Look up the latest discovered remote catalog entry for `id`, if any.
+pub fn Workspace::remote_entry(self : Self, id : DocumentId) -> RemoteEntry? {
+  self.remote_catalog.get(id)
+}
+
+///|
 pub fn Workspace::is_visible(self : Self, doc : Doc) -> Bool {
   match doc.replica {
     None => true

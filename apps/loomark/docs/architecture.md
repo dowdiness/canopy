@@ -85,7 +85,7 @@ The Loomark codebase is structured into three distinct layers:
 
 ### Package ownership
 
-- `modules/sync-store/` (`core`, `browser`) and `modules/rabbita-sync-store/`
+- `modules/sync-store/` (`core`, `runner`, `browser`) and `modules/rabbita-sync-store/`
   own persisted workspace records, document lifecycle transitions, and browser
   persistence/sync drivers; `internal/sign_in/` and `internal/account_http/`
   own account sign-in UI and HTTP integration.

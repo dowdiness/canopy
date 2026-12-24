@@ -245,6 +245,7 @@ pub fn Workspace::link_to_account(Self, @protocol.DocumentId, ids~ : IdGen) -> T
 pub fn Workspace::local_durability(Self) -> LocalDurability
 pub fn Workspace::open_remote(Self, @protocol.DocumentId) -> Transition
 pub fn Workspace::recheck_account(Self) -> Transition
+pub fn Workspace::remote_entry(Self, @protocol.DocumentId) -> @protocol.RemoteEntry?
 pub fn Workspace::remote_open(Self) -> RemoteOpen
 pub fn Workspace::retry_account(Self) -> Transition
 pub fn Workspace::retry_save(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
