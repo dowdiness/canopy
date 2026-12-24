@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "dowdiness/loomark/server/documents"
+package "dowdiness/loomark/server/api"
 
 import {
   "dowdiness/worker_platform/d1",

@@ -27,7 +27,7 @@ This guide details how Loomark coordinates authentication, background replicatio
 Loomark splits authentication and storage across TypeScript and MoonBit:
 
 - **Authentication & Worker Dispatch (TypeScript):** Better Auth handles Google OAuth handshakes and session cookies. Configuration and routing stay in TypeScript.
-- **Server Domain Logic (MoonBit):** `server/documents/` handles HTTP request validation and wire serialization. `server/internal/document_store/` manages typed queries, revision checks, tombstones, and durable retry receipts. Neither package touches dynamic JavaScript objects directly.
+- **Server Domain Logic (MoonBit):** `server/api/` handles HTTP request validation and wire serialization. `server/internal/document_store/` manages typed queries, revision checks, tombstones, and durable retry receipts. Neither package touches dynamic JavaScript objects directly.
 - **Platform Bindings:** Typed HTTP, D1 database, and Web Crypto interfaces live in [`worker-platform`](../../../modules/worker-platform/README.md), built on the project's shared `js_ffi` bridge.
 - **Data Isolation:** Client documents and authentication sessions share a single D1 database, strictly scoped by authenticated user ID.
 
@@ -129,7 +129,7 @@ npm run typecheck:server
 
 # Run targeted MoonBit package tests
 NEW_MOON_MOD=0 moon test --target js \
-  -p dowdiness/loomark/server/documents \
+  -p dowdiness/loomark/server/api \
   dowdiness/loomark/server/internal/document_store
 ```
 

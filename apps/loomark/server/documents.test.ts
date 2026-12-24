@@ -3,7 +3,7 @@ import { betterAuth } from "better-auth";
 import { testUtils } from "better-auth/plugins";
 import { expect, test } from "vitest";
 import { createAuth } from "./auth";
-import { documentRequest } from "./documents";
+import { documentRequest } from "./api";
 import worker from "./index";
 
 async function account() {

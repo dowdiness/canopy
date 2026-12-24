@@ -37,7 +37,7 @@ In:
   change only if integration tests expose a necessary boundary adjustment.
 - `apps/loomark/server/` (new): same-origin authentication and revision-checked
   document APIs backed by D1. Better Auth configuration and Worker dispatch are
-  TypeScript; `server/documents/` owns the MoonBit document API and platform FFI.
+  TypeScript; `server/api/` owns the MoonBit document API and platform FFI.
 - `apps/loomark/wrangler.jsonc` and package tooling: serve assets and APIs from
   the Loomark Worker, with separate disposable local test storage.
 - `apps/loomark/examples/vanilla/` and `scripts/`: production-browser integration
@@ -526,7 +526,7 @@ The acceptance matrix is:
 
 ### MoonBit / TypeScript boundary and reuse
 
-`server/documents/` compiles to a separate server-only JavaScript module.
+`server/api/` compiles to a separate server-only JavaScript module.
 It owns request admission and wire encoding, and calls the app-internal
 `server/internal/document_store` package for typed documents and commit results.
 That store owns row validation, pagination, and atomic CAS/receipt SQL; it never
@@ -640,7 +640,7 @@ Retain existing production checks:
 
 `npm run test:server` and `npm run typecheck:server` in `apps/loomark` build the
 MoonBit server artifact before running integration tests or TypeScript checks.
-Run `NEW_MOON_MOD=0 moon test --target js -p dowdiness/loomark/server/documents dowdiness/loomark/server/internal/document_store`
+Run `NEW_MOON_MOD=0 moon test --target js -p dowdiness/loomark/server/api dowdiness/loomark/server/internal/document_store`
 for pure codec/model tests, plus the package tests in the
 [worker-platform README](../../modules/worker-platform/README.md).
 `scripts/test-loomark-sync-e2e.sh` now exercises the production artifact and

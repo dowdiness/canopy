@@ -4,7 +4,7 @@ export async function documentRequest(
   request: Request, db: D1Database, owner: string, origin: string,
 ): Promise<Response> {
   const { document_request } = await import(
-    "../../../_build/js/release/build/dowdiness/loomark/server/documents/documents.js"
+    "../../../_build/js/release/build/dowdiness/loomark/server/api/api.js"
   );
   return document_request(request, db, owner, origin);
 }

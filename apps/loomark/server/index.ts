@@ -1,5 +1,5 @@
 import { createAuth } from "./auth";
-import { documentRequest } from "./documents";
+import { documentRequest } from "./api";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
