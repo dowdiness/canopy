@@ -1031,6 +1031,13 @@ jobs:
       - name: Verify MoonBit installation
         run: moon version --all
 
+      - name: Run Loomark server suite
+        working-directory: apps/loomark
+        run: |
+          npm ci
+          npm run typecheck:server
+          npm run test:server
+
       - name: Run Loomark standalone browser suite
         run: ./scripts/test-loomark-standalone-e2e.sh
 
