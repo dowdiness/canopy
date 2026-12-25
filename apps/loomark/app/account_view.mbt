@@ -110,7 +110,7 @@ fn account_controls(input : AccountControlsInput, emit : Emit[Msg]) -> Html {
             type_="button",
             class=ACCOUNT_BUTTON_CLASS,
             attrs=Attrs::build().aria_haspopup("dialog"),
-            on_click=emit(CliTokens(Opened(account))),
+            on_click=emit(CliTokens(@cli_token_panel.Event::open(account))),
             "CLI tokens",
           ),
         )
@@ -120,30 +120,26 @@ fn account_controls(input : AccountControlsInput, emit : Emit[Msg]) -> Html {
 }
 
 ///|
-/// Opening the panel leaves the More actions menu.
+/// The open panel replaces the More actions menu.
 fn update_cli_tokens(
   model : Model,
   event : @cli_token_panel.Event,
   emit : Emit[Msg],
 ) -> (Model, Cmd) {
-  let (cli_tokens, effects) = model.cli_tokens.update(event)
+  let (cli_tokens, command) = model.cli_tokens.update(
+    event,
+    emit.map(event => CliTokens(event)),
+    recheck_account=batch([
+      emit(RecheckAccount),
+      emit(Notify("CLI tokens closed because your sign-in changed.")),
+    ]),
+  )
   let page = match model.page {
-    Editing(editing) if event is Opened(_) =>
+    Editing(editing) if cli_tokens.is_open() =>
       Editing({ ..editing, menu_open: false, })
     page => page
   }
-  let recheck_account = batch([
-    emit(RecheckAccount),
-    emit(Notify("CLI tokens closed because your sign-in changed.")),
-  ])
-  (
-    { ..model, cli_tokens, page, },
-    batch(
-      effects.map(effect => {
-        effect.run(emit.map(event => CliTokens(event)), recheck_account~)
-      }),
-    ),
-  )
+  ({ ..model, cli_tokens, page, }, command)
 }
 
 ///|

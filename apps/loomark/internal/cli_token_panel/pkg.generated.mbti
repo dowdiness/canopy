@@ -2,8 +2,6 @@
 package "dowdiness/loomark/internal/cli_token_panel"
 
 import {
-  "dowdiness/loomark/internal/account_http",
-  "dowdiness/loomark_doc/cli_token",
   "dowdiness/sync_store/protocol",
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
@@ -16,39 +14,8 @@ pub fn view(@rabbita.Val[Panel], @cmd.Emit[Event]) -> @rabbita.Val[@html.Html]
 // Errors
 
 // Types and methods
-pub enum Answer {
-  Listed(Result[Array[@cli_token.CliToken], @account_http.TokenFailure])
-  Created(Result[@cli_token.IssuedToken, @account_http.TokenFailure])
-  Revoked(String, Result[Unit, @account_http.TokenFailure])
-  Copied(String, Bool)
-}
-
-pub enum Effect {
-  List(@protocol.AccountId, visit~ : Int32)
-  Create(@protocol.AccountId, @cli_token.TokenRequest, visit~ : Int32)
-  Revoke(@protocol.AccountId, String, visit~ : Int32)
-  Copy(@cli_token.IssuedToken, visit~ : Int32)
-  Focus(String)
-  SelectSecret
-  RecheckAccount
-}
-pub fn Effect::run(Self, @cmd.Emit[Event], recheck_account~ : @cmd.Cmd) -> @cmd.Cmd
-
-pub(all) enum Event {
-  Opened(@protocol.AccountId)
-  Closed
-  ListRequested
-  NameTyped(String)
-  ScopeChosen(@cli_token.Scope)
-  LifetimeChosen(Int32)
-  CreateRequested
-  CopyRequested
-  SecretDismissed
-  RevokeRequested(String)
-  RevokeCancelled
-  RevokeConfirmed
-  Answered(Int32, Answer)
-}
+type Event
+pub fn Event::open(@protocol.AccountId) -> Self
 
 #derive(Eq)
 pub struct Panel {
@@ -58,7 +25,7 @@ pub fn Panel::Panel() -> Self
 pub fn Panel::closed(Self) -> Self
 pub fn Panel::is_open(Self) -> Bool
 pub fn Panel::keep_for(Self, @protocol.AccountId) -> Self
-pub fn Panel::update(Self, Event) -> (Self, Array[Effect])
+pub fn Panel::update(Self, Event, @cmd.Emit[Event], recheck_account~ : @cmd.Cmd) -> (Self, @cmd.Cmd)
 
 // Type aliases
 

@@ -26,7 +26,7 @@ let secret : String = "loomark_" + "5".repeat(64)
 
 ///|
 fn after(panel : Panel, events : Array[Event]) -> Panel {
-  events.iter().fold(init=panel, (panel, event) => panel.update(event).0)
+  events.iter().fold(init=panel, (panel, event) => panel.step(event).0)
 }
 
 ///|
@@ -65,13 +65,13 @@ fn creating() -> Panel {
 
 ///|
 test "a new secret stays until it is dismissed" {
-  let (shown, effects) = creating().update(issued)
+  let (shown, effects) = creating().step(issued)
   assert_true(effects is [Focus(SECRET_ID)])
   assert_true(rendered(shown).contains(secret))
-  let (dismissed, effects) = shown.update(SecretDismissed)
+  let (dismissed, effects) = shown.step(SecretDismissed)
   // The form is empty and ready for the next name.
   assert_true(effects is [Focus(NAME_ID)])
-  let (_, effects) = dismissed.update(CreateRequested)
+  let (_, effects) = dismissed.step(CreateRequested)
   assert_true(effects is [Focus(NAME_ID)])
   assert_false(rendered(dismissed).contains(secret))
   assert_true(rendered(dismissed).contains(revoke_id("new")))
@@ -80,7 +80,7 @@ test "a new secret stays until it is dismissed" {
 ///|
 test "a token is asked for with the choices made, and first with the safest" {
   let requested = (panel : Panel) => {
-    guard panel.update(CreateRequested).1 is [Create(_, request, ..)] else {
+    guard panel.step(CreateRequested).1 is [Create(_, request, ..)] else {
       fail("nothing was asked for")
     }
     (request.scope, request.expires_in_days)
@@ -105,7 +105,7 @@ test "no other token can be asked for while a secret is on screen" {
     NameTyped("desktop"),
     ScopeChosen(ReadWrite),
     LifetimeChosen(365),
-  ]).update(CreateRequested)
+  ]).step(CreateRequested)
   assert_true(unchanged == shown && effects is [])
 }
 
@@ -129,7 +129,7 @@ test "a shown secret does not outlive its account" {
 ///|
 test "one request at a time" {
   let ready = after(listed([token("a")]), [NameTyped("laptop")])
-  let (creating, effects) = ready.update(CreateRequested)
+  let (creating, effects) = ready.step(CreateRequested)
   assert_true(
     effects is [Create(account, request, visit=1)] &&
     account == alice &&
@@ -147,7 +147,7 @@ test "one request at a time" {
           RevokeCancelled,
           RevokeConfirmed,
         ] : Array[Event]) {
-      let (next, effects) = busy.update(event)
+      let (next, effects) = busy.step(event)
       assert_true(next == busy && effects is [])
     }
     // Create and the row's own controls say so.
@@ -158,7 +158,7 @@ test "one request at a time" {
 ///|
 test "a name the server would refuse is refused before asking it" {
   for name in ["", "  ", "a".repeat(65), "a\u001bb"] {
-    let (panel, effects) = after(listed([]), [NameTyped(name)]).update(
+    let (panel, effects) = after(listed([]), [NameTyped(name)]).step(
       CreateRequested,
     )
     assert_true(effects is [Focus(NAME_ID)])
@@ -189,7 +189,7 @@ test "a change whose outcome is unknown is looked up, never repeated" {
   ]
   for row in rows {
     let (panel, answer, warning) = row
-    let (panel, effects) = panel.update(Answered(1, answer))
+    let (panel, effects) = panel.step(Answered(1, answer))
     guard effects is [List(_, visit=1), .. focused] else { fail("no listing") }
     assert_eq(focused is [Focus(LIST_ID)], answer is Revoked(_, _))
     assert_true(rendered(panel).contains("Loading tokens…"))
@@ -222,7 +222,7 @@ test "a failed listing keeps the rows, offers another try and blocks creation" {
   ])
   assert_true(rendered(failed).contains("Couldn’t load your tokens"))
   assert_true(rendered(failed).contains(revoke_id("a")))
-  let (unchanged, effects) = failed.update(CreateRequested)
+  let (unchanged, effects) = failed.step(CreateRequested)
   assert_true(unchanged == failed && effects is [])
   // Revoking still works, but does not make the list complete.
   let emptied = after(failed, [
@@ -232,8 +232,8 @@ test "a failed listing keeps the rows, offers another try and blocks creation" {
   ])
   assert_true(rendered(emptied).contains("Couldn’t load your tokens"))
   assert_false(rendered(emptied).contains("No tokens yet"))
-  assert_true(emptied.update(CreateRequested).1 is [])
-  let (retried, effects) = failed.update(ListRequested)
+  assert_true(emptied.step(CreateRequested).1 is [])
+  let (retried, effects) = failed.step(ListRequested)
   assert_true(effects is [List(_, visit=1), Focus(LIST_ID)])
   assert_false(rendered(retried).contains("Couldn’t load your tokens"))
 }
@@ -245,14 +245,14 @@ test "revoking asks first, then removes the token and its secret at once" {
     CreateRequested,
     issued,
   ])
-  let (asked, effects) = shown.update(RevokeRequested("new"))
+  let (asked, effects) = shown.step(RevokeRequested("new"))
   assert_true(effects is [Focus(CANCEL_REVOCATION_ID)])
-  let (kept, effects) = asked.update(RevokeCancelled)
+  let (kept, effects) = asked.step(RevokeCancelled)
   assert_true(effects is [Focus(id)] && id == revoke_id("new") && kept == shown)
-  let (revoking, effects) = asked.update(RevokeConfirmed)
+  let (revoking, effects) = asked.step(RevokeConfirmed)
   assert_true(effects is [Revoke(_, "new", visit=1)])
   assert_true(rendered(revoking).contains("Revoking…"))
-  let (revoked, effects) = revoking.update(Answered(1, Revoked("new", Ok(()))))
+  let (revoked, effects) = revoking.step(Answered(1, Revoked("new", Ok(()))))
   assert_true(effects is [Focus(LIST_ID)])
   assert_false(rendered(revoked).contains(secret))
   assert_false(rendered(revoked).contains(revoke_id("new")))
@@ -290,14 +290,14 @@ test "a copy is reported only for the secret on screen" {
   assert_true(after(shown, [Answered(1, Copied("old", true))]) == shown)
   let copied = after(shown, [Answered(1, Copied("new", true))])
   assert_true(rendered(copied).contains("Copied"))
-  let (failed, effects) = shown.update(Answered(1, Copied("new", false)))
+  let (failed, effects) = shown.step(Answered(1, Copied("new", false)))
   assert_true(effects is [SelectSecret])
   assert_true(rendered(failed).contains("Couldn’t copy"))
 }
 
 ///|
 test "an answer for another account closes the panel and checks the sign-in" {
-  let (panel, effects) = creating().update(
+  let (panel, effects) = creating().step(
     Answered(1, Created(Err(AccountChanged))),
   )
   assert_true(panel.visit is None && effects is [RecheckAccount])

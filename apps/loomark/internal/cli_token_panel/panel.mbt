@@ -101,7 +101,7 @@ priv enum Problem {
 }
 
 ///|
-pub(all) enum Event {
+enum Event {
   Opened(@protocol.AccountId)
   Closed
   ListRequested
@@ -118,7 +118,7 @@ pub(all) enum Event {
 }
 
 ///|
-pub enum Answer {
+priv enum Answer {
   Listed(Result[Array[CliToken], TokenFailure])
   Created(Result[IssuedToken, TokenFailure])
   Revoked(String, Result[Unit, TokenFailure])
@@ -127,7 +127,7 @@ pub enum Answer {
 }
 
 ///|
-pub enum Effect {
+priv enum Effect {
   List(@protocol.AccountId, visit~ : Int32)
   Create(@protocol.AccountId, TokenRequest, visit~ : Int32)
   Revoke(@protocol.AccountId, String, visit~ : Int32)
@@ -162,7 +162,28 @@ pub fn Panel::keep_for(self : Panel, signed_in : @protocol.AccountId) -> Panel {
 }
 
 ///|
-pub fn Panel::update(self : Panel, event : Event) -> (Panel, Array[Effect]) {
+/// The request to open the panel for this account.
+pub fn Event::open(account : @protocol.AccountId) -> Event {
+  Opened(account)
+}
+
+///|
+/// `recheck_account` runs when the server says that the browser's sign-in is
+/// no longer this account's.
+pub fn Panel::update(
+  self : Panel,
+  event : Event,
+  emit : @cmd.Emit[Event],
+  recheck_account~ : @cmd.Cmd,
+) -> (Panel, @cmd.Cmd) {
+  let (panel, effects) = self.step(event)
+  let commands = effects.map(effect => effect.run(emit, recheck_account~))
+  (panel, @cmd.batch(commands))
+}
+
+///|
+/// `Panel::update` with its effects as values.
+fn Panel::step(self : Panel, event : Event) -> (Panel, Array[Effect]) {
   match (event, self.visit) {
     (Opened(account), _) => {
       let number = self.visits + 1
@@ -329,8 +350,7 @@ fn Visit::with_tokens(self : Visit, tokens : Array[CliToken]) -> Visit {
 }
 
 ///|
-/// Carry out what `Panel::update` decided.
-pub fn Effect::run(
+fn Effect::run(
   self : Effect,
   emit : @cmd.Emit[Event],
   recheck_account~ : @cmd.Cmd,
