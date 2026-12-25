@@ -2,6 +2,7 @@
 package "dowdiness/loomark_cli/args"
 
 import {
+  "dowdiness/loomark_cli/account",
   "dowdiness/loomark_doc/ops",
   "moonbitlang/core/debug",
 }
@@ -24,21 +25,17 @@ pub(all) suberror CliError {
 pub enum Command {
   Help
   Version
-  Read(ReadRequest)
+  Read(input~ : InputSource, scopes~ : ReadOnlyArray[@ops.ScopeId], format~ : RenderFormat)
   Edit(input~ : InputSource, spec~ : SpecSource, dry_run~ : Bool, format~ : RenderFormat)
+  Login(server~ : @account.ServerAddress)
+  Logout
+  Whoami
 }
 
 #derive(Eq, @debug.Debug)
 pub enum InputSource {
   File(String)
   Stdin
-}
-
-#derive(Eq, @debug.Debug)
-pub enum ReadRequest {
-  Outline(input~ : InputSource, format~ : RenderFormat)
-  Scopes(input~ : InputSource, scopes~ : ReadOnlyArray[@ops.ScopeId], format~ : RenderFormat)
-  Raw(input~ : InputSource, scope~ : @ops.ScopeId)
 }
 
 #derive(Eq, @debug.Debug)
@@ -49,9 +46,8 @@ pub(all) enum RenderFormat {
 
 #derive(Eq, @debug.Debug)
 pub enum SpecSource {
-  File(String)
-  Stdin
   Inline(String)
+  From(InputSource)
 }
 
 // Type aliases

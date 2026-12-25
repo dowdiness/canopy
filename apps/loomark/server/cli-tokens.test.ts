@@ -146,15 +146,29 @@ test("Better Auth accepts a session from the cookie and never from Authorization
   expect(await session({ Cookie: user.browser.Cookie })).toMatchObject({ user: { id: user.id } });
 });
 
-test("tokens cannot manage tokens, with or without a sign-in beside them", async () => {
+test("a token can manage no other token, with or without a sign-in beside it", async () => {
   const user = await person();
-  const { secret, token } = await user.createToken({ scope: "read_write" });
+  const { secret } = await user.createToken({ scope: "read_write" });
+  const { token } = await user.createToken();
   for (const headers of [user.cli(secret), { ...user.browser, ...user.cli(secret) }]) {
     const code = "token_cannot_manage_tokens";
     await expectRefusal("/api/cli-tokens", { headers }, 403, code);
     await expectRefusal("/api/cli-tokens", { method: "POST", headers, body: NEW_TOKEN }, 403, code);
     await expectRefusal(`/api/cli-tokens/${token.id}`, { method: "DELETE", headers }, 403, code);
   }
+});
+
+test("a token of either scope can revoke itself, and only itself", async () => {
+  const user = await person();
+  const kept = await user.createToken();
+  for (const scope of ["read", "read_write"]) {
+    const { secret, token } = await user.createToken({ scope });
+    const revocation = { method: "DELETE", headers: user.cli(secret) };
+    const answer = await send(`/api/cli-tokens/${token.id}`, revocation);
+    expect([answer.status, await answer.json()]).toEqual([200, { id: token.id }]);
+    await expectRefusal(`/api/cli-tokens/${token.id}`, revocation, 401, "invalid_token");
+  }
+  expect((await user.listTokens()).map(({ id }) => id)).toEqual([kept.token.id]);
 });
 
 test("a signed-in browser changes things only from our own site", async () => {

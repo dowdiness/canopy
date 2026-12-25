@@ -20,40 +20,32 @@ test "parse_args handles help, version, and unknown commands" {
 }
 
 ///|
-test "parse_args parses read command variants into Outline, Scopes, and Raw" {
+test "read takes one document, any scopes and a format" {
+  let scope = id => @ops.ScopeId::parse(id).unwrap()
   assert_eq(
     parse_args(["read", "doc.md"]),
-    Read(Outline(input=File("doc.md"), format=Json)),
+    Read(input=File("doc.md"), scopes=[], format=Json),
   )
   assert_eq(
     parse_args([
-      "read", "-", "--scope", "doc", "--scope=abc123def456", "--format=text",
+      "read", "-", "--scope", "doc", "--scope=abc123def456", "--format=json",
     ]),
     Read(
-      Scopes(
-        input=Stdin,
-        scopes=ReadOnlyArray::from_array([
-          @ops.ScopeId::doc(),
-          @ops.ScopeId::parse("abc123def456").unwrap(),
-        ]),
-        format=Text,
-      ),
+      input=Stdin,
+      scopes=[@ops.ScopeId::doc(), scope("abc123def456")],
+      format=Json,
     ),
   )
   assert_eq(
-    parse_args(["read", "doc.md", "--raw"]),
-    Read(Raw(input=File("doc.md"), scope=@ops.ScopeId::doc())),
+    parse_args(["read", "doc.md", "--scope", "doc", "--format", "text"]),
+    Read(input=File("doc.md"), scopes=[@ops.ScopeId::doc()], format=Text),
   )
-  assert_eq(
-    parse_args(["read", "doc.md", "--scope", "abc123", "--raw"]),
-    Read(
-      Raw(input=File("doc.md"), scope=@ops.ScopeId::parse("abc123").unwrap()),
-    ),
-  )
-  assert_true(parse_err(["read", "doc.md", "--raw", "--format", "json"]))
   assert_true(
-    parse_err(["read", "doc.md", "--scope", "a", "--scope", "b", "--raw"]),
+    parse_err([
+      "read", "doc.md", "--scope", "a", "--scope", "b", "--format", "text",
+    ]),
   )
+  assert_true(parse_err(["read", "doc.md", "--raw"]))
   assert_true(parse_err(["read"]))
 }
 
@@ -75,12 +67,7 @@ test "parse_args parses edit command variants and rejects collisions" {
   )
   assert_eq(
     parse_args(["edit", "doc.md", "--spec", "-"]),
-    Edit(
-      input=File("doc.md"),
-      spec=SpecSource::Stdin,
-      dry_run=false,
-      format=Json,
-    ),
+    Edit(input=File("doc.md"), spec=From(Stdin), dry_run=false, format=Json),
   )
   assert_true(parse_err(["edit", "-", "--spec", "-"]))
   assert_true(parse_err(["edit", "doc.md", "--spec", "s.json", "-j", "{}"]))
@@ -106,7 +93,7 @@ test "version_text and help_text are embedded from moon.mod and HELP.md" {
   assert_eq(version_text(), "loomark 0.1.0")
   assert_true(help_text().contains("# loomark"))
   assert_true(help_text().contains("## Usage"))
-  assert_true(help_text().contains("## Exit Codes"))
+  assert_true(help_text().contains("## Results"))
   assert_true(help_text().contains("## Edit Spec Examples"))
 }
 
@@ -135,14 +122,6 @@ test "parse_args distinguishes duplicate flags from conflicting flags and reject
     Some("duplicate --format flag"),
   )
   assert_eq(
-    parse_err_msg(["read", "doc.md", "--raw", "--raw"]),
-    Some("duplicate --raw flag"),
-  )
-  assert_eq(
-    parse_err_msg(["read", "doc.md", "--raw", "--format", "json"]),
-    Some("cannot combine --raw and --format"),
-  )
-  assert_eq(
     parse_err_msg(["edit", "doc.md", "--spec", "a.json", "--spec", "b.json"]),
     Some("duplicate --spec flag"),
   )
@@ -160,4 +139,46 @@ test "parse_args distinguishes duplicate flags from conflicting flags and reject
     ]),
     Some("duplicate --format flag"),
   )
+}
+
+///|
+test "account commands parse" {
+  let nearby = @account.ServerAddress::parse("http://localhost:8787").unwrap()
+  assert_eq(parse_args(["login"]), Login(server=@account.public_server))
+  assert_eq(
+    parse_args(["login", "--server", "http://localhost:8787"]),
+    Login(server=nearby),
+  )
+  assert_eq(
+    parse_args(["login", "--server=http://localhost:8787/"]),
+    Login(server=nearby),
+  )
+  assert_eq(parse_args(["logout"]), Logout)
+  assert_eq(parse_args(["whoami"]), Whoami)
+  for command in ["login", "logout", "whoami"] {
+    assert_eq(parse_args([command, "--help"]), Help)
+  }
+}
+
+///|
+test "a token typed as an argument is refused and not repeated" {
+  let token = "loomark_" + "ab".repeat(32)
+  for
+    args in [
+      [token],
+      ["login", token],
+      ["login", "--token", token],
+      ["login", "--server", token],
+      ["login", "--server=" + token],
+      ["login", "--server", "https://loomark.example", token],
+      ["logout", token],
+      ["whoami", token],
+    ] {
+    let message = try parse_args(args) catch {
+      CliError(message) => message
+    } noraise {
+      _ => fail("accepted")
+    }
+    assert_false(message.contains(token))
+  }
 }

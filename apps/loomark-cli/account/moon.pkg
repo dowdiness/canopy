@@ -1,0 +1,23 @@
+import {
+  "dowdiness/loomark_cli/files",
+  "dowdiness/loomark_doc/cli_token",
+  "dowdiness/sync_store/protocol",
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/http",
+  "moonbitlang/async/os_error",
+  "moonbitlang/async/stdio",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonbitlang/x/time",
+}
+
+import {
+  "moonbitlang/async/socket",
+  "moonbitlang/core/encoding/utf8",
+} for "wbtest"
+
+options(
+  "native-stub": [ "terminal.c" ],
+)

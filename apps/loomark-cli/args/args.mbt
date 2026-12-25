@@ -21,21 +21,8 @@ pub enum InputSource {
 ///|
 #derive(Eq, Debug)
 pub enum SpecSource {
-  File(String)
-  Stdin
   Inline(String)
-}
-
-///|
-#derive(Eq, Debug)
-pub enum ReadRequest {
-  Outline(input~ : InputSource, format~ : RenderFormat)
-  Scopes(
-    input~ : InputSource,
-    scopes~ : ReadOnlyArray[@ops.ScopeId],
-    format~ : RenderFormat,
-  )
-  Raw(input~ : InputSource, scope~ : @ops.ScopeId)
+  From(InputSource)
 }
 
 ///|
@@ -43,13 +30,20 @@ pub enum ReadRequest {
 pub enum Command {
   Help
   Version
-  Read(ReadRequest)
+  Read(
+    input~ : InputSource,
+    scopes~ : ReadOnlyArray[@ops.ScopeId],
+    format~ : RenderFormat,
+  )
   Edit(
     input~ : InputSource,
     spec~ : SpecSource,
     dry_run~ : Bool,
     format~ : RenderFormat,
   )
+  Login(server~ : @account.ServerAddress)
+  Logout
+  Whoami
 }
 
 ///|
@@ -120,37 +114,7 @@ fn parse_scope_id(value : StringView) -> @ops.ScopeId raise CliError {
 }
 
 ///|
-fn parse_spec_file(val : StringView) -> SpecSource {
-  if val == "-" {
-    SpecSource::Stdin
-  } else {
-    SpecSource::File(val.to_owned())
-  }
-}
-
-///|
-priv enum ReadFormatChoice {
-  Rendered(RenderFormat)
-  RawMode
-}
-
-///|
-fn set_read_format(
-  current : ReadFormatChoice?,
-  next : ReadFormatChoice,
-) -> ReadFormatChoice? raise CliError {
-  match (current, next) {
-    (None, _) => Some(next)
-    (Some(RawMode), RawMode) => raise CliError("duplicate --raw flag")
-    (Some(Rendered(_)), Rendered(_)) =>
-      raise CliError("duplicate --format flag")
-    (Some(RawMode), Rendered(_)) | (Some(Rendered(_)), RawMode) =>
-      raise CliError("cannot combine --raw and --format")
-  }
-}
-
-///|
-fn set_edit_format(
+fn set_format(
   current : RenderFormat?,
   next : RenderFormat,
 ) -> RenderFormat? raise CliError {
@@ -168,8 +132,7 @@ fn set_spec(
   match (current, next) {
     (None, _) => Some(next)
     (Some(Inline(_)), Inline(_)) => raise CliError("duplicate -j/--json flag")
-    (Some(File(_) | Stdin), File(_) | Stdin) =>
-      raise CliError("duplicate --spec flag")
+    (Some(From(_)), From(_)) => raise CliError("duplicate --spec flag")
     _ => raise CliError("cannot specify both --spec and -j/--json")
   }
 }
@@ -178,22 +141,18 @@ fn set_spec(
 fn parse_read(args : ArrayView[String]) -> Command raise CliError {
   let mut input : InputSource? = None
   let scopes : Array[@ops.ScopeId] = []
-  let mut format : ReadFormatChoice? = None
+  let mut format : RenderFormat? = None
   for rest = args {
     match rest {
       [] => break
       ["-h" | "--help", ..] => return Help
-      ["--raw", .. next] => {
-        format = set_read_format(format, RawMode)
-        continue next
-      }
       ["--scope", val, .. next] => {
         scopes.push(parse_scope_id(val[:]))
         continue next
       }
       ["--scope"] => raise CliError("missing value for --scope")
       ["--format", val, .. next] => {
-        format = set_read_format(format, Rendered(parse_format(val[:])))
+        format = set_format(format, parse_format(val[:]))
         continue next
       }
       ["--format"] => raise CliError("missing value for --format")
@@ -201,7 +160,7 @@ fn parse_read(args : ArrayView[String]) -> Command raise CliError {
         match arg[:] {
           [.. "--scope=", .. val] => scopes.push(parse_scope_id(val))
           [.. "--format=", .. val] =>
-            format = set_read_format(format, Rendered(parse_format(val)))
+            format = set_format(format, parse_format(val))
           [.. "-", ..] if arg != "-" =>
             raise CliError("unknown option for read: \{arg}")
           _ =>
@@ -218,27 +177,14 @@ fn parse_read(args : ArrayView[String]) -> Command raise CliError {
   guard input is Some(source) else {
     raise CliError("read requires a document path or '-' for stdin")
   }
-  match format.unwrap_or(Rendered(Json)) {
-    RawMode =>
-      match scopes {
-        [] => Read(Raw(input=source, scope=@ops.ScopeId::doc()))
-        [single] => Read(Raw(input=source, scope=single))
-        _ =>
-          raise CliError("--raw cannot be combined with multiple --scope flags")
-      }
-    Rendered(render_format) =>
-      if scopes.is_empty() {
-        Read(Outline(input=source, format=render_format))
-      } else {
-        Read(
-          Scopes(
-            input=source,
-            scopes=ReadOnlyArray::from_array(scopes),
-            format=render_format,
-          ),
-        )
-      }
+  if format is Some(Text) && scopes.length() > 1 {
+    raise CliError("--format text prints one scope: name one --scope only")
   }
+  Read(
+    input=source,
+    scopes=ReadOnlyArray::from_array(scopes),
+    format=format.unwrap_or(Json),
+  )
 }
 
 ///|
@@ -256,7 +202,7 @@ fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
         continue next
       }
       ["--spec", val, .. next] => {
-        spec = set_spec(spec, parse_spec_file(val[:]))
+        spec = set_spec(spec, From(parse_input_source(val)))
         continue next
       }
       ["--spec"] => raise CliError("missing value for --spec")
@@ -266,17 +212,18 @@ fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
       }
       ["-j" | "--json"] => raise CliError("missing value for -j/--json")
       ["--format", val, .. next] => {
-        format = set_edit_format(format, parse_format(val[:]))
+        format = set_format(format, parse_format(val[:]))
         continue next
       }
       ["--format"] => raise CliError("missing value for --format")
       [arg, .. next] => {
         match arg[:] {
-          [.. "--spec=", .. val] => spec = set_spec(spec, parse_spec_file(val))
+          [.. "--spec=", .. val] =>
+            spec = set_spec(spec, From(parse_input_source(val.to_owned())))
           [.. "--json=", .. val] =>
             spec = set_spec(spec, SpecSource::Inline(val.to_owned()))
           [.. "--format=", .. val] =>
-            format = set_edit_format(format, parse_format(val))
+            format = set_format(format, parse_format(val))
           [.. "-", ..] if arg != "-" =>
             raise CliError("unknown option for edit: \{arg}")
           _ =>
@@ -296,10 +243,45 @@ fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
   guard spec is Some(edit_spec) else {
     raise CliError("edit requires --spec <file|-> or -j/--json <JSON>")
   }
-  if source is Stdin && edit_spec is SpecSource::Stdin {
+  if source is Stdin && edit_spec is From(Stdin) {
     raise CliError("cannot read both document and --spec from stdin ('-')")
   }
   Edit(input=source, spec=edit_spec, dry_run~, format=format.unwrap_or(Json))
+}
+
+///|
+/// A mistyped `login` may carry a token, so no message repeats an argument.
+fn parse_login(args : ArrayView[String]) -> Command raise CliError {
+  let address = match args {
+    [] => return Login(server=@account.public_server)
+    ["-h" | "--help", ..] => return Help
+    ["--server", address] => address
+    [[.. "--server=", .. address]] => address.to_owned()
+    ["--server"] => raise CliError("missing value for --server")
+    _ =>
+      raise CliError(
+        "login accepts only --server <origin>. It asks for the token, or reads it from standard input. If you typed a token here, revoke it: your shell may have saved it",
+      )
+  }
+  guard @account.ServerAddress::parse(address) is Some(server) else {
+    raise CliError(
+      "invalid --server value (expected https://<host>, or http://localhost for a server on this computer)",
+    )
+  }
+  Login(server~)
+}
+
+///|
+fn parse_alone(
+  name : String,
+  args : ArrayView[String],
+  command : Command,
+) -> Command raise CliError {
+  match args {
+    [] => command
+    ["-h" | "--help", ..] => Help
+    _ => raise CliError("\{name} accepts no arguments")
+  }
 }
 
 ///|
@@ -309,7 +291,9 @@ pub fn parse_args(args : ArrayView[String]) -> Command raise CliError {
     ["-V" | "--version", ..] => Version
     ["read", .. rest] => parse_read(rest)
     ["edit", .. rest] => parse_edit(rest)
-    [other, ..] =>
-      raise CliError("unknown command \"\{other}\" (run 'loomark --help')")
+    ["login", .. rest] => parse_login(rest)
+    ["logout", .. rest] => parse_alone("logout", rest, Logout)
+    ["whoami", .. rest] => parse_alone("whoami", rest, Whoami)
+    _ => raise CliError("unknown command (run 'loomark --help')")
   }
 }

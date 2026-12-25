@@ -1,18 +1,20 @@
 ///|
-fn scope_to_json(scope : @ops.Scope) -> Json {
+fn scope_to_json(scope : @ops.Scope, content? : String) -> Json {
   let lines : Json = [scope.lines.start, scope.lines.end]
+  let json : Map[String, Json] = { "id": scope.id.as_str(), "lines": lines }
   match scope.kind {
-    Document => { "id": scope.id.as_str(), "kind": "document", "lines": lines }
-    Preamble => { "id": scope.id.as_str(), "kind": "preamble", "lines": lines }
-    Section(depth~, title~) =>
-      {
-        "id": scope.id.as_str(),
-        "kind": "section",
-        "depth": depth,
-        "title": title,
-        "lines": lines,
-      }
+    Document => json["kind"] = "document"
+    Preamble => json["kind"] = "preamble"
+    Section(depth~, title~) => {
+      json["kind"] = "section"
+      json["depth"] = Json(depth)
+      json["title"] = Json(title)
+    }
   }
+  if content is Some(content) {
+    json["content"] = Json(content)
+  }
+  Json::object(json)
 }
 
 ///|
@@ -26,27 +28,17 @@ fn diagnostic_to_json(diag : @ops.DiagnosticItem) -> Json {
 }
 
 ///|
-fn outline_to_json(snapshot : @ops.Snapshot) -> Json {
+/// The scopes of a document, each with its text when it was asked for by ID.
+fn document_to_json(snapshot : @ops.Snapshot, scopes : Array[Json]) -> Json {
   {
+    "status": "ok",
     "source_hash": snapshot.source_hash().as_str(),
-    "scopes": snapshot.scopes().iter().map(scope_to_json).collect(),
+    "scopes": Json::array(scopes),
     "diagnostics": snapshot
     .diagnostics()
     .iter()
     .map(diagnostic_to_json)
     .collect(),
-  }
-}
-
-///|
-fn scope_content_to_json(
-  source_hash : @ops.SourceHash,
-  entry : @ops.ScopeContent,
-) -> Json {
-  {
-    "source_hash": source_hash.as_str(),
-    "scope": scope_to_json(entry.scope),
-    "content": entry.content,
   }
 }
 
@@ -75,39 +67,59 @@ fn outcome_to_json(
 }
 
 ///|
-fn refusal_to_json(refusal : @ops.EditRefusal) -> Json {
+/// Why a document could not be read or edited as asked.
+fn explain_refusal(refusal : @ops.EditRefusal) -> Map[String, Json] {
   match refusal {
     StaleSource(expected_hash~, actual_hash~) =>
       {
-        "status": "refused",
         "code": "stale_source",
+        "retryable": false,
+        "next": "the document changed: read it again and edit what it says now",
         "expected_hash": expected_hash.as_str(),
         "actual_hash": actual_hash.as_str(),
       }
     UnknownScope(scope~) =>
-      { "status": "refused", "code": "unknown_scope", "scope": scope.as_str() }
+      {
+        "code": "unknown_scope",
+        "retryable": false,
+        "next": "read the document without --scope and use one of its scope ids",
+        "scope": scope.as_str(),
+      }
     NoMatch(scope~) =>
-      { "status": "refused", "code": "no_match", "scope": scope.as_str() }
+      {
+        "code": "no_match",
+        "retryable": false,
+        "next": "read the scope and copy `old` exactly from its content",
+        "scope": scope.as_str(),
+      }
     MultipleMatches(scope~, lines~) =>
       {
-        "status": "refused",
         "code": "multiple_matches",
+        "retryable": false,
+        "next": "make `old` longer, so that it occurs once",
         "scope": scope.as_str(),
         "lines": lines.iter().collect(),
       }
     InvalidEncoding(reason~) =>
-      { "status": "refused", "code": "invalid_encoding", "reason": reason }
+      {
+        "code": "invalid_encoding",
+        "retryable": false,
+        "next": "save the text as UTF-8",
+        "detail": reason,
+      }
     OuterStructureChanged(reason~, line~) =>
       {
-        "status": "refused",
         "code": "outer_structure_changed",
-        "reason": reason,
+        "retryable": false,
+        "next": "keep the change inside its scope, or edit the scope around it",
+        "detail": reason,
         "line": line,
       }
     NewDiagnostics(diagnostics~) =>
       {
-        "status": "refused",
         "code": "new_diagnostics",
+        "retryable": false,
+        "next": "correct the new text where the diagnostics point",
         "diagnostics": diagnostics.iter().map(diagnostic_to_json).collect(),
       }
   }
@@ -183,30 +195,4 @@ fn format_outline_text(snapshot : @ops.Snapshot) -> String {
     }
   }
   lines.join("\n") + "\n"
-}
-
-///|
-fn format_refusal_text(refusal : @ops.EditRefusal) -> String {
-  match refusal {
-    StaleSource(expected_hash~, actual_hash~) =>
-      "refused [stale_source]: expected \{expected_hash.as_str()}, actual \{actual_hash.as_str()}\n"
-    UnknownScope(scope~) =>
-      "refused [unknown_scope]: unknown scope \"\{scope.as_str()}\"\n"
-    NoMatch(scope~) =>
-      "refused [no_match]: target text not found in scope \"\{scope.as_str()}\"\n"
-    MultipleMatches(scope~, lines~) => {
-      let line_list = lines.iter().map(l => l.to_string()).collect().join(", ")
-      "refused [multiple_matches]: multiple matches in scope \"\{scope.as_str()}\" at lines \{line_list}\n"
-    }
-    InvalidEncoding(reason~) => "refused [invalid_encoding]: \{reason}\n"
-    OuterStructureChanged(reason~, line~) =>
-      "refused [outer_structure_changed]: \{reason} (line \{line})\n"
-    NewDiagnostics(diagnostics~) => {
-      let lines : Array[String] = ["refused [new_diagnostics]:"]
-      for d in diagnostics {
-        lines.push("  L\{d.line}:\{d.column} [\{d.code}] \{d.message}")
-      }
-      lines.join("\n") + "\n"
-    }
-  }
 }

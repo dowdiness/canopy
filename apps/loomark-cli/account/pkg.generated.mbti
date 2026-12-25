@@ -1,0 +1,55 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/loomark_cli/account"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub async fn login(ServerAddress, CredentialsFile) -> @json.Json
+
+pub async fn logout(CredentialsFile) -> @json.Json
+
+pub let public_server : ServerAddress
+
+pub async fn whoami(CredentialsFile) -> @json.Json
+
+// Errors
+pub(all) suberror Failed {
+  Failed(Problem)
+}
+
+// Types and methods
+#derive(Eq)
+type Credentials
+
+pub struct CredentialsFile {
+  // private fields
+}
+pub fn CredentialsFile::located(xdg_config_home~ : String?, home~ : String?) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Problem {
+  NotLoggedIn
+  NoToken
+  NotAToken
+  TypingNotHidden
+  InvalidToken(ServerAddress)
+  ServerUnavailable(ServerAddress, detail~ : String)
+  TimedOut
+  UnexpectedReply(ServerAddress, status~ : Int32)
+  NoCredentialsFolder
+  CredentialsUnreadable(path~ : String)
+  CredentialsNotChanged(folder~ : String, detail~ : String)
+}
+pub fn Problem::explain(Self) -> Map[String, @json.Json]
+
+#derive(Eq, @debug.Debug)
+pub struct ServerAddress(String)
+pub fn ServerAddress::parse(String) -> Self?
+pub fn ServerAddress::value(Self) -> String
+
+// Type aliases
+
+// Traits
