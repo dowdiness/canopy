@@ -1030,6 +1030,15 @@ jobs:
           CANOPY_SKIP_LOOMARK_CHECKS: 1
         run: ./scripts/test-loomark-standalone-e2e.sh --shard=${{ matrix.shard }}/2
 
+      - name: Upload Loomark standalone traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: loomark-standalone-e2e-traces-shard-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: apps/loomark/examples/vanilla/test-results
+          if-no-files-found: ignore
+          retention-days: 14
+
   loomark-sync-e2e:
     name: Loomark Account Sync E2E
     needs: [changes, loomark-build]

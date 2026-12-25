@@ -11,7 +11,10 @@ export default defineConfig({
   timeout: 30_000,
   fullyParallel: true,
   reporter: [["list"]],
+  // CI uploads test-results when this suite fails; keep only failures there.
+  preserveOutput: "failures-only",
   use: {
     baseURL: `http://127.0.0.1:${port}`,
+    trace: "retain-on-failure",
   },
 })
