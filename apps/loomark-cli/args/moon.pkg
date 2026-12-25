@@ -9,14 +9,10 @@ rule(
 )
 
 rule(
-  name: "embed-moon-mod",
-  command: ":embed --text -i $input -o $output --name embedded_moon_mod",
+  name: "embed-version",
+  command: "sed -n 's/^version = \"\\(.*\\)\"$/let embedded_version : String = \"\\1\"/p' $input > $output",
 )
 
 dev_build(rule: "embed-help", input: "../HELP.md", output: "help.g.mbt")
 
-dev_build(
-  rule: "embed-moon-mod",
-  input: "../moon.mod",
-  output: "moon_mod.g.mbt",
-)
+dev_build(rule: "embed-version", input: "../moon.mod", output: "version.g.mbt")
