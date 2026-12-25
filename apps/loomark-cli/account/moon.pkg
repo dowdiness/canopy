@@ -1,4 +1,5 @@
 import {
+  "dowdiness/loomark_cli/files",
   "dowdiness/loomark_doc/cli_token",
   "dowdiness/sync_store/protocol",
   "moonbitlang/async",

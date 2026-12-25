@@ -1,140 +1,89 @@
 ///|
-priv suberror ExitWith {
-  Usage(String)
-  Refusal(@ops.EditRefusal, @args.RenderFormat)
-  AccountFailure(@account.Problem)
+/// Every command that could not do what was asked explains itself with the same
+/// members: `code` for programs, `retryable`, and `next` for whoever continues.
+priv suberror Failed {
+  Failed(Map[String, Json])
 }
 
 ///|
-async fn read_input_bytes(input : @args.InputSource) -> Bytes raise ExitWith {
-  match input {
-    Stdin =>
-      @stdio.stdin.read_all().binary() catch {
-        err => raise Usage("failed to read stdin: \{err}")
-      }
-    File(path) =>
-      @fs.read_file(path[:]).binary() catch {
-        err => raise Usage("failed to read file \"\{path}\": \{err}")
-      }
-  }
-}
-
-///|
-async fn read_spec_string(spec : @args.SpecSource) -> String raise ExitWith {
-  match spec {
-    Inline(raw) => raw
-    Stdin => {
-      let bytes = @stdio.stdin.read_all().binary() catch {
-          err => raise Usage("failed to read spec from stdin: \{err}")
-        }
-      @ops.decode_utf8(bytes) catch {
-        _ => raise Usage("edit spec on stdin is not valid UTF-8")
-      }
-    }
-    File(path) => {
-      let bytes = @fs.read_file(path[:]).binary() catch {
-        err => raise Usage("failed to read spec file \"\{path}\": \{err}")
-      }
-      @ops.decode_utf8(bytes) catch {
-        _ => raise Usage("edit spec file \"\{path}\" is not valid UTF-8")
-      }
-    }
-  }
-}
-
-///|
-async fn write_file_atomic(
-  path : String,
-  content : String,
-) -> Unit raise ExitWith {
-  let tmp_path = "\{path}.loomark.tmp.\{@env.now()}"
-  let bytes = @utf8.encode(content[:])
+async fn read_bytes(source : @args.InputSource) -> Bytes {
   try {
-    @fs.write_file(
-      tmp_path[:],
-      bytes,
-      create_mode=@fs.CreateMode::CreateOrTruncate,
-      permission=0o644,
-    )
-    @fs.rename(tmp_path[:], path[:], replace=true)
+    match source {
+      Stdin => @stdio.stdin.read_all().binary()
+      File(path) => @fs.read_file(path).binary()
+    }
   } catch {
-    err => {
-      @fs.remove(tmp_path[:], allow_missing=true) catch {
-        _ => ()
-      }
-      raise Usage("failed to write file \"\{path}\": \{err}")
-    }
+    error =>
+      raise Failed({
+        "code": "unreadable_input",
+        "retryable": false,
+        "next": "check that the file exists and may be read",
+        "path": match source {
+          Stdin => "-"
+          File(path) => path
+        },
+        "detail": @debug.to_string(error),
+      })
   }
 }
 
 ///|
-async fn write_stdout(text : String) -> Unit raise ExitWith {
-  @stdio.stdout.write(text) catch {
-    err => raise Usage("failed to write stdout: \{err}")
+async fn read_edit_request(spec : @args.SpecSource) -> @ops.EditRequest {
+  let text = match spec {
+    Inline(text) => text
+    From(source) => decode(read_bytes(source))
+  }
+  parse_edit_spec(text) catch {
+    @args.CliError(message) =>
+      raise Failed({
+        "code": "invalid_spec",
+        "retryable": false,
+        "next": "correct the edit spec: `loomark --help` shows examples",
+        "detail": message,
+      })
   }
 }
 
 ///|
-async fn load_snapshot(
-  input : @args.InputSource,
-  format : @args.RenderFormat,
-) -> @ops.Snapshot raise ExitWith {
-  let bytes = read_input_bytes(input)
+fn decode(bytes : Bytes) -> String raise Failed {
+  @ops.decode_utf8(bytes) catch {
+    refusal => raise Failed(explain_refusal(refusal))
+  }
+}
+
+///|
+async fn load_snapshot(input : @args.InputSource) -> @ops.Snapshot {
+  let bytes = read_bytes(input)
   @ops.Snapshot::from_bytes(bytes) catch {
-    refusal => raise Refusal(refusal, format)
+    refusal => raise Failed(explain_refusal(refusal))
   }
 }
 
 ///|
-async fn run_read(request : @args.ReadRequest) -> Unit raise ExitWith {
-  match request {
-    Raw(input~, scope~) => {
-      let snapshot = load_snapshot(input, Json)
-      let entry = snapshot.read_scope(scope) catch {
-        refusal => raise Refusal(refusal, Json)
+async fn run_read(
+  input : @args.InputSource,
+  scopes : ReadOnlyArray[@ops.ScopeId],
+  format : @args.RenderFormat,
+) -> String {
+  let snapshot = load_snapshot(input)
+  let chosen = scopes.map(id => snapshot.read_scope(id)) catch {
+    refusal => raise Failed(explain_refusal(refusal))
+  }
+  match format {
+    Json => {
+      let shown = if scopes.is_empty() {
+        snapshot.scopes().iter().map(scope => scope_to_json(scope)).collect()
+      } else {
+        chosen
+        .iter()
+        .map(entry => scope_to_json(entry.scope, content=entry.content))
+        .collect()
       }
-      write_stdout(entry.content)
+      document_to_json(snapshot, shown).stringify() + "\n"
     }
-    Outline(input~, format~) => {
-      let snapshot = load_snapshot(input, format)
-      let out = match format {
-        Json => outline_to_json(snapshot).stringify() + "\n"
-        Text => format_outline_text(snapshot)
-      }
-      write_stdout(out)
-    }
-    Scopes(input~, scopes~, format~) => {
-      let snapshot = load_snapshot(input, format)
-      let entries : Array[@ops.ScopeContent] = []
-      for id in scopes {
-        let entry = snapshot.read_scope(id) catch {
-          refusal => raise Refusal(refusal, format)
-        }
-        entries.push(entry)
-      }
-      let builder = StringBuilder()
-      for i in 0..<entries.length() {
-        let entry = entries[i]
-        match format {
-          Json => {
-            builder.write_string(
-              scope_content_to_json(snapshot.source_hash(), entry).stringify(),
-            )
-            builder.write_char('\n')
-          }
-          Text => {
-            if i > 0 {
-              builder.write_char('\n')
-            }
-            builder.write_string(entry.content)
-            if !entry.content.has_suffix("\n"[:]) {
-              builder.write_char('\n')
-            }
-          }
-        }
-      }
-      write_stdout(builder.to_string())
-    }
+    // One scope is exactly its text, so that it can be written to a file.
+    Text if scopes.is_empty() => format_outline_text(snapshot)
+    Text => chosen.iter().map(entry => entry.content).join("\n")
   }
 }
 
@@ -144,19 +93,25 @@ async fn run_edit(
   spec : @args.SpecSource,
   dry_run : Bool,
   format : @args.RenderFormat,
-) -> Unit raise ExitWith {
-  let raw_spec = read_spec_string(spec)
-  let request = parse_edit_spec(raw_spec) catch {
-    @args.CliError(msg) => raise Usage(msg)
-  }
-  let snapshot = load_snapshot(input, format)
+) -> String {
+  let request = read_edit_request(spec)
+  let snapshot = load_snapshot(input)
   let outcome = snapshot.apply_edit(request) catch {
-    refusal => raise Refusal(refusal, format)
+    refusal => raise Failed(explain_refusal(refusal))
   }
   if !dry_run && input is File(path) {
-    write_file_atomic(path, outcome.source)
+    @files.rewrite(path, outcome.source) catch {
+      error =>
+        raise Failed({
+          "code": "file_not_saved",
+          "retryable": false,
+          "next": "make the file and its folder writable, then run the command again",
+          "path": path,
+          "detail": @debug.to_string(error),
+        })
+    }
   }
-  let out = match (format, input) {
+  match (format, input) {
     (Json, Stdin) =>
       outcome_to_json(outcome, dry_run~, include_content=true).stringify() +
       "\n"
@@ -173,34 +128,41 @@ async fn run_edit(
       "\{mode} source_hash=\{outcome.source_hash.as_str()}\{scope_str}\n"
     }
   }
-  write_stdout(out)
 }
 
 ///|
 async fn run_account(
   command : async (@account.CredentialsFile) -> Json,
-) -> Unit raise ExitWith {
+) -> String {
   let file = @account.CredentialsFile::located(
     xdg_config_home=@env.get_env_var("XDG_CONFIG_HOME"),
     home=@env.get_env_var("HOME"),
   )
-  guard file is Some(file) else { raise AccountFailure(NoCredentialsFolder) }
-  let answer = command(file) catch {
-    @account.Failed(problem) => raise AccountFailure(problem)
-    error => raise Usage("account command failed: \{error}")
+  let answer = try {
+    guard file is Some(file) else { raise @account.Failed(NoCredentialsFolder) }
+    command(file)
+  } catch {
+    @account.Failed(problem) => raise Failed(problem.explain())
+    error => raise error
   }
-  write_stdout(answer.stringify() + "\n")
+  answer.stringify() + "\n"
 }
 
 ///|
-async fn run(cli_args : ArrayView[String]) -> Unit raise ExitWith {
-  let cmd = @args.parse_args(cli_args) catch {
-    @args.CliError(msg) => raise Usage(msg)
+async fn run(arguments : ArrayView[String]) -> String {
+  let command = @args.parse_args(arguments) catch {
+    @args.CliError(message) =>
+      raise Failed({
+        "code": "invalid_arguments",
+        "retryable": false,
+        "next": "correct the command: `loomark --help` shows how it is used",
+        "detail": message,
+      })
   }
-  match cmd {
-    Help => write_stdout(@args.help_text())
-    Version => write_stdout(@args.version_text() + "\n")
-    Read(request) => run_read(request)
+  match command {
+    Help => @args.help_text()
+    Version => @args.version_text() + "\n"
+    Read(input~, scopes~, format~) => run_read(input, scopes, format)
     Edit(input~, spec~, dry_run~, format~) =>
       run_edit(input, spec, dry_run, format)
     Login(server~) => run_account(file => @account.login(server, file))
@@ -211,38 +173,30 @@ async fn run(cli_args : ArrayView[String]) -> Unit raise ExitWith {
 
 ///|
 async fn main {
-  let raw_args = @env.args()
-  let cli_args : ArrayView[String] = if raw_args.length() > 1 {
-    raw_args[1:]
-  } else {
-    []
-  }
-  run(cli_args) catch {
-    Refusal(refusal, format) => {
-      let out = match format {
-        Text => format_refusal_text(refusal)
-        Json => refusal_to_json(refusal).stringify() + "\n"
+  let arguments = @env.args()
+  let (output, exit_code) = (run(arguments[1:]), 0) catch {
+    error => {
+      let explanation : Map[String, Json] = match error {
+        Failed(explanation) => explanation
+        _ =>
+          {
+            "code": "unexpected",
+            "retryable": false,
+            "next": "report this as a defect of loomark",
+            "detail": @debug.to_string(error),
+          }
       }
-      @stdio.stdout.write(out) catch {
-        _ => ()
-      }
-      @env.exit(2)
-    }
-    AccountFailure(problem) => {
-      let answer : Json = {
+      let failure : Json = {
         "status": "failed",
-        "error": Json::object(problem.to_json_object()),
+        "error": Json::object(explanation),
       }
-      @stdio.stdout.write(answer.stringify() + "\n") catch {
-        _ => ()
-      }
-      @env.exit(1)
+      (failure.stringify() + "\n", 1)
     }
-    Usage(msg) => {
-      @stdio.stderr.write("error: \{msg}\n") catch {
-        _ => ()
-      }
-      @env.exit(1)
-    }
+  }
+  @stdio.stdout.write(output) catch {
+    _ => @env.exit(1)
+  }
+  if exit_code != 0 {
+    @env.exit(exit_code)
   }
 }

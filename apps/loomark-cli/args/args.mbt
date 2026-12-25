@@ -21,21 +21,8 @@ pub enum InputSource {
 ///|
 #derive(Eq, Debug)
 pub enum SpecSource {
-  File(String)
-  Stdin
   Inline(String)
-}
-
-///|
-#derive(Eq, Debug)
-pub enum ReadRequest {
-  Outline(input~ : InputSource, format~ : RenderFormat)
-  Scopes(
-    input~ : InputSource,
-    scopes~ : ReadOnlyArray[@ops.ScopeId],
-    format~ : RenderFormat,
-  )
-  Raw(input~ : InputSource, scope~ : @ops.ScopeId)
+  From(InputSource)
 }
 
 ///|
@@ -43,7 +30,11 @@ pub enum ReadRequest {
 pub enum Command {
   Help
   Version
-  Read(ReadRequest)
+  Read(
+    input~ : InputSource,
+    scopes~ : ReadOnlyArray[@ops.ScopeId],
+    format~ : RenderFormat,
+  )
   Edit(
     input~ : InputSource,
     spec~ : SpecSource,
@@ -123,37 +114,7 @@ fn parse_scope_id(value : StringView) -> @ops.ScopeId raise CliError {
 }
 
 ///|
-fn parse_spec_file(val : StringView) -> SpecSource {
-  if val == "-" {
-    SpecSource::Stdin
-  } else {
-    SpecSource::File(val.to_owned())
-  }
-}
-
-///|
-priv enum ReadFormatChoice {
-  Rendered(RenderFormat)
-  RawMode
-}
-
-///|
-fn set_read_format(
-  current : ReadFormatChoice?,
-  next : ReadFormatChoice,
-) -> ReadFormatChoice? raise CliError {
-  match (current, next) {
-    (None, _) => Some(next)
-    (Some(RawMode), RawMode) => raise CliError("duplicate --raw flag")
-    (Some(Rendered(_)), Rendered(_)) =>
-      raise CliError("duplicate --format flag")
-    (Some(RawMode), Rendered(_)) | (Some(Rendered(_)), RawMode) =>
-      raise CliError("cannot combine --raw and --format")
-  }
-}
-
-///|
-fn set_edit_format(
+fn set_format(
   current : RenderFormat?,
   next : RenderFormat,
 ) -> RenderFormat? raise CliError {
@@ -171,8 +132,7 @@ fn set_spec(
   match (current, next) {
     (None, _) => Some(next)
     (Some(Inline(_)), Inline(_)) => raise CliError("duplicate -j/--json flag")
-    (Some(File(_) | Stdin), File(_) | Stdin) =>
-      raise CliError("duplicate --spec flag")
+    (Some(From(_)), From(_)) => raise CliError("duplicate --spec flag")
     _ => raise CliError("cannot specify both --spec and -j/--json")
   }
 }
@@ -181,22 +141,18 @@ fn set_spec(
 fn parse_read(args : ArrayView[String]) -> Command raise CliError {
   let mut input : InputSource? = None
   let scopes : Array[@ops.ScopeId] = []
-  let mut format : ReadFormatChoice? = None
+  let mut format : RenderFormat? = None
   for rest = args {
     match rest {
       [] => break
       ["-h" | "--help", ..] => return Help
-      ["--raw", .. next] => {
-        format = set_read_format(format, RawMode)
-        continue next
-      }
       ["--scope", val, .. next] => {
         scopes.push(parse_scope_id(val[:]))
         continue next
       }
       ["--scope"] => raise CliError("missing value for --scope")
       ["--format", val, .. next] => {
-        format = set_read_format(format, Rendered(parse_format(val[:])))
+        format = set_format(format, parse_format(val[:]))
         continue next
       }
       ["--format"] => raise CliError("missing value for --format")
@@ -204,7 +160,7 @@ fn parse_read(args : ArrayView[String]) -> Command raise CliError {
         match arg[:] {
           [.. "--scope=", .. val] => scopes.push(parse_scope_id(val))
           [.. "--format=", .. val] =>
-            format = set_read_format(format, Rendered(parse_format(val)))
+            format = set_format(format, parse_format(val))
           [.. "-", ..] if arg != "-" =>
             raise CliError("unknown option for read: \{arg}")
           _ =>
@@ -221,27 +177,11 @@ fn parse_read(args : ArrayView[String]) -> Command raise CliError {
   guard input is Some(source) else {
     raise CliError("read requires a document path or '-' for stdin")
   }
-  match format.unwrap_or(Rendered(Json)) {
-    RawMode =>
-      match scopes {
-        [] => Read(Raw(input=source, scope=@ops.ScopeId::doc()))
-        [single] => Read(Raw(input=source, scope=single))
-        _ =>
-          raise CliError("--raw cannot be combined with multiple --scope flags")
-      }
-    Rendered(render_format) =>
-      if scopes.is_empty() {
-        Read(Outline(input=source, format=render_format))
-      } else {
-        Read(
-          Scopes(
-            input=source,
-            scopes=ReadOnlyArray::from_array(scopes),
-            format=render_format,
-          ),
-        )
-      }
-  }
+  Read(
+    input=source,
+    scopes=ReadOnlyArray::from_array(scopes),
+    format=format.unwrap_or(Json),
+  )
 }
 
 ///|
@@ -259,7 +199,7 @@ fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
         continue next
       }
       ["--spec", val, .. next] => {
-        spec = set_spec(spec, parse_spec_file(val[:]))
+        spec = set_spec(spec, From(parse_input_source(val)))
         continue next
       }
       ["--spec"] => raise CliError("missing value for --spec")
@@ -269,17 +209,18 @@ fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
       }
       ["-j" | "--json"] => raise CliError("missing value for -j/--json")
       ["--format", val, .. next] => {
-        format = set_edit_format(format, parse_format(val[:]))
+        format = set_format(format, parse_format(val[:]))
         continue next
       }
       ["--format"] => raise CliError("missing value for --format")
       [arg, .. next] => {
         match arg[:] {
-          [.. "--spec=", .. val] => spec = set_spec(spec, parse_spec_file(val))
+          [.. "--spec=", .. val] =>
+            spec = set_spec(spec, From(parse_input_source(val.to_owned())))
           [.. "--json=", .. val] =>
             spec = set_spec(spec, SpecSource::Inline(val.to_owned()))
           [.. "--format=", .. val] =>
-            format = set_edit_format(format, parse_format(val))
+            format = set_format(format, parse_format(val))
           [.. "-", ..] if arg != "-" =>
             raise CliError("unknown option for edit: \{arg}")
           _ =>
@@ -299,7 +240,7 @@ fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
   guard spec is Some(edit_spec) else {
     raise CliError("edit requires --spec <file|-> or -j/--json <JSON>")
   }
-  if source is Stdin && edit_spec is SpecSource::Stdin {
+  if source is Stdin && edit_spec is From(Stdin) {
     raise CliError("cannot read both document and --spec from stdin ('-')")
   }
   Edit(input=source, spec=edit_spec, dry_run~, format=format.unwrap_or(Json))

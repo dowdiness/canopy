@@ -63,7 +63,7 @@ fn saved(server : ServerAddress) -> Credentials raise {
 async fn code_of(work : async () -> Json) -> String {
   try work() catch {
     Failed(problem) => {
-      let json = Json::object(problem.to_json_object())
+      let json = Json::object(problem.explain())
       assert_false(json.stringify().contains(secret))
       guard json is { "code": String(code), .. } else { fail("no code") }
       code
@@ -245,45 +245,24 @@ async test "whoami without usable credentials says what to do" {
 
 ///|
 async test "credentials that cannot be saved are reported" {
-  with_file(file => {
-    let blocked = { folder: "/dev/null/loomark", }
-    assert_eq(
-      code_of(() => {
-        blocked.save(saved(public_server))
-        Json::null()
-      }),
-      "credentials_not_saved",
-    )
-    // An interrupted save leaves its unfinished file behind.
-    file.save(saved(public_server))
-    @fs.write_file(
-      file.path() + ".tmp",
-      "unfinished",
-      create_mode=CreateOrTruncate,
-    )
-    file.save(saved(public_server))
-    assert_false(@fs.exists(file.path() + ".tmp"))
-    assert_true(file.load() is Some(_))
-  })
+  let blocked = { folder: "/dev/null/loomark", }
+  assert_eq(
+    code_of(() => {
+      blocked.save(saved(public_server))
+      Json::null()
+    }),
+    "credentials_not_saved",
+  )
 }
 
 ///|
-async test "no unfinished file outlives a failed save or a logout" {
+async test "logout also removes what an interrupted login left" {
   with_file(file => {
-    // A folder in its place is something the new file cannot replace.
-    @fs.mkdir(file.path(), recursive=true)
-    let failed = try file.save(saved(public_server)) catch {
-      Failed(CredentialsNotSaved(..)) => true
-      error => raise error
-    } noraise {
-      _ => false
-    }
-    assert_true(failed)
-    assert_false(@fs.exists(file.unfinished_path()))
-    @fs.rmdir(file.path())
-    @fs.write_file(file.unfinished_path(), secret, create_mode=CreateOrTruncate)
+    file.save(saved(public_server))
+    @fs.remove(file.path())
+    @fs.write_file(file.path() + ".ab.tmp", secret, create_mode=CreateNew)
     assert_eq(logout(file), { "status": "ok" })
-    assert_false(@fs.exists(file.unfinished_path()))
+    assert_eq(@fs.readdir(file.folder), [])
   })
 }
 

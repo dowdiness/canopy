@@ -82,11 +82,6 @@ async fn CredentialsFile::load(self : CredentialsFile) -> Credentials? {
 }
 
 ///|
-fn CredentialsFile::unfinished_path(self : CredentialsFile) -> String {
-  "\{self.path()}.tmp"
-}
-
-///|
 /// Commands that change the credentials take turns, so that logging out ends
 /// exactly the token it forgets.
 async fn CredentialsFile::take_turn(
@@ -110,30 +105,25 @@ async fn CredentialsFile::take_turn(
 }
 
 ///|
-/// The file changes from the old credentials to the new ones in one step, and
-/// only its owner can ever read it.
 async fn CredentialsFile::save(
   self : CredentialsFile,
   credentials : Credentials,
 ) -> Unit {
-  let unfinished = self.unfinished_path()
   self.take_turn(() => {
-    @fs.remove(unfinished, allow_missing=true)
-    errdefer @fs.remove(unfinished, allow_missing=true)
-    @fs.write_file(
-      unfinished,
+    @files.replace(
+      self.path(),
       credentials.encode().stringify() + "\n",
-      create_mode=CreateNew,
       permission=0o600,
-      sync=Full,
     )
-    @fs.rename(unfinished, self.path())
   })
 }
 
 ///|
-/// An interrupted login may have left its unfinished file.
+/// An interrupted login may have left an unfinished file with its token.
 async fn CredentialsFile::remove(self : CredentialsFile) -> Unit {
-  @fs.remove(self.path(), allow_missing=true)
-  @fs.remove(self.unfinished_path(), allow_missing=true)
+  for name in @fs.readdir(self.folder) {
+    if name.has_prefix("credentials.json") {
+      @fs.remove("\{self.folder}/\{name}")
+    }
+  }
 }

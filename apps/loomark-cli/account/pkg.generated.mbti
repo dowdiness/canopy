@@ -43,7 +43,7 @@ pub(all) enum Problem {
   CredentialsUnreadable(path~ : String)
   CredentialsNotSaved(path~ : String, detail~ : String)
 }
-pub fn Problem::to_json_object(Self) -> Map[String, @json.Json]
+pub fn Problem::explain(Self) -> Map[String, @json.Json]
 
 #derive(Eq, @debug.Debug)
 pub struct ServerAddress(String)

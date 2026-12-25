@@ -22,7 +22,7 @@ pub(all) suberror Failed {
 
 ///|
 /// Agents branch on `code` and follow `next`. No text here may contain a secret.
-pub fn Problem::to_json_object(self : Problem) -> Map[String, Json] {
+pub fn Problem::explain(self : Problem) -> Map[String, Json] {
   let (code, retryable, next) = match self {
     NotLoggedIn =>
       (
