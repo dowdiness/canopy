@@ -57,7 +57,9 @@ jobs:
       pull-requests: read
     outputs:
       run_prove: ${{ steps.filter.outputs.run_prove }}
-      run_e2e: ${{ steps.filter.outputs.run_e2e }}
+      run_waku_e2e: ${{ steps.filter.outputs.run_waku_e2e }}
+      run_ideal_e2e: ${{ steps.filter.outputs.run_ideal_e2e }}
+      run_demo_react_e2e: ${{ steps.filter.outputs.run_demo_react_e2e }}
       run_canvas_e2e: ${{ steps.filter.outputs.run_canvas_e2e }}
       run_cm6_adapter_e2e: ${{ steps.filter.outputs.run_cm6_adapter_e2e }}
       run_loomark_replay: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.run_loomark_replay }}
@@ -125,10 +127,14 @@ jobs:
               - '.github/actions/setup-moonbit/**'
               - 'scripts/moon-update.sh'
               - '.github/workflows/ci.yml'
-            run_e2e:
+            run_waku_e2e:
               - 'apps/web/**'
+              - '.github/actions/setup-moonbit/**'
+              - 'scripts/moon-update.sh'
+              - '.github/workflows/ci.yml'
+              - 'scripts/build-js.sh'
+            run_ideal_e2e:
               - 'apps/ideal/**'
-              - 'examples/demo-react/**'
               - 'modules/canvas-spatial/**'
               - '.github/actions/setup-moonbit/**'
               - 'scripts/moon-update.sh'
@@ -136,6 +142,12 @@ jobs:
               - 'scripts/build-js.sh'
               - 'scripts/test-ideal-web-e2e.sh'
               - 'scripts/test-ideal-web-e2e-runner.mjs'
+            run_demo_react_e2e:
+              - 'examples/demo-react/**'
+              - '.github/actions/setup-moonbit/**'
+              - 'scripts/moon-update.sh'
+              - '.github/workflows/ci.yml'
+              - 'scripts/build-js.sh'
               - 'scripts/test-demo-react-e2e.sh'
             run_canvas_e2e:
               - 'apps/canvas/**'
@@ -393,7 +405,6 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
         include:
           - name: event-graph-walker
@@ -430,7 +441,6 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
         include:
           - name: ideal
@@ -632,7 +642,7 @@ jobs:
   waku-build:
     name: Build Waku Web Foundation
     needs: [build-js, changes]
-    if: needs.changes.outputs.run_e2e == 'true'
+    if: needs.changes.outputs.run_waku_e2e == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -742,7 +752,7 @@ jobs:
   waku-e2e:
     name: Waku Web Foundation E2E
     needs: [build-js, changes, waku-build]
-    if: needs.changes.outputs.run_e2e == 'true'
+    if: needs.changes.outputs.run_waku_e2e == 'true'
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.66.1-noble
@@ -832,7 +842,7 @@ jobs:
   ideal-web-e2e:
     name: Ideal Web E2E
     needs: [build-js, changes]
-    if: needs.changes.outputs.run_e2e == 'true'
+    if: needs.changes.outputs.run_ideal_e2e == 'true'
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.58.2-noble
@@ -876,7 +886,7 @@ jobs:
   demo-react-e2e:
     name: Demo React E2E
     needs: [build-js, changes]
-    if: needs.changes.outputs.run_e2e == 'true'
+    if: needs.changes.outputs.run_demo_react_e2e == 'true'
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.66.1-noble
@@ -1104,17 +1114,27 @@ jobs:
              ! ok "${{ needs.format-check.result }}" || \
              ! ok "${{ needs.build-js.result }}" || \
              ! ok "${{ needs.web-build.result }}" || \
-             ! ok "${{ needs.waku-build.result }}" || \
-             ! ok "${{ needs.waku-e2e.result }}" || \
-             ! ok "${{ needs.waku-workerd.result }}" || \
+             ! path_filtered_ok \
+               "${{ needs.waku-build.result }}" \
+               "${{ needs.changes.outputs.run_waku_e2e }}" || \
+             ! path_filtered_ok \
+               "${{ needs.waku-e2e.result }}" \
+               "${{ needs.changes.outputs.run_waku_e2e }}" || \
+             ! path_filtered_ok \
+               "${{ needs.waku-workerd.result }}" \
+               "${{ needs.changes.outputs.run_waku_e2e }}" || \
              ! path_filtered_ok \
                "${{ needs.tooling-validation.result }}" \
                "${{ needs.changes.outputs.run_tooling_validation }}" || \
              ! path_filtered_ok \
                "${{ needs.release-version-validation.result }}" \
                "${{ needs.changes.outputs.run_release_version_validation }}" || \
-             ! ok "${{ needs.ideal-web-e2e.result }}" || \
-             ! ok "${{ needs.demo-react-e2e.result }}" || \
+             ! path_filtered_ok \
+               "${{ needs.ideal-web-e2e.result }}" \
+               "${{ needs.changes.outputs.run_ideal_e2e }}" || \
+             ! path_filtered_ok \
+               "${{ needs.demo-react-e2e.result }}" \
+               "${{ needs.changes.outputs.run_demo_react_e2e }}" || \
              ! path_filtered_ok \
                "${{ needs.canvas-e2e.result }}" \
                "${{ needs.changes.outputs.run_canvas_e2e }}" || \
