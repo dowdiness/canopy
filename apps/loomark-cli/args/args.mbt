@@ -177,6 +177,9 @@ fn parse_read(args : ArrayView[String]) -> Command raise CliError {
   guard input is Some(source) else {
     raise CliError("read requires a document path or '-' for stdin")
   }
+  if format is Some(Text) && scopes.length() > 1 {
+    raise CliError("--format text prints one scope: name one --scope only")
+  }
   Read(
     input=source,
     scopes=ReadOnlyArray::from_array(scopes),

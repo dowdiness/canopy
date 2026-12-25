@@ -8,7 +8,8 @@ pub async fn replace(
 ) -> Unit {
   guard @env.rand(8) is Some(random) else { fail("no random numbers") }
   let unfinished = "\{path}.\{@hex.encode(random)}.tmp"
-  errdefer @fs.remove(unfinished, allow_missing=true)
+  // The first failure is the one worth reporting.
+  errdefer (@fs.remove(unfinished, allow_missing=true) catch { _ => () })
   @fs.write_file(
     unfinished,
     content,
@@ -18,14 +19,11 @@ pub async fn replace(
   )
   @fs.chmod(unfinished, permission)
   @fs.rename(unfinished, path)
-  let folder = @fs.open(folder_of(path), mode=ReadOnly)
-  defer folder.close()
-  folder.sync()
 }
 
 ///|
 /// Replace the content of a file that exists. A link keeps pointing to it, and
-/// whoever could not read it before still cannot.
+/// its permission bits stay the same.
 pub async fn rewrite(path : String, content : String) -> Unit {
   let target = @fs.realpath(path)
   let permission = permission_of(@utf8.encode("\{target}\u{0}"))
@@ -36,12 +34,3 @@ pub async fn rewrite(path : String, content : String) -> Unit {
 ///|
 #borrow(path)
 extern "C" fn permission_of(path : Bytes) -> Int32 = "loomark_permission_of"
-
-///|
-fn folder_of(path : String) -> String {
-  match path.rev_find("/") {
-    Some(0) => "/"
-    Some(end) => path[:end].to_owned()
-    None => "."
-  }
-}

@@ -22,7 +22,7 @@ async fn ask_for_token(server : ServerAddress) -> String? {
 ///|
 async fn read_line() -> String? {
   @stdio.stdin.read_until("\n") catch {
-    // Bytes that are not text cannot be a token.
-    _ => raise Failed(NotAToken)
+    // Input that is closed or not text holds no token.
+    _ => raise Failed(NoToken)
   }
 }

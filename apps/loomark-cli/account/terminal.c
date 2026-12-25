@@ -1,15 +1,6 @@
 #include <moonbit.h>
 
-#ifdef _WIN32
-
-#include <io.h>
-
-MOONBIT_FFI_EXPORT int32_t loomark_stdin_is_terminal(void) { return _isatty(0) != 0; }
-MOONBIT_FFI_EXPORT int32_t loomark_hide_typing(void) { return 0; }
-MOONBIT_FFI_EXPORT void loomark_show_typing(void) {}
-
-#else
-
+#include <fcntl.h>
 #include <signal.h>
 #include <termios.h>
 #include <unistd.h>
@@ -50,4 +41,12 @@ MOONBIT_FFI_EXPORT void loomark_show_typing(void) {
   tcsetattr(STDIN_FILENO, TCSAFLUSH, &with_typing_shown);
 }
 
-#endif
+// A program started without one of its standard streams would otherwise get
+// some socket of its own under that number and wait on it. Opened the wrong way
+// round, each of them fails when it is used. This runs before any MoonBit code.
+__attribute__((constructor)) static void hold_missing_standard_streams(void) {
+  for (int stream = 0; stream <= 2; stream++) {
+    if (fcntl(stream, F_GETFD) == -1)
+      open("/dev/null", stream == 0 ? O_WRONLY : O_RDONLY);
+  }
+}

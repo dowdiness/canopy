@@ -28,13 +28,22 @@ test "read takes one document, any scopes and a format" {
   )
   assert_eq(
     parse_args([
-      "read", "-", "--scope", "doc", "--scope=abc123def456", "--format=text",
+      "read", "-", "--scope", "doc", "--scope=abc123def456", "--format=json",
     ]),
     Read(
       input=Stdin,
       scopes=[@ops.ScopeId::doc(), scope("abc123def456")],
-      format=Text,
+      format=Json,
     ),
+  )
+  assert_eq(
+    parse_args(["read", "doc.md", "--scope", "doc", "--format", "text"]),
+    Read(input=File("doc.md"), scopes=[@ops.ScopeId::doc()], format=Text),
+  )
+  assert_true(
+    parse_err([
+      "read", "doc.md", "--scope", "a", "--scope", "b", "--format", "text",
+    ]),
   )
   assert_true(parse_err(["read", "doc.md", "--raw"]))
   assert_true(parse_err(["read"]))

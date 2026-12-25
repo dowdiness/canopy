@@ -28,7 +28,8 @@ connection to a Loomark account.
 
 ## Results
 
-  Every command prints one JSON object, unless --format text asks for text:
+  Every command prints one JSON object, unless --format text asks for text.
+  Only --help and --version always print text.
 
   exit 0  {"status":"ok", ...}
   exit 1  {"status":"failed","error":{"code":...,"retryable":...,"next":...}}

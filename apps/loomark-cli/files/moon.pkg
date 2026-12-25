@@ -7,7 +7,7 @@ import {
 
 import {
   "moonbitlang/async",
-} for "test"
+} for "wbtest"
 
 options(
   "native-stub": [ "permission.c" ],

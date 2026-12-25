@@ -10,4 +10,8 @@ import {
   "moonbitlang/core/json",
 }
 
+import {
+  "moonbitlang/async",
+} for "wbtest"
+
 pkgtype(kind: "executable")

@@ -6,8 +6,12 @@ priv suberror Failed {
 }
 
 ///|
-async fn read_bytes(source : @args.InputSource) -> Bytes {
-  try {
+async fn read_text(source : @args.InputSource) -> String {
+  let path = match source {
+    Stdin => "-"
+    File(path) => path
+  }
+  let bytes = try {
     match source {
       Stdin => @stdio.stdin.read_all().binary()
       File(path) => @fs.read_file(path).binary()
@@ -18,12 +22,16 @@ async fn read_bytes(source : @args.InputSource) -> Bytes {
         "code": "unreadable_input",
         "retryable": false,
         "next": "check that the file exists and may be read",
-        "path": match source {
-          Stdin => "-"
-          File(path) => path
-        },
+        "path": path,
         "detail": @debug.to_string(error),
       })
+  }
+  @ops.decode_utf8(bytes) catch {
+    refusal => {
+      let explanation = explain_refusal(refusal)
+      explanation["path"] = Json(path)
+      raise Failed(explanation)
+    }
   }
 }
 
@@ -31,7 +39,7 @@ async fn read_bytes(source : @args.InputSource) -> Bytes {
 async fn read_edit_request(spec : @args.SpecSource) -> @ops.EditRequest {
   let text = match spec {
     Inline(text) => text
-    From(source) => decode(read_bytes(source))
+    From(source) => read_text(source)
   }
   parse_edit_spec(text) catch {
     @args.CliError(message) =>
@@ -45,27 +53,12 @@ async fn read_edit_request(spec : @args.SpecSource) -> @ops.EditRequest {
 }
 
 ///|
-fn decode(bytes : Bytes) -> String raise Failed {
-  @ops.decode_utf8(bytes) catch {
-    refusal => raise Failed(explain_refusal(refusal))
-  }
-}
-
-///|
-async fn load_snapshot(input : @args.InputSource) -> @ops.Snapshot {
-  let bytes = read_bytes(input)
-  @ops.Snapshot::from_bytes(bytes) catch {
-    refusal => raise Failed(explain_refusal(refusal))
-  }
-}
-
-///|
 async fn run_read(
   input : @args.InputSource,
   scopes : ReadOnlyArray[@ops.ScopeId],
   format : @args.RenderFormat,
 ) -> String {
-  let snapshot = load_snapshot(input)
+  let snapshot = @ops.Snapshot::parse(read_text(input))
   let chosen = scopes.map(id => snapshot.read_scope(id)) catch {
     refusal => raise Failed(explain_refusal(refusal))
   }
@@ -95,7 +88,7 @@ async fn run_edit(
   format : @args.RenderFormat,
 ) -> String {
   let request = read_edit_request(spec)
-  let snapshot = load_snapshot(input)
+  let snapshot = @ops.Snapshot::parse(read_text(input))
   let outcome = snapshot.apply_edit(request) catch {
     refusal => raise Failed(explain_refusal(refusal))
   }
@@ -105,7 +98,7 @@ async fn run_edit(
         raise Failed({
           "code": "file_not_saved",
           "retryable": false,
-          "next": "make the file and its folder writable, then run the command again",
+          "next": "the file is unchanged: remove the cause in `detail`, then run the command again",
           "path": path,
           "detail": @debug.to_string(error),
         })
@@ -172,9 +165,9 @@ async fn run(arguments : ArrayView[String]) -> String {
 }
 
 ///|
-async fn main {
-  let arguments = @env.args()
-  let (output, exit_code) = (run(arguments[1:]), 0) catch {
+/// What to print, and the exit status that goes with it.
+async fn answer(arguments : ArrayView[String]) -> (String, Int32) {
+  (run(arguments), 0) catch {
     error => {
       let explanation : Map[String, Json] = match error {
         Failed(explanation) => explanation
@@ -193,6 +186,11 @@ async fn main {
       (failure.stringify() + "\n", 1)
     }
   }
+}
+
+///|
+async fn main {
+  let (output, exit_code) = answer(@env.args()[1:])
   @stdio.stdout.write(output) catch {
     _ => @env.exit(1)
   }
