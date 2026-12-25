@@ -66,10 +66,8 @@ fn CredentialsFile::path(self : CredentialsFile) -> String {
 ///|
 async fn CredentialsFile::load(self : CredentialsFile) -> Credentials? {
   let path = self.path()
-  let text = try {
-    guard @fs.exists(path) else { return None }
-    @fs.read_file(path).text()
-  } catch {
+  let text = @fs.read_file(path).text() catch {
+    @os_error.OSError(_) as error if error.is_ENOENT() => return None
     _ => raise Failed(CredentialsUnreadable(path~))
   }
   let json = @json.parse(text) catch {
@@ -98,7 +96,10 @@ async fn CredentialsFile::take_turn(
     Failed(problem) => raise Failed(problem)
     error =>
       raise Failed(
-        CredentialsNotSaved(path=self.path(), detail=@debug.to_string(error)),
+        CredentialsNotChanged(
+          folder=self.folder,
+          detail=@debug.to_string(error),
+        ),
       )
   }
 }

@@ -41,7 +41,7 @@ pub(all) enum Problem {
   UnexpectedReply(ServerAddress, status~ : Int32)
   NoCredentialsFolder
   CredentialsUnreadable(path~ : String)
-  CredentialsNotSaved(path~ : String, detail~ : String)
+  CredentialsNotChanged(folder~ : String, detail~ : String)
 }
 pub fn Problem::explain(Self) -> Map[String, @json.Json]
 

@@ -32,7 +32,11 @@ MOONBIT_FFI_EXPORT int32_t loomark_hide_typing(void) {
 #ifdef VDSUSP
   hidden.c_cc[VDSUSP] = _POSIX_VDISABLE;
 #endif
-  return tcsetattr(STDIN_FILENO, TCSAFLUSH, &hidden) == 0;
+  // Setting succeeds even when only some of the changes were made.
+  struct termios now;
+  return tcsetattr(STDIN_FILENO, TCSAFLUSH, &hidden) == 0 &&
+         tcgetattr(STDIN_FILENO, &now) == 0 &&
+         (now.c_lflag & (ECHO | ECHONL)) == 0;
 }
 
 // Input that nobody read may be a second paste of the token: discard it rather

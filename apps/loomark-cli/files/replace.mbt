@@ -22,7 +22,7 @@ pub async fn replace(
 }
 
 ///|
-/// Replace the content of a file that exists. A link keeps pointing to it, and
+/// Replace the content of a file that exists. A symbolic link keeps pointing to it, and
 /// its permission bits stay the same.
 pub async fn rewrite(path : String, content : String) -> Unit {
   let target = @fs.realpath(path)

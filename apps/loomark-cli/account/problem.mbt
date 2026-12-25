@@ -12,7 +12,7 @@ pub(all) enum Problem {
   UnexpectedReply(ServerAddress, status~ : Int32)
   NoCredentialsFolder
   CredentialsUnreadable(path~ : String)
-  CredentialsNotSaved(path~ : String, detail~ : String)
+  CredentialsNotChanged(folder~ : String, detail~ : String)
 }
 
 ///|
@@ -67,13 +67,13 @@ pub fn Problem::explain(self : Problem) -> Map[String, Json] {
       (
         "credentials_unreadable",
         false,
-        "\{path} is damaged or cannot be read: ask the person to run `loomark login` again",
+        "\{path} is damaged or cannot be read: ask the person to revoke its token in the browser and run `loomark login` again",
       )
-    CredentialsNotSaved(path~, ..) =>
+    CredentialsNotChanged(folder~, ..) =>
       (
-        "credentials_not_saved",
+        "credentials_not_changed",
         false,
-        "make \{path} writable, then run the command again",
+        "make sure that the folder \{folder} exists and may be written, then run the command again",
       )
   }
   let json : Map[String, Json] = {
@@ -81,7 +81,8 @@ pub fn Problem::explain(self : Problem) -> Map[String, Json] {
     "retryable": Json(retryable),
     "next": Json(next),
   }
-  if self is (ServerUnavailable(_, detail~) | CredentialsNotSaved(detail~, ..)) {
+  if self
+    is (ServerUnavailable(_, detail~) | CredentialsNotChanged(detail~, ..)) {
     json["detail"] = Json(detail)
   }
   json

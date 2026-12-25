@@ -232,6 +232,28 @@ async test "logout keeps a token it could not end, unless it had ended already" 
 }
 
 ///|
+async test "logout before any login creates nothing" {
+  with_file(file => {
+    assert_eq(logout(file), { "status": "ok" })
+    assert_false(@fs.exists(file.folder))
+  })
+}
+
+///|
+#borrow(path)
+extern "C" fn permission_of(path : Bytes) -> Int32 = "loomark_permission_of"
+
+///|
+async test "only this device's user may read the credentials" {
+  with_file(file => {
+    file.save(saved(public_server))
+    let permission = path => permission_of(@utf8.encode("\{path}\u{0}"))
+    assert_eq(permission(file.path()), 0o600)
+    assert_eq(permission(file.folder), 0o700)
+  })
+}
+
+///|
 async test "whoami without usable credentials says what to do" {
   with_file(file => {
     assert_eq(code_of(() => whoami(file)), "not_logged_in")
@@ -251,7 +273,7 @@ async test "credentials that cannot be saved are reported" {
       blocked.save(saved(public_server))
       Json::null()
     }),
-    "credentials_not_saved",
+    "credentials_not_changed",
   )
 }
 
