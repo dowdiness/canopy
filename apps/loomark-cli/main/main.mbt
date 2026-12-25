@@ -74,9 +74,12 @@ async fn run_read(
       }
       document_to_json(snapshot, shown).stringify() + "\n"
     }
-    // One scope is exactly its text, so that it can be written to a file.
-    Text if scopes.is_empty() => format_outline_text(snapshot)
-    Text => chosen.iter().map(entry => entry.content).join("\n")
+    Text =>
+      match chosen {
+        // The text exactly, so that it can be written to a file.
+        [entry, ..] => entry.content
+        [] => format_outline_text(snapshot)
+      }
   }
 }
 

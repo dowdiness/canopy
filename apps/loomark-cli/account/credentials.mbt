@@ -94,7 +94,6 @@ async fn CredentialsFile::take_turn(
     defer folder.close()
     folder.lock(Exclusive)
     work()
-    folder.sync()
   } catch {
     Failed(problem) => raise Failed(problem)
     error =>

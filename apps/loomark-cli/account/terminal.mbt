@@ -22,7 +22,9 @@ async fn ask_for_token(server : ServerAddress) -> String? {
 ///|
 async fn read_line() -> String? {
   @stdio.stdin.read_until("\n") catch {
-    // Input that is closed or not text holds no token.
-    _ => raise Failed(NoToken)
+    // Standard input is closed.
+    @os_error.OSError(_) => raise Failed(NoToken)
+    // It is not text.
+    _ => raise Failed(NotAToken)
   }
 }
