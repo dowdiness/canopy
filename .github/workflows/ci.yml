@@ -120,6 +120,7 @@ jobs:
               - 'scripts/test-loomark-release.mjs'
               - 'scripts/test-loomark-standalone-e2e.sh'
               - 'scripts/build-loomark-standalone.sh'
+              - 'scripts/build-loomark-e2e.sh'
               - 'scripts/test-loomark-sync-e2e.sh'
               - 'scripts/moon-update.sh'
             run_prove:
@@ -1029,7 +1030,10 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
-          cache-dependency-path: apps/loomark/package-lock.json
+          cache-dependency-path: |
+            apps/loomark/package-lock.json
+            apps/loomark/examples/vanilla/package-lock.json
+            tools/verification/sync_session/package-lock.json
 
       - name: Verify Loomark release failure boundaries
         run: npm run test:release --prefix apps/loomark
@@ -1040,22 +1044,24 @@ jobs:
       - name: Verify MoonBit installation
         run: moon version --all
 
-      - name: Build Loomark standalone bundle
-        run: ./scripts/build-loomark-standalone.sh
+      - name: Build Loomark E2E artifacts
+        run: ./scripts/build-loomark-e2e.sh
 
-      - name: Build Loomark sidebar E2E fixture
-        working-directory: apps/loomark
-        run: >-
-          "$GITHUB_WORKSPACE/_build/tools/bin/warren" build
-          --browser-entry examples/sidebar_fixture
-          --server-entry ""
-          --dist "$GITHUB_WORKSPACE/apps/loomark/.sidebar-e2e-dist"
-
-      - name: Run Loomark server suite
+      - name: Check and test Loomark server
         working-directory: apps/loomark
         run: |
-          npm run typecheck:server
-          npm run test:server
+          npx tsc --noEmit -p server/tsconfig.json
+          npx vitest run --config vitest.server.config.ts
+
+      - name: Check Loomark E2E types and sync model
+        run: |
+          npm ci --prefix apps/loomark/examples/vanilla
+          npm ci --prefix tools/verification/sync_session --ignore-scripts --no-audit --no-fund
+          cd apps/loomark/examples/vanilla
+          npm run test:model:check
+          npm run test:model:oracle
+          npm run typecheck
+          npx tsc --noEmit -p tsconfig.sync.json
 
       - name: Upload Loomark E2E build artifacts
         uses: actions/upload-artifact@v7
@@ -1063,9 +1069,8 @@ jobs:
           name: loomark-e2e-build-${{ github.run_attempt }}
           path: |
             apps/loomark/dist
-            apps/loomark/.sidebar-e2e-dist
+            apps/loomark/dist-sidebar
             _build/js/release/build/dowdiness/loomark/server/api
-          include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
 
@@ -1106,19 +1111,9 @@ jobs:
         run: npm ci
 
       - name: Run Loomark standalone browser suite (shard ${{ matrix.shard }}/2)
-        working-directory: apps/loomark/examples/vanilla
         env:
-          PLAYWRIGHT_HTML_OPEN: never
-        run: npm test -- --shard=${{ matrix.shard }}/2
-
-      - name: Run Loomark sidebar fixture browser suite
-        if: matrix.shard == 1
-        working-directory: apps/loomark/examples/vanilla
-        env:
-          LOOMARK_STANDALONE_DIST: ${{ github.workspace }}/apps/loomark/.sidebar-e2e-dist
-          LOOMARK_PLAYWRIGHT_CONFIG: playwright.sidebar.config.ts
-          PLAYWRIGHT_HTML_OPEN: never
-        run: npm test
+          CANOPY_SKIP_LOOMARK_BUILD: 1
+        run: ./scripts/test-loomark-standalone-e2e.sh --shard=${{ matrix.shard }}/2
 
   loomark-sync-e2e:
     name: Loomark Account Sync E2E
@@ -1149,27 +1144,16 @@ jobs:
           cache-dependency-path: |
             apps/loomark/package-lock.json
             apps/loomark/examples/vanilla/package-lock.json
-            tools/verification/sync_session/package-lock.json
 
       - name: Install Loomark sync E2E dependencies
         run: |
           npm ci --prefix apps/loomark
           npm ci --prefix apps/loomark/examples/vanilla
-          npm ci --prefix tools/verification/sync_session --ignore-scripts --no-audit --no-fund
-
-      - name: Run Loomark model and E2E type checks
-        working-directory: apps/loomark/examples/vanilla
-        run: |
-          npm run test:model:check
-          npm run test:model:oracle
-          npm run typecheck
-          npx tsc --noEmit -p tsconfig.sync.json
 
       - name: Run Loomark account sync browser suite
-        working-directory: apps/loomark/examples/vanilla
         env:
-          PLAYWRIGHT_HTML_OPEN: never
-        run: node ./node_modules/playwright/cli.js test --config=playwright.sync.config.ts
+          CANOPY_SKIP_LOOMARK_BUILD: 1
+        run: ./scripts/test-loomark-sync-e2e.sh
 
       - name: Upload Loomark account sync traces
         if: failure()
