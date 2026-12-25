@@ -90,7 +90,7 @@ async fn LocalFolder::explore(
       match @fs.kind(self.full(path), follow_symlink=false) {
         Directory => {
           if is_note {
-            contents.unusable[path] = "not_a_file"
+            contents.unusable[path] = "a_folder"
           }
           if !contents.ignored.covers("\{path}/") {
             self.explore("\{path}/", contents)
@@ -171,7 +171,10 @@ impl Folder for LocalFolder with fn keep_copy(self, path, text) {
 impl Folder for LocalFolder with fn documents(self) {
   let folder = "\{self.records}/documents"
   let documents = []
-  for name in @fs.readdir(folder, sort=true) {
+  let names = @fs.readdir(folder, sort=true) catch {
+    error => raise records_unreadable(folder, error)
+  }
+  for name in names {
     // What an interrupted write left has another ending.
     if name.has_suffix(".json") {
       let path = "\{folder}/\{name}"

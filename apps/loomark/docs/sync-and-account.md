@@ -194,8 +194,9 @@ Invariants to keep:
   only when the server answers `deleted: true`. What cannot be read is neither.
 - The order of writing is: copy or Recovery, then the file, then the record of
   the document. A run can stop between any two.
-- A change is recorded before it is sent, and sent again unchanged until the
-  server has answered.
+- A change is recorded before it is sent. If its answer is lost, the next run
+  sends it again unchanged, but only when the document has a newer revision.
+  Otherwise the server never took it, and the current file counts.
 - Only the folder itself holds `.loomark.json`; everything else that a device
   remembers is under `${XDG_DATA_HOME:-~/.local/share}/loomark`. A folder whose
   `.loomark.json` is missing or has another ctime is refused, because its missing

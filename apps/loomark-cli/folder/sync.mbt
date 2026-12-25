@@ -61,7 +61,11 @@ async fn Pass::run(self : Pass) -> Unit {
   if self.can_send {
     for document in self.documents.values().collect() {
       if document.sending is Some(change) {
-        self.deliver(document, change, copy=None)
+        if self.may_have_arrived(document.id, change) {
+          self.deliver(document, change, copy=None)
+        } else {
+          self.withdraw(document)
+        }
       }
     }
   }
@@ -120,6 +124,32 @@ async fn Pass::forget(self : Pass, document : Document) -> Unit {
 }
 
 ///|
+/// Whether the cloud may have taken a change whose answer never came. If the
+/// document is as it was before, the cloud has not. The change must not be sent
+/// again then, because the file may be another by now.
+async fn Pass::may_have_arrived(
+  self : Pass,
+  id : @protocol.DocumentId,
+  change : @protocol.PendingOp,
+) -> Bool {
+  let base = change.base_revision.value()
+  match self.cloud.open(id) {
+    Missing => if base == 0.0 { false } else { raise document_lost(id) }
+    Present(revision, _, _) | Deleted(revision) => revision.value() != base
+  }
+}
+
+///|
+/// Forget a change that the cloud did not take.
+async fn Pass::withdraw(self : Pass, document : Document) -> Unit {
+  if document.agreed is None {
+    self.forget(document)
+  } else {
+    self.remember({ ..document, sending: None, })
+  }
+}
+
+///|
 /// Send a change that is already remembered, and remember the answer.
 async fn Pass::deliver(
   self : Pass,
@@ -127,14 +157,18 @@ async fn Pass::deliver(
   change : @protocol.PendingOp,
   copy~ : String?,
 ) -> Unit {
-  guard self.cloud.send(document.id, change) is Some(revision) else {
-    self.outdated = true
-    if document.agreed is None {
-      self.forget(document)
-    } else {
-      self.remember({ ..document, sending: None, })
+  let answer = self.cloud.send(document.id, change) catch {
+    @account.Failed(problem) => {
+      // The server may refuse just this document.
+      let error = problem.explain()
+      error["path"] = Json(document.path)
+      raise Failed(error)
     }
-    return
+    error => raise error
+  }
+  guard answer is Some(revision) else {
+    self.outdated = true
+    return self.withdraw(document)
   }
   match change.content {
     Save(text, _) => {
@@ -318,6 +352,7 @@ async fn Pass::receive(
     }
   }
   if written {
+    self.contents.texts[document.path] = cloud.text
     self.remember({ ..document, agreed: Some(cloud), })
     self.report.received.push(document.path)
   } else {

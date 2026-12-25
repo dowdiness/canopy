@@ -52,8 +52,9 @@ async fn SyncedFolders::all(
   for name in @fs.readdir(self.base, sort=true) {
     let records = "\{self.base}/\{name}"
     let path = "\{records}/folder.json"
-    // Without this file, a start was cut short.
-    if @fs.exists(path) {
+    // The system may put files of its own here. Without `folder.json`, a start
+    // was cut short.
+    if @fs.kind(records, follow_symlink=false) is Directory && @fs.exists(path) {
       let folder : SyncedFolder = @json.from_json(
         @json.parse(@fs.read_file(path).text()),
       ) catch {

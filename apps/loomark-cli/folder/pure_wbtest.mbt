@@ -100,6 +100,14 @@ test "the local changes that the current text lacks" {
     ("Buy milk", "Buy milk\nand tea"),
     ("end", ""),
   ])
+  // There is always a text to look for.
+  assert_eq(
+    missing_changes(before="a\n\nb", recovery="top\na\n\nx\nb", current=""),
+    [("a", "top\na"), ("a\n", "a\n\nx")],
+  )
+  assert_eq(missing_changes(before="\na", recovery="top\n\na", current=""), [
+    ("\na", "top\n\na"),
+  ])
   // Already done in the same way.
   assert_eq(changes("# T\n\nCall Mia on Friday\n\nBuy milk\n\nend"), [
     ("Buy milk", "Buy milk\nand tea"),

@@ -50,7 +50,8 @@ priv struct Contents {
 }
 
 ///|
-/// A path is missing only when nothing on the way to it hides it.
+/// A path is missing only when nothing on the way to it hides it. A folder
+/// hides nothing: what is in it was read.
 fn Contents::state_of(self : Contents, path : String) -> FileState {
   if self.texts.get(path) is Some(text) {
     return Text(text)
@@ -58,7 +59,8 @@ fn Contents::state_of(self : Contents, path : String) -> FileState {
   let names = path.split("/").to_array()
   for depth in 1..<=names.length() {
     let around = names[:depth].iter().map(name => name.to_owned()).join("/")
-    if self.unusable.get(around) is Some(reason) {
+    if self.unusable.get(around) is Some(reason) &&
+      (around == path || reason != "a_folder") {
       return Unusable(reason)
     }
   }

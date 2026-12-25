@@ -7,7 +7,7 @@ priv struct Desk {
   credentials : @account.CredentialsFile
   folders : SyncedFolders
   /// Answers a request about documents in another way than the cloud would.
-  mut answer_instead : async (@http.RequestMethod) -> (Int32, String)?
+  mut answer_instead : async (@http.RequestMethod, String) -> (Int32, String)?
   mut scope : String
   mut account : String
 }
@@ -24,17 +24,17 @@ async fn Desk::answer(
       $|{"id":"\{self.account}","name":"Mia","token":{"id":"t1","name":"laptop","scope":"\{self.scope}","createdAt":0,"expiresAt":1774396800000,"lastUsedAt":null}}
     return (200, token)
   }
-  if (self.answer_instead)(verb) is Some(answer) {
+  if (self.answer_instead)(verb, path) is Some(answer) {
     return answer
   }
   if path.strip_prefix("/api/documents/") is Some(id) {
     let id = @protocol.DocumentId::parse(id.to_owned())
     if verb is Get {
       let document = (self.cloud : &Cloud).open(id)
-      return (
-        200,
-        @protocol.encode_remote_document(id, document).unwrap().stringify(),
-      )
+      return match @protocol.encode_remote_document(id, document) {
+        Some(answer) => (200, answer.stringify())
+        None => (404, "{\"error\":\"not_found\"}")
+      }
     }
     let change = @protocol.decode_mutation(
       @json.parse(body),
@@ -84,7 +84,7 @@ async fn at_desk(work : async (Desk) -> Unit) -> Unit {
       home=Some(home),
     ).unwrap(),
     folders: SyncedFolders::located(xdg_data_home=None, home=Some(home)).unwrap(),
-    answer_instead: _ => None,
+    answer_instead: (_, _) => None,
     scope: "read_write",
     account: "u1",
   }
@@ -339,28 +339,44 @@ async test "every answer that is not the server's own is a failure" {
     desk.begin()
     @fs.remove("\{desk.folder}/a.md")
     desk.write("b.md", "# B\n\nother")
+    let id = desk.cloud.live()[0]
+    let anything = [
+      (302, "", "unexpected_reply"),
+      (200, "<html>", "unexpected_reply"),
+      (409, "{\"error\":\"account_changed\"}", "unexpected_reply"),
+      (403, "{\"error\":\"read_only_token\"}", "unexpected_reply"),
+      (401, "{\"error\":\"invalid_token\"}", "invalid_token"),
+      (503, "", "server_unavailable"),
+    ]
     for
-      row in [
-        (302, "", "unexpected_reply"),
-        (200, "<html>", "unexpected_reply"),
-        (404, "{\"error\":\"not_found\"}", "unexpected_reply"),
-        (409, "{\"error\":\"account_changed\"}", "unexpected_reply"),
-        (403, "{\"error\":\"read_only_token\"}", "unexpected_reply"),
-        (401, "{\"error\":\"invalid_token\"}", "invalid_token"),
-        (503, "", "server_unavailable"),
+      request in [
+        (@http.RequestMethod::Get, "/api/documents"),
+        (Get, "/api/documents/\{id.value()}"),
+        (Delete, "/api/documents/\{id.value()}"),
       ] {
-      let (status, body, code) = row
-      desk.answer_instead = verb => {
-        if verb is Get && status == 403 {
-          None
-        } else {
+      for
+        row in [
+          ..anything,
+          (404, "{\"error\":\"not_found\"}", "unexpected_reply"),
+        ] {
+        let (status, body, code) = row
+        // Another revision makes the run open the document.
+        desk.cloud.documents[id] = (
+          after(desk.cloud.documents[id].0),
+          Some("# A"),
+        )
+        let mut asked = 0
+        desk.answer_instead = (verb, path) => {
+          guard (verb, path) == request else { return None }
+          asked += 1
           Some((status, body))
         }
+        assert_eq((request, status, desk.run().1), (request, status, code))
+        assert_eq(asked, 1)
+        assert_eq(desk.texts(), ["# A"])
       }
-      assert_eq((status, desk.run().1), (status, code))
-      assert_eq(desk.texts(), ["# A"])
     }
-    desk.answer_instead = _ => None
+    desk.answer_instead = (_, _) => None
     assert_eq(desk.attention(), [])
     assert_eq(desk.texts(), ["# B\n\nother"])
   })
@@ -373,9 +389,9 @@ async test "a change without an answer is sent again as it was" {
     desk.begin()
     desk.write("a.md", "# A\n\none")
     // The server takes the change, but the run ends before the answer.
-    desk.answer_instead = verb => {
+    desk.answer_instead = (verb, _) => {
       if verb is Put {
-        desk.answer_instead = _ => None
+        desk.answer_instead = (_, _) => None
         let id = desk.cloud.live()[0]
         let records = desk.folders.all()[0].1
         let folder = LocalFolder::{ path: desk.folder, records, }
@@ -445,6 +461,10 @@ async test "a conflict stays until its recovery is deleted" {
       fail("other states")
     }
     desk.write("a.md", "# A\n\none more\n\ntwo!")
+    guard list(desk.folder, Some(desk.folders))
+      is { "documents": [_, { "changes": [], .. }], .. } else {
+      fail("a change that was made is still listed")
+    }
     @fs.remove("\{desk.folder}/a.recovery.md")
     assert_eq(desk.attention(), [])
     assert_eq(desk.texts(), ["# A\n\none more\n\ntwo!"])
@@ -466,5 +486,83 @@ async test "damaged records stop a run before it changes anything" {
     @fs.remove("\{desk.folder}/a.md")
     assert_eq(desk.run().1, "records_unreadable")
     assert_eq(desk.texts(), ["# A"])
+  })
+}
+
+///|
+async test "a document that the server refuses stops only until it is changed" {
+  at_desk(desk => {
+    desk.write("a.md", "# A")
+    desk.begin()
+    let refuse = () => {
+      desk.answer_instead = (verb, _) => {
+        if verb is Put {
+          Some((500, ""))
+        } else {
+          None
+        }
+      }
+      let (_, error) = sync(
+        desk.folder,
+        start=false,
+        desk.credentials,
+        desk.folders,
+      )
+      desk.answer_instead = (_, _) => None
+      guard error is Some({ "path": String(path), .. }) else {
+        fail("the failure does not name the document")
+      }
+      path
+    }
+    desk.write("a.md", "# A\n\nrefused")
+    desk.write("b.md", "# B")
+    assert_eq(refuse(), "a.md")
+    desk.write("a.md", "# A\n\nmended")
+    assert_eq(desk.attention(), [])
+    assert_eq(desk.texts(), ["# B", "# A\n\nmended"])
+    // What is ignored is not sent, even if it was tried before.
+    desk.write("a.md", "# A\n\nprivate")
+    assert_eq(refuse(), "a.md")
+    desk.write(".loomarkignore", "a.md\nnew.md")
+    assert_eq(desk.attention(), [])
+    desk.write(".loomarkignore", "a.md")
+    desk.write("new.md", "# New, private")
+    assert_eq(refuse(), "new.md")
+    desk.write(".loomarkignore", "a.md\nnew.md")
+    assert_eq(desk.attention(), [])
+    assert_eq(desk.texts(), ["# B", "# A\n\nmended"])
+    assert_eq(desk.cloud.answers.length(), 3)
+  })
+}
+
+///|
+async test "files of the system among the records do no harm" {
+  at_desk(desk => {
+    desk.write("a.md", "# A")
+    desk.begin()
+    @fs.write_file("\{desk.folders.base}/.DS_Store", "x", create_mode=CreateNew)
+    assert_eq(desk.attention(), [])
+    let records = desk.folders.all()[0].1
+    @fs.rmdir("\{records}/documents", recursive=true)
+    guard desk.folders.describe()
+      is [{ "error": { "code": "records_unreadable", .. }, .. }] else {
+      fail("no reason")
+    }
+  })
+}
+
+///|
+async test "a folder whose name ends like a note is a folder" {
+  at_desk(desk => {
+    desk.write("bundle.md/child.md", "# Child")
+    desk.write("note.md", "# Note")
+    desk.begin()
+    @fs.remove("\{desk.folder}/bundle.md/child.md")
+    assert_eq(desk.attention(), [])
+    assert_eq(desk.texts(), ["# Note"])
+    @fs.remove("\{desk.folder}/note.md")
+    @fs.mkdir("\{desk.folder}/note.md")
+    assert_eq(desk.attention(), ["a_folder note.md"])
+    assert_eq(desk.texts(), ["# Note"])
   })
 }

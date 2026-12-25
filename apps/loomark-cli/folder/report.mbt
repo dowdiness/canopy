@@ -92,10 +92,10 @@ fn Pass::report_unreadable(self : Pass) -> Unit {
 ///|
 /// Every Recovery that is left, until somebody deletes it.
 fn Pass::report_recoveries(self : Pass) -> Unit {
-  for recovery, text in self.contents.texts {
+  for recovery in self.contents.texts.keys() {
     if is_recovery(recovery) {
       self.report.attention.push(
-        describe_recovery(recovery, text, self.documents.values()),
+        describe_recovery(recovery, self.contents, self.documents.values()),
       )
     }
   }
@@ -106,14 +106,21 @@ fn Pass::report_recoveries(self : Pass) -> Unit {
 /// person has to compare the two files.
 fn describe_recovery(
   recovery : String,
-  text : String,
+  contents : Contents,
   documents : Iter[Document],
 ) -> Json {
   for document in documents {
     if document.agreed is Some(agreed) &&
       document.recoveries.iter().find_first(kept => kept.path == recovery)
       is Some({ before, .. }) {
-      let changes = missing_changes(before~, recovery=text, current=agreed.text)
+      let text_of = (path, otherwise) => {
+        contents.texts.get(path).unwrap_or(otherwise)
+      }
+      let changes = missing_changes(
+        before~,
+        recovery=text_of(recovery, before),
+        current=text_of(document.path, agreed.text),
+      )
       return {
         "code": "conflict",
         "path": Json(document.path),

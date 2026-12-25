@@ -51,16 +51,24 @@ fn missing_changes(
   changes_between(before, recovery)
   .filter(change => !done.contains(change))
   .map(change => {
-    // `edit` finds a place by its text, so a new line comes with a neighbour.
-    let start = if change.start == change.end && change.start > 0 {
-      change.start - 1
-    } else {
-      change.start
+    // `edit` finds a place by its text, so what is new, or blank, comes with
+    // the nearest line that says something.
+    let mut start = change.start
+    let mut end = change.end
+    let says_nothing = () => {
+      lines[start:end].iter().all(line => line.trim() == "")
     }
-    let kept = lines[start:change.start].to_owned()
+    while start > 0 && says_nothing() {
+      start -= 1
+    }
+    while end < lines.length() && says_nothing() {
+      end += 1
+    }
+    let before = lines[start:change.start].to_owned()
+    let after = lines[change.end:end].to_owned()
     (
-      lines[start:change.end].to_owned().join("\n"),
-      (kept + change.lines).join("\n"),
+      lines[start:end].to_owned().join("\n"),
+      (before + change.lines + after).join("\n"),
     )
   })
 }

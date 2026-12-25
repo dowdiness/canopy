@@ -184,7 +184,7 @@ async fn states(folder : LocalFolder) -> Array[FileReport] {
   let states : Map[String, FileReport] = Map([])
   for path, text in contents.texts {
     let recovery = if is_recovery(path) {
-      Some(describe_recovery(path, text, documents.iter()))
+      Some(describe_recovery(path, contents, documents.iter()))
     } else {
       None
     }
