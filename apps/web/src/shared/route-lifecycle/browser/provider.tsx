@@ -306,7 +306,7 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
     committedRoute.current = current;
     if (
       pendingPreCommitFailure.current !== null &&
-      routeFromHref(pendingPreCommitFailure.current).path === current.path
+      isSameRoute(routeFromHref(pendingPreCommitFailure.current), current)
     ) {
       return;
     }
