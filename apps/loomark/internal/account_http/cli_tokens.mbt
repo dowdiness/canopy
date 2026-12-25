@@ -13,7 +13,7 @@ pub fn list_tokens(
   account : @protocol.AccountId,
   answered : @cmd.Emit[Result[Array[@cli_token.CliToken], TokenFailure]],
 ) -> @cmd.Cmd {
-  ask(Get, "", account, "", @cli_token.decode_tokens, answered)
+  ask(Get, "", account, @cli_token.decode_tokens, answered)
 }
 
 ///|
@@ -22,8 +22,8 @@ pub fn create_token(
   request : @cli_token.TokenRequest,
   answered : @cmd.Emit[Result[@cli_token.IssuedToken, TokenFailure]],
 ) -> @cmd.Cmd {
-  let body = request.encode().stringify()
-  ask(Post, "", account, body, @cli_token.IssuedToken::decode, answered)
+  let body = request.encode()
+  ask(Post, "", account, @cli_token.IssuedToken::decode, answered, body~)
 }
 
 ///|
@@ -32,7 +32,7 @@ pub fn revoke_token(
   id : String,
   answered : @cmd.Emit[Result[Unit, TokenFailure]],
 ) -> @cmd.Cmd {
-  ask(Delete, "/\{id}", account, "", _ => Some(()), answered)
+  ask(Delete, "/\{id}", account, _ => Some(()), answered)
 }
 
 ///|
@@ -40,21 +40,22 @@ fn[T] ask(
   verb : @async_http.RequestMethod,
   path : String,
   account : @protocol.AccountId,
-  body : String,
   decode : (Json) -> T?,
   answered : @cmd.Emit[Result[T, TokenFailure]],
+  body? : Json,
 ) -> @cmd.Cmd {
+  let headers : @async_http.Headers = { "x-loomark-account": account.value() }
+  if body is Some(_) {
+    headers["content-type"] = "application/json"
+  }
   op.request(
     CallOwnOrigin(origin => {
       let answer = try {
         let (response, data) = @async_http.request(
           "\{origin}/api/cli-tokens\{path}",
           verb,
-          {
-            "content-type": "application/json",
-            "x-loomark-account": account.value(),
-          },
-          @utf8.encode(body),
+          headers,
+          @utf8.encode(body.map_or("", body => body.stringify())),
         )
         let body = @utf8.decode(data.binary()[:])
         if response.code is (200..<300) {
