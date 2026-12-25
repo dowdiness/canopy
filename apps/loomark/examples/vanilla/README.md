@@ -61,7 +61,7 @@ collection and precise heap information; the dedicated Playwright configuration
 supplies both flags.
 
 The same script also builds the test-only `examples/sidebar_fixture` entry into
-`apps/loomark/.sidebar-e2e-dist` and runs `sidebar.spec.ts`. This fixture imports
+`apps/loomark/dist-sidebar` and runs `sidebar.spec.ts`. This fixture imports
 Loomark's copied Sidebar with `mobile=true` to cover child-origin keyboard events,
 focus wrapping, disabled controls, Escape, and repeated close/reopen. It uses the
 existing Warren/Playwright server boundary; no fixture route or code is included

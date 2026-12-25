@@ -121,6 +121,7 @@ jobs:
               - 'scripts/test-loomark-standalone-e2e.sh'
               - 'scripts/build-loomark-standalone.sh'
               - 'scripts/build-loomark-e2e.sh'
+              - 'scripts/check-loomark-e2e.sh'
               - 'scripts/test-loomark-sync-e2e.sh'
               - 'scripts/moon-update.sh'
             run_prove:
@@ -1056,12 +1057,7 @@ jobs:
       - name: Check Loomark E2E types and sync model
         run: |
           npm ci --prefix apps/loomark/examples/vanilla
-          npm ci --prefix tools/verification/sync_session --ignore-scripts --no-audit --no-fund
-          cd apps/loomark/examples/vanilla
-          npm run test:model:check
-          npm run test:model:oracle
-          npm run typecheck
-          npx tsc --noEmit -p tsconfig.sync.json
+          ./scripts/check-loomark-e2e.sh all
 
       - name: Upload Loomark E2E build artifacts
         uses: actions/upload-artifact@v7
@@ -1106,13 +1102,10 @@ jobs:
           cache: 'npm'
           cache-dependency-path: apps/loomark/examples/vanilla/package-lock.json
 
-      - name: Install Loomark E2E dependencies
-        working-directory: apps/loomark/examples/vanilla
-        run: npm ci
-
       - name: Run Loomark standalone browser suite (shard ${{ matrix.shard }}/2)
         env:
           CANOPY_SKIP_LOOMARK_BUILD: 1
+          CANOPY_SKIP_LOOMARK_CHECKS: 1
         run: ./scripts/test-loomark-standalone-e2e.sh --shard=${{ matrix.shard }}/2
 
   loomark-sync-e2e:
@@ -1145,14 +1138,10 @@ jobs:
             apps/loomark/package-lock.json
             apps/loomark/examples/vanilla/package-lock.json
 
-      - name: Install Loomark sync E2E dependencies
-        run: |
-          npm ci --prefix apps/loomark
-          npm ci --prefix apps/loomark/examples/vanilla
-
       - name: Run Loomark account sync browser suite
         env:
           CANOPY_SKIP_LOOMARK_BUILD: 1
+          CANOPY_SKIP_LOOMARK_CHECKS: 1
         run: ./scripts/test-loomark-sync-e2e.sh
 
       - name: Upload Loomark account sync traces

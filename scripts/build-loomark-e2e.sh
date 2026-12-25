@@ -9,6 +9,7 @@ SIDEBAR_DIST="$LOOMARK_ROOT/dist-sidebar"
 
 "$SCRIPT_DIR/build-loomark-standalone.sh" "$PROJECT_ROOT"
 
+rm -rf "$SIDEBAR_DIST"
 (
   cd "$LOOMARK_ROOT"
   "$WARREN" build \
