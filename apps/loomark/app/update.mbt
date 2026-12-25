@@ -699,7 +699,7 @@ fn reduce(
             menu_open: false,
           }),
         },
-        none,
+        @recent_documents.show_delete_dialog(),
       )
     DeleteCancelled if model.page is Editing(editing) &&
       editing.delete_target is Some(target) =>

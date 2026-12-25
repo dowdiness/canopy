@@ -40,29 +40,13 @@ pub fn view(
   panel : @rabbita.Val[Panel],
   emit : @cmd.Emit[Event],
 ) -> @rabbita.Val[@html.Html] {
-  panel.switch_by(
-    opened => {
-      if opened.visit is None {
-        return @rabbita.Val::constant(@html.nothing)
-      }
-      let (shown, on_close) = @rabbita.create_state_with_init(
-        init=_ => ((), @dialog.show(DIALOG_ID)),
-        update=(_, _ : String, _) => ((), emit(Closed)),
-      )
-      panel.view2(shown, (panel, _) => {
-        match panel.visit {
-          Some(visit) => dialog(visit, on_close, emit)
-          None => @html.nothing
-        }
-      })
-    },
-    by=panel => {
-      match panel.visit {
-        Some({ number, .. }) => "visit-\{number}"
-        None => "closed"
-      }
-    },
-  )
+  let on_close = emit.map(_ => Closed)
+  panel.view(panel => {
+    match panel.visit {
+      Some(visit) => dialog(visit, on_close, emit)
+      None => @html.nothing
+    }
+  })
 }
 
 ///|

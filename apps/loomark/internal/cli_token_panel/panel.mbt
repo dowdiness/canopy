@@ -128,6 +128,7 @@ priv enum Answer {
 
 ///|
 priv enum Effect {
+  ShowDialog
   List(@protocol.AccountId, visit~ : Int32)
   Create(@protocol.AccountId, TokenRequest, visit~ : Int32)
   Revoke(@protocol.AccountId, String, visit~ : Int32)
@@ -185,7 +186,7 @@ pub fn Panel::update(
 /// `Panel::update` with its effects as values.
 fn Panel::step(self : Panel, event : Event) -> (Panel, Array[Effect]) {
   match (event, self.visit) {
-    (Opened(account), _) => {
+    (Opened(account), current) => {
       let number = self.visits + 1
       let visit = {
         number,
@@ -196,7 +197,13 @@ fn Panel::step(self : Panel, event : Event) -> (Panel, Array[Effect]) {
         activity: Ready,
         problem: None,
       }
-      { ..self, visits: number, }.showing(visit.list())
+      let (visit, effects) = visit.list()
+      let effects = if current is None {
+        [ShowDialog, ..effects]
+      } else {
+        effects
+      }
+      ({ visits: number, visit: Some(visit), }, effects)
     }
     (Closed, _) => (self.closed(), [])
     (Answered(number, answer), Some(visit)) if visit.number == number =>
@@ -356,6 +363,7 @@ fn Effect::run(
   recheck_account~ : @cmd.Cmd,
 ) -> @cmd.Cmd {
   match self {
+    ShowDialog => @dialog.show(DIALOG_ID)
     List(account, visit~) =>
       @account_http.list_tokens(
         account,

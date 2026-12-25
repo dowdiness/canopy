@@ -302,3 +302,13 @@ test "an answer for another account closes the panel and checks the sign-in" {
   )
   assert_true(panel.visit is None && effects is [RecheckAccount])
 }
+
+///|
+test "opening from closed emits ShowDialog once; reopening in place does not" {
+  let (opened, effects) = Panel().step(Opened(alice))
+  assert_true(
+    effects is [ShowDialog, List(account, visit=1)] && account == alice,
+  )
+  let (_, reopen_effects) = opened.step(Opened(bob))
+  assert_true(reopen_effects is [List(account, visit=2)] && account == bob)
+}

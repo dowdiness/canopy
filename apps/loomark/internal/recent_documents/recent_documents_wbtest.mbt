@@ -134,3 +134,29 @@ test "bounded lead labels do not expose omitted source" {
   assert_true(lead.primary_truncated)
   assert_true(row_base_label({ seed, lead, }) != "Empty document")
 }
+
+///|
+test "delete confirmation dialog renders purely with expected structure" {
+  let seed = Seed::Seed(
+    docid="doc-1",
+    source="# Draft Notes",
+    selection=Selection::Editing,
+    deletion=DeletionAvailability::Available(AllDevices),
+    status=RowStatus::Saved,
+  )
+  let presented = rows_presented(
+      @vector.Vector([{ seed, lead: @lead.extract(seed.source), }]),
+    ).to_array()[0]
+  let rendered = @rabbita_testing.server_side_render(() => {
+    render_delete_dialog("doc-1", presented, @cmd.Emit(_ => @cmd.none))
+  })
+  assert_true(rendered.contains("id=\"loomark-delete-document\""))
+  assert_true(rendered.contains("Delete \"Draft Notes\"?"))
+  assert_true(
+    rendered.contains(
+      "This deletes the synchronized document on all your devices.",
+    ),
+  )
+  assert_true(rendered.contains("value=\"cancel\""))
+  assert_true(rendered.contains("value=\"confirm\""))
+}
