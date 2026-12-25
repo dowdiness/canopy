@@ -132,15 +132,15 @@ fn update_cli_tokens(
       Editing({ ..editing, menu_open: false, })
     page => page
   }
-  let check_account = batch([
-    emit(AccountDoubted),
+  let recheck_account = batch([
+    emit(RecheckAccount),
     emit(Notify("CLI tokens closed because your sign-in changed.")),
   ])
   (
     { ..model, cli_tokens, page, },
     batch(
       effects.map(effect => {
-        effect.run(emit.map(event => CliTokens(event)), check_account~)
+        effect.run(emit.map(event => CliTokens(event)), recheck_account~)
       }),
     ),
   )

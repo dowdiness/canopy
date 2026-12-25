@@ -78,5 +78,5 @@ test "authorization returned during account checking waits and navigates once" {
   assert_true(late_cancel.state.view(ready) is View::Leaving)
   assert_true(navigating.state.update(Event::Refresh, ready).effects is [])
   let restored = navigating.state.update(Event::PageRestored, ready)
-  assert_true(restored.effects is [Effect::CheckAccount])
+  assert_true(restored.effects is [Effect::RetryAccount])
 }

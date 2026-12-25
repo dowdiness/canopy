@@ -217,8 +217,8 @@ priv enum Msg {
   VisibilityChanged(Bool)
   PageRestored
   RetryAccount
-  /// The server no longer accepts this account's sign-in.
-  AccountDoubted
+  /// The signed-in account may have changed.
+  RecheckAccount
   StartSync(DocumentId)
   AcceptRemote(DocumentId)
   RetrySync(DocumentId)

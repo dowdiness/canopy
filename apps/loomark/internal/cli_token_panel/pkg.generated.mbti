@@ -30,9 +30,9 @@ pub enum Effect {
   Copy(@cli_token.IssuedToken, visit~ : Int32)
   Focus(String)
   SelectSecret
-  CheckAccount
+  RecheckAccount
 }
-pub fn Effect::run(Self, @cmd.Emit[Event], check_account~ : @cmd.Cmd) -> @cmd.Cmd
+pub fn Effect::run(Self, @cmd.Emit[Event], recheck_account~ : @cmd.Cmd) -> @cmd.Cmd
 
 pub(all) enum Event {
   Opened(@protocol.AccountId)

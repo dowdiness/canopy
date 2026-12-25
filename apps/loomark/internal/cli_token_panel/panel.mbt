@@ -122,7 +122,7 @@ pub enum Effect {
   Copy(IssuedToken, visit~ : Int32)
   Focus(String)
   SelectSecret
-  CheckAccount
+  RecheckAccount
 }
 
 ///|
@@ -173,7 +173,7 @@ pub fn Panel::update(self : Panel, event : Event) -> (Panel, Array[Effect]) {
         is (Listed(Err(AccountChanged))
         | Created(Err(AccountChanged))
         | Revoked(_, Err(AccountChanged))) {
-        (self.closed(), [CheckAccount])
+        (self.closed(), [RecheckAccount])
       } else {
         self.showing(visit.answered(answer))
       }
@@ -310,7 +310,7 @@ fn Visit::with_tokens(self : Visit, tokens : Array[CliToken]) -> Visit {
 pub fn Effect::run(
   self : Effect,
   emit : @cmd.Emit[Event],
-  check_account~ : @cmd.Cmd,
+  recheck_account~ : @cmd.Cmd,
 ) -> @cmd.Cmd {
   match self {
     List(account, visit~) =>
@@ -338,6 +338,6 @@ pub fn Effect::run(
       )
     Focus(id) => @browser.focus_after_render(id)
     SelectSecret => @browser.focus_after_render(SECRET_ID, select=true)
-    CheckAccount => check_account
+    RecheckAccount => recheck_account
   }
 }

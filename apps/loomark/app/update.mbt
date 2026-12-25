@@ -732,15 +732,13 @@ fn reduce(
     }
     VisibilityChanged(true) =>
       apply_ws(model, model.workspace.flush_all(ids~), io, remember_hint)
-    VisibilityChanged(false) =>
+    VisibilityChanged(false) | RecheckAccount =>
       apply_ws(model, model.workspace.recheck_account(), io, remember_hint)
     RetryAccount =>
       apply_ws(model, model.workspace.retry_account(), io, remember_hint)
     AuthenticationReturned(_) | PageRestored | SignIn(_) =>
       update_sign_in(model, msg, emit, io, remember_hint)
     CliTokens(event) => update_cli_tokens(model, event, emit)
-    AccountDoubted =>
-      apply_ws(model, model.workspace.recheck_account(), io, remember_hint)
     LogoutRequested =>
       apply_ws(model, model.workspace.begin_logout(), io, remember_hint)
     StartSync(id) => {

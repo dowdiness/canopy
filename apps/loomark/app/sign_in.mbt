@@ -112,7 +112,7 @@ fn update_sign_in(
             ),
           )
         }
-      CheckAccount => {
+      RetryAccount => {
         let (next, ws_cmd) = apply_ws(
           model,
           model.workspace.retry_account(),

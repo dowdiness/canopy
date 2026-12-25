@@ -268,5 +268,5 @@ test "an answer for another account closes the panel and checks the sign-in" {
   let (panel, effects) = creating().update(
     Answered(1, Created(Err(AccountChanged))),
   )
-  assert_true(panel.visit is None && effects is [CheckAccount])
+  assert_true(panel.visit is None && effects is [RecheckAccount])
 }
