@@ -96,7 +96,7 @@ async test "every failure has the same shape" {
     for
       row in [
         (["bogus"], "invalid_arguments"),
-        (["read"], "invalid_arguments"),
+        (["read", "--scope", "doc"], "invalid_arguments"),
         (["read", path + "x"], "unreadable_input"),
         (["read", unreadable], "invalid_encoding"),
         (["read", path, "--scope", "x"], "unknown_scope"),

@@ -63,6 +63,21 @@ pub async fn logout(file : CredentialsFile) -> Map[String, Json] {
 }
 
 ///|
+/// Reach the server as the account this device is logged in to.
+pub async fn connect(file : CredentialsFile) -> Connection {
+  guard file.load() is Some({ server, secret, .. }) else {
+    raise Failed(NotLoggedIn)
+  }
+  let holder = look_up_holder(server, secret)
+  {
+    server,
+    account: holder.account,
+    can_send: holder.token.scope is ReadWrite,
+    secret,
+  }
+}
+
+///|
 pub async fn whoami(file : CredentialsFile) -> Map[String, Json] {
   within_time_limit(() => {
     guard file.load() is Some({ server, secret, .. }) else {
@@ -91,6 +106,7 @@ fn describe(
 }
 
 ///|
-async fn[X] within_time_limit(work : async () -> X) -> X {
+/// No command may keep its caller waiting for longer than this.
+pub async fn[X] within_time_limit(work : async () -> X) -> X {
   @async.with_timeout(TIME_LIMIT_IN_MS, work, error=Failed(TimedOut))
 }

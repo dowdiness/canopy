@@ -2,6 +2,7 @@ import {
   "dowdiness/loomark_cli/account",
   "dowdiness/loomark_cli/args",
   "dowdiness/loomark_cli/files",
+  "dowdiness/loomark_cli/folder",
   "dowdiness/loomark_doc/ops",
   "moonbitlang/async/fs",
   "moonbitlang/async/stdio",

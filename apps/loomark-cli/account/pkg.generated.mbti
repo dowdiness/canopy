@@ -2,11 +2,15 @@
 package "dowdiness/loomark_cli/account"
 
 import {
+  "dowdiness/sync_store/protocol",
+  "moonbitlang/async/http",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
 
 // Values
+pub async fn connect(CredentialsFile) -> Connection
+
 pub async fn login(ServerAddress, CredentialsFile) -> Map[String, @json.Json]
 
 pub async fn logout(CredentialsFile) -> Map[String, @json.Json]
@@ -15,12 +19,22 @@ pub let public_server : ServerAddress
 
 pub async fn whoami(CredentialsFile) -> Map[String, @json.Json]
 
+pub async fn[X] within_time_limit(async () -> X) -> X
+
 // Errors
 pub(all) suberror Failed {
   Failed(Problem)
 }
 
 // Types and methods
+pub struct Connection {
+  server : ServerAddress
+  account : @protocol.AccountId
+  can_send : Bool
+  // private fields
+}
+pub async fn Connection::ask(Self, @http.RequestMethod, String, body? : @json.Json) -> (Int32, String)
+
 #derive(Eq)
 type Credentials
 

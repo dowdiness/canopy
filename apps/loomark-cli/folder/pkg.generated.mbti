@@ -1,0 +1,28 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/loomark_cli/folder"
+
+import {
+  "dowdiness/loomark_cli/account",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub async fn list(String, SyncedFolders?) -> Map[String, @json.Json]
+
+pub async fn sync(String, start~ : Bool, @account.CredentialsFile, SyncedFolders) -> (Map[String, @json.Json], Map[String, @json.Json]?)
+
+// Errors
+pub(all) suberror Failed {
+  Failed(Map[String, @json.Json])
+}
+
+// Types and methods
+pub struct SyncedFolders {
+  // private fields
+}
+pub async fn SyncedFolders::describe(Self) -> Array[@json.Json]
+pub fn SyncedFolders::located(xdg_data_home~ : String?, home~ : String?) -> Self?
+
+// Type aliases
+
+// Traits

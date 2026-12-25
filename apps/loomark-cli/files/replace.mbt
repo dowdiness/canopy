@@ -6,6 +6,40 @@ pub async fn replace(
   content : String,
   permission~ : Int32,
 ) -> Unit {
+  put(path, content, permission~, over_existing=true)
+}
+
+///|
+/// The same for a file that must not exist yet. False when something has its
+/// name, even one that differs only in what the file system ignores.
+pub async fn create(
+  path : String,
+  content : String,
+  permission~ : Int32,
+) -> Bool {
+  put(path, content, permission~, over_existing=false) catch {
+    @os_error.OSError(_) as error if error.is_EEXIST() => return false
+    error => raise error
+  }
+  true
+}
+
+///|
+/// Make sure that a power cut cannot undo what was created, replaced or removed
+/// in a folder.
+pub async fn settle(folder : String) -> Unit {
+  let folder = @fs.open(folder, mode=ReadOnly)
+  defer folder.close()
+  folder.sync()
+}
+
+///|
+async fn put(
+  path : String,
+  content : String,
+  permission~ : Int32,
+  over_existing~ : Bool,
+) -> Unit {
   guard @env.rand(8) is Some(random) else { fail("no random numbers") }
   let unfinished = "\{path}.\{@hex.encode(random)}.tmp"
   // The first failure is the one worth reporting.
@@ -18,7 +52,7 @@ pub async fn replace(
     sync=Full,
   )
   @fs.chmod(unfinished, permission)
-  @fs.rename(unfinished, path)
+  @fs.rename(unfinished, path, replace=over_existing)
 }
 
 ///|

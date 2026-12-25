@@ -197,3 +197,26 @@ fn format_outline_text(snapshot : @ops.Snapshot) -> String {
   }
   lines.join("\n") + "\n"
 }
+
+///|
+fn format_list_text(found : Map[String, Json]) -> String {
+  let lines = []
+  if found.get("documents") is Some(Array(documents)) {
+    for document in documents {
+      let field = name => {
+        if document is Object(fields) && fields.get(name) is Some(String(text)) {
+          text
+        } else {
+          ""
+        }
+      }
+      let line = [field("state"), field("path"), field("title")]
+        .iter()
+        .filter(text => text != "")
+        .collect()
+        .join("  ")
+      lines.push("\{line}\n")
+    }
+  }
+  lines.join("")
+}

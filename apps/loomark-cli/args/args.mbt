@@ -41,6 +41,7 @@ pub enum Command {
     dry_run~ : Bool,
     format~ : RenderFormat,
   )
+  Sync(place~ : String, start~ : Bool)
   Login(server~ : @account.ServerAddress)
   Logout
   Whoami
@@ -164,8 +165,10 @@ fn parse_read(args : ArrayView[String]) -> Command raise CliError {
       }
     }
   }
-  guard input is Some(source) else {
-    raise CliError("read requires a document path or '-' for stdin")
+  let source = match input {
+    Some(source) => source
+    None if scopes.is_empty() => File(".")
+    None => raise CliError("--scope requires a document path or '-' for stdin")
   }
   if format is Some(Text) && scopes.length() > 1 {
     raise CliError("--format text prints one scope: name one --scope only")
@@ -225,6 +228,18 @@ fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
 }
 
 ///|
+fn parse_sync(args : ArrayView[String]) -> Command raise CliError {
+  match args {
+    [] => Sync(place=".", start=false)
+    ["-h" | "--help", ..] => Help
+    ["--start"] => raise CliError("--start requires the folder to sync")
+    ["--start", place] if !place.has_prefix("-") => Sync(place~, start=true)
+    [place] if !place.has_prefix("-") => Sync(place~, start=false)
+    _ => raise CliError("sync accepts one folder, or --start and a folder")
+  }
+}
+
+///|
 /// A mistyped `login` may carry a token, so no message repeats an argument.
 fn parse_login(args : ArrayView[String]) -> Command raise CliError {
   let address = match args {
@@ -265,6 +280,7 @@ pub fn parse_args(args : ArrayView[String]) -> Command raise CliError {
     ["-V" | "--version", ..] => Version
     ["read", .. rest] => parse_read(rest)
     ["edit", .. rest] => parse_edit(rest)
+    ["sync", .. rest] => parse_sync(rest)
     ["login", .. rest] => parse_login(rest)
     ["logout", .. rest] => parse_alone("logout", rest, Logout)
     ["whoami", .. rest] => parse_alone("whoami", rest, Whoami)

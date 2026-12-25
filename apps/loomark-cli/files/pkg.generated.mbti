@@ -2,9 +2,13 @@
 package "dowdiness/loomark_cli/files"
 
 // Values
+pub async fn create(String, String, permission~ : Int32) -> Bool
+
 pub async fn replace(String, String, permission~ : Int32) -> Unit
 
 pub async fn rewrite(String, String) -> Unit
+
+pub async fn settle(String) -> Unit
 
 // Errors
 

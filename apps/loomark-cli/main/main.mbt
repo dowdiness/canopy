@@ -67,6 +67,17 @@ async fn run_read(
   scopes : ReadOnlyArray[@ops.ScopeId],
   format : @args.RenderFormat,
 ) -> Output {
+  if input is File(path) && is_folder(path) {
+    guard scopes.is_empty() else {
+      raise Failed({
+        "code": "not_a_document",
+        "retryable": false,
+        "next": "name the document that has the scope",
+        "path": path,
+      })
+    }
+    return list_folder(path, format)
+  }
   let snapshot = @ops.Snapshot::parse(read_text(input))
   let chosen = scopes.map(id => snapshot.read_scope(id)) catch {
     refusal => raise Failed(explain_refusal(refusal))
@@ -90,6 +101,34 @@ async fn run_read(
         [] => Shown(format_outline_text(snapshot))
       }
   }
+}
+
+///|
+async fn is_folder(path : String) -> Bool {
+  // Reading a path that is not there explains itself.
+  (@fs.kind(path) is Directory) catch {
+    _ => false
+  }
+}
+
+///|
+async fn list_folder(path : String, format : @args.RenderFormat) -> Output {
+  let found = @folder.list(path, synced_folders()) catch {
+    @folder.Failed(error) => raise Failed(error)
+    error => raise error
+  }
+  match format {
+    Json => Found(found, error=None)
+    Text => Shown(format_list_text(found))
+  }
+}
+
+///|
+fn synced_folders() -> @folder.SyncedFolders? {
+  @folder.SyncedFolders::located(
+    xdg_data_home=@env.get_env_var("XDG_DATA_HOME"),
+    home=@env.get_env_var("HOME"),
+  )
 }
 
 ///|
@@ -135,21 +174,52 @@ async fn run_edit(
 }
 
 ///|
+fn credentials_file() -> @account.CredentialsFile raise Failed {
+  guard @account.CredentialsFile::located(
+      xdg_config_home=@env.get_env_var("XDG_CONFIG_HOME"),
+      home=@env.get_env_var("HOME"),
+    )
+    is Some(file) else {
+    raise Failed(@account.Problem::NoCredentialsFolder.explain())
+  }
+  file
+}
+
+///|
 async fn run_account(
   command : async (@account.CredentialsFile) -> Map[String, Json],
 ) -> Output {
-  let file = @account.CredentialsFile::located(
-    xdg_config_home=@env.get_env_var("XDG_CONFIG_HOME"),
-    home=@env.get_env_var("HOME"),
-  )
-  let found = try {
-    guard file is Some(file) else { raise @account.Failed(NoCredentialsFolder) }
-    command(file)
-  } catch {
-    @account.Failed(problem) => raise Failed(problem.explain())
+  let file = credentials_file()
+  Found(command(file), error=None) catch {
+    @account.Failed(problem) => Found(Map([]), error=Some(problem.explain()))
     error => raise error
   }
-  Found(found, error=None)
+}
+
+///|
+/// Add the synced folders to an answer about the account. This device knows
+/// them even when the server is away.
+async fn add_folders(output : Output) -> Output {
+  if output is Found(found, ..) && synced_folders() is Some(folders) {
+    let folders = folders.describe() catch {
+      @folder.Failed(error) => [Json::object({ "error": Json::object(error) })]
+      error => raise error
+    }
+    if !folders.is_empty() {
+      found["folders"] = Json::array(folders)
+    }
+  }
+  output
+}
+
+///|
+async fn run_sync(place : String, start : Bool) -> Output {
+  let credentials = credentials_file()
+  guard synced_folders() is Some(folders) else {
+    raise Failed(@account.Problem::NoCredentialsFolder.explain())
+  }
+  let (found, error) = @folder.sync(place, start~, credentials, folders)
+  Found(found, error~)
 }
 
 ///|
@@ -170,8 +240,9 @@ async fn run(arguments : ArrayView[String]) -> Output {
     Edit(input~, spec~, dry_run~, format~) =>
       run_edit(input, spec, dry_run, format)
     Login(server~) => run_account(file => @account.login(server, file))
-    Logout => run_account(@account.logout)
-    Whoami => run_account(@account.whoami)
+    Logout => add_folders(run_account(@account.logout))
+    Whoami => add_folders(run_account(@account.whoami))
+    Sync(place~, start~) => run_sync(place, start)
   }
 }
 

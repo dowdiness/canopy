@@ -9,12 +9,35 @@ priv struct TokenHolder {
 }
 
 ///|
+/// A server that knows this device, and the account it acts for.
+pub struct Connection {
+  server : ServerAddress
+  account : @protocol.AccountId
+  /// Whether the token may change documents.
+  can_send : Bool
+  priv secret : @cli_token.Secret
+}
+
+///|
+/// The status and the text of an answer. A server that is away, and a token
+/// that ended, are failures of their own.
+pub async fn Connection::ask(
+  self : Connection,
+  verb : @http.RequestMethod,
+  path : String,
+  body? : Json,
+) -> (Int32, String) {
+  ask(self.server, verb, path, secret=self.secret, account=self.account, body?)
+}
+
+///|
 async fn ask(
   server : ServerAddress,
   verb : @http.RequestMethod,
   path : String,
   secret~ : @cli_token.Secret,
   account? : @protocol.AccountId,
+  body? : Json,
 ) -> (Int32, String) {
   let headers : Map[@http.CaseInsensitiveString, String] = {
     "Authorization": "Bearer \{secret.reveal()}",
@@ -22,7 +45,19 @@ async fn ask(
   if account is Some(account) {
     headers["X-Loomark-Account"] = account.value()
   }
-  let (response, body) = @http.request(server.value() + path, verb, headers, "") catch {
+  let sent = match body {
+    None => ""
+    Some(body) => {
+      headers["Content-Type"] = "application/json"
+      body.stringify()
+    }
+  }
+  let (response, body) = @http.request(
+    server.value() + path,
+    verb,
+    headers,
+    sent,
+  ) catch {
     error =>
       raise Failed(ServerUnavailable(server, detail=@debug.to_string(error)))
   }
