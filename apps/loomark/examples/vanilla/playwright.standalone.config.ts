@@ -9,7 +9,7 @@ export default defineConfig({
   testDir: "./tests",
   testMatch: ["standalone.spec.ts", "writing-focus.spec.ts", "document-index.spec.ts"],
   timeout: 30_000,
-  fullyParallel: false,
+  fullyParallel: true,
   reporter: [["list"]],
   use: {
     baseURL: `http://127.0.0.1:${port}`,
