@@ -148,5 +148,6 @@ test('push, Back, and Forward keep one Waku history chain and focus each route h
 
   await page.goForward();
   await expect(page).toHaveURL(/\/json$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('{} JSON CRDT Editor');
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
 });

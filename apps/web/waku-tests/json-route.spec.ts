@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { waitForHubCommit } from './hub-commit';
 
 const DEFAULT_SOURCE = '{"hello": "world"}';
 
@@ -77,7 +78,7 @@ test('restores source and stable focus while rebuilding structure state', async 
   await structureToggle.focus();
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await page.goForward();
   await waitForJsonMount(page);
 
@@ -124,7 +125,7 @@ test('repeated route cycles leave one surface and release hooks, overlays, and f
     expect(await page.evaluate(() => typeof window.getJsonRoleSpans)).toBe('function');
 
     await page.goBack();
-    await expect(page).toHaveURL(/\/$/);
+    await waitForHubCommit(page);
     await expect(page.locator('[data-imperative-demo-host="json"]')).toHaveCount(0);
     await expect(page.locator('.decoration-overlay')).toHaveCount(0);
     expect(await page.evaluate(() => typeof window.getJsonRoleSpans)).toBe('undefined');
@@ -157,7 +158,7 @@ test('repeated route cycles leave one surface and release hooks, overlays, and f
     editor?.dispatchEvent(new Event('scroll'));
     window.history.back();
   });
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   expect(await page.evaluate(
     () => (window as Window & { __jsonCancelledFrames?: number[] })
       .__jsonCancelledFrames,

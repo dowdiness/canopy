@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { waitForHubCommit } from './hub-commit';
 
 test('restores Journey reducer state after a same-document route cycle', async ({ page }) => {
   await page.goto('/');
@@ -14,7 +15,7 @@ test('restores Journey reducer state after a same-document route cycle', async (
   await expect(page.locator('#revision-label')).toHaveText('Revision 4');
 
   await page.getByRole('link', { name: 'Canopy home' }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await page.getByRole('link', { name: /Journey Proposals/ }).click();
 
   await expect(page.locator('#revision-label')).toHaveText('Revision 4');
@@ -44,7 +45,7 @@ test('restores the focused Journey response on browser traversal', async ({ page
   await expect(response).toBeFocused();
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await page.goForward();
   await expect(page).toHaveURL(/\/journey$/);
 
@@ -130,7 +131,7 @@ test('repeated Journey route cycles release listeners and the toast timer', asyn
     }
 
     await page.getByRole('link', { name: 'Canopy home' }).click();
-    await expect(page).toHaveURL(/\/$/);
+    await waitForHubCommit(page);
     expect(await page.evaluate(
       () => {
         const resources = (window as unknown as {

@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { waitForHubCommit } from './hub-commit';
 
 async function waitForResume(page: Page): Promise<void> {
   await expect(page.locator('[data-resume-ready]'))
@@ -94,7 +95,7 @@ test('restores imported state, completed chat, source fragment, and listbox focu
   await expect(selectedOption).toBeFocused();
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await page.goForward();
   await waitForResume(page);
 
@@ -109,7 +110,7 @@ test('restores imported state, completed chat, source fragment, and listbox focu
   await expect(page.getByRole('button', { name: 'Forget session' })).toHaveCount(0);
   await expect(chat.locator('.ai-message')).toHaveCount(0);
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await page.goForward();
   await waitForResume(page);
 
@@ -182,7 +183,7 @@ test('aborts status and pending chat work on route exit without snapshotting the
       .__resumeFetchState?.statusAbortCount ?? 0,
   );
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await expect.poll(() => page.evaluate(() => {
     const state = (window as Window & {
       __resumeFetchState?: {
@@ -217,7 +218,7 @@ test('aborts status and pending chat work on route exit without snapshotting the
   )).toBe(true);
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await expect.poll(() => page.evaluate(() => {
     const state = (window as Window & {
       __resumeFetchState?: {

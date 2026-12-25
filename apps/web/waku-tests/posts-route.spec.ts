@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { waitForHubCommit } from './hub-commit';
 
 const POST_STORAGE_KEY = 'canopy.posts.v1';
 const POST_EVENT_STORAGE_KEY = 'canopy.post-events.v1';
@@ -62,7 +63,7 @@ test('restores the Posts draft, Ask mode, highlighted post, and focus after trav
   await expect(openedPost).toBeFocused();
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await page.goForward();
   await waitForPostsMount(page);
   await expect(page).toHaveURL(/\/posts$/);
@@ -158,7 +159,7 @@ test('repeated Posts route cycles release listeners and pending focus work', asy
     ));
 
     await page.goBack();
-    await expect(page).toHaveURL(/\/$/);
+    await waitForHubCommit(page);
     expect(await page.evaluate(
       () => (window as unknown as {
         __postsResources: { listenerCount(): number };
@@ -195,7 +196,7 @@ test('repeated Posts route cycles release listeners and pending focus work', asy
     document.querySelector<HTMLButtonElement>('.related-open')?.click();
     window.history.back();
   });
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   expect(await page.evaluate(
     () => (window as Window & { __postsFocusFrameCancelled?: boolean })
       .__postsFocusFrameCancelled,
