@@ -288,12 +288,6 @@ jobs:
           ./scripts/check-strict.sh
 
 
-      - name: Run tests
-        run: ./scripts/check-test-baseline.sh 0 moon test --release
-
-      - name: Build
-        run: moon build --release
-
       - name: Check formatting
         run: |
           NEW_MOON_MOD=0 moon fmt
@@ -307,6 +301,12 @@ jobs:
             exit 1
           fi
           echo "Format check passed (vendored-only formatting changes accepted)."
+
+      - name: Run tests
+        run: ./scripts/check-test-baseline.sh 0 moon test --release
+
+      - name: Build
+        run: moon build --release
 
   loomark-replay:
     name: Loomark Quint Replay
@@ -346,11 +346,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: svg-dsl
-            path: deps/svg-dsl
+          - name: event-graph-walker + svg-dsl
+            paths: |
+              deps/event-graph-walker
+              deps/svg-dsl
             mode: ci-lenient
-          - name: graphviz
-            path: deps/graphviz
+          - name: loom + graphviz
+            paths: |
+              deps/loom/core/loom
+              deps/graphviz
             mode: ci-lenient
     steps:
       - name: Checkout code
@@ -365,7 +369,14 @@ jobs:
         run: moon version --all
 
       - name: Check and test ${{ matrix.name }}
-        run: ./scripts/check-test-baseline.sh 0 ./scripts/run-moon-module.sh "${{ matrix.mode }}" "${{ matrix.path }}"
+        env:
+          MODULE_MODE: ${{ matrix.mode }}
+          MODULE_PATHS: ${{ matrix.paths }}
+        run: |
+          while IFS= read -r module_path; do
+            [ -n "$module_path" ] || continue
+            ./scripts/check-test-baseline.sh 0 ./scripts/run-moon-module.sh "$MODULE_MODE" "$module_path"
+          done <<< "$MODULE_PATHS"
 
   test-examples:
     name: Test MoonBit Examples
@@ -376,14 +387,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: ideal
-            path: apps/ideal
+          - name: ideal + canvas
+            paths: |
+              apps/ideal
+              apps/canvas
             mode: ci-lenient
           - name: block-editor
-            path: apps/block-editor
+            paths: |
+              apps/block-editor
             mode: ci-lenient
           - name: codemirror_demo
-            path: examples/codemirror
+            paths: |
+              examples/codemirror
             mode: ci-lenient
     steps:
       - name: Checkout code
@@ -398,33 +413,14 @@ jobs:
         run: moon version --all
 
       - name: Check and test ${{ matrix.name }}
-        run: ./scripts/check-test-baseline.sh 0 ./scripts/run-moon-module.sh "${{ matrix.mode }}" "${{ matrix.path }}"
-
-  test-moonbit-fast:
-    name: Test Fast MoonBit Modules
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Set up MoonBit
-        uses: ./.github/actions/setup-moonbit
-
-      - name: Verify MoonBit installation
-        run: moon version --all
-
-      - name: Check and test event-graph-walker
-        run: ./scripts/check-test-baseline.sh 0 ./scripts/run-moon-module.sh ci-lenient deps/event-graph-walker
-
-      - name: Check and test loom
-        run: ./scripts/check-test-baseline.sh 0 ./scripts/run-moon-module.sh ci-lenient deps/loom/core/loom
-
-      - name: Check and test canvas
-        run: ./scripts/check-test-baseline.sh 0 ./scripts/run-moon-module.sh ci-lenient apps/canvas
+        env:
+          MODULE_MODE: ${{ matrix.mode }}
+          MODULE_PATHS: ${{ matrix.paths }}
+        run: |
+          while IFS= read -r module_path; do
+            [ -n "$module_path" ] || continue
+            ./scripts/check-test-baseline.sh 0 ./scripts/run-moon-module.sh "$MODULE_MODE" "$module_path"
+          done <<< "$MODULE_PATHS"
 
   prove:
     name: Formal Verification
@@ -1090,7 +1086,6 @@ jobs:
       - loomark-symbolic
       - test-submodules
       - test-examples
-      - test-moonbit-fast
       - prove
       - build-js
       - web-build
@@ -1124,7 +1119,6 @@ jobs:
                "${{ needs.changes.outputs.run_loomark_symbolic }}" || \
              ! ok "${{ needs.test-submodules.result }}" || \
              ! ok "${{ needs.test-examples.result }}" || \
-             ! ok "${{ needs.test-moonbit-fast.result }}" || \
              ! ok "${{ needs.prove.result }}" || \
              ! ok "${{ needs.build-js.result }}" || \
              ! ok "${{ needs.web-build.result }}" || \
