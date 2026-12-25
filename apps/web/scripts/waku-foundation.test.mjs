@@ -440,15 +440,27 @@ test('keeps Waku build, browser, and workerd jobs as the web repository gate', (
   assert.match(ci, /npm run test:waku:e2e/);
   assert.match(ci, /npm run test:waku:preview/);
   assert.match(ci, /npm run test:waku:workerd/);
+  const wakuBuild = ci.slice(ci.indexOf('  waku-build:'), ci.indexOf('  waku-e2e:'));
   const wakuE2e = ci.slice(ci.indexOf('  waku-e2e:'), ci.indexOf('  waku-workerd:'));
+  const wakuWorkerd = ci.slice(ci.indexOf('  waku-workerd:'), ci.indexOf('  ideal-web-e2e:'));
+  assert.match(
+    wakuBuild,
+    /outputs:\n      build_artifact: waku-web-build-\$\{\{ github\.run_attempt \}\}/,
+  );
   assert.match(wakuE2e, /needs: \[build-js, changes, waku-build\]/);
   assert.match(
     wakuE2e,
-    /Download Waku production build[\s\S]*name: waku-web-build-\$\{\{ github\.run_attempt \}\}[\s\S]*path: apps\/web\/dist[\s\S]*npm run test:waku:e2e[\s\S]*CANOPY_SKIP_WAKU_BUILD: 1[\s\S]*npm run test:waku:preview/,
+    /Download Waku production build[\s\S]*name: \$\{\{ needs\.waku-build\.outputs\.build_artifact \}\}[\s\S]*path: apps\/web\/dist[\s\S]*npm run test:waku:e2e[\s\S]*CANOPY_SKIP_WAKU_BUILD: 1[\s\S]*npm run test:waku:preview/,
   );
+  assert.doesNotMatch(wakuE2e, /waku-web-build-\$\{\{ github\.run_attempt \}\}/);
   assert.doesNotMatch(wakuE2e, /npm run build:waku/);
+  assert.match(
+    wakuWorkerd,
+    /Download Waku Worker build[\s\S]*name: \$\{\{ needs\.waku-build\.outputs\.build_artifact \}\}[\s\S]*path: apps\/web\/dist[\s\S]*npm run test:waku:workerd/,
+  );
+  assert.doesNotMatch(wakuWorkerd, /waku-web-build-\$\{\{ github\.run_attempt \}\}/);
   assert.match(ci, /npm run create:waku-release-manifest/);
-  assert.match(ci, /name: waku-web-build-\$\{\{ github\.run_attempt \}\}/);
+  assert.match(wakuBuild, /name: waku-web-build-\$\{\{ github\.run_attempt \}\}/);
   assert.match(
     ci,
     /name: waku-web-release-manifest-\$\{\{ github\.run_attempt \}\}/,

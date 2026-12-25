@@ -636,6 +636,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      build_artifact: waku-web-build-${{ github.run_attempt }}
     env:
       CANOPY_SKIP_MOON_BUILD: 1
     steps:
@@ -762,7 +764,7 @@ jobs:
       - name: Download Waku production build
         uses: actions/download-artifact@v8
         with:
-          name: waku-web-build-${{ github.run_attempt }}
+          name: ${{ needs.waku-build.outputs.build_artifact }}
           path: apps/web/dist
 
       - name: Verify all Waku MoonBit inputs
@@ -820,7 +822,7 @@ jobs:
       - name: Download Waku Worker build
         uses: actions/download-artifact@v8
         with:
-          name: waku-web-build-${{ github.run_attempt }}
+          name: ${{ needs.waku-build.outputs.build_artifact }}
           path: apps/web/dist
 
       - name: Smoke built Worker under workerd
