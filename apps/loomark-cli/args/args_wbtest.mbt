@@ -161,3 +161,45 @@ test "parse_args distinguishes duplicate flags from conflicting flags and reject
     Some("duplicate --format flag"),
   )
 }
+
+///|
+test "account commands parse" {
+  let nearby = @account.ServerAddress::parse("http://localhost:8787").unwrap()
+  assert_eq(parse_args(["login"]), Login(server=@account.public_server))
+  assert_eq(
+    parse_args(["login", "--server", "http://localhost:8787"]),
+    Login(server=nearby),
+  )
+  assert_eq(
+    parse_args(["login", "--server=http://localhost:8787/"]),
+    Login(server=nearby),
+  )
+  assert_eq(parse_args(["logout"]), Logout)
+  assert_eq(parse_args(["whoami"]), Whoami)
+  for command in ["login", "logout", "whoami"] {
+    assert_eq(parse_args([command, "--help"]), Help)
+  }
+}
+
+///|
+test "a token typed as an argument is refused and not repeated" {
+  let token = "loomark_" + "ab".repeat(32)
+  for
+    args in [
+      [token],
+      ["login", token],
+      ["login", "--token", token],
+      ["login", "--server", token],
+      ["login", "--server=" + token],
+      ["login", "--server", "https://loomark.example", token],
+      ["logout", token],
+      ["whoami", token],
+    ] {
+    let message = try parse_args(args) catch {
+      CliError(message) => message
+    } noraise {
+      _ => fail("accepted")
+    }
+    assert_false(message.contains(token))
+  }
+}

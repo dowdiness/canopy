@@ -1,0 +1,46 @@
+#include <moonbit.h>
+
+#ifdef _WIN32
+
+#include <io.h>
+
+MOONBIT_FFI_EXPORT int32_t loomark_stdin_is_terminal(void) { return _isatty(0) != 0; }
+MOONBIT_FFI_EXPORT int32_t loomark_hide_typing(void) { return 0; }
+MOONBIT_FFI_EXPORT void loomark_show_typing(void) {}
+
+#else
+
+#include <signal.h>
+#include <termios.h>
+#include <unistd.h>
+
+static struct termios with_typing_shown;
+static const int ending_signals[] = {SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+#define ENDING_SIGNAL_COUNT (sizeof ending_signals / sizeof ending_signals[0])
+
+static void show_typing_and_end(int number) {
+  tcsetattr(STDIN_FILENO, TCSANOW, &with_typing_shown);
+  signal(number, SIG_DFL);
+  raise(number);
+}
+
+MOONBIT_FFI_EXPORT int32_t loomark_stdin_is_terminal(void) {
+  return isatty(STDIN_FILENO);
+}
+
+MOONBIT_FFI_EXPORT int32_t loomark_hide_typing(void) {
+  if (tcgetattr(STDIN_FILENO, &with_typing_shown) != 0) return 0;
+  for (size_t i = 0; i < ENDING_SIGNAL_COUNT; i++) {
+    if (signal(ending_signals[i], show_typing_and_end) == SIG_IGN)
+      signal(ending_signals[i], SIG_IGN);
+  }
+  struct termios hidden = with_typing_shown;
+  hidden.c_lflag &= ~(tcflag_t)(ECHO | ECHONL);
+  return tcsetattr(STDIN_FILENO, TCSAFLUSH, &hidden) == 0;
+}
+
+MOONBIT_FFI_EXPORT void loomark_show_typing(void) {
+  tcsetattr(STDIN_FILENO, TCSANOW, &with_typing_shown);
+}
+
+#endif

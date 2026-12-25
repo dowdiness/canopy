@@ -1,4 +1,5 @@
 import {
+  "dowdiness/loomark_cli/account",
   "dowdiness/loomark_doc/ops",
 }
 

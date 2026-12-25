@@ -50,6 +50,9 @@ pub enum Command {
     dry_run~ : Bool,
     format~ : RenderFormat,
   )
+  Login(server~ : @account.ServerAddress)
+  Logout
+  Whoami
 }
 
 ///|
@@ -303,13 +306,50 @@ fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
 }
 
 ///|
+/// A mistyped `login` may carry a token, so no message repeats an argument.
+fn parse_login(args : ArrayView[String]) -> Command raise CliError {
+  let address = match args {
+    [] => return Login(server=@account.public_server)
+    ["-h" | "--help", ..] => return Help
+    ["--server", address] => address
+    [[.. "--server=", .. address]] => address.to_owned()
+    ["--server"] => raise CliError("missing value for --server")
+    _ =>
+      raise CliError(
+        "login accepts only --server <origin>. It asks for the token, or reads it from standard input. If you typed a token here, revoke it: your shell may have saved it",
+      )
+  }
+  guard @account.ServerAddress::parse(address) is Some(server) else {
+    raise CliError(
+      "invalid --server value (expected https://<host>, or http://localhost for a server on this computer)",
+    )
+  }
+  Login(server~)
+}
+
+///|
+fn parse_alone(
+  name : String,
+  args : ArrayView[String],
+  command : Command,
+) -> Command raise CliError {
+  match args {
+    [] => command
+    ["-h" | "--help", ..] => Help
+    _ => raise CliError("\{name} accepts no arguments")
+  }
+}
+
+///|
 pub fn parse_args(args : ArrayView[String]) -> Command raise CliError {
   match args {
     [] | ["-h" | "--help" | "help", ..] => Help
     ["-V" | "--version", ..] => Version
     ["read", .. rest] => parse_read(rest)
     ["edit", .. rest] => parse_edit(rest)
-    [other, ..] =>
-      raise CliError("unknown command \"\{other}\" (run 'loomark --help')")
+    ["login", .. rest] => parse_login(rest)
+    ["logout", .. rest] => parse_alone("logout", rest, Logout)
+    ["whoami", .. rest] => parse_alone("whoami", rest, Whoami)
+    _ => raise CliError("unknown command (run 'loomark --help')")
   }
 }

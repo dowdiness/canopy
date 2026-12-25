@@ -2,6 +2,7 @@
 priv suberror ExitWith {
   Usage(String)
   Refusal(@ops.EditRefusal, @args.RenderFormat)
+  AccountFailure(@account.Problem)
 }
 
 ///|
@@ -176,6 +177,22 @@ async fn run_edit(
 }
 
 ///|
+async fn run_account(
+  command : async (@account.CredentialsFile) -> Json,
+) -> Unit raise ExitWith {
+  let file = @account.CredentialsFile::located(
+    xdg_config_home=@env.get_env_var("XDG_CONFIG_HOME"),
+    home=@env.get_env_var("HOME"),
+  )
+  guard file is Some(file) else { raise AccountFailure(NoCredentialsFolder) }
+  let answer = command(file) catch {
+    @account.Failed(problem) => raise AccountFailure(problem)
+    error => raise Usage("account command failed: \{error}")
+  }
+  write_stdout(answer.stringify() + "\n")
+}
+
+///|
 async fn run(cli_args : ArrayView[String]) -> Unit raise ExitWith {
   let cmd = @args.parse_args(cli_args) catch {
     @args.CliError(msg) => raise Usage(msg)
@@ -186,6 +203,9 @@ async fn run(cli_args : ArrayView[String]) -> Unit raise ExitWith {
     Read(request) => run_read(request)
     Edit(input~, spec~, dry_run~, format~) =>
       run_edit(input, spec, dry_run, format)
+    Login(server~) => run_account(file => @account.login(server, file))
+    Logout => run_account(@account.logout)
+    Whoami => run_account(@account.whoami)
   }
 }
 
@@ -207,6 +227,16 @@ async fn main {
         _ => ()
       }
       @env.exit(2)
+    }
+    AccountFailure(problem) => {
+      let answer : Json = {
+        "status": "failed",
+        "error": Json::object(problem.to_json_object()),
+      }
+      @stdio.stdout.write(answer.stringify() + "\n") catch {
+        _ => ()
+      }
+      @env.exit(1)
     }
     Usage(msg) => {
       @stdio.stderr.write("error: \{msg}\n") catch {

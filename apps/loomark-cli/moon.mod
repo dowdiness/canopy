@@ -4,7 +4,9 @@ version = "0.1.0"
 
 import {
   "dowdiness/loomark_doc@0.1.0",
+  "dowdiness/sync_store@0.1.0",
   "moonbitlang/async@0.22.10",
+  "moonbitlang/x@0.5.9",
 }
 
 preferred_target = "native"
