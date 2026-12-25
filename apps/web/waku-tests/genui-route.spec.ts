@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { waitForHubCommit } from './hub-commit';
 
 const DEFAULT_SOURCE = `<div class="card">
   <h1>Hello, World!</h1>
@@ -83,7 +84,7 @@ test('restores source, recorded commit, explorer state, committed revision, and 
   await selectedRow.focus();
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await page.goForward();
   await waitForGenui(page);
 
@@ -260,7 +261,7 @@ test('route exit aborts stream, live fetch, provider wait, handles, timers, and 
   }).__genuiRouteResources?.fetchStarted)).toBe(true);
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await expect(page.locator('[data-imperative-demo-host="genui"]')).toHaveCount(0);
   await expect(page.locator('style[data-genui-route-styles]')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => (window as Window & {
@@ -305,7 +306,7 @@ test('route exit aborts stream, live fetch, provider wait, handles, timers, and 
     await expect(page.locator('#feasibility-preview'))
       .toHaveJSProperty('innerHTML', recordedCommit.markup);
     await page.goBack();
-    await expect(page).toHaveURL(/\/$/);
+    await waitForHubCommit(page);
     await expect(page.locator('style[data-genui-route-styles]')).toHaveCount(0);
     expect(await page.evaluate(() => typeof (window as Window & {
       __canopyGenUiTest?: unknown;

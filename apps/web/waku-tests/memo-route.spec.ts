@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { waitForHubCommit } from './hub-commit';
 
 async function waitForMemoMount(page: Page): Promise<void> {
   await expect(page.locator('[data-memo-ready]'))
@@ -90,7 +91,7 @@ test('restores draft, instruction, proposal, and stable focus without credential
   await page.locator('#instruction').focus();
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await page.goForward();
   await waitForMemoMount(page);
 
@@ -155,7 +156,7 @@ test('invalidates a pending provider result when the route exits', async ({ page
   )).toBe(true);
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await page.goForward();
   await waitForMemoMount(page);
   await expect(page.locator('#memo')).toHaveValue('teh pending draft');
@@ -204,7 +205,7 @@ test('repeated route cycles release the surface and detached control listeners',
   for (let cycle = 0; cycle < 3; cycle += 1) {
     await expect(page.locator('[data-imperative-demo-host="memo"]')).toHaveCount(1);
     await page.goBack();
-    await expect(page).toHaveURL(/\/$/);
+    await waitForHubCommit(page);
     await expect(page.locator('[data-imperative-demo-host="memo"]')).toHaveCount(0);
     await page.goForward();
     await waitForMemoMount(page);
@@ -235,7 +236,7 @@ test('repeated route cycles release the surface and detached control listeners',
       };
   });
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await expect(page.locator('[data-imperative-demo-host="memo"]')).toHaveCount(0);
   await page.evaluate(() => {
     const controls = (window as Window & {

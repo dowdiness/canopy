@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { waitForHubCommit } from './hub-commit';
 
 async function waitForLambdaMount(page: Page): Promise<void> {
   await expect(page.locator('[data-lambda-ready]'))
@@ -69,7 +70,7 @@ test('restores only source and stable editor focus while rebuilding derived stat
   await page.locator('#editor').focus();
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await page.goForward();
   await waitForLambdaMount(page);
 
@@ -133,7 +134,7 @@ test('repeated route cycles release the surface, overlay, frame, and timer', asy
     await expect(page.locator('[data-imperative-demo-host="lambda"]')).toHaveCount(1);
     await expect(page.locator('.lambda-surface .decoration-overlay')).toHaveCount(1);
     await page.goBack();
-    await expect(page).toHaveURL(/\/$/);
+    await waitForHubCommit(page);
     await expect(page.locator('[data-imperative-demo-host="lambda"]')).toHaveCount(0);
     await expect(page.locator('.decoration-overlay')).toHaveCount(0);
   }
@@ -156,7 +157,7 @@ test('repeated route cycles release the surface, overlay, frame, and timer', asy
     window.requestAnimationFrame = originalRequest;
     window.history.back();
   });
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   expect(await page.evaluate(
     () => (window as Window & { __lambdaReleaseState?: {
       cancelledFrames: number[];
@@ -198,7 +199,7 @@ test('repeated route cycles release the surface, overlay, frame, and timer', asy
       .__lambdaTimerState?.scheduled,
   )).toBe(true);
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   expect(await page.evaluate(
     () => (window as Window & { __lambdaTimerState?: { clearedTimers: number[] } })
       .__lambdaTimerState?.clearedTimers,
@@ -241,7 +242,7 @@ test('aborts an in-flight development AST Grep request on route exit', async ({ 
       .__lambdaRequestState?.started,
   )).toBe(true);
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   expect(await page.evaluate(
     () => (window as Window & { __lambdaRequestState?: { aborted: boolean } })
       .__lambdaRequestState?.aborted,

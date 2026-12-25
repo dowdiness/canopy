@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { waitForHubCommit } from './hub-commit';
 
 const DEFAULT_HEADING = '# Hello World';
 
@@ -80,7 +81,7 @@ test('restores document text and stable control focus while rebuilding mode stat
   await previewTab.focus();
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await page.goForward();
   await waitForMarkdownMount(page);
 
@@ -118,7 +119,7 @@ test('falls back to the route container when the prior pane is rebuilt', async (
   await expect(rawEditor).toBeFocused();
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   await page.goForward();
   await waitForMarkdownMount(page);
 
@@ -186,7 +187,7 @@ test('repeated route cycles release listeners and pending frames', async ({ page
     await expect(page.locator('.block-textarea')).toBeVisible();
 
     await page.goBack();
-    await expect(page).toHaveURL(/\/$/);
+    await waitForHubCommit(page);
     await expect(page.locator('[data-imperative-demo-host="markdown"]')).toHaveCount(0);
     const callsBefore = await page.evaluate(
       () => ({ ...(window as Window & {
@@ -229,7 +230,7 @@ test('repeated route cycles release listeners and pending frames', async ({ page
     window.requestAnimationFrame = originalRequest;
     window.history.back();
   });
-  await expect(page).toHaveURL(/\/$/);
+  await waitForHubCommit(page);
   expect(await page.evaluate(
     () => (window as Window & { __markdownCancelledFrames?: number[] })
       .__markdownCancelledFrames,
