@@ -22,7 +22,8 @@ async fn accept_token(
   server : ServerAddress,
   file : CredentialsFile,
 ) -> Json {
-  let text = entered.unwrap_or("").trim(chars=" \t\r\n\u{a0}").to_owned()
+  // \u{1a} is Ctrl-Z, which does not suspend while typing is hidden.
+  let text = entered.unwrap_or("").trim(chars=" \t\r\n\u{a0}\u{1a}").to_owned()
   guard text != "" else { raise Failed(NoToken) }
   guard @cli_token.Secret::parse(text) is Some(secret) else {
     raise Failed(NotAToken)

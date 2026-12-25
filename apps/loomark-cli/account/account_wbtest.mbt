@@ -124,7 +124,7 @@ test "credentials live in the person's settings folder" {
 async test "login keeps an accepted token and says what it may do" {
   with_server(200, account_reply, (server, asked) => {
     with_file(file => {
-      let answer = accept_token(Some("  \{secret}\u{a0}\r"), server, file)
+      let answer = accept_token(Some("\u{1a}  \{secret}\u{a0}\r"), server, file)
       assert_eq(answer, {
         "status": "ok",
         "server": Json(server.value()),
