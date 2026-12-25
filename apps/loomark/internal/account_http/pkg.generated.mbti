@@ -2,12 +2,20 @@
 package "dowdiness/loomark/internal/account_http"
 
 import {
+  "dowdiness/loomark_doc/cli_token",
+  "dowdiness/sync_store/protocol",
   "moonbit-community/rabbita/cmd",
   "moonbitlang/core/debug",
 }
 
 // Values
+pub fn create_token(@protocol.AccountId, @cli_token.TokenRequest, @cmd.Emit[Result[@cli_token.IssuedToken, TokenFailure]]) -> @cmd.Cmd
+
+pub fn list_tokens(@protocol.AccountId, @cmd.Emit[Result[Array[@cli_token.CliToken], TokenFailure]]) -> @cmd.Cmd
+
 pub fn request_authorization_url(@cmd.Emit[GoogleAuthorizationUrl?]) -> @cmd.Cmd
+
+pub fn revoke_token(@protocol.AccountId, String, @cmd.Emit[Result[Unit, TokenFailure]]) -> @cmd.Cmd
 
 // Errors
 
@@ -18,6 +26,13 @@ pub struct GoogleAuthorizationUrl {
 }
 pub fn GoogleAuthorizationUrl::parse(String) -> Self?
 pub fn GoogleAuthorizationUrl::value(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TokenFailure {
+  AccountChanged
+  LimitReached
+  Unconfirmed
+}
 
 // Type aliases
 

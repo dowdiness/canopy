@@ -471,6 +471,9 @@ sign-in. It reaches Synced documents only, never documents kept solely in a
 browser. The secret is shown once, when the token is created. A token expires on
 the date chosen then, and works until it expires or is revoked. Only a signed-in
 person can create, list, or revoke tokens; signing out does not revoke them.
+`CLI tokens` in More actions opens a dialog for all three. Clicking outside does
+not close it, because closing discards a secret still on screen. Revoking asks
+for confirmation in the token's own row.
 _Avoid_: API key, access key, session, password
 
 **Scope**:

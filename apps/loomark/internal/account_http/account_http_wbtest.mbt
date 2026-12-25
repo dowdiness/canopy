@@ -44,3 +44,16 @@ test "Google authorization URL parser rejects hostile lookalike origins" {
     GoogleAuthorizationUrl::parse("//accounts.google.com/path") is None,
   )
 }
+
+///|
+test "a refusal is told apart by its code" {
+  let refusal = (status : Int32, code : String) => {
+    failure(status, @protocol.encode_error_code(code).stringify())
+  }
+  assert_eq(refusal(401, "sign_in_required"), AccountChanged)
+  assert_eq(refusal(409, "account_changed"), AccountChanged)
+  assert_eq(refusal(409, "token_limit_reached"), LimitReached)
+  assert_eq(refusal(400, "invalid_request"), Unconfirmed)
+  assert_eq(refusal(503, "account_unavailable"), Unconfirmed)
+  assert_eq(failure(502, "<html>"), Unconfirmed)
+}

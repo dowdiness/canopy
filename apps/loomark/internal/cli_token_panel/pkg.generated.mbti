@@ -1,0 +1,32 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/loomark/internal/cli_token_panel"
+
+import {
+  "dowdiness/sync_store/protocol",
+  "moonbit-community/rabbita",
+  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/html",
+}
+
+// Values
+pub fn view(@rabbita.Val[Panel], @cmd.Emit[Event]) -> @rabbita.Val[@html.Html]
+
+// Errors
+
+// Types and methods
+type Event
+pub fn Event::open(@protocol.AccountId) -> Self
+
+#derive(Eq)
+pub struct Panel {
+  // private fields
+}
+pub fn Panel::Panel() -> Self
+pub fn Panel::closed(Self) -> Self
+pub fn Panel::is_open(Self) -> Bool
+pub fn Panel::keep_for(Self, @protocol.AccountId) -> Self
+pub fn Panel::update(Self, Event, @cmd.Emit[Event], recheck_account~ : @cmd.Cmd) -> (Self, @cmd.Cmd)
+
+// Type aliases
+
+// Traits

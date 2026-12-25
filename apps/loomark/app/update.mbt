@@ -182,6 +182,7 @@ fn initial_state(
         empty_index().covered()
       },
       sign_in: @sign_in.SignIn(),
+      cli_tokens: @cli_token_panel.Panel(),
       focus_mode: false,
       imports_pending: 0,
       navigation_epoch: 0,
@@ -627,7 +628,10 @@ fn reduce(
       (
         { ..model, page: Editing({ ..editing, menu_open: false, }), },
         if editing.menu_open {
-          focus_after_render("loomark-more-actions")
+          @browser.focus_after_render(
+            "loomark-more-actions",
+            prevent_scroll=true,
+          )
         } else {
           none
         },
@@ -701,7 +705,10 @@ fn reduce(
       editing.delete_target is Some(target) =>
       (
         { ..model, page: Editing({ ..editing, delete_target: None, }), },
-        focus_after_render("loomark-delete-\{target}"),
+        @browser.focus_after_render(
+          "loomark-delete-\{target}",
+          prevent_scroll=true,
+        ),
       )
     DeleteConfirmed(id) if model.page is Editing(editing) &&
       editing.delete_target == Some(id) => {
@@ -725,12 +732,13 @@ fn reduce(
     }
     VisibilityChanged(true) =>
       apply_ws(model, model.workspace.flush_all(ids~), io, remember_hint)
-    VisibilityChanged(false) =>
+    VisibilityChanged(false) | RecheckAccount =>
       apply_ws(model, model.workspace.recheck_account(), io, remember_hint)
     RetryAccount =>
       apply_ws(model, model.workspace.retry_account(), io, remember_hint)
     AuthenticationReturned(_) | PageRestored | SignIn(_) =>
       update_sign_in(model, msg, emit, io, remember_hint)
+    CliTokens(event) => update_cli_tokens(model, event, emit)
     LogoutRequested =>
       apply_ws(model, model.workspace.begin_logout(), io, remember_hint)
     StartSync(id) => {
@@ -843,12 +851,15 @@ fn update_with_io(
     remember_hint,
   )
   let (model, screen_command) = settle_screen(model)
+  let model = settle_cli_tokens(model, msg)
   let focus = match (model.screen, model.page) {
     (Browsing(_), _) => none
     (_, Editing(editing)) if previous.screen is Browsing(_) ||
       !(previous.page is Editing(before) &&
       before.generation == editing.generation) =>
       focus_editor_after_render(editing.mode)
+    _ if previous.cli_tokens.is_open() && !model.cli_tokens.is_open() =>
+      @browser.focus_after_render("loomark-more-actions", prevent_scroll=true)
     _ => none
   }
   (model, batch([command, route, sign_in_command, screen_command, focus]), io)

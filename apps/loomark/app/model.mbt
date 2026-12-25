@@ -43,6 +43,7 @@ priv struct Model {
   /// never draws it.
   index : @document_index.DocumentIndex[DocumentId]
   sign_in : @sign_in.SignIn
+  cli_tokens : @cli_token_panel.Panel
   focus_mode : Bool
   imports_pending : Int32
   /// Explicit navigation invalidates activation, never the file read itself.
@@ -216,6 +217,8 @@ priv enum Msg {
   VisibilityChanged(Bool)
   PageRestored
   RetryAccount
+  /// The signed-in account may have changed.
+  RecheckAccount
   StartSync(DocumentId)
   AcceptRemote(DocumentId)
   RetrySync(DocumentId)
@@ -228,6 +231,7 @@ priv enum Msg {
   DeleteCancelled
   DeleteConfirmed(DocumentId)
   SignIn(@sign_in.Event)
+  CliTokens(@cli_token_panel.Event)
   LogoutRequested
   IndexMsg(@document_index.Msg[DocumentId])
   UrlRequested(@url.UrlRequest)

@@ -28,7 +28,7 @@ pub enum Effect {
   RequestAuthorizationUrl(Request)
   Navigate(@account_http.GoogleAuthorizationUrl)
   FocusEditor
-  CheckAccount
+  RetryAccount
 }
 
 pub(all) enum Event {

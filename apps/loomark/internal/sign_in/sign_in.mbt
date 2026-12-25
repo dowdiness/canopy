@@ -43,7 +43,7 @@ pub enum Effect {
   RequestAuthorizationUrl(Request)
   Navigate(@account_http.GoogleAuthorizationUrl)
   FocusEditor
-  CheckAccount
+  RetryAccount
 }
 
 ///|
@@ -261,7 +261,7 @@ pub fn SignIn::update(
     PageRestored =>
       return if self.phase is Leaving {
         { ..self, pending: None, phase: Idle, }.transition(effects=[
-          CheckAccount,
+          RetryAccount,
         ])
       } else {
         self.transition()

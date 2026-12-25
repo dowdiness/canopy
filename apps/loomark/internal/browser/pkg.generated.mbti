@@ -32,7 +32,7 @@ pub fn download(String, String) -> @cmd.Cmd
 
 pub fn element_document(@dom.Element) -> @dom.Document
 
-pub fn focus_after_render(String) -> @cmd.Cmd
+pub fn focus_after_render(String, prevent_scroll? : Bool, select? : Bool) -> @cmd.Cmd
 
 pub fn focus_when_drawn(String, @cmd.Cmd) -> @sub.Sub
 

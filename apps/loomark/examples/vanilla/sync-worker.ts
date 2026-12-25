@@ -36,6 +36,7 @@ async function resetAccountData(accountId: string, env: Env): Promise<void> {
   mutationFaultQueue = null
   await env.AUTH_DB.prepare("DELETE FROM loomark_receipt WHERE owner = ?").bind(accountId).run()
   await env.AUTH_DB.prepare("DELETE FROM loomark_document WHERE owner = ?").bind(accountId).run()
+  await env.AUTH_DB.prepare("DELETE FROM cli_tokens WHERE owner = ?").bind(accountId).run()
 }
 
 async function sessionHeaders(

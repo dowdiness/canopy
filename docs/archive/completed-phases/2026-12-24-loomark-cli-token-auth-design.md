@@ -1,6 +1,7 @@
 # Loomark CLI tokens and the cookie/Bearer boundary
 
-**Status:** In progress — design settled; the server part is implemented, the Web UI is not
+**Status:** Completed. Current contracts live in
+[sync-and-account.md](../../../apps/loomark/docs/sync-and-account.md#6-api-access-and-cli-tokens).
 
 ## GitHub Issue
 
@@ -25,12 +26,12 @@ that has an `Authorization` header.
 
 Constraints from existing code:
 
-- The [client](../../modules/sync-store/browser/fetch.mbt) treats 401 and 409
+- The [client](../../../modules/sync-store/browser/fetch.mbt) treats 401 and 409
   `account_changed` alike, as a changed account, and an unknown 403 as
   `Unavailable`, which it retries.
-- The [production check](../../scripts/check-loomark-production.mjs) relies on
+- The [production check](../../../scripts/check-loomark-production.mjs) relies on
   `GET /api/account` answering 401 `sign_in_required` without a credential.
-- [`index.ts`](../../apps/loomark/server/index.ts) marks every API response
+- [`index.ts`](../../../apps/loomark/server/index.ts) marks every API response
   `no-store`, turns internal errors into 503, and returns renewed session
   cookies even on failure. All three stay.
 - Better Auth's `bearer` plugin stays out. It would turn `Authorization` into
@@ -170,7 +171,7 @@ its account, scope and expiry in one request.
 ## 4. Tokens and storage
 
 The table is
-[`0005_cli_tokens.sql`](../../apps/loomark/server/migrations/0005_cli_tokens.sql).
+[`0005_cli_tokens.sql`](../../../apps/loomark/server/migrations/0005_cli_tokens.sql).
 It only adds a table, so the previous Worker is unaffected between migration and
 promotion.
 
@@ -242,24 +243,26 @@ one account could create a long-lived token for another.
 - Signing out does not revoke tokens. Deleting the account does.
 - There is no dedicated rate limit, as guessing 256 random bits is infeasible.
 
-## 6. Remaining work: Web UI
+## 6. Web UI
 
 The issue closes with the UI, since without it a token can only be created from
 developer tools.
 
 - **Place:** opened from the signed-in part of
-  [`account_view.mbt`](../../apps/loomark/app/account_view.mbt), and absent in
+  [`account_view.mbt`](../../../apps/loomark/app/account_view.mbt), and absent in
   every other state.
 - **Requests:** added to
-  [`account_http`](../../apps/loomark/internal/account_http/account_http.mbt),
+  [`account_http`](../../../apps/loomark/internal/account_http/account_http.mbt),
   naming the `AccountId` that the sign-in state holds. The document sync state
   machine does not learn about tokens.
-- **Secret:** held only by the view shown right after creation. Closing it,
-  creating another token, signing out or changing account discards it. It never
-  reaches IndexedDB, notifications or logs.
-- **Late answers:** a request carries its account and the view's generation, and
-  its answer is dropped unless both are still current. Otherwise one account's
-  secret could appear after another signed in.
+- **State:** [`cli_token_panel`](../../../apps/loomark/internal/cli_token_panel/panel.mbt).
+  Each opening is a new visit for one account. One request runs at a time, so
+  answers cannot overtake each other.
+- **Secret:** held only by the visit that created it. Dismissing it, closing the
+  panel, signing out or changing account discards it. It never reaches
+  IndexedDB, notifications or logs.
+- **Late answers:** an answer counts only for the visit that asked. Otherwise one
+  account's secret could appear after another signed in.
 - **401 and 409 `account_changed`:** join the existing account check and discard
   the list and secret.
 
@@ -297,9 +300,9 @@ log, organization tokens, and tokens that revoke themselves.
       leave documents, receipts and tokens unchanged.
 - [x] Existing receipts, page boundaries and malformed rows behave as before the
       store was simplified.
-- [ ] A signed-in user can create, copy once, list and revoke tokens in the UI.
-- [ ] A late answer never shows a secret after closing the view or changing account.
-- [ ] This plan is archived and its lasting contracts live in
-      [sync-and-account.md](../../apps/loomark/docs/sync-and-account.md).
+- [x] A signed-in user can create, copy once, list and revoke tokens in the UI.
+- [x] A late answer never shows a secret after closing the view or changing account.
+- [x] This plan is archived and its lasting contracts live in
+      [sync-and-account.md](../../../apps/loomark/docs/sync-and-account.md).
 
 Latency against production D1 has not been measured.

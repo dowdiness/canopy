@@ -163,6 +163,15 @@ fn view(
     },
     by=has_index => if has_index { "index" } else { "none" },
   )
+  let cli_tokens = @cli_token_panel.view(
+    model.map(m => m.cli_tokens),
+    emit.map(event => CliTokens(event)),
+  )
+  let dialogs = recent_documents_view
+    .dialog()
+    .map2(cli_tokens, (delete, cli_tokens) => {
+      @html.fragment([delete, cli_tokens])
+    })
   let front = index.map2(browsing, (index, browsing) => (index, browsing))
   let controls = toolbar.map4(footer, focus_controls, front, (
     toolbar,
@@ -176,8 +185,8 @@ fn view(
     tools,
     controls,
     editor_view,
-    recent_documents_view.dialog(),
-    (phase, compact, navigation, tools, controls, editor, dialog) => {
+    dialogs,
+    (phase, compact, navigation, tools, controls, editor, dialogs) => {
       let (toolbar, footer, focus_controls, front) = controls
       let (focus_mode, focus_toggle) = focus_controls
       let (index, browsing) = front
@@ -193,7 +202,7 @@ fn view(
         toolbar,
         editor,
         footer,
-        dialog,
+        dialogs,
         creation_action,
       }
     },

@@ -14,6 +14,9 @@ fn account_controls_input(model : Model) -> AccountControlsInput {
 }
 
 ///|
+const ACCOUNT_BUTTON_CLASS : String = "min-h-8 shrink-0 cursor-pointer rounded-md border border-lm-rule bg-transparent px-2 py-1 text-xs text-lm-ink hover:bg-lm-foundation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-lm-accent disabled:cursor-default disabled:opacity-60 max-[641px]:min-h-11"
+
+///|
 fn account_controls(input : AccountControlsInput, emit : Emit[Msg]) -> Html {
   if input.session is SessionUnavailable {
     return @html.div(class="flex flex-col gap-2", [
@@ -80,7 +83,7 @@ fn account_controls(input : AccountControlsInput, emit : Emit[Msg]) -> Html {
       class=if google_sign_in {
         "flex min-h-11 w-full min-w-0 cursor-pointer items-center justify-center gap-2.5 rounded-full border border-lm-rule bg-lm-surface px-4 py-2 text-sm font-medium text-lm-ink hover:bg-lm-foundation active:bg-lm-foundation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lm-accent disabled:cursor-default disabled:opacity-60"
       } else {
-        "min-h-8 shrink-0 cursor-pointer rounded-md border border-lm-rule bg-transparent px-2 py-1 text-xs text-lm-ink hover:bg-lm-foundation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-lm-accent disabled:cursor-default disabled:opacity-60 max-[641px]:min-h-11"
+        ACCOUNT_BUTTON_CLASS
       },
       disabled~,
       on_click=command,
@@ -99,5 +102,60 @@ fn account_controls(input : AccountControlsInput, emit : Emit[Msg]) -> Html {
         @html.text(label),
       ],
     ),
+    match input.session {
+      SignedIn(account, _) =>
+        @html.div(
+          class="basis-full",
+          @html.button(
+            type_="button",
+            class=ACCOUNT_BUTTON_CLASS,
+            attrs=Attrs::build().aria_haspopup("dialog"),
+            on_click=emit(CliTokens(@cli_token_panel.Event::open(account))),
+            "CLI tokens",
+          ),
+        )
+      _ => @html.nothing
+    },
   ])
+}
+
+///|
+/// The open panel replaces the More actions menu.
+fn update_cli_tokens(
+  model : Model,
+  event : @cli_token_panel.Event,
+  emit : Emit[Msg],
+) -> (Model, Cmd) {
+  let (cli_tokens, command) = model.cli_tokens.update(
+    event,
+    emit.map(event => CliTokens(event)),
+    recheck_account=batch([
+      emit(RecheckAccount),
+      emit(Notify("CLI tokens closed because your sign-in changed.")),
+    ]),
+  )
+  let page = match model.page {
+    Editing(editing) if cli_tokens.is_open() =>
+      Editing({ ..editing, menu_open: false, })
+    page => page
+  }
+  ({ ..model, cli_tokens, page, }, command)
+}
+
+///|
+/// The CLI tokens panel belongs to one account and to the Editor in front.
+/// It closes when either is left, and on a return to a page the browser kept.
+/// An account that merely could not be checked is no reason to close it.
+fn settle_cli_tokens(model : Model, msg : Msg) -> Model {
+  let cli_tokens = if msg is PageRestored || model.screen is Browsing(_) {
+    model.cli_tokens.closed()
+  } else {
+    match model.workspace.session() {
+      SignedIn(account, _) => model.cli_tokens.keep_for(account)
+      Checking | SessionUnavailable => model.cli_tokens
+      SignedOut | SigningOut(_, _) | SignOutFailed(_, _) =>
+        model.cli_tokens.closed()
+    }
+  }
+  { ..model, cli_tokens, }
 }

@@ -2,6 +2,7 @@ import {
   "dowdiness/js_ffi" @js,
   "dowdiness/loomark/internal/account_http",
   "dowdiness/loomark/internal/base_uri",
+  "dowdiness/loomark/internal/cli_token_panel",
   "dowdiness/sync_store/core" @sync_core,
   "dowdiness/sync_store/browser" @sync_browser,
   "dowdiness/rabbita-sync-store" @sync_store,

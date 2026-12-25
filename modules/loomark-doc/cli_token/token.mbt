@@ -116,7 +116,10 @@ pub struct TokenRequest {
 }
 
 ///|
-/// `None` unless the name has 1 to 64 characters, none of them control
+pub const MAX_NAME_CHARS : Int32 = 64
+
+///|
+/// `None` unless the name is neither empty nor too long, has no control
 /// characters, and the token expires within a year.
 pub fn TokenRequest::choose(
   name~ : String,
@@ -124,7 +127,7 @@ pub fn TokenRequest::choose(
   expires_in_days~ : Int32,
 ) -> TokenRequest? {
   let name = name.trim().to_owned()
-  guard name.char_length() is (1..<=64) &&
+  guard name.char_length() is (1..<=MAX_NAME_CHARS) &&
     !name.iter().any(c => c.is_control()) &&
     expires_in_days is (1..<=365) else {
     return None

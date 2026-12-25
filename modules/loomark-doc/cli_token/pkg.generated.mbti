@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub const MAX_NAME_CHARS : Int32 = 64
+
 pub fn decode_tokens(@json.Json) -> Array[CliToken]?
 
 pub fn encode_tokens(Array[CliToken]) -> @json.Json
