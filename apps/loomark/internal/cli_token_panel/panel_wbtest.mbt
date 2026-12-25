@@ -78,6 +78,27 @@ test "a new secret stays until it is dismissed" {
 }
 
 ///|
+test "a token is asked for with the choices made, and first with the safest" {
+  let requested = (panel : Panel) => {
+    guard panel.update(CreateRequested).1 is [Create(_, request, ..)] else {
+      fail("nothing was asked for")
+    }
+    (request.scope, request.expires_in_days)
+  }
+  let named = after(listed([]), [NameTyped("laptop")])
+  assert_eq(requested(named), (Read, 90))
+  let chosen = after(named, [ScopeChosen(ReadWrite), LifetimeChosen(7)])
+  assert_eq(requested(chosen), (ReadWrite, 7))
+  let next = after(chosen, [
+    CreateRequested,
+    issued,
+    SecretDismissed,
+    NameTyped("desktop"),
+  ])
+  assert_eq(requested(next), (Read, 90))
+}
+
+///|
 test "no other token can be asked for while a secret is on screen" {
   let shown = after(creating(), [issued])
   let (unchanged, effects) = after(shown, [
