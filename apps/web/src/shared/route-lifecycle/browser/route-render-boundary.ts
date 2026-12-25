@@ -8,7 +8,7 @@ interface RouteRenderBoundaryProps {
   readonly message: string;
   readonly onError: () => void;
   readonly onRetry: () => void;
-  readonly resetKey?: unknown;
+  readonly resetKey: unknown;
 }
 
 const UNSET = Symbol('unset');

@@ -117,7 +117,11 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
   const nextMode = useRef<'push' | 'pop'>('push');
   const headingBeforeNavigation = useRef<HTMLElement | null>(null);
   const pendingPreCommitFailure = useRef<LifecycleHref | null>(null);
-  const committedRoute = useRef<RouteLocation | null>(null);
+  const committedRoute = useRef<RouteLocation>({
+    path: router.path,
+    query: router.query,
+    hash: router.hash,
+  });
   const committedElements = useRef<unknown>(elementsPromise);
   const pendingRestoreScroll = useRef<number | null>(null);
   const [preCommitError, setPreCommitError] = useState<RouteFailure | null>(null);
@@ -289,26 +293,22 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
       query: router.query,
       hash: router.hash,
     };
+    const routeChanged = !isSameRoute(committedRoute.current, current);
     const elementsChanged = committedElements.current !== elementsPromise;
     committedElements.current = elementsPromise;
-    if (committedRoute.current === null) {
-      committedRoute.current = current;
-      return;
-    }
-    if (
-      isSameRoute(committedRoute.current, current) &&
-      (!elementsChanged || pendingPreCommitFailure.current === null)
-    ) {
-      return;
-    }
     committedRoute.current = current;
-    if (
-      pendingPreCommitFailure.current !== null &&
-      isSameRoute(routeFromHref(pendingPreCommitFailure.current), current)
-    ) {
+
+    const failedTarget = pendingPreCommitFailure.current;
+    if (failedTarget !== null) {
+      if (elementsChanged && !isSameRoute(routeFromHref(failedTarget), current)) {
+        handlersRef.current.commitRoute(current);
+      }
       return;
     }
-    handlersRef.current.commitRoute(current);
+
+    if (routeChanged) {
+      handlersRef.current.commitRoute(current);
+    }
   }, [router.path, router.query, router.hash, elementsPromise]);
 
   const registerSurface = useCallback((demoId: DemoId, surface: RegisteredSurface) => {
