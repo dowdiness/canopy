@@ -465,6 +465,18 @@ text. If the conflicted document is being edited, its TextArea, IME composition,
 selection, and native Undo continue under the recovery identity.
 _Avoid_: merged document, conflict marker, backup
 
+**Synced folder**:
+A folder of Markdown files that `loomark sync` keeps the same as the documents
+of one account, on one device. It is started once with `--start`, by a person
+who has seen what would be sent. It differs from the browser in three ways.
+Every `.md` file in it is synced unless `.loomarkignore` names it, so there is
+no choice per document. Deleting a file deletes the Synced document. A document
+deleted elsewhere takes its unchanged file with it, without `Remove deleted
+document`. Before a run deletes a document or a file, it keeps a copy on the
+device. When both sides changed, the file takes the cloud text, and the local
+text goes to a file named `<name>.recovery.md`, which is never synced.
+_Avoid_: mirror, backup, workspace
+
 **CLI token**:
 A secret that lets a command-line tool act for an account without a browser
 sign-in. It reaches Synced documents only, never documents kept solely in a
