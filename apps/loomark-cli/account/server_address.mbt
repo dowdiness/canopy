@@ -17,6 +17,10 @@ pub fn ServerAddress::parse(text : String) -> ServerAddress? {
     address =~ re"^http://(localhost|127\.0\.0\.1)(:[0-9]+)?$" else {
     return None
   }
+  if address.split(":").to_array() is [_, _, port] {
+    let port = @string.parse_int(port) catch { _ => return None }
+    guard port is (1..<=65535) else { return None }
+  }
   Some(ServerAddress(address))
 }
 

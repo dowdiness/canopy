@@ -1,16 +1,18 @@
 ///|
-/// How long a command may wait for anything but a person.
+/// How long a command may take, apart from waiting for a person to type.
 const TIME_LIMIT_IN_MS : Int32 = 60_000
 
 ///|
 /// Keep the token a person gives, once the server has accepted it. Until then
 /// the credentials already on this device stay as they are.
 pub async fn login(server : ServerAddress, file : CredentialsFile) -> Json {
-  let entered = if typed_by_a_person() {
-    ask_for_token(server)
-  } else {
-    within_time_limit(read_line)
+  guard stdin_is_terminal() else {
+    return within_time_limit(() => accept_token(read_line(), server, file))
   }
+  guard hide_typing() else { raise Failed(TypingNotHidden) }
+  defer show_typing()
+  // The person may still have to create the token in a browser.
+  let entered = ask_for_token(server)
   within_time_limit(() => accept_token(entered, server, file))
 }
 
@@ -41,13 +43,17 @@ async fn accept_token(
 /// can still end it.
 pub async fn logout(file : CredentialsFile) -> Json {
   within_time_limit(() => {
-    if file.load() is Some(credentials) {
-      revoke(credentials) catch {
-        Failed(InvalidToken(_)) => ()
-        error => raise error
+    let was_used = @fs.exists(file.folder) catch { _ => true }
+    guard was_used else { return { "status": "ok" } }
+    file.take_turn(() => {
+      if file.load() is Some(credentials) {
+        revoke(credentials) catch {
+          Failed(InvalidToken(_)) => ()
+          error => raise error
+        }
       }
       file.remove()
-    }
+    })
     { "status": "ok" }
   })
 }
@@ -67,10 +73,7 @@ fn describe(
   server : ServerAddress,
   holder : TokenHolder,
   file : CredentialsFile,
-) -> Json raise {
-  let expires_at = @time.unix(
-    (holder.token.expires_at.value() / 1000.0).to_int64(),
-  )
+) -> Json {
   {
     "status": "ok",
     "server": Json(server.value()),
@@ -78,7 +81,7 @@ fn describe(
     "token": {
       "name": Json(holder.token.name),
       "scope": Json(holder.token.scope.name()),
-      "expires_at": Json("\{expires_at.to_plain_date_time()}Z"),
+      "expires_at": Json(holder.expires_at),
     },
     "credentials": Json(file.path()),
   }

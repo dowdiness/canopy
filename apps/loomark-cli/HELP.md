@@ -19,8 +19,9 @@ connection to a Loomark account.
   logout  Revokes that token on the server, then forgets it.
   whoami  Shows the account, and what the token may do and until when.
 
-  Each prints one JSON object. A failure has error.code, error.retryable, and
-  error.next, which says what to do.
+  Each prints one JSON object. When it fails, error.code names the reason,
+  error.retryable tells whether trying again can help, and error.next says what
+  to do. Mistyped arguments are a message on stderr, as for every command.
 
 ## Exit Codes
 

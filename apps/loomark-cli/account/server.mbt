@@ -4,6 +4,8 @@ priv struct TokenHolder {
   account : @protocol.AccountId
   name : String
   token : @cli_token.CliToken
+  /// `token.expires_at` as a date and time.
+  expires_at : String
 }
 
 ///|
@@ -56,19 +58,33 @@ fn TokenHolder::decode(body : String) -> TokenHolder? {
     @cli_token.CliToken::decode(token) is Some(token) else {
     return None
   }
-  let account = @protocol.AccountId::parse(id) catch { _ => return None }
-  Some({ account, name, token, })
+  try {
+    let expires_at = @time.unix((token.expires_at.value() / 1000.0).to_int64())
+    Some({
+      account: @protocol.AccountId::parse(id),
+      name,
+      token,
+      expires_at: "\{expires_at.to_plain_date_time()}Z",
+    })
+  } catch {
+    _ => None
+  }
 }
 
 ///|
+/// Some other page may answer 200 as well, so only the server's own answer
+/// counts: the secret is forgotten next.
 async fn revoke(credentials : Credentials) -> Unit {
   let { server, account, token_id, secret, } = credentials
-  let (status, _) = ask(
+  let (status, body) = ask(
     server,
     Delete,
     "/api/cli-tokens/\{token_id}",
     secret~,
     account~,
   )
-  guard status == 200 else { raise Failed(UnexpectedReply(server, status~)) }
+  let answer = @json.parse(body) catch { _ => Json::null() }
+  guard status == 200 && answer is { "id": String(id), .. } && id == token_id else {
+    raise Failed(UnexpectedReply(server, status~))
+  }
 }

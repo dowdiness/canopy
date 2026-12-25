@@ -20,7 +20,12 @@ async fn with_server(
         asked.push(
           "\{@debug.to_string(request.meth)} \{request.path} \{shown} \{account}",
         )
-        connection..send_response(status, "")..write(body).end_response()
+        connection
+        ..send_response(status, "", extra_headers={
+          "Location": "/somewhere-else",
+        })
+        ..write(body)
+        .end_response()
       })
     })
     let address = ServerAddress::parse("http://127.0.0.1:\{server.addr.port()}").unwrap()
@@ -86,7 +91,9 @@ test "a server address is a host reached safely" {
     text in [
       "", "loomark.example", "http://loomark.example", "http://localhost.example",
       "http://127.0.0.1.example", "https://", "https://person@loomark.example", "https://loomark.example/path",
-      "https://loomark.example?x", "https://loomark.example\nx", "ftp://localhost",
+      "https://loomark.example?x", "https://loomark.example\nx", "https://loomark.example:0",
+      "https://loomark.example:65536", "https://loomark.example:99999999999999999999",
+      "ftp://localhost",
     ] {
     assert_eq(ServerAddress::parse(text), None)
   }
@@ -169,6 +176,11 @@ async test "a login that fails leaves the earlier credentials" {
       (404, "<html>", "unexpected_reply"),
       (200, "<html>", "unexpected_reply"),
       (200, "{\"id\":\"u1\",\"name\":\"Mia\"}", "unexpected_reply"),
+      (
+        200,
+        account_reply.replace(old="1774396800000", new="8900000000000000"),
+        "unexpected_reply",
+      ),
       (503, "{\"error\":\"account_unavailable\"}", "server_unavailable"),
     ] {
     let (status, body, code) = row
@@ -205,6 +217,8 @@ async test "logout keeps a token it could not end, unless it had ended already" 
       (401, invalid_token_reply, "ok"),
       (403, "{\"error\":\"token_cannot_manage_tokens\"}", "unexpected_reply"),
       (503, "", "server_unavailable"),
+      (200, "<html>maintenance</html>", "unexpected_reply"),
+      (200, "{\"id\":\"another\"}", "unexpected_reply"),
     ] {
     let (status, body, code) = row
     with_server(status, body, (server, _) => {
@@ -250,5 +264,45 @@ async test "credentials that cannot be saved are reported" {
     file.save(saved(public_server))
     assert_false(@fs.exists(file.path() + ".tmp"))
     assert_true(file.load() is Some(_))
+  })
+}
+
+///|
+async test "no unfinished file outlives a failed save or a logout" {
+  with_file(file => {
+    // A folder in its place is something the new file cannot replace.
+    @fs.mkdir(file.path(), recursive=true)
+    let failed = try file.save(saved(public_server)) catch {
+      Failed(CredentialsNotSaved(..)) => true
+      error => raise error
+    } noraise {
+      _ => false
+    }
+    assert_true(failed)
+    assert_false(@fs.exists(file.unfinished_path()))
+    @fs.rmdir(file.path())
+    @fs.write_file(file.unfinished_path(), secret, create_mode=CreateOrTruncate)
+    assert_eq(logout(file), { "status": "ok" })
+    assert_false(@fs.exists(file.unfinished_path()))
+  })
+}
+
+///|
+async test "commands that change the credentials take turns" {
+  with_file(file => {
+    let order = []
+    @async.with_task_group(group => {
+      for name in ["a", "b", "c"] {
+        group.spawn_bg(() => {
+          file.take_turn(() => {
+            order.push(name)
+            @async.sleep(20)
+            order.push(name)
+          })
+        })
+      }
+    })
+    guard order is [a, b, c, d, e, f] else { fail("not every turn ran") }
+    assert_true(a == b && c == d && e == f)
   })
 }

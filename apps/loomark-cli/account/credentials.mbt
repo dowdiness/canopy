@@ -82,17 +82,44 @@ async fn CredentialsFile::load(self : CredentialsFile) -> Credentials? {
 }
 
 ///|
+fn CredentialsFile::unfinished_path(self : CredentialsFile) -> String {
+  "\{self.path()}.tmp"
+}
+
+///|
+/// Commands that change the credentials take turns, so that logging out ends
+/// exactly the token it forgets.
+async fn CredentialsFile::take_turn(
+  self : CredentialsFile,
+  work : async () -> Unit,
+) -> Unit {
+  try {
+    @fs.mkdir(self.folder, permission=0o700, recursive=true, allow_exist=true)
+    let folder = @fs.open(self.folder, mode=ReadOnly)
+    defer folder.close()
+    folder.lock(Exclusive)
+    work()
+    folder.sync()
+  } catch {
+    Failed(problem) => raise Failed(problem)
+    error =>
+      raise Failed(
+        CredentialsNotSaved(path=self.path(), detail=@debug.to_string(error)),
+      )
+  }
+}
+
+///|
 /// The file changes from the old credentials to the new ones in one step, and
 /// only its owner can ever read it.
 async fn CredentialsFile::save(
   self : CredentialsFile,
   credentials : Credentials,
 ) -> Unit {
-  let path = self.path()
-  let unfinished = "\{path}.tmp"
-  try {
-    @fs.mkdir(self.folder, permission=0o700, recursive=true, allow_exist=true)
+  let unfinished = self.unfinished_path()
+  self.take_turn(() => {
     @fs.remove(unfinished, allow_missing=true)
+    errdefer @fs.remove(unfinished, allow_missing=true)
     @fs.write_file(
       unfinished,
       credentials.encode().stringify() + "\n",
@@ -100,29 +127,13 @@ async fn CredentialsFile::save(
       permission=0o600,
       sync=Full,
     )
-    @fs.rename(unfinished, path)
-    self.sync_folder()
-  } catch {
-    error =>
-      raise Failed(CredentialsNotSaved(path~, detail=@debug.to_string(error)))
-  }
+    @fs.rename(unfinished, self.path())
+  })
 }
 
 ///|
+/// An interrupted login may have left its unfinished file.
 async fn CredentialsFile::remove(self : CredentialsFile) -> Unit {
-  let path = self.path()
-  try {
-    @fs.remove(path, allow_missing=true)
-    self.sync_folder()
-  } catch {
-    error =>
-      raise Failed(CredentialsNotSaved(path~, detail=@debug.to_string(error)))
-  }
-}
-
-///|
-async fn CredentialsFile::sync_folder(self : CredentialsFile) -> Unit {
-  let folder = @fs.open(self.folder, mode=ReadOnly)
-  defer folder.close()
-  folder.sync()
+  @fs.remove(self.path(), allow_missing=true)
+  @fs.remove(self.unfinished_path(), allow_missing=true)
 }
