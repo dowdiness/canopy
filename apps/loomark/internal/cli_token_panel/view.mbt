@@ -87,9 +87,9 @@ fn dialog(
           "A token lets a command-line tool use your synced documents without signing in here. Documents kept only on this device are never included.",
         ),
       ]),
-      match visit.issued {
-        Some(issued) => issued_view(issued, emit)
-        None => creation_form(visit, emit)
+      match visit.new_token {
+        Choosing(choices) => creation_form(choices, visit, emit)
+        ShowingSecret(issued) => issued_view(issued, emit)
       },
       problem_view(visit.problem),
       tokens_view(visit, emit),
@@ -98,8 +98,12 @@ fn dialog(
 }
 
 ///|
-fn creation_form(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
-  let { name, scope, expires_in_days, } = visit.choices
+fn creation_form(
+  choices : Choices,
+  visit : Visit,
+  emit : @cmd.Emit[Event],
+) -> @html.Html {
+  let { name, name_refused, scope, expires_in_days, } = choices
   let lifetime = (days : Int32, label : String) => {
     @rui.native_select_option(
       value=days.to_string(),
@@ -117,7 +121,7 @@ fn creation_form(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
         maxlength=@cli_token.MAX_NAME_CHARS,
         placeholder="Laptop",
         auto_complete="off",
-        invalid=visit.name_refused,
+        invalid=name_refused,
         attrs=@html.Attrs::build().aria_describedby(NAME_PROBLEM_ID),
         on_input=emit.map(name => NameTyped(name)),
       ),
@@ -126,7 +130,7 @@ fn creation_form(visit : Visit, emit : @cmd.Emit[Event]) -> @html.Html {
       id=NAME_PROBLEM_ID,
       class="loomark-cli-token-problem",
       attrs=@html.Attrs::build().role("alert"),
-      if visit.name_refused {
+      if name_refused {
         "Enter a name of up to \{@cli_token.MAX_NAME_CHARS} characters, without control characters."
       } else {
         ""
@@ -222,7 +226,7 @@ fn issued_view(issued : Issued, emit : @cmd.Emit[Event]) -> @html.Html {
       @rui.button(
         type_="button",
         variant=Outline,
-        on_click=emit(IssuedDismissed),
+        on_click=emit(SecretDismissed),
         "Done",
       ),
     ]),

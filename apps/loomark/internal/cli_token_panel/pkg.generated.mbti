@@ -43,7 +43,7 @@ pub(all) enum Event {
   LifetimeChosen(Int32)
   CreateRequested
   CopyRequested
-  IssuedDismissed
+  SecretDismissed
   RevokeRequested(String)
   RevokeCancelled
   RevokeConfirmed

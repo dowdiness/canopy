@@ -68,13 +68,24 @@ test "a new secret stays until it is dismissed" {
   let (shown, effects) = creating().update(issued)
   assert_true(effects is [Focus(SECRET_ID)])
   assert_true(rendered(shown).contains(secret))
-  let (dismissed, effects) = shown.update(IssuedDismissed)
+  let (dismissed, effects) = shown.update(SecretDismissed)
   // The form is empty and ready for the next name.
   assert_true(effects is [Focus(NAME_ID)])
   let (_, effects) = dismissed.update(CreateRequested)
   assert_true(effects is [Focus(NAME_ID)])
   assert_false(rendered(dismissed).contains(secret))
   assert_true(rendered(dismissed).contains(revoke_id("new")))
+}
+
+///|
+test "no other token can be asked for while a secret is on screen" {
+  let shown = after(creating(), [issued])
+  let (unchanged, effects) = after(shown, [
+    NameTyped("desktop"),
+    ScopeChosen(ReadWrite),
+    LifetimeChosen(365),
+  ]).update(CreateRequested)
+  assert_true(unchanged == shown && effects is [])
 }
 
 ///|

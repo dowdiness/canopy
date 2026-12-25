@@ -29,20 +29,32 @@ priv struct Visit {
   /// Those known so far. There may be others unless the last listing worked.
   tokens : Array[CliToken]
   listing_failed : Bool
-  choices : Choices
-  name_refused : Bool
-  /// The token just created, while its secret is on screen.
-  issued : Issued?
+  new_token : NewToken
   activity : Activity
   problem : Problem?
+}
+
+///|
+/// Making a token takes two steps, and no other token can be asked for before
+/// the secret of the last one is dismissed.
+#derive(Eq)
+priv enum NewToken {
+  Choosing(Choices)
+  ShowingSecret(Issued)
 }
 
 ///|
 #derive(Eq)
 priv struct Choices {
   name : String
+  name_refused : Bool
   scope : Scope
   expires_in_days : Int32
+}
+
+///|
+fn Choices::Choices() -> Choices {
+  { name: "", name_refused: false, scope: Read, expires_in_days: 90, }
 }
 
 ///|
@@ -98,7 +110,7 @@ pub(all) enum Event {
   LifetimeChosen(Int32)
   CreateRequested
   CopyRequested
-  IssuedDismissed
+  SecretDismissed
   RevokeRequested(String)
   RevokeCancelled
   RevokeConfirmed
@@ -159,9 +171,7 @@ pub fn Panel::update(self : Panel, event : Event) -> (Panel, Array[Effect]) {
         account,
         tokens: [],
         listing_failed: false,
-        choices: { name: "", scope: Read, expires_in_days: 90, },
-        name_refused: false,
-        issued: None,
+        new_token: Choosing(Choices()),
         activity: Ready,
         problem: None,
       }
@@ -207,6 +217,11 @@ fn Visit::may_create(self : Visit) -> Bool {
 }
 
 ///|
+fn Visit::choosing(self : Visit, choices : Choices) -> Visit {
+  { ..self, new_token: Choosing(choices), }
+}
+
+///|
 /// What the person asked for. Nothing new is asked of the server until it has
 /// answered.
 fn Visit::update(self : Visit, event : Event) -> (Visit, Array[Effect]) {
@@ -216,25 +231,30 @@ fn Visit::update(self : Visit, event : Event) -> (Visit, Array[Effect]) {
       let (visit, effects) = self.list()
       (visit, [..effects, Focus(LIST_ID)])
     }
-    NameTyped(name) =>
-      ({ ..self, choices: { ..self.choices, name, }, name_refused: false, }, [])
-    ScopeChosen(scope) => ({ ..self, choices: { ..self.choices, scope, }, }, [])
-    LifetimeChosen(expires_in_days) =>
-      ({ ..self, choices: { ..self.choices, expires_in_days, }, }, [])
-    CreateRequested if self.may_create() => {
-      let { name, scope, expires_in_days, } = self.choices
+    NameTyped(name) if self.new_token is Choosing(choices) =>
+      (self.choosing({ ..choices, name, name_refused: false, }), [])
+    ScopeChosen(scope) if self.new_token is Choosing(choices) =>
+      (self.choosing({ ..choices, scope, }), [])
+    LifetimeChosen(expires_in_days) if self.new_token is Choosing(choices) =>
+      (self.choosing({ ..choices, expires_in_days, }), [])
+    CreateRequested if self.new_token is Choosing(choices) && self.may_create() => {
+      let { name, scope, expires_in_days, .. } = choices
       guard TokenRequest::choose(name~, scope~, expires_in_days~)
         is Some(request) else {
-        return ({ ..self, name_refused: true, }, [Focus(NAME_ID)])
+        return (
+          self.choosing({ ..choices, name_refused: true, }),
+          [Focus(NAME_ID)],
+        )
       }
       (
         { ..self, activity: Creating, problem: None, },
         [Create(self.account, request, visit=self.number)],
       )
     }
-    CopyRequested if self.issued is Some({ created, .. }) =>
+    CopyRequested if self.new_token is ShowingSecret({ created, .. }) =>
       (self, [Copy(created, visit=self.number)])
-    IssuedDismissed => ({ ..self, issued: None, }, [Focus(NAME_ID)])
+    SecretDismissed if self.new_token is ShowingSecret(_) =>
+      (self.choosing(Choices()), [Focus(NAME_ID)])
     RevokeRequested(id) if ready =>
       (
         { ..self, activity: ConfirmingRevocation(id), },
@@ -263,11 +283,7 @@ fn Visit::answered(self : Visit, answer : Answer) -> (Visit, Array[Effect]) {
     Created(Ok(created)) => {
       let visit = ready.with_tokens([created.token, ..self.tokens])
       (
-        {
-          ..visit,
-          choices: { ..self.choices, name: "", },
-          issued: Some({ created, copy: None, }),
-        },
+        { ..visit, new_token: ShowingSecret({ created, copy: None, }), },
         [Focus(SECRET_ID)],
       )
     }
@@ -283,7 +299,8 @@ fn Visit::answered(self : Visit, answer : Answer) -> (Visit, Array[Effect]) {
       (visit, [..effects, Focus(LIST_ID)])
     }
     Copied(id, copied) => {
-      guard self.issued is Some(issued) && issued.created.token.id == id else {
+      guard self.new_token is ShowingSecret(issued) &&
+        issued.created.token.id == id else {
         return (self, [])
       }
       let (copy, effects) : (CopyOutcome, Array[Effect]) = if copied {
@@ -291,7 +308,8 @@ fn Visit::answered(self : Visit, answer : Answer) -> (Visit, Array[Effect]) {
       } else {
         (NotCopied, [SelectSecret])
       }
-      ({ ..self, issued: Some({ ..issued, copy: Some(copy), }), }, effects)
+      let new_token = ShowingSecret({ ..issued, copy: Some(copy), })
+      ({ ..self, new_token, }, effects)
     }
   }
 }
@@ -299,10 +317,13 @@ fn Visit::answered(self : Visit, answer : Answer) -> (Visit, Array[Effect]) {
 ///|
 /// Show these tokens, and no secret of a token that is not among them.
 fn Visit::with_tokens(self : Visit, tokens : Array[CliToken]) -> Visit {
-  let issued = self.issued.filter(issued => {
-    tokens.iter().any(token => token.id == issued.created.token.id)
-  })
-  { ..self, tokens, issued, }
+  match self.new_token {
+    ShowingSecret({ created, .. }) if !tokens
+      .iter()
+      .any(token => token.id == created.token.id) =>
+      { ..self.choosing(Choices()), tokens, }
+    _ => { ..self, tokens, }
+  }
 }
 
 ///|
