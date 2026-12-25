@@ -1,10 +1,4 @@
 ///|
-priv enum SourceOperationEdit {
-  ExactLoweredEdit(@graph_dsl.LoweredGraphEdit)
-  WholeSourceReplacement(String)
-}
-
-///|
 priv struct SourceDeletionSpan {
   start : Int32
   end : Int32
@@ -122,14 +116,6 @@ fn compare_deletion_span_start(
 }
 
 ///|
-fn compare_deletion_span_start_desc(
-  a : SourceDeletionSpan,
-  b : SourceDeletionSpan,
-) -> Int32 {
-  0 - compare_deletion_span_start(a, b)
-}
-
-///|
 fn merged_deletion_spans(
   source : String,
   spans : Array[SourceDeletionSpan],
@@ -165,33 +151,10 @@ fn merged_deletion_spans(
 }
 
 ///|
-fn apply_deletion_spans(
-  source : String,
-  spans : Array[SourceDeletionSpan],
-) -> String? {
-  let ordered = spans.copy()
-  ordered.sort_by(compare_deletion_span_start_desc)
-  let source_len = source.length()
-  let mut next_start = source_len
-  let mut result = source
-  for span in ordered {
-    if span.start < 0 ||
-      span.end < span.start ||
-      span.end > source_len ||
-      span.end > next_start {
-      return None
-    }
-    result = result[:span.start].to_owned() + result[span.end:].to_owned()
-    next_start = span.start
-  }
-  Some(result)
-}
-
-///|
 fn lower_delete_node_bindings(
   doc : @graph_dsl.GraphDoc,
   bindings : Array[String],
-) -> Result[String, String] {
+) -> Result[@text_change.ChangeSet, String] {
   match survivor_reference_to_deleted_binding(doc, bindings) {
     Some((survivor, deleted)) =>
       return Err(
@@ -214,9 +177,16 @@ fn lower_delete_node_bindings(
         )
     }
   }
-  match apply_deletion_spans(source, merged_deletion_spans(source, spans)) {
-    Some(new_source) => Ok(new_source)
-    None => Err("cannot lower DeleteNodes into source")
+  let edits : Array[@text_change.Edit] = merged_deletion_spans(source, spans).map(span => {
+      start: span.start,
+      end: span.end,
+      text: "",
+    },
+  )
+  try @text_change.ChangeSet(source~, edits=edits[:]) catch {
+    err => Err("cannot lower DeleteNodes into source: \{err}")
+  } noraise {
+    changes => Ok(changes)
   }
 }
 
@@ -224,13 +194,10 @@ fn lower_delete_node_bindings(
 fn lower_delete_nodes(
   doc : @graph_dsl.GraphDoc,
   node_ids : Array[NodeId],
-) -> Result[SourceOperationEdit, String] {
+) -> Result[@text_change.ChangeSet, String] {
   let bindings = match deleted_bindings_for_canvas_ids(doc, node_ids) {
     Ok(bindings) => bindings
     Err(message) => return Err(message)
   }
-  match lower_delete_node_bindings(doc, bindings) {
-    Ok(new_source) => Ok(WholeSourceReplacement(new_source))
-    Err(message) => Err(message)
-  }
+  lower_delete_node_bindings(doc, bindings)
 }

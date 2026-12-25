@@ -5,7 +5,7 @@ fn lower_disconnect_ports(
   source_port : String,
   target : NodeId,
   target_port : String,
-) -> Result[SourceOperationEdit, String] {
+) -> Result[@text_change.ChangeSet, String] {
   if source_port != "out" {
     return Err("graph-dsl source disconnections must use port 'out'")
   }
@@ -17,13 +17,15 @@ fn lower_disconnect_ports(
     Some(node) => node
     None => return Err("cannot lower DisconnectPorts: missing target node")
   }
-  match
+  try
     doc.remove_connection(
       target=target_node.binding(),
       param=target_port,
       source=source_node.binding(),
-    ) {
-    Some(edit) => Ok(ExactLoweredEdit(edit))
-    None => Err("cannot lower DisconnectPorts: missing edge")
+    )
+  catch {
+    err => Err("cannot lower DisconnectPorts: \{err}")
+  } noraise {
+    changes => Ok(changes)
   }
 }

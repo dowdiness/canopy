@@ -78,7 +78,7 @@ priv suberror BlockReason {
   NoChange
   UnitChanged(expected~ : String?, actual~ : Array[String])
   DependencyBroken(consumer~ : String, port~ : String, actual~ : Array[String])
-  LoweringFailed
+  LoweringFailed(@graph_dsl.LoweringError)
   RangePinned(Int32)
   DomainPinned(Int32)
   PinLost(Int32, ContinuityLoss)
@@ -109,7 +109,8 @@ fn BlockReason::describe(self : BlockReason) -> String {
       let now = if actual.is_empty() { "(missing)" } else { actual.join(", ") }
       "\{consumer}.\{port} no longer references the target (now \{now})"
     }
-    LoweringFailed => "the edit could not be lowered from the current graph"
+    LoweringFailed(err) =>
+      "the edit could not be lowered from the current graph: \{err}"
     RangePinned(index) => "range pin #\{index} protects the edited text"
     DomainPinned(index) => "domain pin #\{index} protects this field"
     PinLost(index, loss) =>
@@ -587,7 +588,7 @@ fn evaluate_candidate(
   live_doc : @graph_dsl.GraphDoc,
   proposal : NumericEditProposal,
   changes : @text_change.ChangeSet,
-) -> Unit raise BlockReason {
+) -> @graph_dsl.GraphDoc raise BlockReason {
   let preview_state = live.preview_changes(changes) catch {
     @loom.SourceMismatch =>
       raise CandidateRejected("live parser source diverged from graph document")
@@ -609,6 +610,7 @@ fn evaluate_candidate(
     raise CandidateRejected("candidate changes more than the target")
   }
   ignore(check_dependency(candidate, proposal.target.binding, proposal.purpose))
+  candidate
 }
 
 ///|
@@ -620,7 +622,7 @@ fn SourceBackedGraph::evaluate_proposal(
   proposal : NumericEditProposal,
 ) -> NumericEditReview raise BlockReason {
   guard proposal.source_id == self.source_id else { raise WrongSession }
-  guard self.parser is Live(_) else {
+  guard self.parser is Live else {
     raise GraphInvalid("the graph parser stopped")
   }
   // Last-good data may render, but only the current valid graph authorizes.
@@ -655,15 +657,13 @@ fn SourceBackedGraph::evaluate_proposal(
   )
   // Always lower from the current GraphDoc; a stale lowered edit is never
   // execution authority.
-  guard doc.set_number(
-      node=proposal.target.binding,
-      param=proposal.parameter,
-      value=proposal.proposed_number,
-    )
-    is Some(lowered) else {
-    raise LoweringFailed
+  let changes = doc.set_number(
+    node=proposal.target.binding,
+    param=proposal.parameter,
+    value=proposal.proposed_number,
+  ) catch {
+    err => raise LoweringFailed(err)
   }
-  let changes = lowered.change_set()
   guard changes.iter().collect() is [edit] else {
     raise CandidateRejected("source diff has several ranges")
   }
@@ -680,7 +680,7 @@ fn SourceBackedGraph::evaluate_proposal(
     proposal.parameter,
     changes,
   )
-  evaluate_candidate(self.live, doc, proposal, changes)
+  let candidate = evaluate_candidate(self.live, doc, proposal, changes)
   {
     proposal,
     revision: self.journal.revision,
@@ -690,7 +690,7 @@ fn SourceBackedGraph::evaluate_proposal(
       from: edit.start,
       to: edit.end,
       insert: edit.text,
-      source_after: lowered.new_source(),
+      source_after: candidate.source(),
     },
     target_node_id: node.id(),
     previous_number: number_token.text(),
@@ -755,7 +755,7 @@ fn SourceBackedGraph::accept_review(
   if review.protection_generation != self.review.protection_generation {
     return NeedsReview(ProtectionChanged)
   }
-  if editor_doc != review.source_before || editor_doc != self.source {
+  if editor_doc != review.source_before || editor_doc != self.source() {
     return NeedsReview(EditorDiverged)
   }
   try self.evaluate_proposal(review.proposal) catch {

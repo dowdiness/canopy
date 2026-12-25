@@ -365,7 +365,7 @@ test "runtime contract: interrupting a connection drops the candidate" {
 test "source-backed runtime contract: interrupting a drag preserves source and layout" {
   let handle = create_source_graph("osc = sine(freq: 440Hz)\nmeter = scope()")
   let graph = contract_source_graph(handle)
-  let source_before = graph.source
+  let source_before = graph.source()
   let osc = handle_token(handle, "osc")
   let before = source_graph_base_canvas_state(graph)
   let node = contract_state_node(before, osc)
@@ -379,7 +379,7 @@ test "source-backed runtime contract: interrupting a drag preserves source and l
   source_graph_pointer_interrupt(handle)
   let after = source_graph_base_canvas_state(graph)
   let after_node = contract_state_node(after, osc)
-  assert_eq(graph.source, source_before)
+  assert_eq(graph.source(), source_before)
   contract_assert_close(after_node.position().x(), node.position().x())
   contract_assert_close(after_node.position().y(), node.position().y())
   assert_eq(ok_operation_log(get_source_graph_action_log(handle)).length(), 0)

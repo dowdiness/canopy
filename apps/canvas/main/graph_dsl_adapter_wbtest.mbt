@@ -36,16 +36,6 @@ fn ok_last_good(doc : @graph_dsl.GraphDoc?) -> @graph_dsl.GraphDoc {
 }
 
 ///|
-fn ok_lowered(
-  edit : @graph_dsl.LoweredGraphEdit?,
-) -> @graph_dsl.LoweredGraphEdit {
-  match edit {
-    Some(edit) => edit
-    None => abort("expected lowered graph edit")
-  }
-}
-
-///|
 fn operation_result_applied(json_text : String) -> Bool {
   let json = @json.parse(json_text) catch {
     _ => abort("expected operation result JSON")
@@ -272,16 +262,11 @@ test "SetParam lowers to an exact source edit and preserves graph ids" {
   let before = ok_current_graph_doc(attachment.current_result())
   let osc_id = graph_node_id(before, "osc")
   let filter_id = graph_node_id(before, "filter")
-  let lowered = ok_lowered(
-    before.set_number(node="osc", param="freq", value="880"),
-  )
-  guard lowered.change_set().iter().collect() is [_] else {
+  let changes = before.set_number(node="osc", param="freq", value="880")
+  guard changes.iter().collect() is [_] else {
     abort("expected one exact incremental edit")
   }
-  attachment.attachment_apply_changes(
-    lowered.change_set(),
-    lowered.new_source(),
-  )
+  attachment.attachment_apply_changes(changes)
   inspect(live_state_label(attachment), content="Current")
   let after = ok_current_graph_doc(attachment.current_result())
   match after.tokens_for_role(@graph_dsl.NumericParameter) {
@@ -305,15 +290,15 @@ test "ConnectPorts and AddNode lower through source and reparse to canvas graph"
   let doc = ok_graph_doc(
     @graph_dsl.project_graph_source(graph_dsl_adapter_test_source, source),
   )
-  let connect = ok_lowered(doc.add_connection(target="meter", source="osc"))
+  let connect = doc.add_connection(target="meter", source="osc")
+  let connected_source = connect.apply(source)
   inspect(
-    connect.new_source(),
+    connected_source,
     content="osc = sine(freq: 440Hz)\nmeter = scope(input: osc)",
   )
   let connected = ok_graph_doc(
     @graph_dsl.project_graph_source(
-      graph_dsl_adapter_test_source,
-      connect.new_source(),
+      graph_dsl_adapter_test_source, connected_source,
     ),
   )
   let connected_canvas = canvas_from_graph_doc(connected)
@@ -331,15 +316,15 @@ test "ConnectPorts and AddNode lower through source and reparse to canvas graph"
     _ => abort("expected exactly one canvas edge")
   }
 
-  let insert = ok_lowered(connected.add_node(name="reverb", kind="plate"))
+  let insert = connected.add_node(name="reverb", kind="plate")
+  let inserted_source = insert.apply(connected_source)
   inspect(
-    insert.new_source(),
+    inserted_source,
     content="osc = sine(freq: 440Hz)\nmeter = scope(input: osc)\nreverb = plate()",
   )
   let inserted = ok_graph_doc(
     @graph_dsl.project_graph_source(
-      graph_dsl_adapter_test_source,
-      insert.new_source(),
+      graph_dsl_adapter_test_source, inserted_source,
     ),
   )
   let inserted_canvas = canvas_from_graph_doc(inserted)
@@ -979,7 +964,7 @@ test "source-backed complete_connection applies its typed operation" {
     Some((handle_token(handle, "meter"), "input")),
   )
   inspect(
-    graph.source,
+    graph.source(),
     content="osc = sine(freq: 440Hz)\nmeter = scope(input: osc)",
   )
   inspect(graph.action_log.length(), content="1")
@@ -1072,7 +1057,7 @@ test "source-backed CodeMirror edit recovers from invalid state preserving node 
     invalid_doc,
   )
   inspect(reject.applied, content="false")
-  @debug.assert_eq(graph.source, invalid_doc)
+  @debug.assert_eq(graph.source(), invalid_doc)
   @debug.assert_eq(
     graph_node_id(ok_last_good(graph.last_good()), "osc"),
     osc_id,
@@ -1086,7 +1071,7 @@ test "source-backed CodeMirror edit recovers from invalid state preserving node 
     valid_doc,
   )
   inspect(accept.applied, content="true")
-  @debug.assert_eq(graph.source, valid_doc)
+  @debug.assert_eq(graph.source(), valid_doc)
   let after = ok_current_graph_doc(graph.current_result())
   @debug.assert_eq(graph_node_id(after, "osc"), osc_id)
   @debug.assert_eq(graph_node_id(after, "meter"), meter_id)
@@ -1113,7 +1098,7 @@ test "source-backed CodeMirror edit reparses editor text when source diverged" {
   )
   // No corruption: source equals the editor's text exactly, reparsed valid.
   inspect(result.applied, content="true")
-  @debug.assert_eq(graph.source, editor_doc)
+  @debug.assert_eq(graph.source(), editor_doc)
   destroy_source_graph(handle)
 }
 

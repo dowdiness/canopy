@@ -249,14 +249,14 @@ async test "rejected source disconnect clears selection without claiming an edit
   let edge = source_graph_base_canvas_state(graph).document.edges[0].id
   let prepared = test_context_prepare(handle, Edge(edge))
   set_source_graph_source(handle, "osc = sine(")
-  let before = graph.source
+  let before = graph.source()
   let outcome = apply_menu_operation(prepared.items[0].operation)
   guard outcome is SourceRejected(result, ..) else {
     fail("invalid source must reject disconnection")
   }
   assert_false(result.applied)
   assert_true(graph.selected_edge is None)
-  assert_eq(graph.source, before)
+  assert_eq(graph.source(), before)
   assert_eq(graph.action_log.length(), 1)
   let renders = @ref.Ref(0)
   let reports = @ref.Ref(0)
