@@ -18,3 +18,7 @@ rm -rf "$SIDEBAR_DIST"
     --dist "$SIDEBAR_DIST"
   npm run build:server
 )
+(
+  cd "$PROJECT_ROOT"
+  NEW_MOON_MOD=0 moon build --release --target native apps/loomark-cli/main
+)
