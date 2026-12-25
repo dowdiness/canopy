@@ -186,6 +186,10 @@ test "what each request asks for" {
     ] {
     assert_eq(requested("GET", path), Err(NotFound))
   }
+  // Answering that such a token is gone would hide a mistake in the address.
+  for path in ["/api/cli-tokens/", "/api/cli-tokens/t/x"] {
+    assert_eq(requested("DELETE", path), Err(NotFound))
+  }
 }
 
 ///|

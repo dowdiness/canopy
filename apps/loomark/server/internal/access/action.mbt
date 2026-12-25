@@ -52,7 +52,7 @@ pub fn Action::requested_by(
     ("cli-tokens", "POST") => ChangeCliTokens(Create)
     ("cli-tokens", _) => raise Refused(MethodNotAllowed(allow="GET, POST"))
     ([.. "cli-tokens/", .. id], "DELETE") =>
-      ChangeCliTokens(Revoke(id=id.to_owned()))
+      ChangeCliTokens(Revoke(id=cli_token_id(id)))
     ([.. "cli-tokens/", ..], _) =>
       raise Refused(MethodNotAllowed(allow="DELETE"))
     _ => raise Refused(NotFound)
@@ -65,4 +65,11 @@ fn document_id(id : StringView) -> @protocol.DocumentId raise Refused {
   @protocol.DocumentId::parse(id.to_owned()) catch {
     _ => raise Refused(NotFound)
   }
+}
+
+///|
+/// A token ID is one part of the path, whether or not such a token exists.
+fn cli_token_id(id : StringView) -> String raise Refused {
+  guard id =~ re"^[^/]+$" else { raise Refused(NotFound) }
+  id.to_owned()
 }
