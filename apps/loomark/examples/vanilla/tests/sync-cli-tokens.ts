@@ -21,14 +21,14 @@ async function askToCreate(page: Page, name: string, access = "Read only"): Prom
 async function holdCreation(page: Page): Promise<{ created: Promise<string>; release(): void }> {
   let release = () => {}
   const released = new Promise<void>(resolve => { release = resolve })
-  const created = new Promise<string>(resolve => {
-    void page.route(`${ORIGIN}/api/cli-tokens`, async route => {
-      if (route.request().method() !== "POST") return route.fallback()
-      const response = await route.fetch()
-      resolve((await response.json() as { secret: string }).secret)
-      await released
-      await route.fulfill({ response })
-    })
+  let report = (_secret: string) => {}
+  const created = new Promise<string>(resolve => { report = resolve })
+  await page.route(`${ORIGIN}/api/cli-tokens`, async route => {
+    if (route.request().method() !== "POST") return route.fallback()
+    const response = await route.fetch()
+    report((await response.json() as { secret: string }).secret)
+    await released
+    await route.fulfill({ response })
   })
   return { created, release: () => release() }
 }
@@ -142,7 +142,7 @@ export function registerCliTokenTests(harness: SyncHarness): void {
     page.on("pageerror", error => errors.push(error))
     await openWelcome(page)
     await page.route(`${ORIGIN}/api/cli-tokens`, route =>
-      route.fulfill({ status: 401, json: { error: "authentication-required" } }))
+      route.fulfill({ status: 401, json: { error: "sign_in_required" } }))
     await openActions(page)
     await page.getByRole("button", { name: "CLI tokens" }).click()
     await expect(page.getByText("CLI tokens closed because your sign-in changed.")).toBeVisible()
