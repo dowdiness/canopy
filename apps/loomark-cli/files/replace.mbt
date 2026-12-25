@@ -1,6 +1,6 @@
 ///|
 /// Readers find the old content or the new, never a part, even after a crash.
-/// What an interrupted replacement leaves is named `<path>.<random>.tmp`.
+/// An interrupted replacement leaves a file that `is_unfinished` tells apart.
 pub async fn replace(
   path : String,
   content : String,
@@ -8,6 +8,16 @@ pub async fn replace(
 ) -> Unit {
   put(path, content, permission~, over_existing=true)
 }
+
+///|
+/// Whether a file of this name is what an interrupted replacement left. It is
+/// hidden, and in the folder of the file that was to be replaced.
+pub fn is_unfinished(name : String) -> Bool {
+  name.has_prefix(UNFINISHED) && name.has_suffix(".tmp")
+}
+
+///|
+const UNFINISHED : String = ".loomark-"
 
 ///|
 /// The same for a file that must not exist yet. False when something has its
@@ -41,9 +51,15 @@ async fn put(
   over_existing~ : Bool,
 ) -> Unit {
   guard @env.rand(8) is Some(random) else { fail("no random numbers") }
-  let unfinished = "\{path}.\{@hex.encode(random)}.tmp"
+  // Its own short name fits wherever the name of the file does.
+  let folder = path[:path.rev_find("/").map_or(0, at => at + 1)]
+  let unfinished = "\{folder}\{UNFINISHED}\{@hex.encode(random)}.tmp"
   // The first failure is the one worth reporting.
-  errdefer (@fs.remove(unfinished, allow_missing=true) catch { _ => () })
+  errdefer @async.protect_from_cancel(() => {
+    @fs.remove(unfinished, allow_missing=true) catch {
+      _ => ()
+    }
+  })
   @fs.write_file(
     unfinished,
     content,

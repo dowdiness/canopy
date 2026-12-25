@@ -83,13 +83,18 @@ async fn LocalFolder::explore(
   for name in names {
     let path = "\{inside}\{name}"
     let is_note = name.has_suffix(".md")
+    if contents.ignored.covers(path) {
+      continue
+    }
     try {
       match @fs.kind(self.full(path), follow_symlink=false) {
         Directory => {
           if is_note {
             contents.unusable[path] = "not_a_file"
           }
-          self.explore("\{path}/", contents)
+          if !contents.ignored.covers("\{path}/") {
+            self.explore("\{path}/", contents)
+          }
         }
         Regular =>
           if is_note {
@@ -119,7 +124,8 @@ impl Folder for LocalFolder with fn holds(self, path, text) {
     text is Some(text) &&
     @fs.read_file(self.full(path)).binary() == @utf8.encode(text)
   } catch {
-    @os_error.OSError(_) as error if error.is_ENOENT() => text is None
+    @os_error.OSError(_) as error if error.is_ENOENT() || error.is_ENOTDIR() =>
+      text is None
     error => raise error
   }
 }

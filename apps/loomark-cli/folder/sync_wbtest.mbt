@@ -1,0 +1,470 @@
+// Real files, and a real connection to a made-up server.
+
+///|
+priv struct Desk {
+  folder : String
+  cloud : FakeCloud
+  credentials : @account.CredentialsFile
+  folders : SyncedFolders
+  /// Answers a request about documents in another way than the cloud would.
+  mut answer_instead : async (@http.RequestMethod) -> (Int32, String)?
+  mut scope : String
+  mut account : String
+}
+
+///|
+async fn Desk::answer(
+  self : Desk,
+  verb : @http.RequestMethod,
+  path : String,
+  body : String,
+) -> (Int32, String) {
+  if path == "/api/account" {
+    let token =
+      $|{"id":"\{self.account}","name":"Mia","token":{"id":"t1","name":"laptop","scope":"\{self.scope}","createdAt":0,"expiresAt":1774396800000,"lastUsedAt":null}}
+    return (200, token)
+  }
+  if (self.answer_instead)(verb) is Some(answer) {
+    return answer
+  }
+  if path.strip_prefix("/api/documents/") is Some(id) {
+    let id = @protocol.DocumentId::parse(id.to_owned())
+    if verb is Get {
+      let document = (self.cloud : &Cloud).open(id)
+      return (
+        200,
+        @protocol.encode_remote_document(id, document).unwrap().stringify(),
+      )
+    }
+    let change = @protocol.decode_mutation(
+      @json.parse(body),
+      deleting=verb is Delete,
+    ).unwrap()
+    return match (self.cloud : &Cloud).send(id, change) {
+      Some(revision) =>
+        (
+          200,
+          @protocol.encode_receipt({ id, operation_id: change.id, revision, }).stringify(),
+        )
+      None => (409, "{\"error\":\"revision_conflict\"}")
+    }
+  }
+  // One document on each page.
+  let entries = (self.cloud : &Cloud).list()
+  let from = match path.strip_prefix("/api/documents?after=") {
+    None => 0
+    Some(id) =>
+      entries
+      .search_by(entry => entry.document_id().value()[:] == id)
+      .map_or(0, at => at + 1)
+  }
+  let documents = entries.iter().drop(from).take(1).collect()
+  let next = if from + 1 < entries.length() {
+    Some(documents[0].document_id().value())
+  } else {
+    None
+  }
+  (200, @protocol.encode_discovery_page({ documents, next, }).stringify())
+}
+
+///|
+async fn at_desk(work : async (Desk) -> Unit) -> Unit {
+  let home = @fs.realpath(@fs.tmpdir(prefix="loomark-folder-"))
+  defer @fs.rmdir(home, recursive=true)
+  let desk = Desk::{
+    folder: "\{home}/notes",
+    cloud: {
+      documents: Map([]),
+      answers: Map([]),
+      deleted: [],
+      after_each_change: () => (),
+    },
+    credentials: @account.CredentialsFile::located(
+      xdg_config_home=None,
+      home=Some(home),
+    ).unwrap(),
+    folders: SyncedFolders::located(xdg_data_home=None, home=Some(home)).unwrap(),
+    answer_instead: _ => None,
+    scope: "read_write",
+    account: "u1",
+  }
+  @fs.mkdir(desk.folder)
+  @async.with_task_group(group => {
+    let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+    group.spawn_bg(no_wait=true, () => {
+      defer server.close()
+      server.run_forever((request, body, connection) => {
+        let body = body.read_all().text()
+        let (status, text) = desk.answer(request.meth, request.path, body)
+        connection
+        ..send_response(status, "", extra_headers={ "Location": "/elsewhere" })
+        ..write(text)
+        .end_response()
+      })
+    })
+    let secret = "loomark_" + "ab".repeat(32)
+    @fs.mkdir("\{home}/.config/loomark", recursive=true)
+    @fs.write_file(
+      "\{home}/.config/loomark/credentials.json",
+      "{\"server\":\"http://127.0.0.1:\{server.addr.port()}\",\"account\":\"u1\",\"token_id\":\"t1\",\"secret\":\"\{secret}\"}",
+      create_mode=CreateNew,
+    )
+    work(desk)
+  })
+}
+
+///|
+async fn Desk::write(self : Desk, path : String, text : String) -> Unit {
+  let path = "\{self.folder}/\{path}"
+  @fs.mkdir(folder_of(path), recursive=true, allow_exist=true)
+  @fs.write_file(path, text, create_mode=CreateOrTruncate)
+}
+
+///|
+async fn Desk::text_of(self : Desk, path : String) -> String {
+  @fs.read_file("\{self.folder}/\{path}").text()
+}
+
+///|
+fn Desk::texts(self : Desk) -> Array[String] {
+  sorted(self.cloud.live().map(id => self.cloud.documents[id].1.unwrap_or("?")))
+}
+
+///|
+/// What a run found, and the code of its failure.
+async fn Desk::run(self : Desk, start~ : Bool = false) -> (Json, String) {
+  let (found, error) = sync(self.folder, start~, self.credentials, self.folders)
+  let code = match error {
+    None => "ok"
+    Some({ "code": String(code), .. }) => code
+    Some(_) => "no code"
+  }
+  (Json::object(found), code)
+}
+
+///|
+/// Run without a failure, and list the code and path of what needs attention.
+async fn Desk::attention(self : Desk) -> Array[String] {
+  let (found, code) = self.run()
+  assert_eq(code, "ok")
+  guard found is { "attention": Array(asked), .. } else { return [] }
+  asked.map(item => {
+    guard item is { "code": String(code), .. } else { "no code" }
+    match item {
+      { "path": String(path), .. } => "\{code} \{path}"
+      _ => code
+    }
+  })
+}
+
+///|
+async fn Desk::begin(self : Desk) -> Unit {
+  let (found, code) = self.run(start=true)
+  assert_eq(code, "ok")
+  assert_false(found is { "attention": _, .. })
+}
+
+///|
+fn Desk::add(self : Desk, text : String) -> Unit raise {
+  self.cloud.documents[@protocol.DocumentId::parse(new_id())] = (
+    revision(1),
+    Some(text),
+  )
+}
+
+///|
+async test "a folder is synced only after somebody agreed" {
+  at_desk(desk => {
+    desk.write("sub/mine.md", "# Mine")
+    desk.write("other.txt", "no note")
+    desk.write(".hidden/x.md", "hidden")
+    for text in ["# Ideas", "# ../a/b", "# Mine"] {
+      desk.add(text)
+    }
+    let (found, code) = desk.run()
+    assert_eq(code, "ok")
+    guard found
+      is {
+        "attention": [
+          {
+            "code": "new_folder",
+            "files_to_send": ["sub/mine.md"],
+            "documents_to_receive": Number(3, ..),
+            ..
+          },
+        ],
+        ..
+      } else {
+      fail(found.stringify())
+    }
+    assert_false(@fs.exists("\{desk.folder}/.loomark.json"))
+    desk.begin()
+    // The same text is the same document.
+    assert_eq(desk.texts(), ["# Mine", "# Ideas", "# ../a/b"])
+    assert_eq(desk.text_of("Ideas.md"), "# Ideas")
+    assert_eq(desk.text_of("a b.md"), "# ../a/b")
+    assert_eq(desk.attention(), [])
+  })
+}
+
+///|
+async test "what cannot be read does not count as deleted" {
+  at_desk(desk => {
+    desk.write("work/plan.md", "# Plan")
+    desk.write("note.md", "\u{feff}# Note")
+    desk.begin()
+    let before = desk.texts()
+    assert_eq(before.length(), 2)
+    let work = "\{desk.folder}/work"
+    @fs.chmod(work, 0)
+    assert_eq(desk.run().1, "unreadable_folder")
+    @fs.chmod(work, 0o700)
+    @fs.rename(work, "\{desk.folder}/../moved")
+    @fs.symlink(target="../moved", work)
+    assert_eq(desk.attention(), ["not_a_file work/plan.md"])
+    @fs.remove(work)
+    @fs.rename("\{desk.folder}/../moved", work)
+    @fs.write_file(
+      "\{desk.folder}/note.md",
+      b"\xff",
+      create_mode=CreateOrTruncate,
+    )
+    desk.write("dos.md", "a\r\nb")
+    desk.write("big.md", "x".repeat(@protocol.MAX_TEXT_BYTES + 1))
+    assert_eq(
+      sorted(desk.attention()),
+      sorted(["not_utf8 note.md", "carriage_return dos.md", "too_large big.md"]),
+    )
+    assert_eq(desk.texts(), before)
+    // A folder that became a file is gone, though.
+    @fs.rmdir(work, recursive=true)
+    @fs.write_file(work, "", create_mode=CreateNew)
+    ignore(desk.attention())
+    assert_eq(desk.texts(), ["\u{feff}# Note"])
+  })
+}
+
+///|
+async test "a text with Windows line endings from the cloud stays in sync" {
+  at_desk(desk => {
+    desk.add("# Win\r\none")
+    desk.begin()
+    let id = desk.cloud.live()[0]
+    desk.cloud.documents[id] = (revision(2), Some("# Win\r\none\r\ntwo"))
+    assert_eq(desk.attention(), [])
+    assert_eq(desk.text_of("Win.md"), "# Win\r\none\r\ntwo")
+  })
+}
+
+///|
+async test "a folder that is not the one that was synced is refused" {
+  at_desk(desk => {
+    desk.write("a.md", "# A")
+    desk.begin()
+    let mark = "\{desk.folder}/.loomark.json"
+    let text = @fs.read_file(mark).text()
+    let refused = () => {
+      assert_eq(desk.run().1, "folder_remade")
+      assert_eq(desk.texts(), ["# A"])
+    }
+    @fs.rmdir(desk.folder, recursive=true)
+    @fs.mkdir(desk.folder)
+    refused()
+    @fs.write_file(mark, text, create_mode=CreateNew)
+    refused()
+    // To begin again deletes nothing.
+    desk.begin()
+    assert_eq(desk.text_of("A.md"), "# A")
+    assert_eq(desk.texts(), ["# A"])
+    @fs.mkdir("\{desk.folder}/sub")
+    let (_, error) = sync(
+      "\{desk.folder}/sub",
+      start=true,
+      desk.credentials,
+      desk.folders,
+    )
+    assert_true(error is Some({ "code": "nested_folder", .. }))
+    desk.account = "u2"
+    assert_eq(desk.run().1, "other_account")
+    assert_eq(desk.run(start=true).1, "other_account")
+  })
+}
+
+///|
+async test "what is ignored is neither read, sent nor taken for a renamed file" {
+  at_desk(desk => {
+    desk.write(".loomarkignore", "private/\n*.draft.md\n")
+    desk.write("private/copy.md", "# Plan")
+    desk.write("private/locked/x.md", "x")
+    desk.write("x.draft.md", "x")
+    desk.write("plan.md", "# Plan")
+    desk.write("todo.md", "# Todo")
+    @fs.chmod("\{desk.folder}/private/locked", 0)
+    defer @async.protect_from_cancel(() => {
+      @fs.chmod("\{desk.folder}/private/locked", 0o700)
+    })
+    desk.begin()
+    assert_eq(desk.texts(), ["# Plan", "# Todo"])
+    @fs.remove("\{desk.folder}/plan.md")
+    assert_eq(desk.attention(), [])
+    assert_eq(desk.texts(), ["# Todo"])
+    // A synced file that is ignored later stays as it is on both sides.
+    desk.write(".loomarkignore", "private/\n*.draft.md\ntodo.md\n")
+    desk.write("todo.md", "# Todo\n\nmine")
+    desk.write("other.md", "# Todo")
+    assert_eq(desk.attention(), [])
+    assert_eq(desk.texts(), ["# Todo", "# Todo"])
+    guard list(desk.folder, Some(desk.folders))
+      is {
+        "documents": [
+          { "path": "other.md", "state": "synced", .. },
+          { "path": "todo.md", "state": "ignored", .. },
+        ],
+        ..
+      } else {
+      fail("other states")
+    }
+    desk.write(".loomarkignore", "private/\n*.draft.md\n")
+    assert_eq(desk.attention(), [])
+    assert_eq(desk.texts(), ["# Todo", "# Todo\n\nmine"])
+    desk.write(".loomarkignore", "!keep.md\n")
+    assert_eq(desk.run().1, "unsupported_pattern")
+  })
+}
+
+///|
+async test "every answer that is not the server's own is a failure" {
+  at_desk(desk => {
+    desk.write("a.md", "# A")
+    desk.begin()
+    @fs.remove("\{desk.folder}/a.md")
+    desk.write("b.md", "# B\n\nother")
+    for
+      row in [
+        (302, "", "unexpected_reply"),
+        (200, "<html>", "unexpected_reply"),
+        (404, "{\"error\":\"not_found\"}", "unexpected_reply"),
+        (409, "{\"error\":\"account_changed\"}", "unexpected_reply"),
+        (403, "{\"error\":\"read_only_token\"}", "unexpected_reply"),
+        (401, "{\"error\":\"invalid_token\"}", "invalid_token"),
+        (503, "", "server_unavailable"),
+      ] {
+      let (status, body, code) = row
+      desk.answer_instead = verb => {
+        if verb is Get && status == 403 {
+          None
+        } else {
+          Some((status, body))
+        }
+      }
+      assert_eq((status, desk.run().1), (status, code))
+      assert_eq(desk.texts(), ["# A"])
+    }
+    desk.answer_instead = _ => None
+    assert_eq(desk.attention(), [])
+    assert_eq(desk.texts(), ["# B\n\nother"])
+  })
+}
+
+///|
+async test "a change without an answer is sent again as it was" {
+  at_desk(desk => {
+    desk.write("a.md", "# A")
+    desk.begin()
+    desk.write("a.md", "# A\n\none")
+    // The server takes the change, but the run ends before the answer.
+    desk.answer_instead = verb => {
+      if verb is Put {
+        desk.answer_instead = _ => None
+        let id = desk.cloud.live()[0]
+        let records = desk.folders.all()[0].1
+        let folder = LocalFolder::{ path: desk.folder, records, }
+        guard (folder : &Folder).documents() is [{ sending: Some(change), .. }] else {
+          fail("the change was not remembered before it was sent")
+        }
+        ignore((desk.cloud : &Cloud).send(id, change))
+        @async.sleep(5_000)
+      }
+      None
+    }
+    let finished = @async.with_timeout_opt(500, () => desk.run())
+    assert_true(finished is None)
+    assert_eq(desk.texts(), ["# A\n\none"])
+    desk.write("a.md", "# A\n\none\ntwo")
+    assert_eq(desk.attention(), [])
+    assert_eq(desk.texts(), ["# A\n\none\ntwo"])
+    assert_eq(desk.cloud.answers.length(), 3)
+  })
+}
+
+///|
+async test "a token that may only read receives, and says what it cannot send" {
+  at_desk(desk => {
+    desk.write("a.md", "# A")
+    desk.begin()
+    desk.scope = "read"
+    desk.write("a.md", "# A\n\nmine")
+    desk.write("new.md", "# New")
+    desk.add("# Theirs")
+    assert_eq(desk.attention(), [
+      "read_only_token a.md", "read_only_token new.md",
+    ])
+    assert_eq(desk.text_of("Theirs.md"), "# Theirs")
+    assert_eq(desk.cloud.answers.length(), 1)
+    guard desk.folders.describe() is [{ "unsent": Number(2, ..), .. }] else {
+      fail("other folders")
+    }
+  })
+}
+
+///|
+async test "a conflict stays until its recovery is deleted" {
+  at_desk(desk => {
+    desk.write("a.md", "# A\n\none\n\ntwo")
+    desk.begin()
+    let id = desk.cloud.live()[0]
+    desk.cloud.documents[id] = (revision(2), Some("# A\n\none\n\ntwo!"))
+    desk.write("a.md", "# A\n\none more\n\ntwo")
+    assert_eq(desk.attention(), ["conflict a.md"])
+    assert_eq(desk.text_of("a.md"), "# A\n\none\n\ntwo!")
+    assert_eq(desk.text_of("a.recovery.md"), "# A\n\none more\n\ntwo")
+    guard list(desk.folder, Some(desk.folders))
+      is {
+        "documents": [
+          { "path": "a.md", "state": "synced", .. },
+          {
+            "path": "a.recovery.md",
+            "state": "recovery",
+            "of": "a.md",
+            "changes": [{ "old": "one", "new": "one more", .. }],
+            ..
+          },
+        ],
+        ..
+      } else {
+      fail("other states")
+    }
+    desk.write("a.md", "# A\n\none more\n\ntwo!")
+    @fs.remove("\{desk.folder}/a.recovery.md")
+    assert_eq(desk.attention(), [])
+    assert_eq(desk.texts(), ["# A\n\none more\n\ntwo!"])
+  })
+}
+
+///|
+async test "damaged records stop a run before it changes anything" {
+  at_desk(desk => {
+    desk.write("a.md", "# A")
+    desk.begin()
+    let records = desk.folders.all()[0].1
+    let name = @fs.readdir("\{records}/documents")[0]
+    @fs.write_file(
+      "\{records}/documents/\{name}",
+      "{",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.remove("\{desk.folder}/a.md")
+    assert_eq(desk.run().1, "records_unreadable")
+    assert_eq(desk.texts(), ["# A"])
+  })
+}

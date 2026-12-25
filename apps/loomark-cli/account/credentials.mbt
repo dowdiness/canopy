@@ -110,7 +110,7 @@ async fn CredentialsFile::save(
   credentials : Credentials,
 ) -> Unit {
   self.take_turn(() => {
-    self.remove_all(name => name != "credentials.json")
+    self.remove_unfinished()
     @files.replace(
       self.path(),
       credentials.encode().stringify() + "\n",
@@ -121,18 +121,15 @@ async fn CredentialsFile::save(
 
 ///|
 async fn CredentialsFile::remove(self : CredentialsFile) -> Unit {
-  self.remove_all(_ => true)
+  self.remove_unfinished()
+  @fs.remove(self.path(), allow_missing=true)
 }
 
 ///|
-/// An interrupted login may have left its token in an unfinished file, whose
-/// name starts like that of the finished one.
-async fn CredentialsFile::remove_all(
-  self : CredentialsFile,
-  unwanted : (String) -> Bool,
-) -> Unit {
+/// An interrupted login may have left its token in an unfinished file.
+async fn CredentialsFile::remove_unfinished(self : CredentialsFile) -> Unit {
   for name in @fs.readdir(self.folder) {
-    if name.has_prefix("credentials.json") && unwanted(name) {
+    if @files.is_unfinished(name) {
       @fs.remove("\{self.folder}/\{name}")
     }
   }

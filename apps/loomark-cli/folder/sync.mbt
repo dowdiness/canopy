@@ -68,29 +68,24 @@ async fn Pass::run(self : Pass) -> Unit {
   let listed = Map::from_iter(
     self.cloud.list().iter().map(entry => (entry.document_id(), entry)),
   )
-  let linked = self.documents.keys().collect()
   self.follow_renames()
   for document in self.documents.values().collect() {
     self.sync_linked(document, listed)
   }
   let waiting = self.unknown_files()
-  for path in waiting.keys().collect() {
-    if self.contents.ignored.covers(path) {
-      waiting.remove(path)
-    }
-  }
   let unlinked = listed
     .values()
-    .filter(entry => entry is Present(id, _, _, _) && !linked.contains(id))
+    .filter(entry => {
+      entry is Present(id, _, _, _) && !self.documents.contains(id)
+    })
     .collect()
   for entries in unlinked.chunks(8) {
     let texts = @async.all(
       entries.map(entry => () => self.cloud.open(entry.document_id())),
     )
     for i, entry in entries {
-      if entry is Present(id, _, preview, _) &&
-        texts[i] is Present(revision, text, _) {
-        self.take(id, preview, { revision, text, }, waiting)
+      if texts[i] is Present(revision, text, _) {
+        self.take(entry.document_id(), { revision, text, }, waiting)
       }
     }
   }
@@ -185,8 +180,9 @@ async fn Pass::follow_renames(self : Pass) -> Unit {
     .values()
     .filter_map(document => {
       if document.agreed is Some({ text, .. }) &&
+        !self.contents.ignored.covers(document.path) &&
         self.contents.state_of(document.path) is Missing {
-        Some((document.id, text))
+        Some((document.id, document.path, text))
       } else {
         None
       }
@@ -355,7 +351,6 @@ async fn Pass::keep_recovery(
 async fn Pass::take(
   self : Pass,
   id : @protocol.DocumentId,
-  preview : String,
   cloud : Agreed,
   waiting : Map[String, String],
 ) -> Unit {
@@ -372,7 +367,7 @@ async fn Pass::take(
     waiting.remove(path)
     return link(path)
   }
-  let base = base_name(heading(preview))
+  let base = base_name(heading(cloud.text))
   let taken = @set.Set::from_iter(
     self.documents.values().map(document => document.path.to_lower()),
   )

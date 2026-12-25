@@ -12,7 +12,8 @@ fn heading(text : String) -> String {
 }
 
 ///|
-const MAX_NAME_CHARS : Int32 = 60
+/// File systems allow 255 bytes, and one character can take four.
+const MAX_NAME_CHARS : Int32 = 50
 
 ///|
 /// The name of the file for a document with this heading, without number and

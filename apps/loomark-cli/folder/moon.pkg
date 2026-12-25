@@ -15,3 +15,7 @@ import {
   "moonbitlang/x/time",
   "moonbitlang/x/uuid",
 }
+
+import {
+  "moonbitlang/async/socket",
+} for "wbtest"

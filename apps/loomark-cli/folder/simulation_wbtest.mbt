@@ -135,7 +135,19 @@ priv struct FakeFolder {
   records : Map[@protocol.DocumentId, Document]
   copies : Array[(String, String)]
   fault : Fault
+  /// Whether names that differ only in upper and lower case are the same.
+  ignores_case : Bool
   mut after_each_change : () -> Unit raise
+}
+
+///|
+/// The file that the disk finds under this name.
+fn FakeFolder::found(self : FakeFolder, path : String) -> String? {
+  self.files
+  .keys()
+  .find_first(name => {
+    name == path || (self.ignores_case && name.to_lower() == path.to_lower())
+  })
 }
 
 ///|
@@ -151,12 +163,13 @@ impl Folder for FakeFolder with fn contents(self) {
 
 ///|
 impl Folder for FakeFolder with fn holds(self, path, text) {
-  self.fault == OverlooksEdits || self.files.get(path) == text
+  self.fault == OverlooksEdits ||
+  self.found(path).map(name => self.files[name]) == text
 }
 
 ///|
 impl Folder for FakeFolder with fn create(self, path, text) {
-  if self.files.contains(path) {
+  if self.found(path) is Some(_) {
     return false
   }
   if !(self.fault == LosesRecoveries && is_recovery(path)) {
@@ -380,11 +393,13 @@ async fn People::act(self : People) -> Unit {
       if file is Some(path) {
         let text = device.files[path]
         device.files.remove(path)
-        device.files[self.name()] = if kind == 8 {
-          text
+        let upper = path.to_upper()
+        let name = if path != upper && self.chance.in_hundred(30) {
+          upper.replace(old=".MD", new=".md")
         } else {
-          self.edited(text)
+          self.name()
         }
+        device.files[name] = if kind == 8 { text } else { self.edited(text) }
       }
     10 =>
       if file is Some(path) {
@@ -426,6 +441,7 @@ async fn simulate(
       records: Map([]),
       copies: [],
       fault,
+      ignores_case: seed % 2 == 0,
       after_each_change: still,
     }),
     words: 0,

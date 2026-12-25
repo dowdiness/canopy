@@ -75,7 +75,7 @@ test "a file name comes from the first words and stays in the folder" {
       ("/", "untitled"),
       ("note.recovery", "note recovery"),
       ("日本語の題", "日本語の題"),
-      ("x".repeat(500), "x".repeat(60)),
+      ("x".repeat(500), "x".repeat(50)),
     ] {
     assert_eq(base_name(heading(row.0)), row.1)
   }
@@ -130,16 +130,31 @@ test "renamed files" {
   let text = "# A\n\none\ntwo\nthree"
   // The same text, though another file is alike.
   assert_eq(
-    find_renamed([(1, text)], [("x.md", text), ("y.md", text + "\nfour")]),
+    find_renamed([(1, "a.md", text)], [
+      ("x.md", text),
+      ("y.md", text + "\nfour"),
+    ]),
     [(1, "x.md")],
   )
   // Renamed and edited at once.
-  assert_eq(find_renamed([(1, text)], [("x.md", "# B\n\none\ntwo\nthree")]), [
-    (1, "x.md"),
-  ])
+  assert_eq(
+    find_renamed([(1, "a.md", text)], [("x.md", "# B\n\none\ntwo\nthree")]),
+    [(1, "x.md")],
+  )
+  // Another spelling of the same name, whatever the text.
+  assert_eq(
+    find_renamed([(1, "a.md", text)], [("A.md", "other"), ("y.md", text)]),
+    [(1, "A.md")],
+  )
   // Nobody can tell which.
-  assert_eq(find_renamed([(1, text)], [("x.md", text), ("y.md", text)]), [])
-  assert_eq(find_renamed([(1, text), (2, text)], [("x.md", text)]), [])
-  assert_eq(find_renamed([(1, text)], [("x.md", "# B\n\nother")]), [])
-  assert_eq(find_renamed([(1, "a")], [("x.md", "")]), [])
+  assert_eq(
+    find_renamed([(1, "a.md", text)], [("x.md", text), ("y.md", text)]),
+    [],
+  )
+  assert_eq(
+    find_renamed([(1, "a.md", text), (2, "b.md", text)], [("x.md", text)]),
+    [],
+  )
+  assert_eq(find_renamed([(1, "a.md", text)], [("x.md", "# B\n\nother")]), [])
+  assert_eq(find_renamed([(1, "a.md", "a")], [("x.md", "")]), [])
 }

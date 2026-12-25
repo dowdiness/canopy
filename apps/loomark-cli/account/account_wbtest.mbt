@@ -280,7 +280,11 @@ async test "credentials that cannot be saved are reported" {
 async test "the next login or logout removes what an interrupted login left" {
   with_file(file => {
     let leave_unfinished = () => {
-      @fs.write_file(file.path() + ".ab.tmp", secret, create_mode=CreateNew)
+      @fs.write_file(
+        "\{file.folder}/.loomark-ab.tmp",
+        secret,
+        create_mode=CreateNew,
+      )
     }
     file.save(saved(public_server))
     leave_unfinished()

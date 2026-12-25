@@ -92,10 +92,7 @@ async fn introduce(
   synced : Array[(SyncedFolder, String)],
 ) -> Json {
   let contents = (LocalFolder::{ path: place, records: "", } : &Folder).contents()
-  let files = contents.texts
-    .keys()
-    .filter(path => !is_recovery(path) && !contents.ignored.covers(path))
-    .collect()
+  let files = contents.texts.keys().filter(path => !is_recovery(path)).collect()
   let documents = cloud
     .list()
     .iter()
@@ -201,6 +198,10 @@ async fn states(folder : LocalFolder) -> Array[FileReport] {
   }
   for document in documents {
     let path = document.path
+    if contents.ignored.covers(path) {
+      states[path] = { path, state: "ignored", text: None, recovery: None, }
+      continue
+    }
     let (state, text) = match contents.state_of(path) {
       Missing => ("deleted", None)
       Unusable(_) => ("blocked", None)
@@ -216,16 +217,7 @@ async fn states(folder : LocalFolder) -> Array[FileReport] {
     }
     states[path] = { path, state, text, recovery: None, }
   }
-  let sorted = states
-    .values()
-    .map(state => {
-      if state.recovery is None && contents.ignored.covers(state.path) {
-        { ..state, state: "ignored", }
-      } else {
-        state
-      }
-    })
-    .collect()
+  let sorted = states.values().collect()
   sorted.sort_by((a, b) => a.path.lexical_compare(b.path))
   sorted
 }

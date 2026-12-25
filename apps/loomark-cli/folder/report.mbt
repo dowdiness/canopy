@@ -83,7 +83,6 @@ fn Pass::ask_about(self : Pass, path : String, reason : String) -> Unit {
 fn Pass::report_unreadable(self : Pass) -> Unit {
   for path, reason in self.contents.unusable {
     if reason == "not_utf8" &&
-      !self.contents.ignored.covers(path) &&
       !self.documents.values().any(document => document.path == path) {
       self.ask_about(path, reason)
     }

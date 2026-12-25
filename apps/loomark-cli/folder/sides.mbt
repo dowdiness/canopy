@@ -39,7 +39,8 @@ priv enum FileState {
 }
 
 ///|
-/// The Markdown files of a folder, by their path in it.
+/// The Markdown files of a folder, by their path in it. What is ignored is not
+/// even looked at.
 priv struct Contents {
   ignored : Ignored
   /// In the order of their paths.
