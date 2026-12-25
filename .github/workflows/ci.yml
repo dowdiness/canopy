@@ -120,6 +120,8 @@ jobs:
               - 'scripts/test-loomark-release.mjs'
               - 'scripts/test-loomark-standalone-e2e.sh'
               - 'scripts/build-loomark-standalone.sh'
+              - 'scripts/build-loomark-e2e.sh'
+              - 'scripts/check-loomark-e2e.sh'
               - 'scripts/test-loomark-sync-e2e.sh'
               - 'scripts/moon-update.sh'
             run_prove:
@@ -1008,9 +1010,107 @@ jobs:
         working-directory: adapters/editor
         run: npm run test:e2e:cm6
 
+  loomark-build:
+    name: Build Loomark E2E Artifacts
+    needs: [changes]
+    if: needs.changes.outputs.run_loomark_standalone_e2e == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      build_artifact: loomark-e2e-build-${{ github.run_attempt }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: |
+            apps/loomark/package-lock.json
+            apps/loomark/examples/vanilla/package-lock.json
+            tools/verification/sync_session/package-lock.json
+
+      - name: Verify Loomark release failure boundaries
+        run: npm run test:release --prefix apps/loomark
+
+      - name: Set up MoonBit
+        uses: ./.github/actions/setup-moonbit
+
+      - name: Verify MoonBit installation
+        run: moon version --all
+
+      - name: Build Loomark E2E artifacts
+        run: ./scripts/build-loomark-e2e.sh
+
+      - name: Check and test Loomark server
+        working-directory: apps/loomark
+        run: |
+          npx tsc --noEmit -p server/tsconfig.json
+          npx vitest run --config vitest.server.config.ts
+
+      - name: Check Loomark E2E types and sync model
+        run: |
+          npm ci --prefix apps/loomark/examples/vanilla
+          ./scripts/check-loomark-e2e.sh all
+
+      - name: Upload Loomark E2E build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: loomark-e2e-build-${{ github.run_attempt }}
+          path: |
+            apps/loomark/dist
+            apps/loomark/dist-sidebar
+            _build/js/release/build/dowdiness/loomark/server/api
+          if-no-files-found: error
+          retention-days: 7
+
   loomark-standalone-e2e:
     name: Loomark Standalone E2E
-    needs: [changes]
+    needs: [changes, loomark-build]
+    if: needs.changes.outputs.run_loomark_standalone_e2e == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.61.1-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download Loomark E2E build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.loomark-build.outputs.build_artifact }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: apps/loomark/examples/vanilla/package-lock.json
+
+      - name: Run Loomark standalone browser suite (shard ${{ matrix.shard }}/2)
+        env:
+          CANOPY_SKIP_LOOMARK_BUILD: 1
+          CANOPY_SKIP_LOOMARK_CHECKS: 1
+        run: ./scripts/test-loomark-standalone-e2e.sh --shard=${{ matrix.shard }}/2
+
+  loomark-sync-e2e:
+    name: Loomark Account Sync E2E
+    needs: [changes, loomark-build]
     if: needs.changes.outputs.run_loomark_standalone_e2e == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -1022,38 +1122,26 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          submodules: recursive
           persist-credentials: false
 
-      - name: Verify Loomark release failure boundaries
-        run: npm run test:release --prefix apps/loomark
+      - name: Download Loomark E2E build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.loomark-build.outputs.build_artifact }}
 
-      - name: Install native build toolchain
-        run: |
-          apt-get update
-          apt-get install --yes --no-install-recommends build-essential
-          rm -rf /var/lib/apt/lists/*
-
-      - name: Trust container workspace
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: Set up MoonBit
-        uses: ./.github/actions/setup-moonbit
-
-      - name: Verify MoonBit installation
-        run: moon version --all
-
-      - name: Run Loomark server suite
-        working-directory: apps/loomark
-        run: |
-          npm ci
-          npm run typecheck:server
-          npm run test:server
-
-      - name: Run Loomark standalone browser suite
-        run: ./scripts/test-loomark-standalone-e2e.sh
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: |
+            apps/loomark/package-lock.json
+            apps/loomark/examples/vanilla/package-lock.json
 
       - name: Run Loomark account sync browser suite
+        env:
+          CANOPY_SKIP_LOOMARK_BUILD: 1
+          CANOPY_SKIP_LOOMARK_CHECKS: 1
         run: ./scripts/test-loomark-sync-e2e.sh
 
       - name: Upload Loomark account sync traces
@@ -1089,7 +1177,9 @@ jobs:
       - demo-react-e2e
       - canvas-e2e
       - cm6-adapter-e2e
+      - loomark-build
       - loomark-standalone-e2e
+      - loomark-sync-e2e
     if: always()
     steps:
       - name: Check all job statuses
@@ -1140,7 +1230,13 @@ jobs:
                "${{ needs.changes.outputs.run_canvas_e2e }}" || \
              ! ok "${{ needs.cm6-adapter-e2e.result }}" || \
              ! path_filtered_ok \
+               "${{ needs.loomark-build.result }}" \
+               "${{ needs.changes.outputs.run_loomark_standalone_e2e }}" || \
+             ! path_filtered_ok \
                "${{ needs.loomark-standalone-e2e.result }}" \
+               "${{ needs.changes.outputs.run_loomark_standalone_e2e }}" || \
+             ! path_filtered_ok \
+               "${{ needs.loomark-sync-e2e.result }}" \
                "${{ needs.changes.outputs.run_loomark_standalone_e2e }}"; then
             echo "❌ One or more required checks failed"
             exit 1

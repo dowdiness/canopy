@@ -2,5 +2,5 @@
 .env.local
 .env.development
 .env.production
-.sidebar-e2e-dist/
+dist-sidebar/
 examples/vanilla/benchmark-results/
