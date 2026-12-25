@@ -340,7 +340,7 @@ jobs:
       - run: tools/verification/loomark/check.sh --verify
 
   test-submodules:
-    name: Test Submodules
+    name: Test Submodules (${{ matrix.name }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -379,7 +379,7 @@ jobs:
           done <<< "$MODULE_PATHS"
 
   test-examples:
-    name: Test MoonBit Examples
+    name: Test MoonBit Examples (${{ matrix.name }})
     runs-on: ubuntu-latest
     permissions:
       contents: read
