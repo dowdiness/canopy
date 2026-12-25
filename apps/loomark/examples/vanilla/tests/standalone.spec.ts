@@ -15,6 +15,66 @@ import {
   type StoredDocument,
 } from "./document-store.ts"
 
+const recordedPageErrors = new WeakMap<Page, string[]>()
+
+test.beforeEach(({ page }) => {
+  const errors: string[] = []
+  recordedPageErrors.set(page, errors)
+  page.on("pageerror", error => {
+    errors.push(error.stack ?? error.message)
+  })
+})
+
+test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.status === testInfo.expectedStatus) return
+  const pageErrors = recordedPageErrors.get(page) ?? []
+  let domState: unknown = "page unavailable"
+  if (!page.isClosed()) {
+    try {
+      domState = await page.evaluate(() => {
+        const dialog = document.getElementById("loomark-delete-document") as HTMLDialogElement | null
+        const active = document.activeElement as HTMLElement | null
+        const deleteButtons = Array.from(document.querySelectorAll<HTMLElement>(".loomark-delete-action")).map(button => ({
+          id: button.id,
+          ariaLabel: button.getAttribute("aria-label"),
+          ariaDisabled: button.getAttribute("aria-disabled"),
+          disabled: (button as HTMLButtonElement).disabled ?? null,
+          opacity: getComputedStyle(button).opacity,
+        }))
+        return {
+          dialog: dialog === null
+            ? null
+            : {
+                isConnected: dialog.isConnected,
+                open: dialog.open,
+                returnValue: dialog.returnValue,
+                display: getComputedStyle(dialog).display,
+                ariaHidden: dialog.getAttribute("aria-hidden"),
+              },
+          activeElement: active === null
+            ? null
+            : {
+                tagName: active.tagName,
+                id: active.id,
+                ariaLabel: active.getAttribute("aria-label"),
+                ariaDisabled: active.getAttribute("aria-disabled"),
+                disabled: (active as HTMLButtonElement).disabled ?? null,
+              },
+          deleteButtons,
+        }
+      })
+    } catch (error) {
+      domState = `evaluate failed: ${error instanceof Error ? error.message : String(error)}`
+    }
+  }
+  const payload = JSON.stringify({ test: testInfo.title, pageErrors, domState }, null, 2)
+  console.error(`[loomark-standalone-diagnostics] ${payload}`)
+  await testInfo.attach("failure-diagnostics.json", {
+    body: payload,
+    contentType: "application/json",
+  })
+})
+
 test("mobile landing page keeps navigation in view and opens an editable demo on touch", async ({ browser, baseURL }) => {
   const context = await browser.newContext({
     baseURL,
