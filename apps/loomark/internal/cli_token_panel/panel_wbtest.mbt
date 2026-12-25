@@ -220,16 +220,11 @@ test "revoking asks first, then removes the token and its secret at once" {
   let (revoking, effects) = asked.update(RevokeConfirmed)
   assert_true(effects is [Revoke(_, "new", visit=1)])
   assert_true(rendered(revoking).contains("Revoking…"))
-  // A token already gone counts as revoked.
-  for answer in ([Ok(()), Err(NotFound)] : Array[Result[Unit, TokenFailure]]) {
-    let (revoked, effects) = revoking.update(
-      Answered(1, Revoked("new", answer)),
-    )
-    assert_true(effects is [Focus(LIST_ID)])
-    assert_false(rendered(revoked).contains(secret))
-    assert_false(rendered(revoked).contains(revoke_id("new")))
-    assert_true(rendered(revoked).contains(revoke_id("a")))
-  }
+  let (revoked, effects) = revoking.update(Answered(1, Revoked("new", Ok(()))))
+  assert_true(effects is [Focus(LIST_ID)])
+  assert_false(rendered(revoked).contains(secret))
+  assert_false(rendered(revoked).contains(revoke_id("new")))
+  assert_true(rendered(revoked).contains(revoke_id("a")))
 }
 
 ///|

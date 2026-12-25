@@ -31,7 +31,6 @@ pub fn GoogleAuthorizationUrl::value(Self) -> String
 pub(all) enum TokenFailure {
   AccountChanged
   LimitReached
-  NotFound
   Unconfirmed
 }
 

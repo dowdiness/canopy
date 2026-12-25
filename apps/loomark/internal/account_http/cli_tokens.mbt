@@ -4,7 +4,6 @@ pub(all) enum TokenFailure {
   /// The browser's sign-in ended or now belongs to another account.
   AccountChanged
   LimitReached
-  NotFound
   /// The server may or may not have done what was asked.
   Unconfirmed
 }
@@ -76,7 +75,6 @@ fn failure(status : Int32, body : String) -> TokenFailure {
   match (status, @protocol.decode_error_code(body)) {
     (401, _) | (409, Some("account_changed")) => AccountChanged
     (409, Some("token_limit_reached")) => LimitReached
-    (404, Some("not_found")) => NotFound
     _ => Unconfirmed
   }
 }

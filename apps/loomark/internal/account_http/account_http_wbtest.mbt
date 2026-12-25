@@ -54,8 +54,6 @@ test "a refusal is told apart by its code" {
   assert_eq(refusal(409, "account_changed"), AccountChanged)
   assert_eq(refusal(409, "token_limit_reached"), LimitReached)
   assert_eq(refusal(400, "invalid_request"), Unconfirmed)
-  assert_eq(refusal(404, "not_found"), NotFound)
   assert_eq(refusal(503, "account_unavailable"), Unconfirmed)
   assert_eq(failure(502, "<html>"), Unconfirmed)
-  assert_eq(failure(404, "<html>"), Unconfirmed)
 }

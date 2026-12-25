@@ -274,7 +274,7 @@ fn Visit::answered(self : Visit, answer : Answer) -> (Visit, Array[Effect]) {
     Created(Err(LimitReached)) =>
       { ..ready, problem: Some(LimitReached), }.list()
     Created(Err(_)) => { ..ready, problem: Some(CreationUnconfirmed), }.list()
-    Revoked(id, Ok(_) | Err(NotFound)) => {
+    Revoked(id, Ok(_)) => {
       let others = self.tokens.filter(token => token.id != id)
       (ready.with_tokens(others), [Focus(LIST_ID)])
     }
