@@ -164,7 +164,9 @@ fn lex_test_step(rest : StringView) -> @loom.LexStep[TestToken] {
 // === Parser ===
 
 ///|
-fn test_parse_root(ctx : @loom.SyntaxContext[TestToken, TestKind]) -> Unit {
+fn test_parse_root(
+  ctx : @loom.SyntaxContext[TestToken, TestKind, Unit],
+) -> Unit {
   while !ctx.at_eof() {
     if ctx.at(Ident) {
       parse_test_expr(ctx)
@@ -176,7 +178,7 @@ fn test_parse_root(ctx : @loom.SyntaxContext[TestToken, TestKind]) -> Unit {
 
 ///|
 fn test_parse_empty_diagnostic_root(
-  ctx : @loom.SyntaxContext[TestToken, TestKind],
+  ctx : @loom.SyntaxContext[TestToken, TestKind, Unit],
 ) -> Unit {
   if ctx.at_eof() {
     ctx.error_at_current(
@@ -189,7 +191,9 @@ fn test_parse_empty_diagnostic_root(
 }
 
 ///|
-fn parse_test_expr(ctx : @loom.SyntaxContext[TestToken, TestKind]) -> Unit {
+fn parse_test_expr(
+  ctx : @loom.SyntaxContext[TestToken, TestKind, Unit],
+) -> Unit {
   if ctx.peek_ahead(1) is LParen {
     ignore(
       ctx.node(BranchNode, () => {
