@@ -280,13 +280,15 @@ fn Visit::answered(self : Visit, answer : Answer) -> (Visit, Array[Effect]) {
   match answer {
     Listed(Ok(tokens)) => (ready.with_tokens(tokens), [])
     Listed(Err(_)) => ({ ..ready, listing_failed: true, }, [])
-    Created(Ok(created)) => {
-      let visit = ready.with_tokens([created.token, ..self.tokens])
+    Created(Ok(created)) =>
       (
-        { ..visit, new_token: ShowingSecret({ created, copy: None, }), },
+        {
+          ..ready,
+          tokens: [created.token, ..self.tokens],
+          new_token: ShowingSecret({ created, copy: None, }),
+        },
         [Focus(SECRET_ID)],
       )
-    }
     Created(Err(LimitReached)) =>
       { ..ready, problem: Some(LimitReached), }.list()
     Created(Err(_)) => { ..ready, problem: Some(CreationUnconfirmed), }.list()
