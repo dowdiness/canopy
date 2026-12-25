@@ -30,6 +30,6 @@ async fn revoke_cli_token(
   tokens : @cli_tokens.AccountTokens,
   id : String,
 ) -> @http.Response {
-  guard tokens.revoke(id~) else { raise @access.Refused(NotFound) }
+  tokens.revoke(id~)
   @http.Response::json({ "id": Json(id) })
 }

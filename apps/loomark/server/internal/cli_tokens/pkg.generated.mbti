@@ -20,7 +20,7 @@ pub struct AccountTokens {
 pub fn AccountTokens::AccountTokens(@d1.Database, @protocol.AccountId) -> Self
 pub async fn AccountTokens::create(Self, @cli_token.TokenRequest, now~ : @cli_token.Instant) -> @cli_token.IssuedToken?
 pub async fn AccountTokens::record_use(Self, @cli_token.CliToken, now~ : @cli_token.Instant) -> Unit noraise
-pub async fn AccountTokens::revoke(Self, id~ : String) -> Bool
+pub async fn AccountTokens::revoke(Self, id~ : String) -> Unit
 pub async fn AccountTokens::usable(Self, now~ : @cli_token.Instant) -> Array[@cli_token.CliToken]
 
 // Type aliases

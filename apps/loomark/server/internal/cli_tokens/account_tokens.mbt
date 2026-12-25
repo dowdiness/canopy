@@ -87,15 +87,14 @@ pub async fn AccountTokens::create(
 }
 
 ///|
-/// Whether there was such a token.
-pub async fn AccountTokens::revoke(self : AccountTokens, id~ : String) -> Bool {
-  let revoked = self.db
-    .prepare(
-      "DELETE FROM cli_tokens WHERE owner = ?1 AND id = ?2 RETURNING id",
-      [self.owner, Text(id)],
-    )
+/// Afterwards this account has no token with this ID, whether or not it had one.
+pub async fn AccountTokens::revoke(self : AccountTokens, id~ : String) -> Unit {
+  let _ = self.db
+    .prepare("DELETE FROM cli_tokens WHERE owner = ?1 AND id = ?2", [
+      self.owner,
+      Text(id),
+    ])
     .all()
-  revoked is [_]
 }
 
 ///|

@@ -108,8 +108,11 @@ test("a bad credential is refused even beside a valid sign-in", async () => {
   const revoked = await user.createToken({ scope: "read_write" });
   const expired = await user.createToken({ scope: "read_write" });
   const revocation = { method: "DELETE", headers: user.browser };
-  expect((await send(`/api/cli-tokens/${revoked.token.id}`, revocation)).status).toBe(200);
-  await expectRefusal(`/api/cli-tokens/${revoked.token.id}`, revocation, 404, "not_found");
+  for (const _attempt of ["first", "repeated"]) {
+    const answer = await send(`/api/cli-tokens/${revoked.token.id}`, revocation);
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ id: revoked.token.id });
+  }
   await env.AUTH_DB.prepare("UPDATE cli_tokens SET created_at = 1, expires_at = ? WHERE id = ?")
     .bind(Date.now() - 1, expired.token.id).run();
 
@@ -224,10 +227,10 @@ test("each account sees, uses and revokes only its own tokens", async () => {
     .toMatchObject({ documents: [{ id: alicesDocument }], next: null });
   await expectRefusal(`/api/documents/${bobsDocument}`, { headers: alicesTokenInBobsBrowser }, 404, "not_found");
 
-  await expectRefusal(`/api/cli-tokens/${bobs.token.id}`,
-    { method: "DELETE", headers: alice.browser }, 404, "not_found");
-  const revoked = await send(`/api/cli-tokens/${alices.token.id}`, { method: "DELETE", headers: alice.browser });
-  expect(await revoked.json()).toEqual({ id: alices.token.id });
+  for (const { token } of [bobs, alices]) {
+    const answer = await send(`/api/cli-tokens/${token.id}`, { method: "DELETE", headers: alice.browser });
+    expect(answer.status).toBe(200);
+  }
   expect((await send("/api/documents", { headers: alice.cli(alices.secret) })).status).toBe(401);
   expect((await send("/api/documents", { headers: bob.cli(bobs.secret) })).status).toBe(200);
 });

@@ -221,8 +221,11 @@ milliseconds and `lastUsedAt` null until first use. Creation takes exactly
 characters without control characters, and may repeat.
 
 New codes are `invalid_token` (401), `read_only_token` and
-`token_cannot_manage_tokens` (403), and `token_limit_reached` (409). Another
-account's token ID is 404.
+`token_cannot_manage_tokens` (403), and `token_limit_reached` (409).
+
+Revoking promises only that the account has no token with that ID afterwards.
+Repeating it, or naming another account's token, is therefore 200 too and
+changes nothing. The one caller had no use for telling these apart.
 
 Creation is not retried automatically: a retry after a lost answer would leave
 two usable tokens. The UI reloads the list instead, and shows ID and creation

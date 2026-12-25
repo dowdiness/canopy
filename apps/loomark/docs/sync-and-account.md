@@ -143,7 +143,7 @@ may do:
 | `GET /api/account` | either | `{id, name}`, plus `token` for a CLI token |
 | `GET /api/cli-tokens` | sign-in | `{tokens}`: usable tokens, newest first |
 | `POST /api/cli-tokens` | sign-in | 201 `{secret, token}` from `{name, scope, expiresInDays}` |
-| `DELETE /api/cli-tokens/:id` | sign-in | `{id}` |
+| `DELETE /api/cli-tokens/:id` | sign-in | `{id}`, also when the account has no such token |
 
 A token is `{id, name, scope, createdAt, expiresAt, lastUsedAt}`. An account can
 have ten usable tokens (409 `token_limit_reached`), each lasting 1 to 365 days.
