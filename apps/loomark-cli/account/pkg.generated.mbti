@@ -7,13 +7,13 @@ import {
 }
 
 // Values
-pub async fn login(ServerAddress, CredentialsFile) -> @json.Json
+pub async fn login(ServerAddress, CredentialsFile) -> Map[String, @json.Json]
 
-pub async fn logout(CredentialsFile) -> @json.Json
+pub async fn logout(CredentialsFile) -> Map[String, @json.Json]
 
 pub let public_server : ServerAddress
 
-pub async fn whoami(CredentialsFile) -> @json.Json
+pub async fn whoami(CredentialsFile) -> Map[String, @json.Json]
 
 // Errors
 pub(all) suberror Failed {

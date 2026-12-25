@@ -6,6 +6,15 @@ priv suberror Failed {
 }
 
 ///|
+/// What a command prints.
+priv enum Output {
+  /// Exactly this text.
+  Shown(String)
+  /// What the command found out or did, also when it could not finish.
+  Found(Map[String, Json], error~ : Map[String, Json]?)
+}
+
+///|
 async fn read_text(source : @args.InputSource) -> String {
   let path = match source {
     Stdin => "-"
@@ -57,7 +66,7 @@ async fn run_read(
   input : @args.InputSource,
   scopes : ReadOnlyArray[@ops.ScopeId],
   format : @args.RenderFormat,
-) -> String {
+) -> Output {
   let snapshot = @ops.Snapshot::parse(read_text(input))
   let chosen = scopes.map(id => snapshot.read_scope(id)) catch {
     refusal => raise Failed(explain_refusal(refusal))
@@ -72,13 +81,13 @@ async fn run_read(
         .map(entry => scope_to_json(entry.scope, content=entry.content))
         .collect()
       }
-      document_to_json(snapshot, shown).stringify() + "\n"
+      Found(document_to_json(snapshot, shown), error=None)
     }
     Text =>
       match chosen {
         // The text exactly, so that it can be written to a file.
-        [entry, ..] => entry.content
-        [] => format_outline_text(snapshot)
+        [entry, ..] => Shown(entry.content)
+        [] => Shown(format_outline_text(snapshot))
       }
   }
 }
@@ -89,7 +98,7 @@ async fn run_edit(
   spec : @args.SpecSource,
   dry_run : Bool,
   format : @args.RenderFormat,
-) -> String {
+) -> Output {
   let request = read_edit_request(spec)
   let snapshot = @ops.Snapshot::parse(read_text(input))
   let outcome = snapshot.apply_edit(request) catch {
@@ -108,44 +117,43 @@ async fn run_edit(
     }
   }
   match (format, input) {
-    (Json, Stdin) =>
-      outcome_to_json(outcome, dry_run~, include_content=true).stringify() +
-      "\n"
-    (Json, File(_)) =>
-      outcome_to_json(outcome, dry_run~, include_content=false).stringify() +
-      "\n"
-    (Text, Stdin) => outcome.source
+    (Json, _) =>
+      Found(
+        outcome_to_json(outcome, dry_run~, include_content=input is Stdin),
+        error=None,
+      )
+    (Text, Stdin) => Shown(outcome.source)
     (Text, File(_)) => {
       let mode = if dry_run { "ok (dry-run)" } else { "ok" }
       let scope_str = match outcome.target_scope {
         Some(id) => " target_scope=\{id.as_str()}"
         None => ""
       }
-      "\{mode} source_hash=\{outcome.source_hash.as_str()}\{scope_str}\n"
+      Shown("\{mode} source_hash=\{outcome.source_hash.as_str()}\{scope_str}\n")
     }
   }
 }
 
 ///|
 async fn run_account(
-  command : async (@account.CredentialsFile) -> Json,
-) -> String {
+  command : async (@account.CredentialsFile) -> Map[String, Json],
+) -> Output {
   let file = @account.CredentialsFile::located(
     xdg_config_home=@env.get_env_var("XDG_CONFIG_HOME"),
     home=@env.get_env_var("HOME"),
   )
-  let answer = try {
+  let found = try {
     guard file is Some(file) else { raise @account.Failed(NoCredentialsFolder) }
     command(file)
   } catch {
     @account.Failed(problem) => raise Failed(problem.explain())
     error => raise error
   }
-  answer.stringify() + "\n"
+  Found(found, error=None)
 }
 
 ///|
-async fn run(arguments : ArrayView[String]) -> String {
+async fn run(arguments : ArrayView[String]) -> Output {
   let command = @args.parse_args(arguments) catch {
     @args.CliError(message) =>
       raise Failed({
@@ -156,8 +164,8 @@ async fn run(arguments : ArrayView[String]) -> String {
       })
   }
   match command {
-    Help => @args.help_text()
-    Version => @args.version_text() + "\n"
+    Help => Shown(@args.help_text())
+    Version => Shown(@args.version_text() + "\n")
     Read(input~, scopes~, format~) => run_read(input, scopes, format)
     Edit(input~, spec~, dry_run~, format~) =>
       run_edit(input, spec, dry_run, format)
@@ -170,25 +178,42 @@ async fn run(arguments : ArrayView[String]) -> String {
 ///|
 /// What to print, and the exit status that goes with it.
 async fn answer(arguments : ArrayView[String]) -> (String, Int32) {
-  (run(arguments), 0) catch {
-    error => {
-      let explanation : Map[String, Json] = match error {
-        Failed(explanation) => explanation
-        _ =>
-          {
-            "code": "unexpected",
-            "retryable": false,
-            "next": "report this as a defect of loomark",
-            "detail": @debug.to_string(error),
-          }
-      }
-      let failure : Json = {
-        "status": "failed",
-        "error": Json::object(explanation),
-      }
-      (failure.stringify() + "\n", 1)
-    }
+  let output = run(arguments) catch {
+    Failed(error) => Found({}, error=Some(error))
+    error =>
+      Found(
+        {},
+        error=Some({
+          "code": "unexpected",
+          "retryable": false,
+          "next": "report this as a defect of loomark",
+          "detail": @debug.to_string(error),
+        }),
+      )
   }
+  output.print()
+}
+
+///|
+/// The status and the exit status always say the same.
+fn Output::print(self : Output) -> (String, Int32) {
+  let (found, error) = match self {
+    Shown(text) => return (text, 0)
+    Found(found, error~) => (found, error)
+  }
+  let (status, exit_code) = if error is Some(_) {
+    ("failed", 1)
+  } else if found.contains("attention") {
+    ("attention", 2)
+  } else {
+    ("ok", 0)
+  }
+  let result : Map[String, Json] = { "status": Json(status) }
+  result.merge_in_place(found)
+  if error is Some(error) {
+    result["error"] = Json::object(error)
+  }
+  (Json::object(result).stringify() + "\n", exit_code)
 }
 
 ///|
