@@ -306,7 +306,7 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
     committedRoute.current = current;
     if (
       pendingPreCommitFailure.current !== null &&
-      routeFromHref(pendingPreCommitFailure.current).path === current.path
+      isSameRoute(routeFromHref(pendingPreCommitFailure.current), current)
     ) {
       return;
     }
@@ -317,7 +317,11 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
     if (recoveryTick === 0 || disposedRef.current || pendingPreCommitFailure.current === null) {
       return;
     }
-    handlersRef.current.commitRoute(routeFromUrl(new URL(window.location.href)));
+    const restored = routeFromUrl(new URL(window.location.href));
+    // React can show the failed destination in the same commit as this tick.
+    // Remounting then would fail again, so leave it to the return's own commit.
+    if (committedRoute.current === null || !isSameRoute(committedRoute.current, restored)) return;
+    handlersRef.current.commitRoute(restored);
   }, [recoveryTick]);
 
   const registerSurface = useCallback((demoId: DemoId, surface: RegisteredSurface) => {

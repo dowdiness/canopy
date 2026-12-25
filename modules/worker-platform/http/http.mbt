@@ -40,13 +40,20 @@ pub fn Request::query(self : Request, name : String) -> String? {
 }
 
 ///|
-pub fn Response::json(body : Json, status~ : Int32 = 200) -> Response raise {
+pub fn Response::json(
+  body : Json,
+  status~ : Int32 = 200,
+  headers~ : Map[String, String] = {},
+) -> Response raise {
   @js.try_sync(() => {
     let options = @js.object()
     options.set("status", @js.any(status))
-    let headers = @js.object()
-    headers.set("Content-Type", @js.any("application/json"))
-    options.set("headers", headers)
+    let all_headers = @js.object()
+    all_headers.set("Content-Type", @js.any("application/json"))
+    for name, value in headers {
+      all_headers.set(name, @js.any(value))
+    }
+    options.set("headers", all_headers)
     @js.global().get("Response").construct([@js.any(body.stringify()), options])
   }).cast()
 }

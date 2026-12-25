@@ -18,7 +18,8 @@ This guide details how Loomark coordinates authentication, background replicatio
 3. [Replica Persistence and State Machine](#3-replica-persistence-and-state-machine)
 4. [Conflict Handling and Divergence Recovery](#4-conflict-handling-and-divergence-recovery)
 5. [Network Protocol and Invariants](#5-network-protocol-and-invariants)
-6. [Testing the Sync Stack](#6-testing-the-sync-stack)
+6. [API Access and CLI Tokens](#6-api-access-and-cli-tokens)
+7. [Testing the Sync Stack](#7-testing-the-sync-stack)
 
 ---
 
@@ -27,7 +28,7 @@ This guide details how Loomark coordinates authentication, background replicatio
 Loomark splits authentication and storage across TypeScript and MoonBit:
 
 - **Authentication & Worker Dispatch (TypeScript):** Better Auth handles Google OAuth handshakes and session cookies. Configuration and routing stay in TypeScript.
-- **Server Domain Logic (MoonBit):** `server/documents/` handles HTTP request validation and wire serialization. `server/internal/document_store/` manages typed queries, revision checks, tombstones, and durable retry receipts. Neither package touches dynamic JavaScript objects directly.
+- **Server Domain Logic (MoonBit):** `server/api/` is the only entry from JavaScript: it identifies the caller, asks for permission, performs the action, and encodes the answer. `server/internal/access/` holds the whole access policy without I/O. `server/internal/cli_tokens/` stores CLI tokens, and [`cli_token`](../../../modules/loomark-doc/cli_token/token.mbt) defines them and their JSON for the server, the browser and the CLI. `server/internal/document_store/` manages one account's documents: typed queries, revision checks, tombstones, and durable retry receipts.
 - **Platform Bindings:** Typed HTTP, D1 database, and Web Crypto interfaces live in [`worker-platform`](../../../modules/worker-platform/README.md), built on the project's shared `js_ffi` bridge.
 - **Data Isolation:** Client documents and authentication sessions share a single D1 database, strictly scoped by authenticated user ID.
 
@@ -118,7 +119,51 @@ Deleting a synced document enters a durable `Deleting` state:
 
 ---
 
-## 6. Testing the Sync Stack
+## 6. API Access and CLI Tokens
+
+A request comes either from a signed-in browser or from the holder of a
+[CLI token](../CONTEXT.md#5-multi-device-synchronization--conflict-recovery).
+`identify_caller` in [`api.mbt`](../server/api/api.mbt) decides who asks, and
+`Caller::authorize` in [`access`](../server/internal/access/caller.mbt) what they
+may do:
+
+- **The `Authorization` header wins.** When it is present, the cookie is never
+  consulted. A malformed, unknown, expired, or revoked token is 401
+  `invalid_token`, even in a signed-in browser.
+- **Only a verified token skips the `Origin` check.** A browser attaches its
+  cookie to every request, so changes made with a sign-in must come from
+  Loomark's own origin (403 `origin_not_allowed`).
+- **Every request names its account** in `X-Loomark-Account`, except
+  `GET /api/account`. A mismatch is 409 `account_changed`, before any 403.
+- **Scope.** A `read` token cannot change documents (403 `read_only_token`). No
+  token can manage tokens (403 `token_cannot_manage_tokens`).
+
+| Request | Credential | Answer |
+|---|---|---|
+| `GET /api/account` | either | `{id, name}`, plus `token` for a CLI token |
+| `GET /api/cli-tokens` | sign-in | `{tokens}`: usable tokens, newest first |
+| `POST /api/cli-tokens` | sign-in | 201 `{secret, token}` from `{name, scope, expiresInDays}` |
+| `DELETE /api/cli-tokens/:id` | sign-in | `{id}`, also when the account has no such token |
+
+A token is `{id, name, scope, createdAt, expiresAt, lastUsedAt}`. An account can
+have ten usable tokens (409 `token_limit_reached`), each lasting 1 to 365 days.
+Clients branch on the error code, since one status has several meanings.
+
+Invariants to keep:
+
+- D1 stores only the secret's SHA-256. The secret appears once, in the creation
+  answer, and never in a URL or log.
+- A row that has not expired is a usable token; revoking deletes the row. Each
+  request looks it up in D1. Do not cache the result or read it through
+  `withSession`, which may use a replica: revocation would no longer be immediate.
+- Do not enable Better Auth's `bearer` plugin. It would accept `Authorization`
+  as an unrestricted session.
+- `lastUsedAt` is precise to the hour and only informs people. Failing to record
+  it does not fail the request.
+
+---
+
+## 7. Testing the Sync Stack
 
 From `apps/loomark`:
 
@@ -129,8 +174,9 @@ npm run typecheck:server
 
 # Run targeted MoonBit package tests
 NEW_MOON_MOD=0 moon test --target js \
-  -p dowdiness/loomark/server/documents \
-  dowdiness/loomark/server/internal/document_store
+  -p dowdiness/loomark/server/internal/access \
+  dowdiness/loomark_doc/cli_token \
+  dowdiness/sync_store/protocol
 ```
 
 Integration tests verify Worker lifecycle, request replay, conflict branching, and multi-account isolation against local D1 and Better Auth mock sessions without requiring live Google credentials.

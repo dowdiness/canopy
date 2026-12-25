@@ -3,7 +3,6 @@ import {
   "dowdiness/worker_platform/d1",
   "dowdiness/worker_platform/crypto",
   "dowdiness/sync_store/protocol",
-  "moonbitlang/core/double",
 }
 
 supported_targets = "js"

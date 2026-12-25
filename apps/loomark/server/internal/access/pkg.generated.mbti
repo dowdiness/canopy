@@ -1,0 +1,95 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/loomark/server/internal/access"
+
+import {
+  "dowdiness/loomark_doc/cli_token",
+  "dowdiness/sync_store/protocol",
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+pub(all) suberror Refused {
+  Refused(Refusal)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Account {
+  id : @protocol.AccountId
+  name : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Action {
+  ShowAccount
+  ReadDocuments(DocumentQuery)
+  ChangeDocument(@protocol.DocumentId, DocumentChange)
+  ListCliTokens
+  ChangeCliTokens(CliTokenChange)
+}
+pub fn Action::requested_by(verb~ : String, path~ : String) -> Self raise Refused
+
+pub struct AuthorizedAction {
+  caller : Caller
+  action : Action
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Caller {
+  SignedIn(Account)
+  TokenHolder(Account, @cli_token.CliToken)
+}
+pub fn Caller::account(Self) -> Account
+pub fn Caller::authorize(Self, Action, expected_account~ : String?, from_same_origin~ : Bool) -> AuthorizedAction raise Refused
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CliTokenChange {
+  Create
+  Revoke(id~ : String)
+}
+
+pub enum Credential {
+  NoCredential
+  CliTokenSecret(@cli_token.Secret)
+  Unrecognized
+}
+pub fn Credential::shown_in(String?) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DocumentChange {
+  Save
+  Delete
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DocumentQuery {
+  List
+  Open(@protocol.DocumentId)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Refusal {
+  NotFound
+  MethodNotAllowed(allow~ : String)
+  SignInRequired
+  InvalidToken
+  AccountChanged
+  ReadOnlyToken
+  TokenCannotManageTokens
+  OriginNotAllowed
+  TokenLimitReached
+  RevisionConflict
+  OperationIdReused
+  InvalidCursor
+  InvalidRequest
+  JsonRequired
+  DocumentTooLarge
+}
+pub fn Refusal::headers(Self) -> Map[String, String]
+pub fn Refusal::status_and_code(Self) -> (Int32, String)
+
+// Type aliases
+
+// Traits

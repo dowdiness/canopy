@@ -465,6 +465,19 @@ text. If the conflicted document is being edited, its TextArea, IME composition,
 selection, and native Undo continue under the recovery identity.
 _Avoid_: merged document, conflict marker, backup
 
+**CLI token**:
+A secret that lets a command-line tool act for an account without a browser
+sign-in. It reaches Synced documents only, never documents kept solely in a
+browser. The secret is shown once, when the token is created. A token expires on
+the date chosen then, and works until it expires or is revoked. Only a signed-in
+person can create, list, or revoke tokens; signing out does not revoke them.
+_Avoid_: API key, access key, session, password
+
+**Scope**:
+What a CLI token may do with Synced documents: `read`, or `read_write`, which
+includes deleting them.
+_Avoid_: role, permission level
+
 **Uncoordinated tabs**:
 Separate browser tabs editing Loomark without shared operation ordering. A later
 Browser storage write may overwrite Saved text or recreate a deleted document.

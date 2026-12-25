@@ -16,4 +16,4 @@ license = "Apache-2.0"
 
 keywords = [ "markdown", "loomark", "document", "moonbit" ]
 
-description = "Target-independent Markdown document domain logic for Loomark (browser, server, and CLI)"
+description = "Target-independent Loomark domain logic (documents and CLI tokens) for the browser, server, and CLI"

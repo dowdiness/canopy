@@ -107,7 +107,7 @@ npm run dev:worker
 cd apps/loomark
 npm run test:server
 npm run typecheck:server
-NEW_MOON_MOD=0 moon test --target js -p dowdiness/loomark/server/documents dowdiness/loomark/server/internal/document_store
+NEW_MOON_MOD=0 moon test --target js -p dowdiness/loomark/server/internal/access dowdiness/loomark_doc/cli_token dowdiness/sync_store/protocol
 ```
 
 ---

@@ -6,7 +6,7 @@
     "dev:worker": "LOOMARK_LOCAL_BUILD=1 wrangler dev --local --port 8787",
     "build:styles": "tailwindcss -i ./styles/tailwind.css -o ./public/styles.css --minify",
     "dev:styles": "tailwindcss -i ./styles/tailwind.css -o ./public/styles.css --watch",
-    "build:server": "NEW_MOON_MOD=0 moon build server/documents --target js --release",
+    "build:server": "NEW_MOON_MOD=0 moon build server/api --target js --release",
     "test:server": "npm run build:server && vitest run --config vitest.server.config.ts",
     "typecheck:server": "npm run build:server && tsc --noEmit -p server/tsconfig.json",
     "auth:schema": "node server/generate-auth-schema.mts",

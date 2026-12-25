@@ -1,0 +1,28 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/loomark/server/internal/cli_tokens"
+
+import {
+  "dowdiness/loomark/server/internal/access",
+  "dowdiness/loomark_doc/cli_token",
+  "dowdiness/sync_store/protocol",
+  "dowdiness/worker_platform/d1",
+}
+
+// Values
+pub async fn find_usable(@d1.Database, @cli_token.Secret, now~ : @cli_token.Instant) -> (@access.Account, @cli_token.CliToken)?
+
+// Errors
+
+// Types and methods
+pub struct AccountTokens {
+  // private fields
+}
+pub fn AccountTokens::AccountTokens(@d1.Database, @protocol.AccountId) -> Self
+pub async fn AccountTokens::create(Self, @cli_token.TokenRequest, now~ : @cli_token.Instant) -> @cli_token.IssuedToken?
+pub async fn AccountTokens::record_use(Self, @cli_token.CliToken, now~ : @cli_token.Instant) -> Unit noraise
+pub async fn AccountTokens::revoke(Self, id~ : String) -> Unit
+pub async fn AccountTokens::usable(Self, now~ : @cli_token.Instant) -> Array[@cli_token.CliToken]
+
+// Type aliases
+
+// Traits
