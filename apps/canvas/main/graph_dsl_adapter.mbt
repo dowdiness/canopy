@@ -19,12 +19,7 @@ struct SourceNodePosition {
 ///|
 /// Whether the live graph's parser still follows the source.
 priv enum ParserState {
-  /// The parser holds this text: what `live` was last brought to. The
-  /// session's `source` can run ahead of it, because the editor's text is
-  /// saved before a fallible parser publication.
-  Live(String)
-  /// The parser stopped for good with this Failure; nothing it holds is
-  /// trusted, and every later mutation is refused.
+  Live
   Stopped(Failure)
 }
 
@@ -39,7 +34,6 @@ struct SourceBackedGraph {
   journal : SourceJournal
   /// Session-owned review state for reviewed numeric edits.
   review : ReviewSession
-  mut source : String
   mut viewport : Viewport
   mut interaction : InteractionState
   mut selected_edge : EdgeId?
@@ -61,12 +55,11 @@ fn SourceBackedGraph::SourceBackedGraph(
   {
     source_id,
     live: @graph_dsl.LiveGraph(source, source_id~),
-    parser: Live(source),
+    parser: Live,
     listeners: [],
     next_listener_id: 0,
     journal: SourceJournal::new(),
     review: ReviewSession::new(),
-    source,
     viewport: default_source_graph_viewport(),
     interaction: Default::default(),
     selected_edge: None,
@@ -127,24 +120,13 @@ fn SourceBackedGraph::notify_listeners(self : SourceBackedGraph) -> Unit {
 }
 
 ///|
-/// Messages explaining why the live graph rejected its latest source.
-fn graph_rejection_messages(
-  reason : @graph_dsl.GraphRejection,
-) -> Array[String] {
-  match reason {
-    Parser(diagnostics) => diagnostics.format()
-    Projection(messages) => messages.iter().collect()
-  }
-}
-
-///|
 /// The graph projected from the live source, or why it is not graph-valid.
 fn SourceBackedGraph::current_result(
   self : SourceBackedGraph,
 ) -> Result[@graph_dsl.GraphDoc, String] {
   match self.live.state() {
     Current(doc) => Ok(doc)
-    Rejected(reason~, ..) => Err(graph_rejection_messages(reason).join("; "))
+    Rejected(reason~, ..) => Err(reason.to_string())
   }
 }
 
@@ -164,8 +146,14 @@ fn SourceBackedGraph::last_good(
 fn SourceBackedGraph::diagnostics(self : SourceBackedGraph) -> Array[String] {
   match self.live.state() {
     Current(_) => []
-    Rejected(reason~, ..) => graph_rejection_messages(reason)
+    Rejected(reason~, ..) => reason.messages()
   }
+}
+
+///|
+/// Canonical source text held by the live graph parser.
+fn SourceBackedGraph::source(self : SourceBackedGraph) -> String {
+  self.live.source()
 }
 
 ///|
@@ -175,7 +163,7 @@ fn SourceBackedGraph::live_source(
   self : SourceBackedGraph,
 ) -> String raise Failure {
   match self.parser {
-    Live(source) => source
+    Live => self.live.source()
     Stopped(failure) => raise failure
   }
 }
@@ -207,30 +195,30 @@ fn[T] SourceBackedGraph::stop_parser(
 }
 
 ///|
-/// Apply one positional change set — a lowered graph operation or one batch
-/// the source editor delivered — to the attachment and record it in the
-/// session journal. A stopped parser refuses before anything is recorded;
-/// otherwise the entry is recorded before publication, because the source
-/// text is canonical even if parser publication fails.
-fn SourceBackedGraph::attachment_apply_changes(
+/// Record a committed source transition, update binding identity observations,
+/// and notify subscribers.
+fn SourceBackedGraph::record_transition(
+  self : SourceBackedGraph,
+  transition : SourceTransition,
+) -> Unit {
+  self.journal.record(transition)
+  self.observe_settled_identity()
+  self.notify_listeners()
+}
+
+///|
+/// Unconditionally apply one editor change batch and record the transition.
+/// Syntax or projection errors are retained so `last_good` stays visible and
+/// incremental recovery works on the next keystroke.
+fn SourceBackedGraph::commit_editor_changes(
   self : SourceBackedGraph,
   changes : @text_change.ChangeSet,
-  new_source : String,
 ) -> Unit raise Failure {
-  let live_source = self.live_source()
-  self.journal.record(Edited(changes))
-  let applied = changes.apply(live_source) catch {
-    error => self.stop_parser("changes do not fit the live source: \{error}")
-  }
-  guard applied == new_source else {
-    self.stop_parser("changes do not produce the expected source")
-  }
+  self.raise_if_stopped()
   self.live.apply_changes(changes) catch {
     @loom.SourceMismatch => self.stop_parser("live source diverged")
   }
-  self.parser = Live(new_source)
-  self.observe_settled_identity()
-  self.notify_listeners()
+  self.record_transition(Edited(changes))
 }
 
 ///|
@@ -258,18 +246,15 @@ fn SourceBackedGraph::observe_settled_identity(
 }
 
 ///|
-/// Replace the attachment source as a whole. No positional lineage survives a
-/// reset, even when the text is unchanged.
-fn SourceBackedGraph::attachment_reset(
+/// Replace the source as a whole. No positional lineage survives a reset, even
+/// when the text is unchanged.
+fn SourceBackedGraph::reset_source(
   self : SourceBackedGraph,
   new_source : String,
 ) -> Unit raise Failure {
   self.raise_if_stopped()
-  self.journal.record(Reset)
   self.live.replace_source(new_source)
-  self.parser = Live(new_source)
-  self.observe_settled_identity()
-  self.notify_listeners()
+  self.record_transition(Reset)
 }
 
 ///|
@@ -288,16 +273,6 @@ fn empty_source_canvas_state() -> CanvasState {
     interaction: Default::default(),
     action_log: [],
   }
-}
-
-///|
-fn graph_input_reference(param : @graph_dsl.GraphParam) -> String? {
-  for token in param.value_tokens() {
-    if token.role() == @graph_dsl.InputReference {
-      return Some(token.text())
-    }
-  }
-  None
 }
 
 ///|
@@ -330,18 +305,6 @@ fn graph_param_value_kind_text(kind : @graph_dsl.GraphValueKind) -> String {
 }
 
 ///|
-fn graph_param_token_text(
-  param : @graph_dsl.GraphParam,
-  role : @graph_dsl.GraphTokenRole,
-) -> String? {
-  let tokens = param.value_tokens()
-  match tokens.search_by(fn(token) { token.role() == role }) {
-    Some(index) => Some(tokens[index].text())
-    None => None
-  }
-}
-
-///|
 fn graph_param_value_text(param : @graph_dsl.GraphParam) -> String {
   let role = match param.value_kind() {
     @graph_dsl.Numeric => @graph_dsl.NumericParameter
@@ -349,8 +312,8 @@ fn graph_param_value_text(param : @graph_dsl.GraphParam) -> String {
     @graph_dsl.EnumValue => @graph_dsl.EnumField
     @graph_dsl.InputRef => @graph_dsl.InputReference
   }
-  match graph_param_token_text(param, role) {
-    Some(text) => text
+  match param.token_for_role(role) {
+    Some(token) => token.text()
     None => ""
   }
 }
@@ -362,7 +325,7 @@ fn graph_param_json(param : @graph_dsl.GraphParam) -> NodeParamJson {
     name: param.name(),
     value_kind: graph_param_value_kind_text(value_kind),
     value: graph_param_value_text(param),
-    unit: graph_param_token_text(param, @graph_dsl.Unit),
+    unit: param.token_for_role(@graph_dsl.Unit).map(@graph_dsl.GraphToken::text),
     editable: match value_kind {
       @graph_dsl.Numeric => true
       _ => false
@@ -453,7 +416,7 @@ fn canvas_from_graph_doc(doc : @graph_dsl.GraphDoc) -> CanvasState {
   for graph_node in doc.nodes() {
     let target = NodeId(graph_node.id())
     for param in graph_node.params() {
-      match graph_input_reference(param) {
+      match param.input_reference() {
         None => ()
         Some(source_binding) =>
           match canvas_id_for_binding(doc, source_binding) {
@@ -576,7 +539,7 @@ fn source_graph_result_json_for_graph(
 ) -> SourceGraphOperationResultJson {
   source_graph_operation_result_json(
     applied,
-    graph.source,
+    graph.source(),
     graph.diagnostics(),
     graph.action_log.length(),
     message,
@@ -618,21 +581,15 @@ fn lower_rename_node(
   doc : @graph_dsl.GraphDoc,
   node_id : NodeId,
   new_name : String,
-) -> Result[SourceOperationEdit, String] {
+) -> Result[@text_change.ChangeSet, String] {
   let node = match graph_node_for_canvas_id(doc, node_id) {
     Some(node) => node
     None => return Err("cannot lower RenameNode: missing node")
   }
-  match doc.rename_node(from=node.binding(), to=new_name) {
-    Some(edit) => Ok(ExactLoweredEdit(edit))
-    None =>
-      Err(
-        "cannot lower RenameNode for binding '" +
-        node.binding() +
-        "' to '" +
-        new_name +
-        "'",
-      )
+  try doc.rename_node(from=node.binding(), to=new_name) catch {
+    err => Err("cannot lower RenameNode: \{err}")
+  } noraise {
+    changes => Ok(changes)
   }
 }
 
@@ -642,21 +599,67 @@ fn lower_set_node_param(
   node_id : NodeId,
   parameter : String,
   value : String,
-) -> Result[SourceOperationEdit, String] {
+) -> Result[@text_change.ChangeSet, String] {
   let node = match graph_node_for_canvas_id(doc, node_id) {
     Some(node) => node
     None => return Err("cannot lower SetNodeParam: missing node")
   }
-  match doc.set_number(node=node.binding(), param=parameter, value~) {
-    Some(edit) => Ok(ExactLoweredEdit(edit))
-    None =>
-      Err(
-        "cannot lower SetNodeParam for binding '" +
-        node.binding() +
-        "' parameter '" +
-        parameter +
-        "'",
-      )
+  try doc.set_number(node=node.binding(), param=parameter, value~) catch {
+    err => Err("cannot lower SetNodeParam: \{err}")
+  } noraise {
+    changes => Ok(changes)
+  }
+}
+
+///|
+fn lower_delete_nodes(
+  doc : @graph_dsl.GraphDoc,
+  node_ids : Array[NodeId],
+) -> Result[@text_change.ChangeSet, String] {
+  let bindings : Array[String] = []
+  for id in node_ids {
+    match graph_node_for_canvas_id(doc, id) {
+      Some(node) => bindings.push(node.binding())
+      None =>
+        return Err("cannot lower DeleteNodes: missing node " + id.to_string())
+    }
+  }
+  try doc.remove_nodes(bindings) catch {
+    err => Err("cannot lower DeleteNodes: \{err}")
+  } noraise {
+    changes => Ok(changes)
+  }
+}
+
+///|
+fn lower_disconnect_ports(
+  doc : @graph_dsl.GraphDoc,
+  source : NodeId,
+  source_port : String,
+  target : NodeId,
+  target_port : String,
+) -> Result[@text_change.ChangeSet, String] {
+  if source_port != "out" {
+    return Err("graph-dsl source disconnections must use port 'out'")
+  }
+  let source_node = match graph_node_for_canvas_id(doc, source) {
+    Some(node) => node
+    None => return Err("cannot lower DisconnectPorts: missing source node")
+  }
+  let target_node = match graph_node_for_canvas_id(doc, target) {
+    Some(node) => node
+    None => return Err("cannot lower DisconnectPorts: missing target node")
+  }
+  try
+    doc.remove_connection(
+      target=target_node.binding(),
+      param=target_port,
+      source=source_node.binding(),
+    )
+  catch {
+    err => Err("cannot lower DisconnectPorts: \{err}")
+  } noraise {
+    changes => Ok(changes)
   }
 }
 
@@ -664,19 +667,13 @@ fn lower_set_node_param(
 fn lower_source_operation(
   doc : @graph_dsl.GraphDoc,
   operation : GraphOperation,
-) -> Result[SourceOperationEdit, String] {
+) -> Result[@text_change.ChangeSet, String] {
   match operation.action() {
     AddNode(node) =>
-      match doc.add_node(name=node.title, kind=node.subtitle) {
-        Some(edit) => Ok(ExactLoweredEdit(edit))
-        None =>
-          Err(
-            "cannot lower AddNode for binding '" +
-            node.title +
-            "' and constructor '" +
-            node.subtitle +
-            "'",
-          )
+      try doc.add_node(name=node.title, kind=node.subtitle) catch {
+        err => Err("cannot lower AddNode: \{err}")
+      } noraise {
+        changes => Ok(changes)
       }
     ConnectPorts(source, source_port, target, target_port) => {
       if source_port != "out" {
@@ -693,13 +690,15 @@ fn lower_source_operation(
         Some(node) => node
         None => return Err("cannot lower ConnectPorts: missing target node")
       }
-      match
+      try
         doc.add_connection(
           target=target_node.binding(),
           source=source_node.binding(),
-        ) {
-        Some(edit) => Ok(ExactLoweredEdit(edit))
-        None => Err("cannot lower ConnectPorts into source")
+        )
+      catch {
+        err => Err("cannot lower ConnectPorts: \{err}")
+      } noraise {
+        changes => Ok(changes)
       }
     }
     DeleteNodes(nodes) => lower_delete_nodes(doc, nodes)
@@ -720,33 +719,20 @@ fn lower_source_operation(
 }
 
 ///|
-fn SourceBackedGraph::apply_source_edit(
+/// Apply a lowered graph operation only if it produces a valid graph.
+/// Rejected edits leave live state, source, and the journal untouched.
+fn SourceBackedGraph::apply_graph_edit(
   self : SourceBackedGraph,
-  edit : SourceOperationEdit,
+  changes : @text_change.ChangeSet,
 ) -> Result[@graph_dsl.GraphDoc, String] raise Failure {
-  // A stopped parser refuses before canonical source changes.
   self.raise_if_stopped()
-  let old_source = self.source
-  let new_source = match edit {
-    ExactLoweredEdit(edit) => edit.new_source()
-    WholeSourceReplacement(new_source) => new_source
-  }
-  // Source is canonical even if parser publication fails after acceptance.
-  self.source = new_source
-  match edit {
-    // A lowered edit keeps positional lineage, however many ranges it
-    // replaces; ranges it does not touch survive it.
-    ExactLoweredEdit(edit) =>
-      self.attachment_apply_changes(edit.change_set(), new_source)
-    WholeSourceReplacement(_) => self.attachment_reset(new_source)
-  }
-  match self.current_result() {
-    Ok(doc) => Ok(doc)
-    Err(message) => {
-      self.source = old_source
-      self.attachment_reset(old_source)
-      Err(message)
+  match self.live.apply_if_valid(changes) {
+    Accepted(doc) => {
+      self.record_transition(Edited(changes))
+      Ok(doc)
     }
+    Rejected(reason) => Err(reason.to_string())
+    SourceMismatch => self.stop_parser("live source diverged")
   }
 }
 
@@ -773,17 +759,13 @@ fn SourceBackedGraph::apply_codemirror_changes(
   changes : Array[@codemirror.ChangeDelta],
   expected_doc : String,
 ) -> SourceGraphOperationResultJson raise Failure {
-  self.raise_if_stopped()
-  let old_source = self.source
-  // The editor is canonical. Save its authoritative text before a fallible
-  // parser publication so a terminal Failure cannot leave stale/partial text.
-  self.source = expected_doc
+  let old_source = self.live_source()
   match codemirror_change_set(old_source, changes, expected_doc) {
-    Some(change_set) => self.attachment_apply_changes(change_set, expected_doc)
+    Some(change_set) => self.commit_editor_changes(change_set)
     // Stale-editor guard: the batch does not take the adapter's text to the
     // editor's, so the adapter had diverged from the editor. Reparse the
     // editor's text so the keystroke wins.
-    None => self.attachment_reset(expected_doc)
+    None => self.reset_source(expected_doc)
   }
   match source_graph_current_doc(self) {
     Ok(doc) => {
@@ -1389,7 +1371,7 @@ pub fn destroy_source_graph(handle : Int32) -> Unit {
 ///|
 pub fn get_source_graph_source(handle : Int32) -> String {
   match source_graph_by_handle(handle) {
-    Some(graph) => graph.source
+    Some(graph) => graph.source()
     None => ""
   }
 }
@@ -1428,8 +1410,7 @@ fn set_source_graph_source_checked(
   }
   // A stopped parser refuses before canonical source changes.
   graph.raise_if_stopped()
-  graph.source = source
-  graph.attachment_reset(source)
+  graph.reset_source(source)
   match source_graph_current_doc(graph) {
     Ok(doc) => {
       // Reset/init path: tokens survive content-preserving edits but a reorder
@@ -1585,7 +1566,7 @@ fn SourceBackedGraph::apply_operation(
     Err(message) =>
       return source_graph_result_json_for_graph(self, false, Some(message))
   }
-  match self.apply_source_edit(lowered) {
+  match self.apply_graph_edit(lowered) {
     Ok(new_doc) => {
       self.sync_local_operation_state(doc, new_doc, operation)
       self.append_operation(realized_source_operation(new_doc, operation))

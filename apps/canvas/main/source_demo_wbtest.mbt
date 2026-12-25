@@ -167,6 +167,6 @@ async test "sticky parser failure stops requests and preserves editable text" {
   assert_eq(stops.val, 1)
   assert_true(replies is [ParserStopped, ParserStopped])
   assert_eq(still_stopped.editor, "recoverable text")
-  assert_eq(graph.source, initial.editor)
+  assert_eq(graph.source(), initial.editor)
   assert_eq(graph.action_log.length(), 0)
 }

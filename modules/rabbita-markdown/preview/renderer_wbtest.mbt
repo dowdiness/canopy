@@ -24,7 +24,7 @@ fn assert_preview_contains(rendered : String, expected : String) -> Unit {
 ///|
 test "Preview renderer covers headings containers and code" {
   let rendered = render_preview(
-    "# ATX\n\nSetext\r\n======\r\n\n> quote\n\n- outer\n  3. inner\n\n```moonbit\nlet value = 1\n```\n\n---\n",
+    "# ATX\n\nSetext\r\n======\r\n\n> quote\n\n- outer\n\n  3. inner\n\n```moonbit\nlet value = 1\n```\n\n---\n",
   )
   assert_preview_contains(rendered, ">ATX</h1>")
   assert_preview_contains(rendered, ">Setext</h1>")
