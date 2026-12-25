@@ -12,6 +12,7 @@ import {
   PostCommitRouteError,
 } from '../src/shared/route-lifecycle/browser/common-states.ts';
 import { recoverPreCommitNavigation } from '../src/shared/route-lifecycle/browser/navigation-recovery.ts';
+import { RouteRenderBoundary } from '../src/shared/route-lifecycle/browser/route-render-boundary.ts';
 
 test('saves before navigation and disposes the source only after route commit', () => {
   const sourceSnapshot = { source: 'let answer = 42' };
@@ -356,3 +357,34 @@ test('pre-commit recovery records the failure before traversing back', () => {
   ]);
 });
 
+test('route render boundary stays failed for the same reset key and recovers on a new key', () => {
+  const failedCommit = Promise.resolve({});
+  const restoredCommit = Promise.resolve({});
+  const baseProps = {
+    children: null,
+    message: 'This demo could not be displayed.',
+    onError: () => {},
+    onRetry: () => {},
+  };
+
+  const caught = RouteRenderBoundary.getDerivedStateFromError();
+  assert.equal(caught.failed, true);
+
+  const latched = RouteRenderBoundary.getDerivedStateFromProps(
+    { ...baseProps, resetKey: failedCommit },
+    caught,
+  );
+  assert.equal(latched?.failed, true);
+
+  const unchanged = RouteRenderBoundary.getDerivedStateFromProps(
+    { ...baseProps, resetKey: failedCommit },
+    latched,
+  );
+  assert.equal(unchanged, null);
+
+  const recovered = RouteRenderBoundary.getDerivedStateFromProps(
+    { ...baseProps, resetKey: restoredCommit },
+    latched,
+  );
+  assert.equal(recovered?.failed, false);
+});

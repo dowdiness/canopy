@@ -3,7 +3,6 @@
 import {
   createContext,
   type ReactNode,
-  startTransition,
   useCallback,
   useContext,
   useLayoutEffect,
@@ -11,6 +10,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useElementsPromise_UNSTABLE as useElementsPromise } from 'waku/minimal/client';
 import { useRouter } from 'waku/router/client';
 import { demoIdForPath, type DemoId } from '../../catalog/demo-catalog';
 import {
@@ -107,6 +107,7 @@ function readSavedScrollPosition(): number | null {
 
 export function RouteLifecycleProvider({ children }: { readonly children: ReactNode }) {
   const router = useRouter();
+  const elementsPromise = useElementsPromise();
   const routerRef = useRef(router);
   routerRef.current = router;
   const disposedRef = useRef(false);
@@ -116,13 +117,17 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
   const nextMode = useRef<'push' | 'pop'>('push');
   const headingBeforeNavigation = useRef<HTMLElement | null>(null);
   const pendingPreCommitFailure = useRef<LifecycleHref | null>(null);
-  const committedRoute = useRef<RouteLocation | null>(null);
+  const committedRoute = useRef<RouteLocation>({
+    path: router.path,
+    query: router.query,
+    hash: router.hash,
+  });
+  const committedElements = useRef<unknown>(elementsPromise);
   const pendingRestoreScroll = useRef<number | null>(null);
   const [preCommitError, setPreCommitError] = useState<RouteFailure | null>(null);
   const [ready, setReady] = useState(false);
   const [mountRevision, setMountRevision] = useState(0);
   const [boundaryRevision, setBoundaryRevision] = useState(0);
-  const [recoveryTick, setRecoveryTick] = useState(0);
   const [routeErrorMessage, setRouteErrorMessage] = useState(DEFAULT_ROUTE_ERROR_MESSAGE);
 
   function executeDecisions(decisions: readonly LifecycleDecision[]): void {
@@ -253,7 +258,6 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
         message: PRE_COMMIT_ERROR_MESSAGE,
         retryHref: failedTarget,
       });
-      setBoundaryRevision((revision) => revision + 1);
     }
   }
 
@@ -270,15 +274,6 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
         ? readSavedScrollPosition()
         : null;
       handlersRef.current.handleStart(nextRoute);
-      if (
-        pendingPreCommitFailure.current !== null &&
-        committedRoute.current !== null &&
-        isSameRoute(committedRoute.current, nextRoute)
-      ) {
-        startTransition(() => {
-          setRecoveryTick((tick) => tick + 1);
-        });
-      }
     };
 
     window.addEventListener('popstate', handlePopState);
@@ -298,31 +293,23 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
       query: router.query,
       hash: router.hash,
     };
-    if (committedRoute.current === null) {
-      committedRoute.current = current;
-      return;
-    }
-    if (isSameRoute(committedRoute.current, current)) return;
+    const routeChanged = !isSameRoute(committedRoute.current, current);
+    const elementsChanged = committedElements.current !== elementsPromise;
+    committedElements.current = elementsPromise;
     committedRoute.current = current;
-    if (
-      pendingPreCommitFailure.current !== null &&
-      isSameRoute(routeFromHref(pendingPreCommitFailure.current), current)
-    ) {
-      return;
-    }
-    handlersRef.current.commitRoute(current);
-  }, [router.path, router.query, router.hash]);
 
-  useLayoutEffect(() => {
-    if (recoveryTick === 0 || disposedRef.current || pendingPreCommitFailure.current === null) {
+    const failedTarget = pendingPreCommitFailure.current;
+    if (failedTarget !== null) {
+      if (elementsChanged && !isSameRoute(routeFromHref(failedTarget), current)) {
+        handlersRef.current.commitRoute(current);
+      }
       return;
     }
-    const restored = routeFromUrl(new URL(window.location.href));
-    // React can show the failed destination in the same commit as this tick.
-    // Remounting then would fail again, so leave it to the return's own commit.
-    if (committedRoute.current === null || !isSameRoute(committedRoute.current, restored)) return;
-    handlersRef.current.commitRoute(restored);
-  }, [recoveryTick]);
+
+    if (routeChanged) {
+      handlersRef.current.commitRoute(current);
+    }
+  }, [router.path, router.query, router.hash, elementsPromise]);
 
   const registerSurface = useCallback((demoId: DemoId, surface: RegisteredSurface) => {
     surfaces.current.get(demoId)?.session.dispose();
@@ -390,6 +377,7 @@ export function RouteLifecycleProvider({ children }: { readonly children: ReactN
         ) : null}
         <RouteRenderBoundary
           key={boundaryRevision}
+          resetKey={elementsPromise}
           message={routeErrorMessage}
           onError={reportRenderFailure}
           onRetry={retryRender}
