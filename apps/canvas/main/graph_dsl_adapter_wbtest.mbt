@@ -266,7 +266,7 @@ test "SetParam lowers to an exact source edit and preserves graph ids" {
   guard changes.iter().collect() is [_] else {
     abort("expected one exact incremental edit")
   }
-  attachment.attachment_apply_changes(changes)
+  attachment.commit_editor_changes(changes)
   inspect(live_state_label(attachment), content="Current")
   let after = ok_current_graph_doc(attachment.current_result())
   match after.tokens_for_role(@graph_dsl.NumericParameter) {
@@ -573,7 +573,7 @@ test "source-backed DeleteNodes rejects survivor references" {
   inspect(operation_result_applied(result), content="false")
   match operation_result_message(result) {
     Some(message) =>
-      inspect(message.contains("still references"), content="true")
+      inspect(message.contains("still referenced by"), content="true")
     None => abort("expected DeleteNodes rejection message")
   }
   inspect(get_source_graph_source(handle), content=source)
@@ -1111,7 +1111,7 @@ test "invalid source keeps last-good canvas graph available" {
   let good = ok_current_graph_doc(attachment.current_result())
   let good_canvas = canvas_from_graph_doc(good)
 
-  attachment.attachment_reset("osc = sine(freq: )")
+  attachment.reset_source("osc = sine(freq: )")
   inspect(live_state_label(attachment), content="ParserBlocked")
   let parser_blocked = ok_last_good(attachment.last_good())
   @debug.assert_eq(parser_blocked, good)
@@ -1120,7 +1120,7 @@ test "invalid source keeps last-good canvas graph available" {
     good_canvas.document.nodes.length(),
   )
 
-  attachment.attachment_reset("osc = sine(input: missing)")
+  attachment.reset_source("osc = sine(input: missing)")
   inspect(live_state_label(attachment), content="ProjectionBlocked")
   let projection_blocked = ok_last_good(attachment.last_good())
   @debug.assert_eq(projection_blocked, good)
@@ -1200,7 +1200,7 @@ test "source-backed disconnect_edge uses its captured edge target" {
 fn live_state_label(graph : SourceBackedGraph) -> String {
   match graph.live.state() {
     Current(_) => "Current"
-    Rejected(reason=Parser(_), ..) => "ParserBlocked"
+    Rejected(reason=Syntax(_), ..) => "ParserBlocked"
     Rejected(reason=Projection(_), ..) => "ProjectionBlocked"
   }
 }

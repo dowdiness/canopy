@@ -589,14 +589,11 @@ fn evaluate_candidate(
   proposal : NumericEditProposal,
   changes : @text_change.ChangeSet,
 ) -> @graph_dsl.GraphDoc raise BlockReason {
-  let preview_state = live.preview_changes(changes) catch {
-    @loom.SourceMismatch =>
+  let candidate = match live.preview_changes(changes) {
+    Accepted(doc) => doc
+    Rejected(reason) => raise CandidateRejected(reason.to_string())
+    SourceMismatch =>
       raise CandidateRejected("live parser source diverged from graph document")
-  }
-  let candidate = match preview_state {
-    Current(doc) => doc
-    Rejected(reason~, ..) =>
-      raise CandidateRejected(graph_rejection_messages(reason).join("; "))
   }
   guard graph_docs_match(
     live_doc,

@@ -353,7 +353,7 @@ test "reviewed edit: a multi-range lowered edit keeps continuity of untouched ra
   let doc = ok_current_graph_doc(graph.current_result())
   let changes = doc.rename_node(from="osc", to="oscillator")
   inspect(changes.iter().collect().length(), content="2")
-  match graph.apply_source_edit(changes) {
+  match graph.apply_graph_edit(changes) {
     Ok(_) => ()
     Err(message) => abort("rename failed: " + message)
   }
@@ -771,12 +771,11 @@ test "reviewed edit: isolated candidate agrees with a fresh live attachment" {
         text: review.change.insert,
       },
     ]),
-  ) catch {
-    err => abort((err : Error).to_string())
-  }
+  )
   let isolated = match preview_state {
-    Current(doc) => doc
-    Rejected(reason~, ..) => abort(graph_rejection_messages(reason).join("; "))
+    Accepted(doc) => doc
+    Rejected(reason) => abort(reason.to_string())
+    SourceMismatch => abort("source mismatch during preview")
   }
   let reference = SourceBackedGraph(
     @diagnostic.SourceId("canopy-test:canvas:review-reference"),
@@ -927,19 +926,16 @@ test "reviewed edit: a live parser that diverged from its text stops for good" {
   // The live graph's parser no longer holds the text `stale_changes` targets.
   graph.live.replace_source("x")
   let stopped = try {
-    graph.attachment_apply_changes(
-      stale_changes,
-      expected_source=insert + REVIEW_SOURCE,
-    )
+    graph.commit_editor_changes(stale_changes)
     false
   } catch {
     Failure(_) => true
   }
   inspect(stopped, content="true")
   inspect(graph.is_stopped(), content="true")
-  // The editor's text is canonical and the attempted transition is recorded.
-  @debug.assert_eq(graph.source(), insert + REVIEW_SOURCE)
-  @debug.assert_eq(graph.journal.revision, revision + 1)
+  // Failed application stops the parser without mutating live source or journal.
+  @debug.assert_eq(graph.source(), "x")
+  @debug.assert_eq(graph.journal.revision, revision)
   // Every later write refuses before recording anything.
   let refused = try {
     ignore(
@@ -953,7 +949,7 @@ test "reviewed edit: a live parser that diverged from its text stops for good" {
     Failure(_) => true
   }
   inspect(refused, content="true")
-  @debug.assert_eq(graph.journal.revision, revision + 1)
+  @debug.assert_eq(graph.journal.revision, revision)
   destroy_source_graph(handle)
 }
 
@@ -961,10 +957,7 @@ test "reviewed edit: a live parser that diverged from its text stops for good" {
 test "reviewed edit: a stopped parser refuses graph operations before any write" {
   let (handle, graph) = review_fixture(REVIEW_SOURCE)
   let revision = graph.journal.revision
-  graph.parser = Stopped(
-    failure=Failure("test parser failure"),
-    source=REVIEW_SOURCE,
-  )
+  graph.parser = Stopped(Failure("test parser failure"))
   let refused = try {
     ignore(graph.insert_unique_result("reverb", "plate"))
     false
@@ -1041,10 +1034,7 @@ test "a queued editor delta after backing failure keeps editable text without mu
   let revision = graph.journal.revision
   let typed = "x" + REVIEW_SOURCE
   // The backing has failed, but the source host has not processed ParserStopped yet.
-  graph.parser = Stopped(
-    failure=Failure("test parser failure"),
-    source=REVIEW_SOURCE,
-  )
+  graph.parser = Stopped(Failure("test parser failure"))
   let (_, synced) = source_demo_update(emit, EditorSynced(typed), initial)
   let (_, stopped) = source_demo_update(
     emit,
@@ -1068,7 +1058,7 @@ test "apply_source_edit rejects invalid edit via preview without mutating journa
   let broken_changes = @text_change.ChangeSet(source=source_before, edits=[
     { start: freq_pos, end: freq_pos + 3, text: "(((", },
   ])
-  match graph.apply_source_edit(broken_changes) {
+  match graph.apply_graph_edit(broken_changes) {
     Ok(_) => fail("expected broken edit to be rejected")
     Err(_) => ()
   }
@@ -1089,7 +1079,7 @@ test "DeleteNodes lowers to ChangeSet and preserves continuity of surviving node
     Ok(changes) => changes
     Err(message) => fail("expected DeleteNodes lowering: " + message)
   }
-  match graph.apply_source_edit(changes) {
+  match graph.apply_graph_edit(changes) {
     Ok(_) => ()
     Err(message) => fail("expected DeleteNodes apply: " + message)
   }
