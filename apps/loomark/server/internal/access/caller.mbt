@@ -52,6 +52,9 @@ pub fn Caller::authorize(
     (TokenHolder(_, { scope: ReadWrite, .. }), ChangeDocument(_, _)) => ()
     (TokenHolder(_, { scope: Read, .. }), ChangeDocument(_, _)) =>
       raise Refused(ReadOnlyToken)
+    // A token may end its own life, and touch no other token.
+    (TokenHolder(_, token), ChangeCliTokens(Revoke(id~))) if id == token.id =>
+      ()
     (TokenHolder(_, _), ListCliTokens | ChangeCliTokens(_)) =>
       raise Refused(TokenCannotManageTokens)
   }

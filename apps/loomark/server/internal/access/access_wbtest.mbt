@@ -65,8 +65,9 @@ test "who may do what" {
         "ok", "origin_not_allowed", "token_cannot_manage_tokens", "token_cannot_manage_tokens",
       ],
     ),
+    (ChangeCliTokens(Revoke(id="t")), ["ok", "origin_not_allowed", "ok", "ok"]),
     (
-      ChangeCliTokens(Revoke(id="t")),
+      ChangeCliTokens(Revoke(id="another")),
       [
         "ok", "origin_not_allowed", "token_cannot_manage_tokens", "token_cannot_manage_tokens",
       ],

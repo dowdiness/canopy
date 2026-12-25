@@ -135,15 +135,16 @@ may do:
   Loomark's own origin (403 `origin_not_allowed`).
 - **Every request names its account** in `X-Loomark-Account`, except
   `GET /api/account`. A mismatch is 409 `account_changed`, before any 403.
-- **Scope.** A `read` token cannot change documents (403 `read_only_token`). No
-  token can manage tokens (403 `token_cannot_manage_tokens`).
+- **Scope.** A `read` token cannot change documents (403 `read_only_token`). A
+  token can revoke itself, whatever its scope, and cannot otherwise manage
+  tokens (403 `token_cannot_manage_tokens`).
 
 | Request | Credential | Answer |
 |---|---|---|
 | `GET /api/account` | either | `{id, name}`, plus `token` for a CLI token |
 | `GET /api/cli-tokens` | sign-in | `{tokens}`: usable tokens, newest first |
 | `POST /api/cli-tokens` | sign-in | 201 `{secret, token}` from `{name, scope, expiresInDays}` |
-| `DELETE /api/cli-tokens/:id` | sign-in | `{id}`, also when the account has no such token |
+| `DELETE /api/cli-tokens/:id` | sign-in, or that token itself | `{id}`, for a sign-in also when the account has no such token |
 
 A token is `{id, name, scope, createdAt, expiresAt, lastUsedAt}`. An account can
 have ten usable tokens (409 `token_limit_reached`), each lasting 1 to 365 days.
