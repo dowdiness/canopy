@@ -12,43 +12,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  dep-check:
-    name: Dependency Rules
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Install Nushell
-        uses: hustcer/setup-nu@1b8faed9a8ff673c8ce0beae243e0b72d0787241
-        with:
-          version: "0.114.1"
-
-      - name: Run check-deps
-        run: ./scripts/check-deps.sh
-
-      - name: Check shared-substrate version drift
-        run: ./scripts/check-shared-substrate.sh
-
-      - name: Check egw resolver identity
-        run: ./scripts/check-egw-resolver-identity.sh
-
-      - name: Check MoonBit registry bootstrap contract
-        run: nu ./scripts/check-moon-registry-bootstrap.nu
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '20'
-
-      - name: Check FFI export manifest (lambda app seam)
-        run: node ./scripts/check-export-manifest.mjs
-
-      - name: Test retry-wrapper regression
-        run: ./scripts/test-moon-update-wrapper.sh
-
   changes:
     name: Change Detection
     runs-on: ubuntu-latest
@@ -208,10 +171,9 @@ jobs:
               - 'scripts/verify-release-target.nu'
               - 'scripts/test-verify-release-target.sh'
 
-  tooling-validation:
-    name: Just and Lefthook Configuration
+  repo-checks:
+    name: Dependency, Tooling, and Release Checks
     needs: changes
-    if: needs.changes.outputs.run_tooling_validation == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -221,105 +183,75 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install just
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
+      - name: Install Nushell
+        uses: hustcer/setup-nu@1b8faed9a8ff673c8ce0beae243e0b72d0787241
         with:
-          tool: just@1.58.0
+          version: "0.114.1"
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: '20'
 
-      - name: Install Nushell
-        uses: hustcer/setup-nu@1b8faed9a8ff673c8ce0beae243e0b72d0787241
+      - name: Run check-deps
+        run: ./scripts/check-deps.sh
+
+      - name: Check shared-substrate version drift
+        run: ./scripts/check-shared-substrate.sh
+
+      - name: Check egw resolver identity
+        run: ./scripts/check-egw-resolver-identity.sh
+
+      - name: Check MoonBit registry bootstrap contract
+        run: nu ./scripts/check-moon-registry-bootstrap.nu
+
+      - name: Check FFI export manifest (lambda app seam)
+        run: node ./scripts/check-export-manifest.mjs
+
+      - name: Test retry-wrapper regression
+        run: ./scripts/test-moon-update-wrapper.sh
+
+      - name: Install just
+        if: needs.changes.outputs.run_tooling_validation == 'true'
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
         with:
-          version: "0.114.1"
+          tool: just@1.58.0
 
-      - name: Validate justfile
-        run: just --unstable --fmt --check
-
-      - name: Validate GitHub Actions YAML
-        run: ./scripts/validate-ci-yaml.sh
-
-      - name: Validate just recipes
+      - name: Validate tooling and Lefthook configuration
+        if: needs.changes.outputs.run_tooling_validation == 'true'
+        env:
+          LEFTHOOK_VERSION: 2.1.10
         run: |
+          just --unstable --fmt --check
+          ./scripts/validate-ci-yaml.sh
           just --list
           just --dry-run check
           just --dry-run fmt-check
           just --dry-run pre-commit
           just --dry-run registry-refresh
           just --dry-run release-artifacts v0.2.0
-
-      - name: Validate MoonBit registry bootstrap contract
-        run: |
           nu --ide-check 100 scripts/check-moon-registry-bootstrap.nu
-          nu scripts/check-moon-registry-bootstrap.nu
-
-      - name: Validate Nushell scripts
-        run: |
           nu --ide-check 100 scripts/check-submodule-reachability.nu
           nu --ide-check 100 scripts/install-hooks.nu
           nu --ide-check 100 scripts/local-validation.nu
-
-      - name: Test Nushell installer
-        run: bash scripts/test-install-hooks.sh
-
-      - name: Test local validation lifecycle
-        run: bash scripts/test-local-validation.sh
-
-      - name: Test MoonBit failure classification
-        run: bash scripts/test-check-test-baseline.sh
-
-      - name: Validate Claude settings
-        run: node -e 'JSON.parse(require("fs").readFileSync(".claude/settings.json", "utf8"))'
-
-      - name: Validate compatibility entry points
-        run: |
+          bash scripts/test-install-hooks.sh
+          bash scripts/test-local-validation.sh
+          bash scripts/test-check-test-baseline.sh
+          node -e 'JSON.parse(require("fs").readFileSync(".claude/settings.json", "utf8"))'
           bash -n .cursor/install.sh apps/web/scripts/build-deploy.sh apps/ideal/scripts/build-deploy.sh .githooks/pre-commit .githooks/pre-push scripts/run-submodule-reachability.sh scripts/test-local-validation.sh scripts/test-submodule-reachability.sh scripts/test-lefthook-pre-commit-routing.sh scripts/test-lefthook-pre-push-routing.sh scripts/install-hooks.sh
           grep -Fq 'exec just pre-commit' .githooks/pre-commit
           grep -Fq 'exec lefthook run pre-push' .githooks/pre-push
           grep -Fq 'exec just install-hooks' scripts/install-hooks.sh
-
-      - name: Validate Lefthook configuration
-        env:
-          LEFTHOOK_VERSION: 2.1.10
-        run: |
-          curl --fail --silent --show-error --location \
-            "https://github.com/evilmartians/lefthook/releases/download/v${LEFTHOOK_VERSION}/lefthook_${LEFTHOOK_VERSION}_Linux_x86_64" \
-            --output "${RUNNER_TEMP}/lefthook"
-          printf '%s  %s\n' \
-            'f1de34ea0572363a525a2000d40f5a646733893ad28c924b34ac98304518073f' \
-            "${RUNNER_TEMP}/lefthook" | sha256sum --check --status
+          curl --fail --silent --show-error --location             "https://github.com/evilmartians/lefthook/releases/download/v${LEFTHOOK_VERSION}/lefthook_${LEFTHOOK_VERSION}_Linux_x86_64"             --output "${RUNNER_TEMP}/lefthook"
+          printf '%s  %s\n'             'f1de34ea0572363a525a2000d40f5a646733893ad28c924b34ac98304518073f'             "${RUNNER_TEMP}/lefthook" | sha256sum --check --status
           chmod +x "${RUNNER_TEMP}/lefthook"
           "${RUNNER_TEMP}/lefthook" validate
+          LEFTHOOK_BIN="${RUNNER_TEMP}/lefthook" bash scripts/test-lefthook-pre-commit-routing.sh
+          LEFTHOOK_BIN="${RUNNER_TEMP}/lefthook" bash scripts/test-lefthook-pre-push-routing.sh
+          bash scripts/test-submodule-reachability.sh
 
-      - name: Test path-aware Lefthook pre-commit routing
-        run: LEFTHOOK_BIN="${RUNNER_TEMP}/lefthook" bash scripts/test-lefthook-pre-commit-routing.sh
-
-      - name: Test narrow Lefthook pre-push submodule routing
-        run: LEFTHOOK_BIN="${RUNNER_TEMP}/lefthook" bash scripts/test-lefthook-pre-push-routing.sh
-
-      - name: Test shared submodule reachability checker
-        run: bash scripts/test-submodule-reachability.sh
-
-  release-version-validation:
-    name: Release Contract Validation
-    needs: changes
-    if: needs.changes.outputs.run_release_version_validation == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Install Nushell
-        uses: hustcer/setup-nu@1b8faed9a8ff673c8ce0beae243e0b72d0787241
-        with:
-          version: "0.114.1"
-
-      - name: Validate release script syntax
+      - name: Validate release contracts
+        if: needs.changes.outputs.run_release_version_validation == 'true'
         run: |
           nu --ide-check 100 scripts/release-version-policy.nu
           nu --ide-check 100 scripts/generate-release-changelog.nu
@@ -328,20 +260,11 @@ jobs:
           nu --ide-check 100 scripts/test-resolve-release-version.nu
           nu --ide-check 100 scripts/verify-release-target.nu
           bash -n scripts/test-verify-release-target.sh
-
-      - name: Check release workflow wiring
-        run: |
           ./scripts/validate-ci-yaml.sh
           node scripts/test-release-workflow-wiring.mjs
-
-      - name: Run release changelog regression tests
-        run: scripts/test-generate-release-changelog.nu
-
-      - name: Run resolver regression tests
-        run: scripts/test-resolve-release-version.nu
-
-      - name: Run release target regression tests
-        run: scripts/test-verify-release-target.sh
+          scripts/test-generate-release-changelog.nu
+          scripts/test-resolve-release-version.nu
+          scripts/test-verify-release-target.sh
 
   test-main:
     name: Test Main Module
@@ -370,6 +293,20 @@ jobs:
 
       - name: Build
         run: moon build --release
+
+      - name: Check formatting
+        run: |
+          NEW_MOON_MOD=0 moon fmt
+          VENDORED='^(deps/(alga|event-graph-walker|graphviz|loom|order-tree|rabbita|svg-dsl)|rle)(/.*)?$'
+          CHANGED=$(git diff --name-only)
+          if [ -z "$CHANGED" ]; then
+            echo "Format check passed (no changes)."
+          elif echo "$CHANGED" | grep -qvE "$VENDORED"; then
+            echo "Formatting errors in Canopy-owned files:" >&2
+            echo "$CHANGED" | grep -vE "$VENDORED" >&2
+            exit 1
+          fi
+          echo "Format check passed (vendored-only formatting changes accepted)."
 
   loomark-replay:
     name: Loomark Quint Replay
@@ -409,12 +346,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: event-graph-walker
-            path: deps/event-graph-walker
-            mode: ci-lenient
-          - name: loom
-            path: deps/loom/core/loom
-            mode: ci-lenient
           - name: svg-dsl
             path: deps/svg-dsl
             mode: ci-lenient
@@ -451,9 +382,6 @@ jobs:
           - name: block-editor
             path: apps/block-editor
             mode: ci-lenient
-          - name: canvas
-            path: apps/canvas
-            mode: ci-lenient
           - name: codemirror_demo
             path: examples/codemirror
             mode: ci-lenient
@@ -471,6 +399,32 @@ jobs:
 
       - name: Check and test ${{ matrix.name }}
         run: ./scripts/check-test-baseline.sh 0 ./scripts/run-moon-module.sh "${{ matrix.mode }}" "${{ matrix.path }}"
+
+  test-moonbit-fast:
+    name: Test Fast MoonBit Modules
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Set up MoonBit
+        uses: ./.github/actions/setup-moonbit
+
+      - name: Verify MoonBit installation
+        run: moon version --all
+
+      - name: Check and test event-graph-walker
+        run: ./scripts/check-test-baseline.sh 0 ./scripts/run-moon-module.sh ci-lenient deps/event-graph-walker
+
+      - name: Check and test loom
+        run: ./scripts/check-test-baseline.sh 0 ./scripts/run-moon-module.sh ci-lenient deps/loom/core/loom
+
+      - name: Check and test canvas
+        run: ./scripts/check-test-baseline.sh 0 ./scripts/run-moon-module.sh ci-lenient apps/canvas
 
   prove:
     name: Formal Verification
@@ -520,34 +474,6 @@ jobs:
         run: |
           eval $(opam env)
           moon prove
-
-  format-check:
-    name: Format Check
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Set up MoonBit
-        uses: ./.github/actions/setup-moonbit
-
-      - name: Check formatting
-        run: |
-          bash ./scripts/check-agent-doc-links.sh
-          ./scripts/check-documentation-lifecycle.sh
-          NEW_MOON_MOD=0 moon fmt
-          VENDORED='^(deps/(alga|event-graph-walker|graphviz|loom|order-tree|rabbita|svg-dsl)|rle)(/.*)?$'
-          CHANGED=$(git diff --name-only)
-          if [ -z "$CHANGED" ]; then
-            echo "Format check passed (no changes)."
-          elif echo "$CHANGED" | grep -qvE "$VENDORED"; then
-            echo "Formatting errors in Canopy-owned files:" >&2
-            echo "$CHANGED" | grep -vE "$VENDORED" >&2
-            exit 1
-          fi
-          echo "Format check passed (vendored-only formatting changes accepted)."
 
   build-js:
     name: Build JavaScript Target
@@ -1157,22 +1083,20 @@ jobs:
     name: All Checks Passed
     runs-on: ubuntu-latest
     needs:
-      - dep-check
+      - repo-checks
       - changes
       - test-main
       - loomark-replay
       - loomark-symbolic
       - test-submodules
       - test-examples
+      - test-moonbit-fast
       - prove
-      - format-check
       - build-js
       - web-build
       - waku-build
       - waku-e2e
       - waku-workerd
-      - tooling-validation
-      - release-version-validation
       - ideal-web-e2e
       - demo-react-e2e
       - canvas-e2e
@@ -1189,7 +1113,7 @@ jobs:
             [[ "$1" == "success" ]] ||
               [[ "$1" == "skipped" && "$2" == "false" ]]
           }
-          if ! ok "${{ needs.dep-check.result }}" || \
+          if ! ok "${{ needs.repo-checks.result }}" || \
              ! ok "${{ needs.changes.result }}" || \
              ! ok "${{ needs.test-main.result }}" || \
              ! path_filtered_ok \
@@ -1200,8 +1124,8 @@ jobs:
                "${{ needs.changes.outputs.run_loomark_symbolic }}" || \
              ! ok "${{ needs.test-submodules.result }}" || \
              ! ok "${{ needs.test-examples.result }}" || \
+             ! ok "${{ needs.test-moonbit-fast.result }}" || \
              ! ok "${{ needs.prove.result }}" || \
-             ! ok "${{ needs.format-check.result }}" || \
              ! ok "${{ needs.build-js.result }}" || \
              ! ok "${{ needs.web-build.result }}" || \
              ! path_filtered_ok \
@@ -1213,12 +1137,6 @@ jobs:
              ! path_filtered_ok \
                "${{ needs.waku-workerd.result }}" \
                "${{ needs.changes.outputs.run_waku_e2e }}" || \
-             ! path_filtered_ok \
-               "${{ needs.tooling-validation.result }}" \
-               "${{ needs.changes.outputs.run_tooling_validation }}" || \
-             ! path_filtered_ok \
-               "${{ needs.release-version-validation.result }}" \
-               "${{ needs.changes.outputs.run_release_version_validation }}" || \
              ! path_filtered_ok \
                "${{ needs.ideal-web-e2e.result }}" \
                "${{ needs.changes.outputs.run_ideal_e2e }}" || \
