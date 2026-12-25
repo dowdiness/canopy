@@ -26,17 +26,21 @@ as the documents of a Loomark account.
           Reads the document, and prints the result, when the path is -.
           Any other editor works as well.
   sync    Makes the whole synced folder around the given or current folder the
-          same as the account. Edits, new files and deletions go both ways.
-          Run it before you read and after you edit.
+          same as the account. Edits, new files and deletions go both ways: to
+          delete or rename a document, delete or rename its file.
+          Run it before you read and after you edit. When it ends with exit 0,
+          both sides are the same and nothing is left to do.
           In a folder that is not synced yet, it only reports what would be sent.
           Show that to the person. Only if they agree, add --start.
 
   When a document changed on both sides, note.md gets the text of the cloud and
-  note.recovery.md keeps yours. "changes" lists what you had changed. Merge them
-  into note.md, delete note.recovery.md, then run sync again.
+  note.recovery.md keeps yours. "changes" lists only what you had changed. Make
+  those changes in note.md, delete note.recovery.md, then run sync again. Copying
+  the whole recovery over note.md would undo the changes from the cloud.
 
-  Before sync deletes anything, it keeps a copy, whose path is in "deleted". To
-  restore it, copy it back into the folder and run sync again.
+  "deleted" lists what sync deleted, "in" the "cloud" or the "folder", and the
+  path of a copy that stays on this device. To restore it, copy it back into the
+  folder and run sync again.
 
   .loomarkignore in the folder keeps files out, one pattern a line:
   README.md, private/, **/draft-*.md. A synced document that is added stays as
