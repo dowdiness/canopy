@@ -32,8 +32,13 @@ fn demand_dialog_fixture() -> @rabbita.Val[@html.Html] {
     on_intent=@cmd.Emit(_ => @rabbita.none),
     close_after_action=@rabbita.none,
   )
-  feature.navigation().map2(
+  let (mounted, _) = @rabbita.create_state_with_init(
+    init=_ => ((), @recent_documents.show_delete_dialog()),
+    update=(_, _ : Unit, _) => ((), @rabbita.none),
+  )
+  feature.navigation().map3(
     feature.dialog(),
-    (navigation, dialog) => @html.div([navigation, dialog]),
+    mounted,
+    (navigation, dialog, _) => @html.div([navigation, dialog]),
   )
 }

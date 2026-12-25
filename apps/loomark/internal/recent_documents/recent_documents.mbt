@@ -271,52 +271,54 @@ pub fn RecentDocumentsFeature::dialog(self : Self) -> @rabbita.Val[@html.Html] {
 }
 
 ///|
-fn[Id] available_delete_dialog(
+const DELETE_DIALOG_ID : String = "loomark-delete-document"
+
+///|
+/// Show the native delete confirmation dialog modal after the current render
+/// commits the `<dialog>` element to the document.
+pub fn show_delete_dialog() -> @cmd.Cmd {
+  @dialog.show(DELETE_DIALOG_ID)
+}
+
+///|
+fn[Id] render_delete_dialog(
   id : Id,
   row : PresentedRow[Id],
   on_intent : @cmd.Emit[Intent[Id]],
-) -> @rabbita.Val[@html.Html] {
-  let (state, on_close) = @rabbita.create_state_with_init(
-    init=_ => ((), @dialog.show("loomark-delete-document")),
-    update=(_, value : String, _) => {
-      (
-        (),
-        if value == "confirm" {
-          on_intent(ConfirmDelete(id))
-        } else {
-          on_intent(CancelDelete)
-        },
-      )
-    },
-  )
-  state.view(_ => {
-    @rui.alert_dialog(
-      id="loomark-delete-document",
-      on_close~,
-      attrs=@html.Attrs::build()
-        .aria_labelledby("loomark-delete-document-title")
-        .aria_describedby("loomark-delete-document-description"),
-      [
-        @rui.alert_dialog_header([
-          @rui.alert_dialog_title(
-            id="loomark-delete-document-title",
-            delete_confirmation_label(row),
-          ),
-          @rui.alert_dialog_description(
-            id="loomark-delete-document-description",
-            delete_confirmation_description(row),
-          ),
-        ]),
-        @html.form(
-          method_="dialog",
-          @rui.alert_dialog_footer([
-            @rui.alert_dialog_cancel(value="cancel", "Cancel"),
-            @rui.alert_dialog_action(value="confirm", "Delete document"),
-          ]),
-        ),
-      ],
-    )
+) -> @html.Html {
+  let on_close = on_intent.map(value => {
+    if value == "confirm" {
+      ConfirmDelete(id)
+    } else {
+      CancelDelete
+    }
   })
+  @rui.alert_dialog(
+    id=DELETE_DIALOG_ID,
+    on_close~,
+    attrs=@html.Attrs::build()
+      .aria_labelledby("loomark-delete-document-title")
+      .aria_describedby("loomark-delete-document-description"),
+    [
+      @rui.alert_dialog_header([
+        @rui.alert_dialog_title(
+          id="loomark-delete-document-title",
+          delete_confirmation_label(row),
+        ),
+        @rui.alert_dialog_description(
+          id="loomark-delete-document-description",
+          delete_confirmation_description(row),
+        ),
+      ]),
+      @html.form(
+        method_="dialog",
+        @rui.alert_dialog_footer([
+          @rui.alert_dialog_cancel(value="cancel", "Cancel"),
+          @rui.alert_dialog_action(value="confirm", "Delete document"),
+        ]),
+      ),
+    ],
+  )
 }
 
 ///|
@@ -410,20 +412,12 @@ pub fn[Id : Eq + Hash + Show] build(
           rows
           .map(rows_presented)
           .map(rs => rs.iter().find_first(r => r.row.seed.docid == id))
-          .switch_by(
-            c => {
-              match c {
-                Some(row) => available_delete_dialog(id, row, on_intent)
-                None => empty()
-              }
-            },
-            by=c => {
-              match c {
-                Some(row) => "available-\{delete_confirmation_label(row)}"
-                None => "unavailable"
-              }
-            },
-          )
+          .view(row => {
+            match row {
+              Some(row) => render_delete_dialog(id, row, on_intent)
+              None => @html.nothing
+            }
+          })
       }
     },
     by=t => {
