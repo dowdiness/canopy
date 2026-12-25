@@ -201,8 +201,7 @@ queries from the primary unless the Sessions API is used, so this lookup must
 not use `withSession`.
 
 `last_used_at` helps people find tokens to revoke. It is precise to the hour,
-counts only allowed requests, never moves backwards, and never fails the request
-it accompanies.
+counts only allowed requests, and never fails the request it accompanies.
 
 The secret appears once, in the answer to its creation. It is never in a URL or
 a log.

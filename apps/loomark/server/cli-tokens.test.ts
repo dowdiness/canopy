@@ -71,22 +71,20 @@ async function expectRefusal(path: string, call: Call, status: number, error: st
   expect(await storedState()).toBe(before);
 }
 
-/** The real database, except for the statements `replace` answers itself. */
-function databaseWith(replace: (sql: string) => D1PreparedStatement | undefined): Env {
+/** The real database, except that the chosen statements fail. */
+function databaseFailing(fails: (sql: string) => boolean): Env {
   const AUTH_DB = new Proxy(env.AUTH_DB, {
     get(target, key) {
-      if (key === "prepare") return (sql: string) => replace(sql) ?? target.prepare(sql);
+      if (key === "prepare") return (sql: string) => {
+        if (fails(sql)) throw new Error("test-only storage failure");
+        return target.prepare(sql);
+      };
       const value = Reflect.get(target, key);
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
   return { ...env, AUTH_DB };
 }
-
-const databaseFailing = (fails: (sql: string) => boolean) => databaseWith(sql => {
-  if (fails(sql)) throw new Error("test-only storage failure");
-  return undefined;
-});
 
 test("a read_write token syncs without an Origin and a read token only reads", async () => {
   const user = await person();
@@ -362,7 +360,7 @@ test("only a request that relies on the sign-in renews it", async () => {
   expect(await expiry()).not.toBe(dueForRenewal);
 });
 
-test("the last use is recorded for allowed requests, never backwards, and never in their way", async () => {
+test("the last use is recorded for allowed requests and never in their way", async () => {
   const user = await person();
   const { secret, token } = await user.createToken({ scope: "read" });
   const headers = user.cli(secret);
@@ -384,23 +382,4 @@ test("the last use is recorded for allowed requests, never backwards, and never 
     expect((await send("/api/documents", { headers })).status).toBe(200);
     expect(await lastUsed() !== before).toBe(isRecorded);
   }
-  await env.AUTH_DB.prepare("UPDATE cli_tokens SET last_used_at = NULL WHERE id = ?").bind(token.id).run();
-
-  // Another request records its use between this one's lookup and its update.
-  const newer = Date.now() + 1000;
-  const overtaken = databaseWith(sql => {
-    if (!recordsUse(sql)) return undefined;
-    const update = env.AUTH_DB.prepare(sql);
-    return {
-      bind: (...values: unknown[]) => ({
-        async all() {
-          await env.AUTH_DB.prepare("UPDATE cli_tokens SET last_used_at = ? WHERE id = ?")
-            .bind(newer, token.id).run();
-          return update.bind(...values).all();
-        },
-      }),
-    } as unknown as D1PreparedStatement;
-  });
-  expect((await send("/api/documents", { headers, env: overtaken })).status).toBe(200);
-  expect(await lastUsed()).toBe(newer);
 });

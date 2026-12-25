@@ -100,9 +100,8 @@ pub async fn AccountTokens::revoke(self : AccountTokens, id~ : String) -> Bool {
 
 ///|
 /// The last use is shown to people choosing which token to revoke, so an hour
-/// is precise enough and most requests write nothing. The update never moves
-/// the time backwards, however late it runs. Losing it changes nothing the
-/// token may do, so a failure does not fail the request it accompanies.
+/// is precise enough and most requests write nothing. Losing it changes nothing
+/// the token may do, so a failure does not fail the request it accompanies.
 pub async fn AccountTokens::record_use(
   self : AccountTokens,
   token : @cli_token.CliToken,
@@ -114,10 +113,7 @@ pub async fn AccountTokens::record_use(
   try {
     let _ = self.db
       .prepare(
-        (
-          #|UPDATE cli_tokens SET last_used_at = max(ifnull(last_used_at, 0), ?3)
-          #|WHERE owner = ?1 AND id = ?2
-        ),
+        "UPDATE cli_tokens SET last_used_at = ?3 WHERE owner = ?1 AND id = ?2",
         [self.owner, Text(token.id), Number(now.value())],
       )
       .all()
