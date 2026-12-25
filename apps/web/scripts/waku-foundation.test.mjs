@@ -440,9 +440,16 @@ test('keeps Waku build, browser, and workerd jobs as the web repository gate', (
   assert.match(ci, /npm run test:waku:e2e/);
   assert.match(ci, /npm run test:waku:preview/);
   assert.match(ci, /npm run test:waku:workerd/);
-  const wakuBuild = ci.slice(ci.indexOf('  waku-build:'), ci.indexOf('  waku-e2e:'));
-  const wakuE2e = ci.slice(ci.indexOf('  waku-e2e:'), ci.indexOf('  waku-workerd:'));
-  const wakuWorkerd = ci.slice(ci.indexOf('  waku-workerd:'), ci.indexOf('  ideal-web-e2e:'));
+  const workflowJob = (name) => {
+    const start = ci.indexOf(`\n  ${name}:\n`);
+    assert.ok(start >= 0, `expected workflow job ${name}`);
+    const rest = ci.slice(start + 1);
+    const next = rest.slice(1).search(/\n  [a-z0-9-]+:\n/);
+    return next >= 0 ? rest.slice(0, next + 1) : rest;
+  };
+  const wakuBuild = workflowJob('waku-build');
+  const wakuE2e = workflowJob('waku-e2e');
+  const wakuWorkerd = workflowJob('waku-workerd');
   assert.match(
     wakuBuild,
     /outputs:\n      build_artifact: waku-web-build-\$\{\{ github\.run_attempt \}\}/,
