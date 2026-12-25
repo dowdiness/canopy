@@ -1105,11 +1105,6 @@ jobs:
         working-directory: apps/loomark/examples/vanilla
         run: npm ci
 
-      - name: Typecheck Loomark standalone E2E
-        if: matrix.shard == 1
-        working-directory: apps/loomark/examples/vanilla
-        run: npm run typecheck
-
       - name: Run Loomark standalone browser suite (shard ${{ matrix.shard }}/2)
         working-directory: apps/loomark/examples/vanilla
         env:
@@ -1162,11 +1157,12 @@ jobs:
           npm ci --prefix apps/loomark/examples/vanilla
           npm ci --prefix tools/verification/sync_session --ignore-scripts --no-audit --no-fund
 
-      - name: Run Loomark sync model and type checks
+      - name: Run Loomark model and E2E type checks
         working-directory: apps/loomark/examples/vanilla
         run: |
           npm run test:model:check
           npm run test:model:oracle
+          npm run typecheck
           npx tsc --noEmit -p tsconfig.sync.json
 
       - name: Run Loomark account sync browser suite
