@@ -11,11 +11,9 @@ extern "C" fn show_typing() -> Unit = "loomark_show_typing"
 ///|
 async fn ask_for_token(server : ServerAddress) -> String? {
   @stdio.stderr.write(
-    (
-      $|Create a CLI token at \{server.value()} (More actions > CLI tokens).
-      $|Paste it here and press Enter. It stays hidden: 
-    ),
+    "Create a CLI token at \{server.value()} (More actions > CLI tokens).\n",
   )
+  @stdio.stderr.write("Paste it here and press Enter. It stays hidden: ")
   let entered = read_line()
   @stdio.stderr.write("\n")
   entered
