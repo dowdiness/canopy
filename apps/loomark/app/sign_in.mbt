@@ -1,8 +1,8 @@
 ///|
 fn sign_in_readiness(model : Model) -> @sign_in.Readiness {
   match model.workspace.session() {
-    Checking => CheckingAccount
-    SignedIn(_, _) | SigningOut(_, _) | SignOutFailed(_, _) => SignedIn
+    Checking(_) => CheckingAccount
+    SignedIn(_, _, ..) | SigningOut(_, _) | SignOutFailed(_, _) => SignedIn
     SessionUnavailable => AccountUnavailable
     SignedOut => {
       guard model.page is Editing(editing) else {
@@ -15,7 +15,10 @@ fn sign_in_readiness(model : Model) -> @sign_in.Readiness {
       } else {
         Ready
       }
-      @sign_in.SignedOut(editor~, durability=model.workspace.local_durability())
+      @sign_in.SignedOut(
+        editor~,
+        save_state=model.workspace.overall_save_state(),
+      )
     }
   }
 }

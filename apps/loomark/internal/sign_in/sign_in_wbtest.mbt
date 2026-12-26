@@ -2,7 +2,7 @@
 test "late authorization result releases a request without advancing a newer save" {
   let ready = Readiness::SignedOut(
     editor=Editor::Ready,
-    durability=@sync_core.LocalDurability::Durable,
+    save_state=@sync_core.SaveState::Saved,
   )
   let initial = SignIn()
   guard initial.view(ready) is View::Available(start) else {
@@ -30,10 +30,7 @@ test "late authorization result releases a request without advancing a newer sav
   assert_true(new_saving.effects is [Effect::SaveChanges])
   let released = new_saving.state.update(
     Event::AuthorizationReceived(request, None),
-    Readiness::SignedOut(
-      editor=Ready,
-      durability=@sync_core.LocalDurability::Saving,
-    ),
+    Readiness::SignedOut(editor=Ready, save_state=@sync_core.SaveState::Saving),
   )
   assert_true(released.outcome is Outcome::RequestReleased)
   assert_true(released.state.blocks_editing())
@@ -45,7 +42,7 @@ test "late authorization result releases a request without advancing a newer sav
 test "authorization returned during account checking waits and navigates once" {
   let ready = Readiness::SignedOut(
     editor=Editor::Ready,
-    durability=@sync_core.LocalDurability::Durable,
+    save_state=@sync_core.SaveState::Saved,
   )
   let initial = SignIn()
   guard initial.view(ready) is View::Available(start) else {

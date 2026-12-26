@@ -18,8 +18,8 @@ pub fn Workspace::apply_response(
     AccountResolved(check, result) => self.account_resolved(check, result, ids~)
     LogoutCompleted(ok) =>
       Transition::of(self.logout_completed(ok), events=[LogoutCompleted(ok)])
-    DiscoveryCompleted(account, result) =>
-      self.discovery_completed(account, result, ids~)
+    DiscoveryCompleted(request, result) =>
+      self.discovery_completed(request, result, ids~)
     ReadCompleted(id, request, result) =>
       self.read_completed(id, request, result, ids~)
     SendCompleted(id, request, result) =>

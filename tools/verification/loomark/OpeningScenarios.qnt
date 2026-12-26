@@ -18,7 +18,7 @@ module OpeningScenarios {
 
   pure def effectOf(before: State, e: Event, after: State): Effect =
     if (e == Retry) Get
-    else if (e == Body1 and before.wanted) Store
+    else if (e == Body1) Store
     else if (before.phase == after.phase) Quiet
     else if (after.phase == Fetch) Get
     else Quiet
@@ -67,8 +67,10 @@ module OpeningScenarios {
 
   run normalTest = init.then(send(ChooseA)).then(send(Body1))
   run earlyCancelTest = init.then(send(ChooseA)).then(send(ChooseB)).then(send(Body1))
-  run reopenTest = init.then(send(ChooseA)).then(send(ChooseB)).then(send(Body1))
-    .then(send(ChooseA)).then(send(Body1))
+  run reopenTest = init.then(send(ChooseA)).then(send(ChooseB)).then(send(ChooseA))
+    .then(send(Body1))
+  run keptTest = init.then(send(ChooseA)).then(send(ChooseB)).then(send(Body1))
+    .then(send(ChooseA))
   run openRetryTest = init.then(send(ChooseA)).then(send(Unavailable)).then(send(Retry))
     .then(send(Body1))
   run supersedeTest = init.then(send(ChooseA)).then(send(Unavailable)).then(send(ChooseB))

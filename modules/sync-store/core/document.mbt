@@ -142,16 +142,6 @@ fn Cloud::revision(self : Cloud) -> SavedRevision? {
 }
 
 ///|
-/// Only what the list says, so that the text is read again.
-fn Cloud::unread(self : Cloud) -> Cloud {
-  match self {
-    Read(Present(revision, text, changed_at, ..)) =>
-      Listed(revision, text, changed_at)
-    cloud => cloud
-  }
-}
-
-///|
 /// The cloud has something else than the baseline.
 fn Doc::is_behind(self : Doc) -> Bool {
   match (self.cloud, self.baseline().revision()) {
@@ -288,8 +278,9 @@ fn Doc::learn(self : Doc, cloud : Cloud) -> Doc {
 }
 
 ///|
-/// Try again what failed.
+/// Try again what failed. Only the person tries again to download a document.
 fn Doc::retried(self : Doc) -> Doc {
+  guard self.wanted is Some(_) else { return self }
   {
     ..self,
     writing: if self.writing is Failed(_) {
@@ -303,13 +294,6 @@ fn Doc::retried(self : Doc) -> Doc {
       self.asking
     },
   }
-}
-
-///|
-/// Forget what was read to open the document, and any answer that is still on its
-/// way.
-fn Doc::unread(self : Doc) -> Doc {
-  { ..self.retried(), wanted: None, asking: Idle, cloud: self.cloud.unread(), }
 }
 
 ///|

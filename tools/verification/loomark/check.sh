@@ -103,7 +103,7 @@ done
 
 sort -u -o expected expected
 count=$(wc -l < expected)
-[[ $count -eq 1342 ]] || { echo "Incomplete edge export: $count distinct paths" >&2; exit 1; }
+[[ $count -eq 1357 ]] || { echo "Incomplete edge export: $count distinct paths" >&2; exit 1; }
 for file in opening_cases_wbtest.mbt navigation_cases_wbtest.mbt; do
   if [[ ${1:-} == --update ]]; then cp "$file" "$app/$file"; fi
   diff -u "$app/$file" "$file"

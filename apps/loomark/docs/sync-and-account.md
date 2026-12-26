@@ -72,7 +72,7 @@ storage, authentication, and browser actions. Cancellation ends the user's
 intent, not an outstanding authorization request: its eventual response must
 still be consumed, but cannot navigate without a current sign-in waiting for it.
 
-`internal/sync.Session` is the single source of truth for user sessions, checked via `/api/account`. Logging out transitions through `Revoking` (or `LogoutUnconfirmed` on network uncertainty). A confirmed logout hides remote account documents immediately but preserves all local documents and keeps the active editor open.
+`Session` in [`types.mbt`](../../../modules/sync-store/core/types.mbt) is the single source of truth for user sessions, checked via `/api/account`. Signing out transitions through `SigningOut` (or `SignOutFailed` on network uncertainty). A confirmed sign-out hides the documents of the account but keeps them on the device, and keeps the active editor open. Once somebody else signs in, the editor leaves a document of the account before, and nothing can be done with that document until its account is back.
 
 ---
 
@@ -86,7 +86,7 @@ still be consumed, but cannot navigate without a current sign-in waiting for it.
 
 Beside them it keeps what is under way or failed: at most one write and one request per document.
 
-An event, such as an edit or an answer, only changes these facts. `advance` in [`next_step.mbt`](../../../modules/sync-store/core/next_step.mbt) then compares the copies and starts what makes them equal; nothing else starts a write, a read or a change. What the screen shows (`Saved`, `Sending`, `UpdateAvailable` and so on) is computed from the facts and never stored.
+An event, such as an edit or an answer, only changes these facts. `advance` in [`next_step.mbt`](../../../modules/sync-store/core/next_step.mbt) then compares the copies and starts what makes them equal; nothing else starts a write, a change or a read, except the first download of a document, which the application asks for. What the screen shows (`Saved`, `Sending`, `UpdateAvailable` and so on) is computed from the facts and never stored.
 
 - **Stored record:** `Record` is what storage keeps, as JSON under the document's ID. Its form cannot change without a new database version, whose upgrade converts what is stored (`indexed_db.mbt`).
 - **Store before sending:** A change becomes part of the record before it is sent, so a restart sends the same operation again. If that write fails, the change is not sent.
@@ -118,8 +118,10 @@ Deleting a synced document only changes what the person wants. The same steps th
 
 - **Idempotent Operations:** Every change carries an operation ID, which the server answers in the same way however often it is sent. A document has at most one request on its way, and an answer nobody waits for is ignored. A `401` or `account_changed` says nothing about an earlier attempt, so the operation keeps its ID.
 - **Decoupled Catalog:** The remote catalog (document listing) is transient and stored in memory, not in IndexedDB. It stores a lightweight 80-character Markdown lead rather than full document bodies.
-- **Lazy Remote Reads:** Clicking a remote-only document fetches its body on demand. The document joins the workspace, and the editor opens it, once that text is stored on this device. If the list then shows a newer revision, that one is read first. A cancelled opening is removed from the device again (if that fails, at the next account check), and a failed one is tried again only by the person. Syncing another document does not cancel the selection.
-- **Late answers:** Every read, change and account check has a number, and only the answer to the current one counts. So an account check from before signing out does not sign in again. An answer that arrives after signing out still tells whether a change was accepted.
+- **Lazy Remote Reads:** Clicking a remote-only document downloads its text (`Workspace::download`). From the moment the text arrives, it is a document of this device like every other: the editor opens it, and it is saved. If the list shows a newer revision before that, the newer one is read instead. A failed download is tried again only by the person, or when the account is found again after it could not be checked.
+- **What the person waits for:** Only the application knows it (`Model.opening`), not the core. After every event, `settle_opening` in [`document_index.mbt`](../app/document_index.mbt) decides whether to wait, to download the document, to show it, or to go back to the index because it does not exist. Choosing something else ends the waiting, not the download, so that document is on the device afterwards, unless the list shows a newer revision before its text arrives. A document chosen in the sidebar is also given up when the account cannot be checked. While a deletion is being confirmed, nothing opens.
+- **Document URLs:** `#/d/<ID>` names every document, wherever it is stored. When a document is not on this device, the account and the list decide whether it exists. Any other fragment goes to the index.
+- **Late answers:** Every read, change, list and account check has a number, and only the answer to the current one counts. The number of an account check is part of the session, so a check from before signing out does not sign in again. An answer that arrives after signing out still tells whether a change was accepted.
 - **Contradictions:** A read that is older than the list, or that shows nothing new after a 409, counts as no answer. So a server that contradicts itself is not asked in a loop.
 - **Oversized text (HTTP 413):** Sync of the document pauses while it has the refused text. A different text is sent. A deletion can always proceed.
 - **Reused operation ID (HTTP 422):** Loomark retires the rejected ID and sends the change under a new one. A pending deletion remains a deletion.

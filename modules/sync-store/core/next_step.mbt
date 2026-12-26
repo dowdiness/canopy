@@ -6,20 +6,11 @@ fn Workspace::advance(
   id : DocumentId,
   ids~ : IdGen,
 ) -> Transition {
-  // The person decides when to try again to open it.
-  if self.opening() is OpenFailed(failed) && failed == id {
-    return Transition::pure(self)
-  }
-  let compared = if self.opening == Some(id) {
-    self.take_opened(id)
-  } else {
-    self.compare(id, ids~)
-  }
+  let compared = self.keep_downloaded(id).compare(id, ids~)
   guard compared.workspace.unsaved_recovery(id) is None else { return compared }
   compared
   .and_then(state => state.write(id, ids~))
   .and_then(state => state.ask(id))
-  .and_then(state => state.finish_opening(id))
 }
 
 ///|
@@ -56,33 +47,24 @@ fn Workspace::unsaved_recovery(
 ///|
 /// The account that may be asked about this document now.
 fn Workspace::account_for(self : Workspace, doc : Doc) -> AccountId? {
-  let account = self.current_account()
-  if self.opening == Some(doc.id) || doc.account() == account {
-    account
-  } else {
-    None
-  }
+  self.current_account().filter(account => doc.account() == Some(account))
 }
 
 ///|
-/// The person gets what the cloud has. They have nothing yet that could differ.
-fn Workspace::take_opened(self : Workspace, id : DocumentId) -> Transition {
+/// A text that was read for the first time is a document of this device from now on.
+fn Workspace::keep_downloaded(self : Workspace, id : DocumentId) -> Workspace {
   let doc = self.doc(id)
-  match (doc.cloud, self.current_account()) {
-    (Read(Present(revision, text, changed_at, ..)), Some(account)) => {
-      let record = {
-        ..Record::on_device(id, text, changed_at),
-        replica: Some({
-          account,
-          baseline: Present(revision, text, changed_at),
-          pending: None,
-        }),
-      }
-      Transition::pure(self.with_doc({ ..doc, wanted: Some(record), }))
-    }
-    (Read(_), _) => Transition::pure(self.cancel_open())
-    _ => Transition::pure(self.with_doc({ ..doc, wanted: None, }))
+  guard doc.wanted is None &&
+    self.current_account() is Some(account) &&
+    doc.cloud is Read(Present(revision, text, changed_at, ..)) else {
+    return self
   }
+  let baseline = Baseline::Present(revision, text, changed_at)
+  let record = {
+    ..Record::on_device(id, text, changed_at),
+    replica: Some({ account, baseline, pending: None, }),
+  }
+  self.with_doc({ ..doc, wanted: Some(record), })
 }
 
 ///|
@@ -175,28 +157,24 @@ fn Workspace::ask(self : Workspace, id : DocumentId) -> Transition {
   guard doc.asking is Idle && self.account_for(doc) is Some(account) else {
     return Transition::pure(self)
   }
-  let request = self.next_number
-  let effect : IoEffect = match doc.wanted.bind(Record::pending) {
+  match doc.wanted.bind(Record::pending) {
     Some(operation) if doc.stored.bind(Record::pending) == Some(operation) =>
-      Send(account, id, operation, request)
+      self.request(id, number => Send(account, id, operation, number))
     // Until the answer to a change, it may or may not be in the cloud, so the
     // text there could not be compared.
     None if doc.is_behind() && !(doc.cloud is Read(_)) =>
-      Read(account, id, request)
-    _ => return Transition::pure(self)
+      self.request(id, number => Read(account, id, number))
+    _ => Transition::pure(self)
   }
-  let state = self.with_doc({ ..doc, asking: Running(request), })
-  Transition::of({ ..state, next_number: request + 1, }, io=[effect])
 }
 
 ///|
-fn Workspace::finish_opening(self : Workspace, id : DocumentId) -> Transition {
-  let doc = self.doc(id)
-  guard self.opening == Some(id) &&
-    doc.wanted is Some(_) &&
-    // Nothing is left to write.
-    doc.writing is Idle else {
-    return Transition::pure(self)
-  }
-  Transition::of({ ..self, opening: None, }, events=[RemoteOpened(id)])
+fn Workspace::request(
+  self : Workspace,
+  id : DocumentId,
+  effect : (Int32) -> IoEffect,
+) -> Transition {
+  let number = self.next_number
+  let state = self.with_doc({ ..self.doc(id), asking: Running(number), })
+  Transition::of({ ..state, next_number: number + 1, }, io=[effect(number)])
 }

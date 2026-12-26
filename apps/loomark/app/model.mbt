@@ -9,11 +9,11 @@ using @editor {type MarkdownEditor}
 
 ///|
 using @sync_core {
-  type AccountId,
   type ChangeTime,
   type Doc,
   type DocumentId,
   type OpenFailure,
+  type SaveState,
   type Workspace,
 }
 
@@ -38,6 +38,8 @@ priv struct Model {
   workspace : Workspace
   /// Whether the Document index or the Editor is in front.
   screen : Screen
+  /// The document that the person chose, until the Editor shows it.
+  opening : DocumentId?
   /// The Document index, kept while the Editor is in front so Back returns
   /// to the same search, scroll position, and card. An embedded Loomark
   /// never draws it.
@@ -66,10 +68,10 @@ priv struct Browsing {
 }
 
 ///|
+/// What the URL names.
 #derive(Eq)
 priv enum Position {
   AtIndex
-  OpeningLink(DocumentId, AccountId?)
   AtDocument(DocumentId)
 }
 
@@ -222,7 +224,7 @@ priv enum Msg {
   StartSync(DocumentId)
   AcceptRemote(DocumentId)
   RetryDocument(DocumentId)
-  RetryOpen(DocumentId)
+  DownloadRequested(DocumentId)
   DocumentSelected(DocumentId)
   CreateRequested
   RetryOpeningNewCreation

@@ -1,6 +1,7 @@
 # One document, three copies: the sync core without special machines
 
 **Status:** Complete (2026-12-26; what it does now is described in [sync-and-account.md](../../apps/loomark/docs/sync-and-account.md) §3 to §5)
+**Changed since:** "Opening" (§4, rule 6 of §4, and `opening` in §3) by [what the person waits for](2026-12-26-loomark-one-opening-design.md)
 **Builds on:** [the sync state design](2026-12-26-loomark-sync-state-design.md) (facts, one rule for the next step)
 
 ## 1. Problem

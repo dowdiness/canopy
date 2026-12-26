@@ -171,7 +171,7 @@ fn Doc::with_failed_write(self : Doc, record : Record?) -> (Doc, Array[Event]) {
   let wanted = wanted.with_pending(pending)
   let is_kept = record.map_or(true, record => record.deleting) &&
     wanted.deleting &&
-    self.stored is Some({ deleting: false, .. })
+    !self.is_tombstone()
   (
     {
       ..self,
