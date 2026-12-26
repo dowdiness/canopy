@@ -1,7 +1,97 @@
 // Browsers and a made-up server, with typing, undo, deletion, new documents,
-// recovery documents, accepted versions, moves and edits by others, sign-out and
-// another account, local writes that fail, refused changes, lost answers,
-// answers out of order and restarts, in random order.
+// recovery documents, accepted versions, opening documents of the cloud, moves and
+// edits by others, sign-out and another account, local writes that fail, refused
+// changes, lost answers, answers out of order and crashes, in random order.
+//
+// Only `Device` in `simulation_device_wbtest.mbt` knows how the core works.
+
+///|
+let first_seed : Int32 = 0
+
+///|
+let runs : Int32 = 3000
+
+///|
+/// What the person sees of a document on the device.
+priv struct Seen {
+  id : DocumentId
+  text : String
+  /// Not a document of an account that is not signed in.
+  visible : Bool
+  deleting : Bool
+  storing : Storing
+  /// `None` for a document of no account.
+  sync : Syncing?
+}
+
+///|
+priv enum Storing {
+  Stored
+  NotYet
+  WriteFailed
+}
+
+///|
+#derive(Debug)
+priv enum Syncing {
+  InSync
+  Busy
+  /// Waits for the network.
+  Offline
+  TooLarge
+  /// The cloud has something newer, which the person has not accepted.
+  Newer(deleted~ : Bool, typed~ : Bool)
+}
+
+///|
+priv enum Opening {
+  Nothing
+  UnderWay(DocumentId)
+  Failed(DocumentId)
+}
+
+///|
+/// What a device has asked for. Answers go to the function that comes with it.
+priv struct Outbox {
+  /// Finished in order, each as a whole.
+  writes : Array[Write]
+  /// Reach the server, and the answers the device, in any order.
+  requests : Array[Request]
+  timers : Array[() -> Unit raise]
+  /// What the person is told.
+  news : Array[News]
+}
+
+///|
+priv struct Write {
+  what : String
+  /// By key; `None` removes.
+  changes : Array[(String, String?)]
+  done : (Bool) -> Unit raise
+}
+
+///|
+priv enum Request {
+  WhoAmI((AccountResult) -> Unit raise)
+  SignOut((Bool) -> Unit raise)
+  List(AccountId, (DiscoveryResult) -> Unit raise)
+  Read(AccountId, DocumentId, (RemoteResult) -> Unit raise)
+  Send(
+    AccountId,
+    DocumentId,
+    @protocol.Operation,
+    (DeliveryResult) -> Unit raise,
+  )
+}
+
+///|
+priv enum News {
+  Forked(original~ : DocumentId, recovery~ : DocumentId)
+  Opened(DocumentId)
+  Removed(DocumentId)
+  /// It could not be deleted.
+  NotRemoved(DocumentId)
+}
 
 ///|
 priv struct CloudDocument {
@@ -15,12 +105,17 @@ priv struct Simulation {
   random : (Int32) -> Int32
   ids : IdGen
   account : AccountId
-  /// The document that exists from the start.
+  /// The document that every browser has from the start.
   id : DocumentId
-  /// By owner and ID.
-  cloud : Map[(AccountId, DocumentId), CloudDocument]
+  /// The document that only the cloud has at the start.
+  far : DocumentId
+  /// By owner and ID, every revision in order.
+  cloud : Map[(AccountId, DocumentId), Array[CloudDocument]]
   cloud_texts : Array[String]
-  receipts : Map[OperationId, (AccountId, DocumentId, PendingOp, SavedRevision)]
+  receipts : Map[
+    OperationId,
+    (AccountId, DocumentId, @protocol.Operation, SavedRevision),
+  ]
   browsers : Array[Browser]
   log : Array[String]
 }
@@ -28,63 +123,77 @@ priv struct Simulation {
 ///|
 priv struct Browser {
   name : Int32
-  mut workspace : Workspace
+  mut device : Device
+  mut outbox : Outbox
   disk : Map[String, String]
-  /// Local writes finish in order.
-  writes : Array[IoEffect]
-  /// Requests reach the server, and answers the browser, in any order.
-  requests : Array[IoEffect]
-  answers : Array[Response]
-  timers : Array[(DocumentId, Int32)]
+  answers : Array[() -> Unit raise]
   /// Who the server takes this browser for.
   mut signed_in : AccountId?
   /// The text that the person has last seen in each document they worked on.
   wanted : Map[DocumentId, String]
+  /// What the person typed into each document and has not given up.
+  typed : Map[DocumentId, Array[String]]
+  /// The last of it that was written: what a crash must leave.
+  kept : Map[DocumentId, String]
+  /// The document that the person waits for, and the oldest revision that may be
+  /// shown.
+  mut opening : (DocumentId, Double)?
+  /// By recovery document.
+  originals : Map[DocumentId, DocumentId]
   mut forks : Int32
+  mut opened : Int32
+}
+
+///|
+fn Outbox::empty() -> Outbox {
+  { writes: [], requests: [], timers: [], news: [], }
 }
 
 ///|
 fn Simulation::start(seed : Int32, browsers~ : Int32) -> Simulation raise {
   let state = Ref(seed.reinterpret_as_uint() * 2654435761 + 1)
   let id = test_id("1")
+  let far = test_id("2")
   let account = test_account("user-1")
-  let time = test_time(100.0)
-  let doc = StoredDoc::of_account(
-    id,
-    account,
-    "v1",
-    time,
-    baseline=Present(test_rev(1.0), "v1", time),
-  )
+  let ids = test_ids()
   let simulation : Simulation = {
     random: bound => {
       state.val = state.val * 1664525 + 1013904223
       ((state.val >> 8) % bound.reinterpret_as_uint()).reinterpret_as_int()
     },
-    ids: test_ids(),
+    ids,
     account,
     id,
-    cloud: Map([((account, id), { revision: 1.0, text: Some("v1"), })]),
-    cloud_texts: ["v1"],
+    far,
+    cloud: Map([
+      ((account, id), [{ revision: 1.0, text: Some("v1"), }]),
+      ((account, far), [{ revision: 1.0, text: Some("far"), }]),
+    ]),
+    cloud_texts: ["v1", "far"],
     receipts: Map([]),
     browsers: [],
     log: [],
   }
   for name in 0..<browsers {
+    let outbox = Outbox::empty()
+    let disk = Device::disk_with(id, account, "v1")
     let browser : Browser = {
       name,
-      workspace: Workspace::empty(),
-      disk: Map([(doc_storage_key(doc), encode_doc(doc))]),
-      writes: [],
-      requests: [],
+      device: Device::start(disk, ids, outbox),
+      outbox,
+      disk,
       answers: [],
-      timers: [],
       signed_in: Some(account),
       wanted: Map([(id, "v1")]),
+      typed: Map([(id, ["v1"])]),
+      kept: Map([(id, "v1")]),
+      opening: None,
+      originals: Map([]),
       forks: 0,
+      opened: 0,
     }
     simulation.browsers.push(browser)
-    simulation.restart(browser)
+    simulation.look(browser)
   }
   simulation
 }
@@ -99,77 +208,172 @@ fn Simulation::note(
 }
 
 ///|
-/// What was not written, sent or received yet is gone.
-fn Simulation::restart(self : Simulation, browser : Browser) -> Unit raise {
-  browser.writes.clear()
-  browser.requests.clear()
-  browser.answers.clear()
-  browser.timers.clear()
-  let docs = []
-  for key, stored in browser.disk {
-    guard decode_storage_entry(key, stored) is Some(doc) else {
-      fail("stored document does not decode")
-    }
-    docs.push(doc)
-  }
-  browser.workspace = Workspace::empty()
-  self.respond(browser, Opened(Ok(docs)))
-  browser.requests.push(ResolveAccount)
+fn Simulation::latest(
+  self : Simulation,
+  owner : AccountId,
+  id : DocumentId,
+) -> CloudDocument? {
+  self.cloud.get((owner, id)).bind(revisions => revisions.last())
 }
 
 ///|
-fn Simulation::apply(
-  self : Simulation,
-  browser : Browser,
-  transition : Transition,
-) -> Unit raise {
-  browser.workspace = transition.workspace
-  for event in transition.events {
-    match event {
-      Forked(original, recovery) => {
+fn Browser::seen(self : Browser, id : DocumentId) -> Seen? {
+  self.device.documents().iter().find_first(doc => doc.id == id)
+}
+
+///|
+/// What was not written, sent or received yet is gone.
+fn Simulation::restart(self : Simulation, browser : Browser) -> Unit raise {
+  browser.outbox = Outbox::empty()
+  browser.answers.clear()
+  browser.opening = None
+  browser.device = Device::start(browser.disk, self.ids, browser.outbox)
+  // Without the recovery document, its text is still in the original.
+  for recovery, original in browser.originals {
+    if browser.seen(recovery) is None &&
+      browser.kept.get(recovery) is Some(text) &&
+      browser.seen(original) is Some(doc) &&
+      doc.text == text {
+      browser.kept.remove(recovery)
+      browser.kept[original] = text
+    }
+  }
+  browser.originals.clear()
+  browser.wanted.clear()
+  browser.typed.clear()
+  for id, text in browser.kept {
+    browser.wanted[id] = text
+    browser.typed[id] = [text]
+  }
+  for id, text in browser.kept {
+    assert_true(
+      self.cloud_texts.contains(text) ||
+      browser.device.documents().any(doc => doc.text == text),
+      msg="a crash loses \{text} of \{id.value()}",
+    )
+  }
+  self.look(browser)
+}
+
+///|
+/// After everything that happens in a browser.
+fn Simulation::look(self : Simulation, browser : Browser) -> Unit raise {
+  while !browser.outbox.news.is_empty() {
+    match browser.outbox.news.remove(0) {
+      Forked(original~, recovery~) => {
         self.note(browser, "recovery \{recovery.value()}")
         // Recovery documents belong to no account, so whoever uses the browser
         // sees them.
-        assert_eq(
-          browser.workspace.find(original).unwrap().account(),
-          browser.workspace.current_account(),
-        )
+        assert_true(browser.seen(original).unwrap().visible)
         browser.forks += 1
+        browser.originals[recovery] = original
         if browser.wanted.get(original) is Some(text) {
           browser.wanted[recovery] = text
           browser.wanted.remove(original)
         }
+        if browser.typed.get(original) is Some(texts) {
+          browser.typed[recovery] = texts
+          browser.typed.remove(original)
+          if browser.kept.get(original) is Some(text) {
+            browser.kept[recovery] = text
+          }
+        }
+        browser.kept.remove(original)
+      }
+      Opened(id) => {
+        self.note(browser, "opened \{id.value()}")
+        guard browser.opening is Some((wanted, oldest)) && wanted == id else {
+          fail("opened a document that nobody waits for")
+        }
+        guard browser.seen(id) is Some({ text, visible: true, .. }) else {
+          fail("opened a document that is not there")
+        }
+        assert_true(
+          self.cloud[(self.account, id)]
+          .iter()
+          .any(document => {
+            document.revision >= oldest && document.text == Some(text)
+          }),
+          msg="opened an old text",
+        )
+        assert_true(
+          self
+          .reloaded(browser)
+          .documents()
+          .any(doc => doc.id == id && doc.text == text),
+          msg="opened a document before it is stored",
+        )
+        browser.opening = None
+        browser.opened += 1
       }
       // The person is told that the document is still there.
-      DeleteSaveFailed(id) | DeleteCompleted(id, false) =>
-        if browser.workspace.find(id) is Some(doc) && !doc.is_deleting() {
-          browser.wanted[id] = doc.text
+      NotRemoved(id) =>
+        if browser.seen(id) is Some({ deleting: false, text, .. }) {
+          browser.wanted[id] = text
+          browser.typed[id] = [text]
         }
-      DeleteCompleted(id, true) =>
+      Removed(id) =>
         assert_false(
-          browser.disk.keys().any(key => key.has_suffix(id.value())),
+          self.reloaded(browser).documents().any(doc => doc.id == id),
           msg="a deleted document is still stored",
         )
-      _ => ()
     }
   }
-  for effect in transition.io {
-    match effect {
-      SaveDoc(_, _) | CommitFork(_, _, _) | DeleteDoc(_, _, _) =>
-        browser.writes.push(effect)
-      ScheduleAutosave(id, seq) => browser.timers.push((id, seq))
-      _ => browser.requests.push(effect)
+  for request in browser.outbox.requests {
+    if request is Send(_, _, operation, _) {
+      assert_true(
+        browser.disk.values().any(value => value.contains(operation.id.value())),
+        msg="sent before it is stored",
+      )
+    }
+  }
+  if browser.device.account() is Some(account) && account != self.account {
+    browser.opening = None
+  }
+}
+
+///|
+fn Browser::type_text(self : Browser, id : DocumentId, text : String) -> Unit {
+  self.wanted[id] = text
+  self.typed.get_or_init(id, () => []).push(text)
+}
+
+///|
+/// Note what a crash must leave from now on.
+fn Simulation::written(self : Simulation, browser : Browser) -> Unit raise {
+  let docs = self.reloaded(browser).documents()
+  for id in [..browser.typed.keys(), ..browser.kept.keys()] {
+    // A write of the original may still have been under way.
+    let stored_as = if docs.any(doc => doc.id == id) {
+      id
+    } else {
+      browser.originals.get(id).unwrap_or(id)
+    }
+    let text = docs
+      .iter()
+      .find_first(doc => doc.id == stored_as && !doc.deleting)
+      .map(doc => doc.text)
+    match browser.typed.get(id) {
+      Some(typed) =>
+        if text is Some(text) && typed.contains(text) {
+          browser.kept[id] = text
+        }
+      None => if text != browser.kept.get(id) { browser.kept.remove(id) }
     }
   }
 }
 
 ///|
-fn Simulation::respond(
-  self : Simulation,
-  browser : Browser,
-  response : Response,
-) -> Unit raise {
-  self.apply(browser, browser.workspace.apply_response(response, ids=self.ids))
+/// The person deletes a document or takes another text instead of theirs.
+fn Browser::give_up(self : Browser, id : DocumentId) -> Unit {
+  self.wanted.remove(id)
+  self.typed.remove(id)
+}
+
+///|
+/// The device as it would be after a crash now.
+fn Simulation::reloaded(self : Simulation, browser : Browser) -> Device raise {
+  Device::start(browser.disk, self.ids, Outbox::empty())
 }
 
 ///|
@@ -178,46 +382,30 @@ fn Simulation::write(
   browser : Browser,
   ok~ : Bool,
 ) -> Unit raise {
-  let effect = browser.writes.remove(0)
-  let what = match effect {
-    SaveDoc(_, doc) => "save \{doc.text}"
-    CommitFork(_, recovery, _) => "save recovery \{recovery.text}"
-    _ => "remove"
-  }
-  self.note(browser, if ok { what } else { "\{what} fails" })
-  let store = doc => {
-    if ok {
-      if superseded_storage_key(doc) is Some(key) {
-        browser.disk.remove(key)
+  let write = browser.outbox.writes.remove(0)
+  self.note(browser, if ok { write.what } else { "\{write.what} fails" })
+  if ok {
+    for change in write.changes {
+      match change {
+        (key, Some(value)) => browser.disk[key] = value
+        (key, None) => browser.disk.remove(key)
       }
-      browser.disk[doc_storage_key(doc)] = encode_doc(doc)
     }
   }
-  match effect {
-    SaveDoc(request, doc) => {
-      store(doc)
-      self.respond(browser, DocSaved(request, doc.id, ok))
-    }
-    CommitFork(request, recovery, original) => {
-      store(recovery)
-      store(original)
-      self.respond(
-        browser,
-        ForkCommitted(request, original.id, recovery.id, ok),
-      )
-    }
-    DeleteDoc(request, id, account) => {
-      if ok {
-        browser.disk.remove(
-          match account {
-            Some(account) => replica_storage_key(account, id)
-            None => local_storage_key(id)
-          },
-        )
-      }
-      self.respond(browser, DocDeleted(request, id, ok))
-    }
-    _ => ()
+  self.written(browser)
+  (write.done)(ok)
+  self.look(browser)
+}
+
+///|
+/// The worst moment for a crash.
+fn Simulation::crash_between_writes(
+  self : Simulation,
+  browser : Browser,
+) -> Unit raise {
+  if !browser.outbox.writes.is_empty() && (self.random)(4) == 0 {
+    self.note(browser, "crash")
+    self.restart(browser)
   }
 }
 
@@ -226,31 +414,32 @@ fn Simulation::accept(
   self : Simulation,
   owner : AccountId,
   id : DocumentId,
-  operation : PendingOp,
-) -> DeliveryResult {
+  operation : @protocol.Operation,
+) -> DeliveryResult raise {
   if self.receipts.get(operation.id) is Some((by, document, accepted, revision)) {
-    return if (by, document, accepted) == (owner, id, operation) {
-      Acknowledged(revision)
-    } else {
-      OperationRejected
-    }
+    assert_true(
+      (by, document, accepted) == (owner, id, operation),
+      msg="an operation ID stands for two changes",
+    )
+    return Acknowledged(revision)
   }
-  guard !(operation.content is Save("large", _)) else {
+  guard !(operation.change is (Create("large", _, ..) | Save(_, "large", _))) else {
     return DocumentTooLarge
   }
-  let base = operation.base_revision.value()
-  let known = match self.cloud.get((owner, id)) {
+  let base = operation.change.base_revision().value()
+  let known = match self.latest(owner, id) {
     Some({ revision, text: Some(_), }) => revision == base
     Some({ text: None, .. }) => false
-    None => base == 0.0 && operation.content is Save(_, _)
+    None => operation.change is Create(_, _, ..)
   }
   guard known else { return RevisionConflict }
   self.change_cloud(
     owner,
     id,
-    match operation.content {
-      Save(text, _) => Some(text)
-      Delete => None
+    match operation.change {
+      Create(text, _, ..) | Save(_, text, _) => Some(text)
+      Delete(_) => None
+      Move(_, _) => fail("browsers do not move documents")
     },
   )
   self.receipts[operation.id] = (owner, id, operation, test_rev(base + 1.0))
@@ -264,54 +453,56 @@ fn Simulation::change_cloud(
   id : DocumentId,
   text : String?,
 ) -> Unit {
-  let revision = self.cloud
-    .get((owner, id))
-    .map_or(0.0, document => document.revision)
-  self.cloud[(owner, id)] = { revision: revision + 1.0, text, }
+  let revisions = self.cloud.get_or_init((owner, id), () => [])
+  revisions.push({ revision: revisions.length().to_double() + 1.0, text, })
   if text is Some(text) {
     self.cloud_texts.push(text)
   }
 }
 
 ///|
+/// Do what the server is asked, and give what brings the answer to the device.
 fn Simulation::answer(
   self : Simulation,
   browser : Browser,
-  request : IoEffect,
+  request : Request,
   answered~ : Bool?,
-) -> Response raise {
+) -> (() -> Unit raise) raise {
   let time = test_time(100.0)
   let lost = !answered.unwrap_or((self.random)(5) != 0)
   match request {
-    ResolveAccount =>
-      AccountResolved(
-        if lost {
-          AccountUnavailable
-        } else {
-          match browser.signed_in {
-            Some(account) => Resolved(account, "Alice")
-            None => SignedOut
-          }
-        },
-      )
-    SignOut => {
+    WhoAmI(done) => {
+      let result : AccountResult = if lost {
+        AccountUnavailable
+      } else {
+        match browser.signed_in {
+          Some(account) => Resolved(account, "Alice")
+          None => SignedOut
+        }
+      }
+      () => {
+        self.note(browser, "account \{Repr(result)}")
+        done(result)
+      }
+    }
+    SignOut(done) => {
       if !lost {
         browser.signed_in = None
       }
-      LogoutCompleted(!lost)
+      () => done(!lost)
     }
-    Discover(account) => {
+    List(account, done) => {
       let result : DiscoveryResult = if lost {
         Unavailable
       } else if browser.signed_in != Some(account) {
         AccountChanged
       } else {
         let entries : Array[RemoteEntry] = []
-        for key, document in self.cloud {
+        for key, revisions in self.cloud {
           let (owner, id) = key
           guard owner == account else { continue }
           entries.push(
-            match document {
+            match revisions.last().unwrap() {
               { revision, text: Some(text), } =>
                 Present(id, test_rev(revision), text, time, path=None)
               { revision, text: None, } => Deleted(id, test_rev(revision))
@@ -320,24 +511,47 @@ fn Simulation::answer(
         }
         Discovered(entries)
       }
-      DiscoveryCompleted(account, result)
+      () => {
+        self.note(
+          browser,
+          if result is Discovered(_) {
+            "list"
+          } else {
+            "list \{Repr(result)}"
+          },
+        )
+        // From here on, the list shows that an older text is not the latest.
+        if result is Discovered(entries) &&
+          browser.device.account() == Some(account) &&
+          browser.opening is Some((id, oldest)) {
+          for entry in entries {
+            if entry.document_id() == id && entry.revision().value() > oldest {
+              browser.opening = Some((id, entry.revision().value()))
+            }
+          }
+        }
+        done(result)
+      }
     }
-    FetchRemote(account, id, generation) => {
+    Read(account, id, done) => {
       let result : RemoteResult = if lost {
         Unavailable
       } else if browser.signed_in != Some(account) {
         AccountChanged
       } else {
-        match self.cloud.get((account, id)) {
+        match self.latest(account, id) {
           Some({ revision, text: Some(text), }) =>
             Found(Present(test_rev(revision), text, time, path=None))
           Some({ revision, text: None, }) => Found(Deleted(test_rev(revision)))
           None => Found(Missing)
         }
       }
-      RemoteFetched(account, id, result, generation)
+      () => {
+        self.note(browser, "read \{id.value()} \{Repr(result)}")
+        done(result)
+      }
     }
-    Deliver(account, id, operation) => {
+    Send(account, id, operation, done) => {
       let result : DeliveryResult = if browser.signed_in != Some(account) {
         AccountChanged
       } else {
@@ -357,11 +571,9 @@ fn Simulation::answer(
           _ => self.accept(account, id, operation)
         }
       }
-      let content = @json.ToJson::to_json(operation.content).stringify()
-      self.note(browser, "\{content} -> \{Repr(result)}")
-      DeliveryCompleted(account, id, operation.id, result)
+      self.note(browser, "\{Repr(operation.change)} -> \{Repr(result)}")
+      () => done(result)
     }
-    _ => fail("unexpected request")
   }
 }
 
@@ -372,10 +584,21 @@ fn Simulation::serve(
   /// Left to chance by default.
   answered? : Bool,
 ) -> Unit raise {
-  let request = browser.requests.remove(
-    (self.random)(browser.requests.length()),
+  let request = browser.outbox.requests.remove(
+    (self.random)(browser.outbox.requests.length()),
   )
   browser.answers.push(self.answer(browser, request, answered~))
+}
+
+///|
+fn Simulation::receive(
+  self : Simulation,
+  browser : Browser,
+  at : Int32,
+) -> Unit raise {
+  let answer = browser.answers.remove(at)
+  answer()
+  self.look(browser)
 }
 
 ///|
@@ -385,39 +608,67 @@ fn Simulation::finish(
   self : Simulation,
   browser : Browser,
   broken~ : Bool = false,
+  crashes~ : Bool = false,
 ) -> Unit raise {
   for steps = 0 {
     guard steps < 400 else { fail("sync never comes to rest") }
-    if !browser.writes.is_empty() {
+    if !browser.outbox.writes.is_empty() {
       self.write(browser, ok=!broken)
+      if crashes {
+        self.crash_between_writes(browser)
+      }
     } else if !browser.answers.is_empty() {
-      self.respond(browser, browser.answers.remove(0))
-    } else if !browser.requests.is_empty() {
+      self.receive(browser, 0)
+    } else if !browser.outbox.requests.is_empty() {
       self.serve(browser, answered=!broken)
-    } else if browser.timers.pop() is Some((id, seq)) {
-      self.respond(browser, AutosaveElapsed(id, seq))
+    } else if browser.outbox.timers.pop() is Some(elapsed) {
+      elapsed()
+      self.look(browser)
     } else {
       break
     }
     continue steps + 1
   }
-  for doc in browser.workspace.docs() {
-    assert_false(doc.save_state() is Dirty, msg="nothing stores \{doc.text}")
+  let reloaded = self.reloaded(browser).documents()
+  for doc in browser.device.documents() {
+    assert_false(doc.storing is NotYet, msg="nothing stores \{doc.text}")
+    if doc.storing is Stored {
+      assert_true(
+        reloaded.any(copy => copy.id == doc.id && copy.text == doc.text),
+        msg="\{doc.text} is not stored",
+      )
+    }
+  }
+  if browser.device.account() is Some(account) &&
+    browser.opening is Some((id, _)) {
+    match browser.device.opening() {
+      Failed(failed) => assert_eq(failed, id)
+      UnderWay(_) => fail("opening gets stuck")
+      Nothing =>
+        // Deleted meanwhile, so there is nothing to open.
+        if account == self.account &&
+          self.latest(account, id) is Some({ text: Some(_), .. }) {
+          fail("an open is forgotten")
+        } else {
+          browser.opening = None
+        }
+    }
   }
 }
 
 ///|
 /// Look at the cloud until all browsers have seen each other's changes.
 fn Simulation::exchange(self : Simulation) -> Unit raise {
-  for _ in 0..<4 {
+  for round in 0..<4 {
     for browser in self.browsers {
-      self.finish(browser)
-      self.apply(browser, browser.workspace.recheck_account())
+      self.finish(browser, crashes=round < 2)
+      browser.device.recheck()
+      self.look(browser)
     }
   }
   for browser in self.browsers {
     self.finish(browser)
-    assert_eq(browser.workspace.local_durability(), Durable)
+    assert_true(browser.device.documents().all(doc => doc.storing is Stored))
   }
 }
 
@@ -427,14 +678,22 @@ fn Simulation::exchange(self : Simulation) -> Unit raise {
 fn Simulation::settle(self : Simulation) -> Unit raise {
   for browser in self.browsers {
     self.finish(browser, broken=true)
-    if browser.workspace.session() is SignOutFailed(_, _) {
-      self.apply(browser, browser.workspace.begin_logout())
+    if browser.device.sign_out_failed() {
+      browser.device.sign_out()
       self.finish(browser)
     }
     browser.signed_in = Some(self.account)
-    self.apply(browser, browser.workspace.retry_account())
+    browser.device.retry_account()
+    self.look(browser)
   }
   self.exchange()
+  for browser in self.browsers {
+    if browser.opening is Some((id, _)) {
+      self.open(browser, id)
+      self.finish(browser)
+      assert_true(browser.opening is None, msg="cannot be opened")
+    }
+  }
   self.check_at_rest(restarted=false)
   for browser in self.browsers {
     self.restart(browser)
@@ -450,44 +709,60 @@ fn Simulation::check_at_rest(
 ) -> Unit raise {
   for browser in self.browsers {
     assert_true(
-      browser.workspace.find(self.id) is Some(_) ||
-      self.cloud.get((self.account, self.id)) is Some({ text: None, .. }),
+      browser.seen(self.id) is Some(_) ||
+      self.latest(self.account, self.id) is Some({ text: None, .. }),
       msg="the document is gone here only",
     )
-    for doc in browser.workspace.docs() {
-      guard browser.workspace.is_visible(doc) else { continue }
-      assert_false(doc.is_deleting(), msg="a deletion gets stuck")
-      guard doc.sync_phase() is Some(phase) else { continue }
-      match phase {
-        Ready =>
+    for doc in browser.device.documents() {
+      guard doc.visible else { continue }
+      assert_false(doc.deleting, msg="a deletion gets stuck")
+      guard doc.sync is Some(sync) else { continue }
+      match sync {
+        InSync =>
           assert_eq(
-            self.cloud
-            .get((self.account, doc.id))
-            .bind(document => document.text),
+            self.latest(self.account, doc.id).bind(document => document.text),
             Some(doc.text),
             msg="not what the cloud has",
           )
-        UpdateAvailable(_) | Diverged(Deleted(_)) | Paused(DocumentTooLarge) =>
-          ()
         // Typed although the newer version was shown.
-        Diverged(_) if !restarted => ()
-        _ => fail("sync gets stuck: \{Repr(phase)}")
+        Newer(deleted=false, typed=true) if restarted =>
+          fail("a conflict is not resolved")
+        Newer(..) | TooLarge => ()
+        Busy | Offline => fail("sync gets stuck: \{Repr(sync)}")
       }
     }
   }
 }
 
 ///|
-fn Simulation::on_screen(
+fn Browser::on_screen(self : Browser) -> Array[DocumentId] {
+  self.device
+  .documents()
+  .filter(doc => !doc.deleting && doc.visible)
+  .map(doc => doc.id)
+}
+
+///|
+/// Open a document of the list that is not on this device, or try again.
+fn Simulation::open(
   self : Simulation,
   browser : Browser,
-) -> Array[DocumentId] {
-  ignore(self)
-  browser.workspace
-  .docs()
-  .filter(doc => !doc.is_deleting() && browser.workspace.is_visible(doc))
-  .map(doc => doc.id)
-  .collect()
+  id : DocumentId,
+) -> Unit raise {
+  guard browser.device.account() == Some(self.account) &&
+    browser.seen(id) is None &&
+    self.latest(self.account, id) is Some({ revision, .. }) else {
+    return
+  }
+  self.note(browser, "open \{id.value()}")
+  if browser.device.opening() is UnderWay(current) && current == id {
+    // Only what was asked for already.
+    browser.device.open(id)
+  } else {
+    browser.opening = Some((id, revision))
+    browser.device.open(id)
+  }
+  self.look(browser)
 }
 
 ///|
@@ -499,66 +774,69 @@ fn Simulation::step(
   others_edit~ : Bool,
 ) -> Unit raise {
   let time = test_time(200.0 + step.to_double())
-  match (self.random)(18) {
+  let device = browser.device
+  match (self.random)(21) {
     0 | 1 | 2 => {
-      let ids = self.on_screen(browser)
+      let ids = browser.on_screen()
       guard !ids.is_empty() else { return }
       let id = ids[(self.random)(ids.length())]
       let text = ["v1", "v2", "large", "typed \{browser.name}.\{step}"][(self.random)(
           4,
         )]
       self.note(browser, "type \{text}")
-      browser.wanted[id] = text
-      self.apply(browser, browser.workspace.edit(id, text, time))
+      browser.type_text(id, text)
+      device.type_text(id, text, time)
     }
     3 => {
-      let ids = self.on_screen(browser)
+      let ids = browser.on_screen()
       guard !ids.is_empty() && (self.random)(4) == 0 else { return }
       let id = ids[(self.random)(ids.length())]
       self.note(browser, "delete \{id.value()}")
-      browser.wanted.remove(id)
-      self.apply(browser, browser.workspace.delete(id, ids=self.ids))
+      browser.give_up(id)
+      device.delete(id)
     }
-    4 =>
-      if self.cloud.get((self.account, self.id))
-        is Some({ text: Some(text), .. }) {
-        self.log.push("move")
-        self.change_cloud(self.account, self.id, Some(text))
+    4 => {
+      let id = [self.id, self.far][(self.random)(2)]
+      if self.latest(self.account, id) is Some({ text: Some(text), .. }) {
+        self.log.push("move \{id.value()}")
+        self.change_cloud(self.account, id, Some(text))
       }
-    5 =>
+    }
+    5 => {
+      let id = [self.id, self.far][(self.random)(2)]
       if others_edit &&
-        self.cloud.get((self.account, self.id)) is Some({ text: Some(_), .. }) {
+        self.latest(self.account, id) is Some({ text: Some(_), .. }) {
         let text = if (self.random)(4) == 0 {
           None
         } else {
           Some(["v1", "other \{step}"][(self.random)(2)])
         }
-        self.log.push("others \{text.unwrap_or("delete")}")
-        self.change_cloud(self.account, self.id, text)
+        self.log.push("others \{id.value()} \{text.unwrap_or("delete")}")
+        self.change_cloud(self.account, id, text)
       }
-    6 => self.apply(browser, browser.workspace.recheck_account())
+    }
+    6 => {
+      self.note(browser, "recheck")
+      device.recheck()
+    }
     7 => {
-      let ids = self.on_screen(browser)
+      let ids = browser.on_screen()
       guard !ids.is_empty() else { return }
       let id = ids[(self.random)(ids.length())]
       match (self.random)(3) {
-        0 => self.apply(browser, browser.workspace.retry_sync(id, ids=self.ids))
-        1 => self.apply(browser, browser.workspace.retry_save(id, ids=self.ids))
+        0 => device.retry_sync(id)
+        1 => device.retry_save(id)
         _ =>
-          if browser.workspace.find(id) is Some(doc) &&
-            doc.sync_phase() is Some(UpdateAvailable(_) | Diverged(_)) {
+          if browser.seen(id) is Some({ sync: Some(Newer(..)), .. }) {
             self.note(browser, "accept")
-            browser.wanted.remove(id)
-            self.accept_remote(browser, id)
+            browser.give_up(id)
+            device.accept_newer(id)
           }
       }
     }
     8 =>
-      if (self.random)(3) == 0 &&
-        browser.workspace.local_durability() is Durable &&
-        browser.writes.is_empty() &&
-        browser.timers.is_empty() {
-        self.note(browser, "restart")
+      if (self.random)(3) == 0 {
+        self.note(browser, "crash")
         self.restart(browser)
       }
     9 =>
@@ -568,22 +846,18 @@ fn Simulation::step(
             let id = (self.ids.document_id)()
             let text = "new \{browser.name}.\{step}"
             self.note(browser, "create \{id.value()} \{text}")
-            browser.wanted[id] = text
-            self.apply(
-              browser,
-              browser.workspace.create_doc(id, text, time).unwrap(),
-            )
+            browser.type_text(id, text)
+            device.create(id, text, time)
           }
           1 =>
-            for id in self.on_screen(browser) {
-              self.apply(
-                browser,
-                browser.workspace.link_to_account(id, ids=self.ids),
-              )
+            for id in browser.on_screen() {
+              device.link_to_account(id)
+              self.look(browser)
             }
           2 => {
             self.note(browser, "sign out")
-            self.apply(browser, browser.workspace.begin_logout())
+            browser.opening = None
+            device.sign_out()
           }
           _ => {
             // Another tab signs in, perhaps as somebody else.
@@ -598,37 +872,31 @@ fn Simulation::step(
           }
         }
       }
-    10 | 11 =>
-      if browser.timers.pop() is Some((id, seq)) {
-        self.respond(browser, AutosaveElapsed(id, seq))
-      }
+    10 | 11 => if browser.outbox.timers.pop() is Some(elapsed) { elapsed() }
     12 | 13 =>
-      if !browser.writes.is_empty() {
+      if !browser.outbox.writes.is_empty() {
         self.write(browser, ok=(self.random)(6) != 0)
+        self.crash_between_writes(browser)
       }
-    14 | 15 => if !browser.requests.is_empty() { self.serve(browser) }
+    14 | 15 => if !browser.outbox.requests.is_empty() { self.serve(browser) }
+    16 | 17 => self.open(browser, self.far)
+    18 =>
+      if (self.random)(3) == 0 {
+        self.note(browser, "cancel")
+        browser.opening = None
+        device.cancel_open()
+      }
     _ =>
       if !browser.answers.is_empty() {
-        self.respond(
-          browser,
-          browser.answers.remove((self.random)(browser.answers.length())),
-        )
+        self.receive(browser, (self.random)(browser.answers.length()))
       }
   }
-}
-
-///|
-fn Simulation::accept_remote(
-  self : Simulation,
-  browser : Browser,
-  id : DocumentId,
-) -> Unit raise {
-  self.apply(browser, browser.workspace.accept_remote(id, ids=self.ids))
+  self.look(browser)
 }
 
 ///|
 fn Simulation::run(self : Simulation, others_edit~ : Bool) -> Unit raise {
-  for step in 0..<(40 * self.browsers.length()) {
+  for step in 0..<(50 * self.browsers.length()) {
     let browser = self.browsers[(self.random)(self.browsers.length())]
     self.step(browser, step, others_edit~)
   }
@@ -641,9 +909,9 @@ fn Simulation::check_nothing_lost(self : Simulation) -> Unit raise {
     for _, text in browser.wanted {
       assert_true(
         self.cloud_texts.contains(text) ||
-        self.browsers
-        .iter()
-        .any(browser => browser.workspace.docs().any(doc => doc.text == text)),
+        self.browsers.any(browser => {
+          browser.device.documents().any(doc => doc.text == text)
+        }),
         msg="\{text} is lost",
       )
     }
@@ -651,36 +919,43 @@ fn Simulation::check_nothing_lost(self : Simulation) -> Unit raise {
 }
 
 ///|
-test "while others only move the document, every device change reaches the cloud" {
-  for seed in 0..<3000 {
+test "while others only move the documents, every device change reaches the cloud" {
+  let mut opened = 0
+  for seed in first_seed..<(first_seed + runs) {
     let simulation = Simulation::start(seed, browsers=1)
     let browser = simulation.browsers[0]
     try {
       simulation.run(others_edit=false)
       assert_eq(browser.forks, 0, msg="needless recovery")
-      let doc = browser.workspace.find(simulation.id)
-      let wanted = browser.wanted.get(simulation.id)
-      assert_eq(doc.map(doc => doc.text), wanted)
-      if wanted == Some("large") {
-        assert_eq(doc.unwrap().sync_phase(), Some(Paused(DocumentTooLarge)))
-      } else {
-        assert_eq(
-          simulation.cloud[(simulation.account, simulation.id)].text,
-          wanted,
-        )
-        assert_true(doc is None || doc.unwrap().sync_phase() is Some(Ready))
+      for id in [simulation.id, simulation.far] {
+        guard browser.wanted.get(id) is Some(wanted) else { continue }
+        guard browser.seen(id) is Some(doc) else {
+          fail("\{id.value()} is gone")
+        }
+        assert_eq(doc.text, wanted)
+        if wanted == "large" {
+          assert_true(doc.sync is Some(TooLarge))
+        } else {
+          assert_true(doc.sync is Some(InSync))
+          assert_eq(
+            simulation.latest(simulation.account, id).unwrap().text,
+            Some(wanted),
+          )
+        }
       }
+      opened += browser.opened
     } catch {
       error => fail("seed \{seed}: \{simulation.log.join(", ")}: \{error}")
     }
   }
+  assert_true(opened * 4 > runs, msg="only \{opened} opened")
 }
 
 ///|
 test "while others edit too, no typed text is lost and no document gets stuck" {
   for browsers in [1, 2] {
     let mut recoveries = 0
-    for seed in 0..<3000 {
+    for seed in first_seed..<(first_seed + runs) {
       let simulation = Simulation::start(seed, browsers~)
       try {
         simulation.run(others_edit=true)
@@ -692,6 +967,6 @@ test "while others edit too, no typed text is lost and no document gets stuck" {
         error => fail("seed \{seed}: \{simulation.log.join(", ")}: \{error}")
       }
     }
-    assert_true(recoveries > 100)
+    assert_true(recoveries * 40 > runs, msg="only \{recoveries} recoveries")
   }
 }
