@@ -17,7 +17,9 @@ pub struct LineEdit {
 /// rejects).
 pub fn diff_edit(before : String, after : String) -> @text_change.Edit? {
   let changes = @text_change.ChangeSet::diff(before, after) catch {
-    _ => return Some({ start: 0, end: before.length(), text: after, })
+    @text_change.InvalidText =>
+      return Some({ start: 0, end: before.length(), text: after, })
+    err => abort("unexpected ChangeSet::diff error: \{err}")
   }
   changes.iter().next()
 }
@@ -28,7 +30,6 @@ pub fn TextLines::replace_text(self : TextLines, text : String) -> LineEdit? {
   guard diff_edit(self.text, text) is Some(edit) else { return None }
   let first = self.line_at(edit.start)
   let last = self.line_at(edit.end)
-  // Native selection and edit offsets may split UTF-16 surrogate pairs.
   let prefix = self.lines[first].unsafe_substring(
     start=0,
     end=edit.start - self.starts[first],
