@@ -67,29 +67,39 @@ Two more facts stay beside the place:
 
 After every event, one function applies these rules in order. It replaces the three `settle_` functions and the calls of `reconcile_active`. Running after every event is essential, since answers arrive late.
 
+The event itself does what the person asked for at once. Following a link or a retry starts the download also during IME composition or a confirmation, and only opening waits for the end of those. Choosing a document beside the text is not possible then, as now.
+
 1. A confirmation ends if its document is not listed any more, or is already being deleted.
 2. What is waited for goes on, by the table below. This rests while nothing is mounted, during IME composition, during a confirmation, and while an import can still open.
-3. The mounted document is left if it is gone or being deleted, or, after IME composition, if it belongs to another account than the one signed in now. The next local document takes its place, or else a blank one. Signing out alone changes nothing.
+3. The mounted document is left if it is gone or being deleted, or, after IME composition, if it belongs to another account than the one signed in now. The next local document takes its place, or else a blank one. If none can be created, `Stay` and `Chosen` become `Linked` with the document that was left. Otherwise the place does not change. The epoch advances, so that no import opens afterwards. Signing out alone changes nothing.
 
 Rule 2 comes before rule 3, so that a document that is ready is opened directly and not after a blank one.
 
 | The document waited for | `Linked(AtDocument)` | `Index(Some)` | `Chosen`, `Embedded(Some)` |
 |---|---|---|---|
 | is mounted already | `Stay` | `Editor(Stay)` | stop waiting |
-| is on this device | mount, `Stay` | mount, `Editor(Stay)` | mount, stop waiting |
+| is listed and on this device | mount, `Stay` | mount, `Editor(Stay)` | mount, stop waiting |
 | is only in the cloud, not asked for | download | download | download |
 | is being read, or is being deleted, or the account or list is being checked | wait | wait | wait |
 | could not be read | `Index(Some)` | card offers a retry | menu offers a retry |
 | nobody can say whether it exists | `Index(Some)` | wait | stop waiting |
 | does not exist | `Index(None)` | `Index(None)` | stop waiting |
 
+A document of another account is not listed, so it counts as one that does not exist.
+
 `Linked(AtIndex)` becomes `Index(None)`, with the focus on the card of the mounted document.
 
 Only the person repeats a failed download: by choosing the document again, by the retry, or by following its link again.
 
+New, an example and an import that opens end every wait: the place becomes `Editor(Stay)`, or `Embedded(None)`. "Retry creating" only turns `Linked` into `Stay`. If the person went back to the index before, the new document appears behind it, as now.
+
+The epoch also advances when the person navigates, chooses a document, creates one or starts IME composition.
+
 ## 4. History
 
-`UrlChanged` with the URL that the place already has does nothing. This covers the echo of our own changes. Otherwise it sets the place: `Linked` from the Editor, `Index` from everywhere else. A URL that names nothing in Loomark counts as the index and is replaced by `#/`.
+An embedded Loomark ignores `UrlChanged`. The URL that the place already has does nothing either, which covers the echo of our own changes. Any other URL sets the place: `Linked` if a document is mounted and the Editor is in front, and `Index` otherwise.
+
+A URL that names nothing in Loomark sets the place like the index, and the event replaces it by `#/`. The table below does not decide this case.
 
 The arrow back to the index only calls back or pushes `#/`. The resulting `UrlChanged` does the rest.
 
