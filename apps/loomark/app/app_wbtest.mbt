@@ -1043,71 +1043,163 @@ fn update(
 }
 
 ///|
-test "a document chosen beside the editor opens although the account is checked meanwhile" {
-  let editor = test_editor()
-  let emit = test_emit()
-  let acct = test_account(1)
-  let remote_id = test_id(77)
-  let mut model = boot_empty(
-    screen=Browsing({ position: AtIndex, card_deletion: None, }),
-    first_document=Example("# First"),
+/// The application with the documents 1 and 2 on this device and 77 only in the
+/// cloud, signed in, with the index in front.
+priv struct Session77 {
+  mut model : Model
+  mut read : Int32
+  mut reads : Int32
+  mut check : Int32
+}
+
+///|
+let far : DocumentId = test_id(77)
+
+///|
+fn Session77::start() -> Session77 {
+  let (model, _) = initial_state(
+    test_emit(),
+    false,
+    NewDocument,
+    Browsing({ position: AtIndex, card_deletion: None, }),
+    initial_hint=Some(test_id(1)),
   )
-  let mut request = 0
-  let mut check = 0
-  let send = msg => {
-    let (next, _, io) = update_with_io(model, msg, emit, editor)
-    model = next
-    for effect in io {
-      match effect {
-        Read(_, _, number) => request = number
-        ResolveAccount(number) => check = number
-        _ => ()
+  let session = { model, read: 0, reads: 0, check: 0, }
+  let (records, _) = navigation_stored(test_id(1), test_id(2))
+  session.answer(Opened(Ok(records)))
+  session.sign_in()
+  session
+}
+
+///|
+fn Session77::send(self : Self, msg : Msg) -> Unit {
+  let (model, _, io) = update_with_io(
+    self.model,
+    msg,
+    test_emit(),
+    test_editor(),
+  )
+  self.model = model
+  for effect in io {
+    match effect {
+      Read(_, _, number) => {
+        self.read = number
+        self.reads += 1
       }
+      ResolveAccount(number) => self.check = number
+      _ => ()
     }
   }
-  let answer = response => send(Sync(@sync_store.Msg::from_response(response)))
-  let list = () => {
-    answer(
-      DiscoveryCompleted(
-        acct,
-        Discovered([
-          Present(
-            remote_id,
-            test_rev(1.0),
-            "Title",
-            test_time(5000.0),
-            path=None,
-          ),
-        ]),
-      ),
-    )
-  }
-  answer(AccountResolved(1, Resolved(acct, "Alice")))
-  list()
-  send(DocumentSelected(test_id(1)))
-  assert_true(model.screen == Writing(AtDocument(test_id(1))))
-  // It is given up if nobody can say whether the document exists.
-  send(DocumentSelected(remote_id))
-  send(VisibilityChanged(false))
-  answer(AccountResolved(check, AccountUnavailable))
-  assert_true(model.opening is None)
-  send(VisibilityChanged(false))
-  answer(AccountResolved(check, Resolved(acct, "Alice")))
-  list()
-  assert_true(model.screen == Writing(AtDocument(test_id(1))))
-  send(DocumentSelected(remote_id))
-  // The editor and the URL stay with the first document until then.
-  assert_true(model.screen == Writing(AtDocument(test_id(1))))
-  send(VisibilityChanged(false))
-  answer(AccountResolved(check, Resolved(acct, "Alice")))
-  list()
-  answer(
-    ReadCompleted(
-      remote_id,
-      request,
-      Found(Present(test_rev(1.0), "# Far", test_time(5000.0), path=None)),
+}
+
+///|
+fn Session77::answer(self : Self, response : @sync_core.Response) -> Unit {
+  self.send(Sync(@sync_store.Msg::from_response(response)))
+}
+
+///|
+/// Answer the account check and the list.
+fn Session77::sign_in(self : Self) -> Unit {
+  let account = test_account(1)
+  self.answer(AccountResolved(self.check, Resolved(account, "Alice")))
+  let time = test_time(1.0)
+  self.answer(
+    DiscoveryCompleted(
+      account,
+      Discovered([Present(far, test_rev(1.0), "Title", time, path=None)]),
     ),
   )
-  assert_true(model.screen == Writing(AtDocument(remote_id)))
-  assert_eq(model.active_text(), "# Far")
+}
+
+///|
+fn Session77::downloaded(self : Self) -> Unit {
+  let time = test_time(1.0)
+  let document = @sync_core.RemoteDocument::Present(
+    test_rev(1.0),
+    "# Far",
+    time,
+    path=None,
+  )
+  self.answer(ReadCompleted(far, self.read, Found(document)))
+}
+
+///|
+fn Session77::visit(self : Self, id : DocumentId) -> Unit {
+  self.send(UrlChanged(test_url("https://loomark.test/" + document_href(id))))
+}
+
+///|
+/// The Editor is in front with this document, and the URL names it.
+fn Session77::shows(self : Self, id : DocumentId) -> Bool {
+  self.model.screen == Writing(AtDocument(id)) &&
+  self.model.page is Editing(editing) &&
+  editing.id() == id
+}
+
+///|
+test "a document chosen beside the editor opens although the account is checked meanwhile" {
+  let session = Session77::start()
+  session.send(DocumentSelected(test_id(1)))
+  // It is given up if nobody can say whether the document exists.
+  session.send(DocumentSelected(far))
+  session.send(VisibilityChanged(false))
+  session.answer(AccountResolved(session.check, AccountUnavailable))
+  assert_true(session.model.opening is None)
+  session.send(VisibilityChanged(false))
+  session.sign_in()
+  assert_true(session.shows(test_id(1)))
+  session.reads = 0
+  session.send(DocumentSelected(far))
+  // The editor and the URL stay with the first document until then.
+  assert_true(session.shows(test_id(1)))
+  session.send(VisibilityChanged(false))
+  session.sign_in()
+  session.downloaded()
+  assert_true(session.shows(far))
+  assert_eq(session.model.active_text(), "# Far")
+  assert_eq(session.reads, 1)
+}
+
+///|
+test "a document that arrives during a delete confirmation opens after it" {
+  for asked in [test_id(1), test_id(2)] {
+    let session = Session77::start()
+    session.visit(far)
+    session.send(IndexDeleteRequested(asked))
+    session.downloaded()
+    assert_true(
+      session.model.screen is Browsing({ card_deletion: Some(_), .. }),
+    )
+    session.send(DeleteCancelled)
+    assert_true(session.shows(far))
+  }
+}
+
+///|
+test "a link to a document that is being deleted waits for the end of it" {
+  for ok in [true, false] {
+    let session = Session77::start()
+    session.send(IndexDeleteRequested(test_id(2)))
+    session.send(DeleteConfirmed(test_id(2)))
+    session.visit(test_id(2))
+    session.answer(Written(test_id(2), ok))
+    if ok {
+      assert_true(session.model.screen is Browsing({ position: AtIndex, .. }))
+    } else {
+      assert_true(session.shows(test_id(2)))
+    }
+  }
+}
+
+///|
+test "a link that cannot be read shows its card instead of another document" {
+  let session = Session77::start()
+  session.send(DocumentSelected(test_id(1)))
+  session.visit(far)
+  session.answer(ReadCompleted(far, session.read, Unavailable))
+  assert_true(
+    session.model.screen is Browsing({ position: AtDocument(id), .. }) &&
+    id == far,
+  )
+  assert_eq(session.model.failed_download(), Some(far))
 }

@@ -177,7 +177,7 @@ fn Device::opening(self : Device) -> Opening {
   match self.workspace.download_state(id) {
     Some(DownloadFailed) => Failed(id)
     None if self.workspace.catalog_status() is Unavailable => Failed(id)
-    _ => UnderWay(id)
+    _ => UnderWay
   }
 }
 

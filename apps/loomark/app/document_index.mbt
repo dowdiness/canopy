@@ -86,8 +86,8 @@ fn resolve_route(model : Model, id : DocumentId) -> RouteResolution {
     Checking(_) => Pending
     SessionUnavailable => Unavailable
     SignedOut | SigningOut(_, _) | SignOutFailed(_, _) => Missing
-    SignedIn(_, _, ..) if workspace.is_rechecking() => Pending
-    SignedIn(_, _, ..) =>
+    SignedIn(_, _, check=Some(_)) => Pending
+    SignedIn(_, _, check=None) =>
       match workspace.catalog_status() {
         Idle | Loading => Pending
         Ready => Missing
@@ -283,17 +283,17 @@ fn settle_opening(
 ) -> (Model, Cmd) {
   guard model.opening is Some(id) &&
     model.page is Editing(editing) &&
-    !editing.composing else {
+    editing.can_activate(model.workspace) &&
+    editing.delete_target is None else {
     return (model, none)
   }
   let is_in_url = model.screen
     is (Browsing({ position: AtDocument(named), .. })
     | Writing(AtDocument(named))) &&
     named == id
-  match resolve_route(model, id) {
-    Pending => (model, none)
-    Missing | Unavailable if !is_in_url => (model.cancel_selection(), none)
-    Missing =>
+  match (resolve_route(model, id), model.workspace.download_state(id)) {
+    (Missing | Unavailable, _) if !is_in_url => (model.cancel_selection(), none)
+    (Missing, _) =>
       (
         with_browsing(model.cancel_selection(), {
           position: AtIndex,
@@ -301,24 +301,14 @@ fn settle_opening(
         }),
         @nav.replace_url("#/"),
       )
-    Unavailable =>
-      match model.screen {
-        Writing(position) =>
-          (with_browsing(model, { position, card_deletion: None, }), none)
-        _ => (model, none)
-      }
-    Found if model.workspace.download_state(id) is Some(state) =>
-      if state is NotStarted {
-        apply_ws(model, model.workspace.download(id), io, remember_hint)
-      } else {
-        (model, none)
-      }
-    Found => {
+    // The Editor may not show another document than the URL names.
+    (Unavailable, _) | (Found, Some(DownloadFailed)) if is_in_url &&
+      model.screen is Writing(position) =>
+      (with_browsing(model, { position, card_deletion: None, }), none)
+    (Found, Some(NotStarted)) =>
+      apply_ws(model, model.workspace.download(id), io, remember_hint)
+    (Found, None) if model.workspace.find(id) is Some(doc) && !doc.is_deleting() => {
       let model = model.cancel_selection()
-      guard editing.can_activate(model.workspace) &&
-        !(model.workspace.find(id) is Some(doc) && doc.is_deleting()) else {
-        return (model, none)
-      }
       if id == editing.id() {
         return enter_editor(model, none)
       }
@@ -327,6 +317,7 @@ fn settle_opening(
       )
       enter_editor(model, command)
     }
+    _ => (model, none)
   }
 }
 

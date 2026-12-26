@@ -27,11 +27,6 @@ pub fn Workspace::session(self : Self) -> Session {
 }
 
 ///|
-pub fn Workspace::is_rechecking(self : Self) -> Bool {
-  self.session is SignedIn(_, _, check=Some(_))
-}
-
-///|
 pub fn Workspace::catalog_status(self : Self) -> CatalogStatus {
   self.catalog_status
 }

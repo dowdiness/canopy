@@ -232,19 +232,24 @@ test "a document that is not waited for any more is still downloaded, once" {
 
 ///|
 test "a text that arrives after signing out is not kept" {
-  let scene = Scene::start(1.0, 1.0)
-  scene.device.open(two)
-  let read = scene.take_read()
-  scene.device.sign_out()
-  guard! take(scene.outbox.requests, it => it is SignOut(_)) is SignOut(done)
-  // Before and after the answer to signing out.
-  read(found(1.0, "far"))
-  assert_true(scene.outbox.writes.is_empty())
-  done(true)
-  assert_eq(scene.device.texts(), ["v1"])
-  scene.device.retry_account()
-  scene.account(Resolved(me, "Alice"))
-  assert_true(scene.outbox.writes.is_empty())
+  for late in [false, true] {
+    let scene = Scene::start(1.0, 1.0)
+    scene.device.open(two)
+    let read = scene.take_read()
+    scene.device.sign_out()
+    guard! take(scene.outbox.requests, it => it is SignOut(_)) is SignOut(done)
+    if late {
+      done(true)
+      read(found(1.0, "far"))
+    } else {
+      read(found(1.0, "far"))
+      done(true)
+    }
+    scene.device.retry_account()
+    scene.account(Resolved(me, "Alice"))
+    assert_true(scene.outbox.writes.is_empty())
+    assert_eq(scene.device.texts(), ["v1"])
+  }
 }
 
 ///|
@@ -672,6 +677,21 @@ test "a deletion that cannot be stored is undone, and the person is told" {
   assert_eq(scene.store(), "remove \{id.value()}")
   assert_true(scene.news() is [Removed(_)])
   assert_eq(scene.kept(), ["v1"])
+}
+
+///|
+test "a deletion of a document that was never stored is undone too" {
+  let scene = Scene::start(1.0, 1.0)
+  scene.device.open(two)
+  scene.take_read()(found(1.0, "far"))
+  assert_true(scene.news() is [Opened(_)])
+  ignore(scene.store(ok=false))
+  scene.device.delete(two)
+  ignore(scene.store(ok=false))
+  assert_true(scene.news() is [NotRemoved(_)])
+  assert_false(scene.doc(two).deleting)
+  scene.store_all()
+  assert_eq(scene.kept(), ["far", "v1"])
 }
 
 ///|

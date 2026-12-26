@@ -54,14 +54,9 @@ requires an explicit success verdict for the unmodified model.
 Quint emits the named ITF traces and 256 simulations with seed `0x032`.
 `replay.jq` keeps all named cases and the first sample covering each new
 combination of previous phase, event, next phase and selection intent.
-`opening_replay_wbtest.mbt` checks the active editor, retained and adopted
-revisions, row count, URL membership and retry availability after each step.
-It recovers typed attempt handles from pure transitions and counts the GET
-and storage commands returned by the app via Rabbita's debug representation.
-Switching to B writes one resume hint; selecting B again writes none.
-The two-document test in `replica_orders_wbtest.mbt` also runs the retry
-command with a stubbed fetch and checks the request count, method, document
-URL and account header.
+`opening_replay_wbtest.mbt` checks the active editor, whether A is on the
+device, its rows in the list and whether a retry is offered after each step. It
+counts the reads and writes that the app asks for.
 The browser test in `standalone.spec.ts` checks actual requests and history.
 
 After changing a scenario, run `tools/verification/loomark/check.sh --update`
@@ -78,8 +73,8 @@ NEW_MOON_MOD=0 moon test --target js --release apps/loomark/app/{opening,navigat
 saved replica presence, account resolution, discovery and Back before either
 response. A saved replica waits for a matching account but not discovery.
 Without a saved copy, a catalog hit starts loading. Failed lookup or discovery
-is not evidence of absence; only a mismatch or confirmed absence replaces the
-URL. Mutations check these distinctions and cancellation despite late replies.
+is not evidence of absence; only confirmed absence replaces the URL. A replica
+of another account is not shown, so the list decides about it too. Mutations check these distinctions and cancellation despite late replies.
 This gate stops at selection; it does not generate MoonBit cases.
 
 `Navigation.qnt` separates app commands from a browser list and cursor.
@@ -94,8 +89,8 @@ after a missing URL, both immediately and on late completion (M50).
 The replay drives storage, account and discovery through the app to reach
 that state. `Recheck` is one logical step in Quint. The replay expands it
 into visibility and account messages and requires that a read under way goes
-on, without another GET, and that a failed one waits for the user. `OtherAccount` and `Tombstone` end the link
-with a history replacement. Mutations lose the link, retry implicitly,
+on, without another GET, and that a failed one waits for the user.
+`OtherAccount` and `Tombstone` end the link with a history replacement. Mutations lose the link, retry implicitly,
 open across accounts or keep a deleted URL.
 
 Each ITF `states[]` item records `event.tag`, net app `command.tag`, resulting

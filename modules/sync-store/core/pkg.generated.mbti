@@ -203,7 +203,6 @@ pub fn Workspace::find(Self, @protocol.DocumentId) -> Doc?
 pub fn Workspace::flush_all(Self, ids~ : IdGen) -> Transition
 pub fn Workspace::import_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime, ids~ : IdGen) -> Transition?
 pub fn Workspace::is_listed(Self, @protocol.DocumentId) -> Bool
-pub fn Workspace::is_rechecking(Self) -> Bool
 pub fn Workspace::is_remote_only(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_visible(Self, Doc) -> Bool
 pub fn Workspace::link_to_account(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition

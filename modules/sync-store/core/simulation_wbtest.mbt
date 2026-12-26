@@ -46,7 +46,7 @@ priv enum Syncing {
 ///|
 priv enum Opening {
   Nothing
-  UnderWay(DocumentId)
+  UnderWay
   Failed(DocumentId)
 }
 
@@ -655,7 +655,7 @@ fn Simulation::finish(
   if browser.device.account() is Some(account) && browser.opening is Some(id) {
     match browser.device.opening() {
       Failed(failed) => assert_eq(failed, id)
-      UnderWay(_) => fail("opening gets stuck")
+      UnderWay => fail("opening gets stuck")
       Nothing =>
         // Deleted meanwhile, so there is nothing to open.
         if account == self.account &&
