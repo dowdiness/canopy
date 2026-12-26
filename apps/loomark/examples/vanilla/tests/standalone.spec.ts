@@ -4129,9 +4129,23 @@ test("Preview prepares after its status paints and refreshes typed Markdown", as
   await expect(page.getByRole("region", { name: "Markdown preview" }).getByText('<div id="unsafe-preview">raw HTML</div>')).toBeVisible()
   await expect(page.locator("#unsafe-preview")).toHaveCount(0)
 
+  // An edit keeps the previous Preview on screen until the next one replaces it.
   await page.getByRole("tab", { name: "Split" }).click()
-  await text.fill("# Updated heading\n")
   await expect(page.getByRole("heading", { name: "Preview heading" })).toBeVisible()
+  await page.evaluate(() => {
+    const state = globalThis as typeof globalThis & { __loomarkPreviewGaps?: number }
+    state.__loomarkPreviewGaps = 0
+    new MutationObserver(() => {
+      if (!document.querySelector('[aria-label="Markdown preview"] h1')) {
+        state.__loomarkPreviewGaps! += 1
+      }
+    }).observe(document.body, { childList: true, subtree: true })
+  })
+  await text.fill("# Updated heading\n")
+  await expect(page.getByRole("heading", { name: "Updated heading" })).toBeVisible()
+  expect(await page.evaluate(() => (
+    (globalThis as typeof globalThis & { __loomarkPreviewGaps?: number }).__loomarkPreviewGaps
+  ))).toBe(0)
   await page.getByRole("tab", { name: "Text" }).click()
   await page.getByRole("tab", { name: "Preview" }).click()
   await expect(page.getByRole("heading", { name: "Updated heading" })).toBeVisible()
