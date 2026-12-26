@@ -48,7 +48,7 @@ The system architecture of the client application built with Rabbita and MoonBit
 
 ### 3. [Sync, Authentication, and Replica Storage (sync-and-account.md)](sync-and-account.md)
 How Loomark achieves synchronization with explicit conflict recovery without disrupting local-first editing.
-- **Key topics:** Google OAuth departure lifecycle, `source/v1` vs. `replica/` IndexedDB records, causal replica state machine, and divergence recovery (atomic forks).
+- **Key topics:** Google OAuth departure lifecycle, the three copies of a document and the next step, IndexedDB records, and divergence recovery.
 
 ### 4. [Production Release & Validation Runbook (production.md)](production.md)
 Operational guide for building, testing, and deploying Loomark to Cloudflare Workers.

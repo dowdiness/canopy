@@ -1,4 +1,5 @@
 import {
   "dowdiness/sync_store/protocol",
+  "moonbitlang/core/immut/hashmap",
   "moonbitlang/core/json",
 }

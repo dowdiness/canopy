@@ -166,9 +166,8 @@ pub impl @core.TransportDriver for FetchTransport with fn deliver(
   self,
   account,
   doc_id,
-  op,
+  operation,
 ) {
-  let operation = op.operation()
   let verb = if operation.change is Delete(_) { "DELETE" } else { "PUT" }
   let r = ffi_fetch(
     self.origin + "/api/documents/" + doc_id.value(),

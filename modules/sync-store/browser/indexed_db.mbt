@@ -1,184 +1,127 @@
 ///|
+/// Keeps every document under its ID in one object store.
 pub struct IndexedDbStorage {
   priv db_name : String
-  priv db_version : Int32
-  priv store_name : String
 }
 
 ///|
-/// Create an IndexedDB storage driver.
 pub fn IndexedDbStorage::IndexedDbStorage(
   db_name~ : String,
-  db_version~ : Int32 = 1,
-  store_name~ : String = "documents",
 ) -> IndexedDbStorage {
-  { db_name, db_version, store_name, }
+  { db_name, }
 }
 
 ///|
-extern "js" fn ffi_idb_load_all(
-  db_name : String,
-  db_version : Int32,
-  store_name : String,
-  on_entry : (String, String) -> Unit,
-) -> @js_async.Promise[Bool] =
-  #| (dbName, dbVersion, storeName, onEntry) => new Promise(resolve => {
-  #|   let req;
-  #|   try { req = indexedDB.open(dbName, dbVersion); } catch { resolve(false); return; }
-  #|   req.onupgradeneeded = () => {
-  #|     const db = req.result;
-  #|     if (!db.objectStoreNames.contains(storeName)) {
-  #|       db.createObjectStore(storeName);
+#external
+priv type Database
+
+///|
+/// Version 4 keeps a record under its ID. Before, the key also told the account,
+/// if any, and the JSON was another one.
+extern "js" fn open_database(
+  name : String,
+  upgrade_record : (String) -> String,
+) -> @js_async.Promise[Database] =
+  #| (name, upgradeRecord) => new Promise((resolve, reject) => {
+  #|   const opening = indexedDB.open(name, 4);
+  #|   opening.onupgradeneeded = () => {
+  #|     const db = opening.result;
+  #|     if (!db.objectStoreNames.contains("documents")) {
+  #|       db.createObjectStore("documents");
+  #|       return;
   #|     }
+  #|     const store = opening.transaction.objectStore("documents");
+  #|     const keys = store.getAllKeys();
+  #|     const values = store.getAll();
+  #|     values.onsuccess = () => {
+  #|       const taken = new Set();
+  #|       keys.result.forEach((key, at) => {
+  #|         const record = upgradeRecord(values.result[at]);
+  #|         const id = record && JSON.parse(record).id;
+  #|         // What cannot be taken over is no reason to delete it.
+  #|         if (!id || taken.has(id)) return;
+  #|         taken.add(id);
+  #|         store.put(record, id);
+  #|         store.delete(key);
+  #|       });
+  #|     };
   #|   };
-  #|   req.onerror = () => resolve(false);
-  #|   req.onsuccess = () => {
-  #|     const db = req.result;
+  #|   opening.onerror = () => reject(opening.error);
+  #|   opening.onsuccess = () => {
+  #|     const db = opening.result;
   #|     db.onversionchange = () => db.close();
-  #|     let settled = false;
-  #|     const finish = ok => { if (!settled) { settled = true; try { db.close(); } catch {} resolve(ok); } };
-  #|     try {
-  #|       const tx = db.transaction(storeName, "readonly");
-  #|       tx.oncomplete = () => finish(true);
-  #|       tx.onerror = () => finish(false);
-  #|       tx.onabort = () => finish(false);
-  #|       const cur = tx.objectStore(storeName).openCursor();
-  #|       cur.onsuccess = () => {
-  #|         const c = cur.result;
-  #|         if (!c) return;
-  #|         if (typeof c.key === "string" && typeof c.value === "string") {
-  #|           onEntry(c.key, c.value);
-  #|         }
-  #|         c.continue();
-  #|       };
-  #|       cur.onerror = () => finish(false);
-  #|     } catch {
-  #|       finish(false);
-  #|     }
+  #|     resolve(db);
   #|   };
   #| })
 
 ///|
-/// Execute an atomic batch of puts and deletes in a single IndexedDB readwrite
-/// transaction. Any error or synchronous exception aborts the transaction.
-extern "js" fn ffi_idb_mutate(
-  db_name : String,
-  db_version : Int32,
-  store_name : String,
-  put_keys : FixedArray[String],
-  put_values : FixedArray[String],
-  delete_keys : FixedArray[String],
-) -> @js_async.Promise[Bool] =
-  #| (dbName, dbVersion, storeName, putKeys, putValues, deleteKeys) => new Promise(resolve => {
-  #|   let req;
-  #|   try { req = indexedDB.open(dbName, dbVersion); } catch { resolve(false); return; }
-  #|   req.onupgradeneeded = () => {
-  #|     const db = req.result;
-  #|     if (!db.objectStoreNames.contains(storeName)) {
-  #|       db.createObjectStore(storeName);
+/// A record of database version 3 as it is now, or nothing if it is none.
+extern "js" fn upgrade_record(value : String) -> String =
+  #| value => {
+  #|   try {
+  #|     const [kind, { id, text, changed_at, deleting = false, replica }] = JSON.parse(value);
+  #|     if (kind !== "Local" && kind !== "Synced") return "";
+  #|     if (replica?.pending) {
+  #|       const { id, base_revision: base, content } = replica.pending;
+  #|       const change = content === "Delete" ? ["Delete", base]
+  #|         : base === 0 ? ["Create", content[1], content[2], {}]
+  #|         : ["Save", base, content[1], content[2]];
+  #|       replica.pending = { id, change };
   #|     }
-  #|   };
-  #|   req.onerror = () => resolve(false);
-  #|   req.onsuccess = () => {
-  #|     const db = req.result;
-  #|     db.onversionchange = () => db.close();
-  #|     let settled = false;
-  #|     const finish = ok => { if (!settled) { settled = true; try { db.close(); } catch {} resolve(ok); } };
-  #|     let tx;
-  #|     try {
-  #|       tx = db.transaction(storeName, "readwrite");
-  #|       tx.oncomplete = () => finish(true);
-  #|       tx.onerror = () => finish(false);
-  #|       tx.onabort = () => finish(false);
-  #|       const store = tx.objectStore(storeName);
-  #|       for (let i = 0; i < putKeys.length; i++) {
-  #|         store.put(putValues[i], putKeys[i]);
-  #|       }
-  #|       for (let i = 0; i < deleteKeys.length; i++) {
-  #|         store.delete(deleteKeys[i]);
-  #|       }
-  #|     } catch {
-  #|       try { tx?.abort(); } catch {}
-  #|       finish(false);
-  #|     }
-  #|   };
-  #| })
+  #|     return JSON.stringify({ id, text, changed_at, deleting, replica });
+  #|   } catch {
+  #|     return "";
+  #|   }
+  #| }
 
 ///|
-async fn IndexedDbStorage::mutate(
-  self : Self,
-  put_keys : FixedArray[String],
-  put_values : FixedArray[String],
-  delete_keys : FixedArray[String],
-) -> Bool noraise {
-  ffi_idb_mutate(
-    self.db_name,
-    self.db_version,
-    self.store_name,
-    put_keys,
-    put_values,
-    delete_keys,
-  ).wait() catch {
-    _ => false
-  }
-}
+extern "js" fn Database::read_all(
+  db : Database,
+) -> @js_async.Promise[FixedArray[String]] =
+  #| db => new Promise((resolve, reject) => {
+  #|   const reading = db.transaction("documents").objectStore("documents").getAll();
+  #|   // An earlier version may have left something else.
+  #|   reading.onsuccess = () => resolve(reading.result.filter(value => typeof value === "string"));
+  #|   reading.onerror = () => reject(reading.error);
+  #| }).finally(() => db.close())
+
+///|
+/// Without a record, what is stored under the key is removed.
+extern "js" fn Database::write(
+  db : Database,
+  key : String,
+  record : String?,
+) -> @js_async.Promise[Unit] =
+  #| (db, key, record) => new Promise((resolve, reject) => {
+  #|   const writing = db.transaction("documents", "readwrite");
+  #|   writing.oncomplete = () => resolve();
+  #|   writing.onabort = () => reject(writing.error);
+  #|   const store = writing.objectStore("documents");
+  #|   if (record === undefined) store.delete(key); else store.put(record, key);
+  #| }).finally(() => db.close())
 
 ///|
 pub impl @core.StorageDriver for IndexedDbStorage with fn open(self) {
-  let entries : Array[(String, String)] = []
-  let ok = ffi_idb_load_all(self.db_name, self.db_version, self.store_name, (
-    key,
-    value,
-  ) => entries.push((key, value))).wait() catch {
-    _ => return Err(@core.OpenFailure::StorageUnavailable)
-  }
-  guard ok else { return Err(@core.OpenFailure::StorageUnavailable) }
-  let docs : Array[@core.StoredDoc] = []
-  for entry in entries {
-    let (k, v) = entry
-    if @core.decode_storage_entry(k, v) is Some(doc) {
-      docs.push(doc)
+  let stored = open_database(self.db_name, upgrade_record)
+    .wait()
+    .read_all()
+    .wait() catch {
+      _ => return Err(StorageUnavailable)
     }
-  }
-  Ok(docs)
+  Ok(stored.iter().filter_map(@core.Record::decode).collect())
 }
 
 ///|
-pub impl @core.StorageDriver for IndexedDbStorage with fn save_doc(self, doc) {
-  let deletes : FixedArray[String] = match @core.superseded_storage_key(doc) {
-    Some(old_key) => [old_key]
-    None => []
-  }
-  self.mutate([@core.doc_storage_key(doc)], [@core.encode_doc(doc)], deletes)
-}
-
-///|
-pub impl @core.StorageDriver for IndexedDbStorage with fn commit_fork(
-  self,
-  recovery,
-  adopted,
-) {
-  let deletes : FixedArray[String] = match
-    @core.superseded_storage_key(adopted) {
-    Some(old_key) => [old_key]
-    None => []
-  }
-  self.mutate(
-    [@core.doc_storage_key(recovery), @core.doc_storage_key(adopted)],
-    [@core.encode_doc(recovery), @core.encode_doc(adopted)],
-    deletes,
-  )
-}
-
-///|
-pub impl @core.StorageDriver for IndexedDbStorage with fn delete_doc(
+pub impl @core.StorageDriver for IndexedDbStorage with fn write(
   self,
   id,
-  account,
+  record,
 ) {
-  let key = match account {
-    Some(acc) => @core.replica_storage_key(acc, id)
-    None => @core.local_storage_key(id)
+  open_database(self.db_name, upgrade_record)
+  .wait()
+  .write(id.value(), record.map(@core.Record::encode))
+  .wait() catch {
+    _ => return false
   }
-  self.mutate([], [], [key])
+  true
 }

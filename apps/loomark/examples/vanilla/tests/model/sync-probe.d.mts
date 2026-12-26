@@ -1,10 +1,6 @@
-export const REPLICA_KEY_PREFIX: string
-export const SOURCE_KEY_PREFIX: string
 
 export interface StoredReplica {
   key: string
-  expectedKey: string
-  keyMatchesHeader: boolean
   accountId: string
   documentId: string
   stateKind: string
@@ -54,7 +50,6 @@ export type ProjectedSyncState = {
   distinctOperationIds: number
 }
 
-export function expectedReplicaKey(accountId: string, documentId: string): string
 export function decodeStoredReplica(key: string, value: unknown): StoredReplica | null
 export function selectLocalDocument(
   records: readonly StoreRecord[],

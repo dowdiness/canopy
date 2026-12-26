@@ -74,7 +74,7 @@ pub fn Baseline::next_base_revision(Self) -> BaseRevision?
 pub fn Baseline::revision(Self) -> SavedRevision?
 pub fn Baseline::text(Self) -> String?
 
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum Change {
   Create(String, ChangeTime, path~ : DocumentPath?)
   Save(BaseRevision, String, ChangeTime)
@@ -113,7 +113,7 @@ pub impl Eq for DocumentPath
 pub impl @json.FromJson for DocumentPath
 pub impl @json.ToJson for DocumentPath
 
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Operation {
   id : OperationId
   change : Change
@@ -125,20 +125,6 @@ pub fn OperationId::parse(String) -> Self raise InvalidValue
 pub fn OperationId::value(Self) -> String
 pub impl @json.FromJson for OperationId
 pub impl @json.ToJson for OperationId
-
-#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
-pub(all) enum PendingContent {
-  Save(String, ChangeTime)
-  Delete
-}
-
-#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
-pub(all) struct PendingOp {
-  id : OperationId
-  base_revision : BaseRevision
-  content : PendingContent
-}
-pub fn PendingOp::operation(Self) -> Operation
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Receipt {

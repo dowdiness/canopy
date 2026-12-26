@@ -8,7 +8,7 @@ fn view(
   let compact = model.map(m => m.compact)
   let focus_mode = model.map(m => m.focus_mode)
   let profile = model
-    .map(m => m.active_doc().map(doc => doc.text))
+    .map(m => m.active_doc().map(Doc::text))
     .map(source => source.map(text_profile))
   let japanese = profile.map(p => p is Some({ japanese: true, .. }))
   let editor_input : Val[EditorInput?] = model.map2(japanese, (m, japanese) => {

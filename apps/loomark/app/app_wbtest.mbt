@@ -106,6 +106,15 @@ test "startup with empty storage seeds welcome example when not embedded" {
 }
 
 ///|
+fn device_record(
+  id : DocumentId,
+  text : String,
+  changed_at : ChangeTime,
+) -> @sync_core.Record {
+  { id, text, changed_at, deleting: false, replica: None, }
+}
+
+///|
 test "startup with storage unavailable enters recovery screen" {
   let editor = test_editor()
   let emit = test_emit()
@@ -140,10 +149,10 @@ test "editing, autosave, and save completion update durability" {
     emit,
     editor,
   )
-  guard io is [SaveDoc(req_id, _)] else { abort("expected a local write") }
+  guard io is [Write(_, Some(_))] else { abort("expected a local write") }
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(DocSaved(req_id, test_id(1), true))),
+    Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
     emit,
     editor,
   )
@@ -387,15 +396,15 @@ test "account resolution, discovery, and opening a remote-only document" {
     emit,
     editor,
   )
-  guard io is [FetchRemote(_, _, opening)] else { abort("expected a read") }
-  assert_true(model.workspace.remote_open() is Fetching(id) && id == remote_id)
+  guard io is [Read(_, _, request)] else { abort("expected a read") }
+  assert_true(model.workspace.opening() == Opening(remote_id))
   let (model, _) = update(
     model,
     Sync(
       @sync_store.Msg::from_response(
-        RemoteFetched(
-          acct,
+        ReadCompleted(
           remote_id,
+          request,
           Found(
             Present(
               test_rev(1.0),
@@ -404,25 +413,21 @@ test "account resolution, discovery, and opening a remote-only document" {
               path=None,
             ),
           ),
-          opening,
         ),
       ),
     ),
     emit,
     editor,
   )
-  // Editor waits for IndexedDB commit (DocSaved) before opening
-  guard model.workspace.remote_open() is Committing({ id: cid, .. }, req_id) &&
-    cid == remote_id else {
-    abort("expected Committing")
-  }
+  // The editor waits until the text is stored.
+  assert_eq(model.workspace.opening(), Opening(remote_id))
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(DocSaved(req_id, remote_id, true))),
+    Sync(@sync_store.Msg::from_response(Written(remote_id, true))),
     emit,
     editor,
   )
-  assert_true(model.workspace.remote_open() is Idle)
+  assert_true(model.workspace.opening() is NotOpening)
   guard model.page is Editing(editing) else { abort("expected Editing") }
   assert_eq(editing.id(), remote_id)
   assert_eq(model.active_text(), "# Remote Doc\nFull body")
@@ -532,21 +537,21 @@ test "remote open failure sets open_failed and RetryOpen retries fetch" {
     emit,
     editor,
   )
-  guard io is [FetchRemote(_, _, opening)] else { abort("expected a read") }
+  guard io is [Read(_, _, request)] else { abort("expected a read") }
   let (model, _) = update(
     model,
     Sync(
       @sync_store.Msg::from_response(
-        RemoteFetched(acct, remote_id, Unavailable, opening),
+        ReadCompleted(remote_id, request, Unavailable),
       ),
     ),
     emit,
     editor,
   )
-  assert_true(model.workspace.remote_open() is Failed(id) && id == remote_id)
+  assert_true(model.workspace.opening() == OpenFailed(remote_id))
   // Clicking the failed card again triggers RetryOpen
   let (model, _) = update(model, DocumentSelected(remote_id), emit, editor)
-  assert_true(model.workspace.remote_open() is Fetching(id) && id == remote_id)
+  assert_true(model.workspace.opening() == Opening(remote_id))
 }
 
 ///|
@@ -566,7 +571,19 @@ test "card deletion from index keeps user on Browsing screen and clears card_del
   assert_true(
     model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
   )
-  // Now confirm deletion from card
+  // Now confirm deletion from card, once the document is stored
+  let (model, _) = update(
+    model,
+    Sync(@sync_store.Msg::from_response(AutosaveElapsed(test_id(1), 1))),
+    emit,
+    editor,
+  )
+  let (model, _) = update(
+    model,
+    Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
+    emit,
+    editor,
+  )
   let (model, _) = update(model, IndexDeleteRequested(test_id(1)), emit, editor)
   let (model, _) = update(
     model,
@@ -576,15 +593,14 @@ test "card deletion from index keeps user on Browsing screen and clears card_del
     fresh_id=() => Some(test_id(2)),
     now=() => test_time(3000.0),
   )
-  // While DeleteDoc is in flight, card_deletion stays set on Browsing
+  // While the removal is under way, card_deletion stays set on Browsing
   assert_true(
     model.screen ==
     Browsing({ position: AtIndex, card_deletion: Some(test_id(1)), }),
   )
-  // Once DocDeleted completes, settle_screen clears card_deletion while staying on Browsing
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(DocDeleted(1, test_id(1), true))),
+    Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
     emit,
     editor,
   )
@@ -642,31 +658,31 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     ids~,
   )
   assert_eq(model.active_doc().bind(doc => doc.account()), Some(acct))
-  guard io is [SaveDoc(req_id, _)] else { abort("expected a local write") }
+  guard io is [Write(_, Some(_))] else { abort("expected a local write") }
   let (model, _, io) = update_with_io(
     model,
-    Sync(@sync_store.Msg::from_response(DocSaved(req_id, test_id(1), true))),
+    Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
     emit,
     editor,
     ids~,
   )
-  guard io is [Deliver(_, _, { id: op_id, .. })] else {
+  guard io is [Send(_, _, _, request)] else {
     abort("expected delivery after durable save")
   }
   let (model, _, io) = update_with_io(
     model,
     Sync(
       @sync_store.Msg::from_response(
-        DeliveryCompleted(acct, test_id(1), op_id, Acknowledged(test_rev(1.0))),
+        SendCompleted(test_id(1), request, Acknowledged(test_rev(1.0))),
       ),
     ),
     emit,
     editor,
   )
-  guard io is [SaveDoc(req_id, _)] else { abort("expected a local write") }
+  guard io is [Write(_, Some(_))] else { abort("expected a local write") }
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(DocSaved(req_id, test_id(1), true))),
+    Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
     emit,
     editor,
   )
@@ -692,14 +708,14 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     emit,
     editor,
   )
-  assert_eq(io, [FetchRemote(acct, test_id(1), None)])
+  guard io is [Read(_, _, request)] else { abort("expected a read") }
   let (model, _) = update(
     model,
     Sync(
       @sync_store.Msg::from_response(
-        RemoteFetched(
-          acct,
+        ReadCompleted(
           test_id(1),
+          request,
           Found(
             Present(
               test_rev(2.0),
@@ -708,7 +724,6 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
               path=None,
             ),
           ),
-          None,
         ),
       ),
     ),
@@ -716,8 +731,7 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     editor,
   )
   assert_true(
-    model.active_doc() is Some(doc) &&
-    doc.sync_phase() is Some(UpdateAvailable(Present(_, _, _, ..))),
+    model.active_doc() is Some(doc) && doc.sync_phase() is Some(UpdateAvailable),
   )
   let (model, _) = update(model, AcceptRemote(test_id(1)), emit, editor)
   assert_eq(model.active_text(), "Updated remotely")
@@ -830,11 +844,7 @@ test "allocation failure enters OpeningNew on final deletion and RetryOpeningNew
   let emit = test_emit()
   let editor = test_editor()
   let (model, _) = initial_state(emit, false, NewDocument, Embedded)
-  let existing = @sync_core.StoredDoc::on_device(
-    test_id(1),
-    "Note 1",
-    test_time(1000.0),
-  )
+  let existing = device_record(test_id(1), "Note 1", test_time(1000.0))
   let (model, _) = update(
     model,
     Sync(@sync_store.Msg::from_response(Opened(Ok([existing])))),
@@ -920,13 +930,14 @@ test "LogoutCompleted keeps active replica mounted" {
   let acct = test_account(1)
   let replica_id = test_id(55)
   let replica_text = "# Synced replica"
-  let replica = @sync_core.StoredDoc::of_account(
-    replica_id,
-    acct,
-    replica_text,
-    test_time(1000.0),
-    baseline=Present(test_rev(1.0), replica_text, test_time(1000.0)),
-  )
+  let replica = {
+    ..device_record(replica_id, replica_text, test_time(1000.0)),
+    replica: Some({
+      account: acct,
+      baseline: Present(test_rev(1.0), replica_text, test_time(1000.0)),
+      pending: None,
+    }),
+  }
   let (model, _) = initial_state(emit, false, NewDocument, Embedded)
   let (model, _) = update(
     model,
@@ -1026,12 +1037,10 @@ test "missing source link settles immediately on Opened without waiting for acco
   let replica_id = test_id(1)
   let acct = test_account(1)
   let rep_text = "# Synced\n"
-  let replica = @sync_core.StoredDoc::of_account(
-    replica_id,
-    acct,
-    rep_text,
-    test_time(1000.0),
-  )
+  let replica = {
+    ..device_record(replica_id, rep_text, test_time(1000.0)),
+    replica: Some({ account: acct, baseline: Missing, pending: None, }),
+  }
   let screen = Screen::Browsing({
     position: OpeningLink(missing_id, None),
     card_deletion: None,

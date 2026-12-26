@@ -7,6 +7,7 @@ priv struct Device {
   /// What the person waits for. The core forgets it when the account is checked,
   /// and the application asks again.
   mut asked : DocumentId?
+  owner : AccountId
 }
 
 ///|
@@ -17,14 +18,12 @@ fn Device::disk_with(
   text : String,
 ) -> Map[String, String] raise {
   let time = test_time(100.0)
-  let doc = StoredDoc::of_account(
-    id,
-    account,
-    text,
-    time,
-    baseline=Present(test_rev(1.0), text, time),
-  )
-  Map([(doc_storage_key(doc), encode_doc(doc))])
+  let baseline = Baseline::Present(test_rev(1.0), text, time)
+  let record = {
+    ..Record::on_device(id, text, time),
+    replica: Some({ account, baseline, pending: None, }),
+  }
+  Map([(id.value(), record.encode())])
 }
 
 ///|
@@ -33,13 +32,19 @@ fn Device::start(
   ids : IdGen,
   outbox : Outbox,
 ) -> Device raise {
-  let device = { workspace: Workspace::empty(), ids, outbox, asked: None, }
+  let device = {
+    workspace: Workspace::empty(),
+    ids,
+    outbox,
+    asked: None,
+    owner: test_account("user-1"),
+  }
   let docs = []
-  for key, stored in disk {
-    guard decode_storage_entry(key, stored) is Some(doc) else {
+  for id, stored in disk {
+    guard Record::decode(stored) is Some(record) && record.id.value() == id else {
       fail("stored document does not decode")
     }
-    docs.push(doc)
+    docs.push(record)
   }
   device.respond(Opened(Ok(docs)))
   device.perform(ResolveAccount)
@@ -49,28 +54,22 @@ fn Device::start(
 ///|
 fn Device::respond(self : Device, response : Response) -> Unit raise {
   self.apply(self.workspace.apply_response(response, ids=self.ids))
-  if (
-      response is RemoteFetched(_, _, Found(Deleted(_) | Missing), Some(_)) &&
-      self.workspace.remote_open() is Idle
-    ) ||
-    (
-      self.workspace.current_account() is Some(account) &&
-      account != test_account("user-1")
-    ) {
-    self.asked = None
+  self.settle_asked()
+}
+
+///|
+/// What the application does for the document that its URL names.
+fn Device::settle_asked(self : Device) -> Unit {
+  guard self.asked is Some(id) &&
+    self.workspace.opening() is NotOpening &&
+    !self.workspace.is_rechecking() &&
+    self.workspace.current_account() is Some(account) else {
+    return
   }
-  // The core also reports it while nobody is signed in.
-  if self.asked is Some(id) &&
-    self.workspace.find(id) is Some(doc) &&
-    self.workspace.is_visible(doc) {
+  if self.workspace.is_remote_only(id) {
+    self.apply(self.workspace.open_remote(id, ids=self.ids))
+  } else if self.workspace.catalog_status() is Ready || account != self.owner {
     self.asked = None
-    self.outbox.news.push(Opened(id))
-  }
-  if self.asked is Some(id) &&
-    self.workspace.remote_open() is Idle &&
-    self.workspace.current_account() is Some(_) &&
-    !self.workspace.is_rechecking() {
-    self.apply(self.workspace.open_remote(id))
   }
 }
 
@@ -81,9 +80,12 @@ fn Device::apply(self : Device, transition : Transition) -> Unit {
     match event {
       Forked(original, recovery) =>
         self.outbox.news.push(Forked(original~, recovery~))
-      DeleteSaveFailed(id) | DeleteCompleted(id, false) =>
-        self.outbox.news.push(NotRemoved(id))
-      DeleteCompleted(id, true) => self.outbox.news.push(Removed(id))
+      RemoteOpened(id) => {
+        self.asked = None
+        self.outbox.news.push(Opened(id))
+      }
+      NotRemoved(id) => self.outbox.news.push(NotRemoved(id))
+      Removed(id) => self.outbox.news.push(Removed(id))
       _ => ()
     }
   }
@@ -93,48 +95,20 @@ fn Device::apply(self : Device, transition : Transition) -> Unit {
 }
 
 ///|
-fn stored_changes(doc : StoredDoc) -> Array[(String, String?)] {
-  let changes = [(doc_storage_key(doc), Some(encode_doc(doc)))]
-  if superseded_storage_key(doc) is Some(key) {
-    changes.push((key, None))
-  }
-  changes
-}
-
-///|
 fn Device::perform(self : Device, effect : IoEffect) -> Unit {
   let { writes, requests, timers, .. } = self.outbox
   match effect {
-    SaveDoc(request, doc) =>
+    Write(id, record) =>
       writes.push({
-        what: "save \{doc.text}",
-        changes: stored_changes(doc),
-        done: ok => self.respond(DocSaved(request, doc.id, ok)),
-      })
-    CommitFork(request, recovery, original) =>
-      writes.push({
-        what: "save recovery \{recovery.text}",
-        changes: [..stored_changes(recovery), ..stored_changes(original)],
-        done: ok => {
-          self.respond(ForkCommitted(request, original.id, recovery.id, ok))
+        what: match record {
+          Some(record) => "save \{record.text}"
+          None => "remove \{id.value()}"
         },
+        changes: [(id.value(), record.map(Record::encode))],
+        done: ok => self.respond(Written(id, ok)),
       })
-    DeleteDoc(request, id, account) =>
-      writes.push({
-        what: "remove \{id.value()}",
-        changes: [
-          (
-            match account {
-              Some(account) => replica_storage_key(account, id)
-              None => local_storage_key(id)
-            },
-            None,
-          ),
-        ],
-        done: ok => self.respond(DocDeleted(request, id, ok)),
-      })
-    ScheduleAutosave(id, seq) =>
-      timers.push(() => self.respond(AutosaveElapsed(id, seq)))
+    ScheduleAutosave(id, timer) =>
+      timers.push(() => self.respond(AutosaveElapsed(id, timer)))
     ResolveAccount =>
       requests.push(WhoAmI(result => self.respond(AccountResolved(result))))
     SignOut => requests.push(SignOut(ok => self.respond(LogoutCompleted(ok))))
@@ -144,16 +118,16 @@ fn Device::perform(self : Device, effect : IoEffect) -> Unit {
           self.respond(DiscoveryCompleted(account, result))
         }),
       )
-    FetchRemote(account, id, generation) =>
+    Read(account, id, request) =>
       requests.push(
         Read(account, id, result => {
-          self.respond(RemoteFetched(account, id, result, generation))
+          self.respond(ReadCompleted(id, request, result))
         }),
       )
-    Deliver(account, id, operation) =>
+    Send(account, id, operation, request) =>
       requests.push(
-        Send(account, id, operation.operation(), result => {
-          self.respond(DeliveryCompleted(account, id, operation.id, result))
+        Send(account, id, operation, result => {
+          self.respond(SendCompleted(id, request, result))
         }),
       )
   }
@@ -176,10 +150,10 @@ fn Device::documents(self : Device) -> Array[Seen] {
   .docs()
   .map(doc => {
     id: doc.id,
-    text: doc.text,
+    text: doc.text(),
     visible: self.workspace.is_visible(doc),
     deleting: doc.is_deleting(),
-    storing: match doc.save_state() {
+    storing: match self.workspace.save_state(doc) {
       Saved => Stored
       Dirty | Saving => NotYet
       SaveFailed => WriteFailed
@@ -192,9 +166,8 @@ fn Device::documents(self : Device) -> Array[Seen] {
         Sending => Busy
         RetryWait => Offline
         Paused(_) => TooLarge
-        UpdateAvailable(remote) =>
-          Newer(deleted=remote is Deleted(_), typed=false)
-        Diverged(remote) => Newer(deleted=remote is Deleted(_), typed=true)
+        UpdateAvailable => Newer(deleted=false, typed=false)
+        DeletedInCloud(edited~) => Newer(deleted=true, typed=edited)
       }
     }),
   })
@@ -203,10 +176,15 @@ fn Device::documents(self : Device) -> Array[Seen] {
 
 ///|
 fn Device::opening(self : Device) -> Opening {
-  match self.workspace.remote_open() {
-    Idle => self.asked.map_or(Nothing, id => UnderWay(id))
-    Fetching(id) | Committing({ id, .. }, _) => UnderWay(id)
-    Failed(id) => Failed(id)
+  match self.workspace.opening() {
+    NotOpening =>
+      match self.asked {
+        None => Nothing
+        Some(id) if self.workspace.catalog_status() is Unavailable => Failed(id)
+        Some(id) => UnderWay(id)
+      }
+    Opening(id) => UnderWay(id)
+    OpenFailed(id) => Failed(id)
   }
 }
 
@@ -247,18 +225,23 @@ fn Device::accept_newer(self : Device, id : DocumentId) -> Unit {
 
 ///|
 fn Device::retry_sync(self : Device, id : DocumentId) -> Unit {
-  self.apply(self.workspace.retry_sync(id, ids=self.ids))
+  self.apply(self.workspace.retry(id, ids=self.ids))
 }
 
 ///|
 fn Device::retry_save(self : Device, id : DocumentId) -> Unit {
-  self.apply(self.workspace.retry_save(id, ids=self.ids))
+  self.apply(self.workspace.retry(id, ids=self.ids))
 }
 
 ///|
 fn Device::open(self : Device, id : DocumentId) -> Unit {
-  self.asked = Some(id)
-  self.apply(self.workspace.open_remote(id))
+  if self.workspace.opening() is OpenFailed(failed) && failed == id {
+    self.apply(self.workspace.open_remote(id, ids=self.ids))
+  } else if self.asked != Some(id) {
+    self.workspace = self.workspace.cancel_open()
+    self.asked = Some(id)
+    self.settle_asked()
+  }
 }
 
 ///|

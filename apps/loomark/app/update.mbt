@@ -152,7 +152,7 @@ fn activate_doc(
   let (next, surface) = mount_doc(
     model,
     Registered(id),
-    doc.text,
+    doc.text(),
     editing.mode,
     editing.generation + 1,
     emit,
@@ -362,12 +362,18 @@ fn select_document(
   editor : MarkdownEditor,
   io : Array[@sync_core.IoEffect],
   remember_hint : (DocumentId) -> Cmd,
+  ids~ : @sync_core.IdGen,
 ) -> (Model, Cmd) {
   guard model.page is Editing(editing) && editing.can_activate(model.workspace) else {
     return (model.cancel_selection(), none)
   }
   if model.workspace.is_remote_only(id) {
-    return apply_ws(model, model.workspace.open_remote(id), io, remember_hint)
+    return apply_ws(
+      model,
+      model.workspace.open_remote(id, ids~),
+      io,
+      remember_hint,
+    )
   }
   if id == editing.id() {
     return match model.screen {
@@ -422,14 +428,14 @@ fn reduce(
                 mount_doc(
                   model,
                   Registered(id),
-                  workspace.find(id).map_or("", doc => doc.text),
+                  workspace.find(id).map_or("", Doc::text),
                   Text,
                   0,
                   emit,
                   editor,
                 )
               None => {
-                let intent = if workspace.has_any_docs() {
+                let intent = if workspace.docs().any(_ => true) {
                   NewDocument
                 } else {
                   first_document
@@ -460,12 +466,7 @@ fn reduce(
               )
               return enter_editor(next, batch([ws_cmd, act_cmd]))
             }
-          DeleteSaveFailed(_) =>
-            return (
-              model,
-              batch([ws_cmd, emit(Notify("The deletion was not saved."))]),
-            )
-          DeleteCompleted(_, ok) => {
+          Removed(_) | NotRemoved(_) => {
             let (model, rec_cmd) = model.reconcile_active(
               emit,
               editor,
@@ -477,10 +478,10 @@ fn reduce(
               batch([
                 ws_cmd,
                 rec_cmd,
-                if ok {
-                  none
-                } else {
+                if event is NotRemoved(_) {
                   emit(Notify("The document was not deleted."))
+                } else {
+                  none
                 },
               ]),
             )
@@ -773,14 +774,12 @@ fn reduce(
       }
       (next, batch([ws_cmd, follow_cmd]))
     }
-    RetrySync(id) =>
-      apply_ws(model, model.workspace.retry_sync(id, ids~), io, remember_hint)
-    RetrySave(id) =>
-      apply_ws(model, model.workspace.retry_save(id, ids~), io, remember_hint)
-    RetryOpen(id) if model.workspace.remote_open() is Failed(fid) && fid == id =>
-      apply_ws(model, model.workspace.open_remote(id), io, remember_hint)
+    RetryDocument(id) =>
+      apply_ws(model, model.workspace.retry(id, ids~), io, remember_hint)
+    RetryOpen(id) if model.workspace.opening() == OpenFailed(id) =>
+      apply_ws(model, model.workspace.open_remote(id, ids~), io, remember_hint)
     DocumentSelected(id) =>
-      select_document(model, id, emit, editor, io, remember_hint)
+      select_document(model, id, emit, editor, io, remember_hint, ids~)
     _ => (model, none)
   }
 }
@@ -841,7 +840,14 @@ fn update_with_io(
         io,
       )
   }
-  let (model, route) = settle_route(model, emit, editor, io, remember_hint)
+  let (model, route) = settle_route(
+    model,
+    emit,
+    editor,
+    io,
+    remember_hint,
+    ids~,
+  )
   let model = release_anchor_on_text_change(previous, model)
   let (model, sign_in_command) = update_sign_in(
     model,

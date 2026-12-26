@@ -25,7 +25,7 @@ pub impl @core.TransportDriver for FetchTransport
 pub struct IndexedDbStorage {
   // private fields
 }
-pub fn IndexedDbStorage::IndexedDbStorage(db_name~ : String, db_version? : Int32, store_name? : String) -> Self
+pub fn IndexedDbStorage::IndexedDbStorage(db_name~ : String) -> Self
 pub impl @core.StorageDriver for IndexedDbStorage
 
 // Type aliases

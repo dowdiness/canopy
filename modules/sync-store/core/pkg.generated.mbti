@@ -8,17 +8,6 @@ import {
 }
 
 // Values
-pub fn decode_storage_entry(String, String) -> StoredDoc?
-
-pub fn doc_storage_key(StoredDoc) -> String
-
-pub fn encode_doc(StoredDoc) -> String
-
-pub fn local_storage_key(@protocol.DocumentId) -> String
-
-pub fn replica_storage_key(@protocol.AccountId, @protocol.DocumentId) -> String
-
-pub fn superseded_storage_key(StoredDoc) -> String?
 
 // Errors
 
@@ -58,24 +47,22 @@ pub(all) enum DiscoveryResult {
 #derive(Eq, @debug.Debug)
 pub struct Doc {
   id : @protocol.DocumentId
-  text : String
-  changed_at : @protocol.ChangeTime
   // private fields
 }
 pub fn Doc::account(Self) -> @protocol.AccountId?
 pub fn Doc::baseline(Self) -> @protocol.Baseline
 pub fn Doc::is_deleting(Self) -> Bool
 pub fn Doc::is_tombstone(Self) -> Bool
-pub fn Doc::save_state(Self) -> SaveState
 pub fn Doc::sync_phase(Self) -> SyncPhase?
+pub fn Doc::text(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub enum Event {
   Opened(Result[Unit, OpenFailure])
   Forked(@protocol.DocumentId, @protocol.DocumentId)
   RemoteOpened(@protocol.DocumentId)
-  DeleteSaveFailed(@protocol.DocumentId)
-  DeleteCompleted(@protocol.DocumentId, Bool)
+  Removed(@protocol.DocumentId)
+  NotRemoved(@protocol.DocumentId)
   LogoutCompleted(Bool)
 }
 
@@ -90,14 +77,12 @@ pub impl Compare for IndexKey
 
 #derive(Eq, @debug.Debug)
 pub(all) enum IoEffect {
-  SaveDoc(Int32, StoredDoc)
-  CommitFork(Int32, StoredDoc, StoredDoc)
-  DeleteDoc(Int32, @protocol.DocumentId, @protocol.AccountId?)
+  Write(@protocol.DocumentId, Record?)
   ResolveAccount
   SignOut
   Discover(@protocol.AccountId)
-  FetchRemote(@protocol.AccountId, @protocol.DocumentId, Int32?)
-  Deliver(@protocol.AccountId, @protocol.DocumentId, @protocol.PendingOp)
+  Read(@protocol.AccountId, @protocol.DocumentId, Int32)
+  Send(@protocol.AccountId, @protocol.DocumentId, @protocol.Operation, Int32)
   ScheduleAutosave(@protocol.DocumentId, Int32)
 }
 
@@ -108,10 +93,7 @@ pub struct ListedDoc {
   changed_at : @protocol.ChangeTime
   remote_only : Bool
   deleting : Bool
-  save_failed : Bool
-  sync_failed : Bool
-  update_available : Bool
-  diverged : Bool
+  saved : Bool
 }
 
 #derive(Eq, @debug.Debug)
@@ -127,18 +109,28 @@ pub(all) enum OpenFailure {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum OpeningState {
+  NotOpening
+  Opening(@protocol.DocumentId)
+  OpenFailed(@protocol.DocumentId)
+}
+
+#derive(Eq, @debug.Debug)
 pub enum PauseReason {
   DocumentTooLarge
   RevisionLimitReached
 }
 
-#derive(Eq, @debug.Debug)
-pub enum RemoteOpen {
-  Idle
-  Fetching(@protocol.DocumentId)
-  Committing(StoredDoc, Int32)
-  Failed(@protocol.DocumentId)
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct Record {
+  id : @protocol.DocumentId
+  text : String
+  changed_at : @protocol.ChangeTime
+  deleting : Bool
+  replica : Replica?
 }
+pub fn Record::decode(String) -> Self?
+pub fn Record::encode(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RemoteResult {
@@ -148,24 +140,22 @@ pub(all) enum RemoteResult {
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
-pub struct Replica {
+pub(all) struct Replica {
   account : @protocol.AccountId
   baseline : @protocol.Baseline
-  pending : @protocol.PendingOp?
+  pending : @protocol.Operation?
 }
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Response {
-  Opened(Result[Array[StoredDoc], OpenFailure])
-  DocSaved(Int32, @protocol.DocumentId, Bool)
-  ForkCommitted(Int32, @protocol.DocumentId, @protocol.DocumentId, Bool)
-  DocDeleted(Int32, @protocol.DocumentId, Bool)
+  Opened(Result[Array[Record], OpenFailure])
+  Written(@protocol.DocumentId, Bool)
   AutosaveElapsed(@protocol.DocumentId, Int32)
   AccountResolved(AccountResult)
   LogoutCompleted(Bool)
   DiscoveryCompleted(@protocol.AccountId, DiscoveryResult)
-  RemoteFetched(@protocol.AccountId, @protocol.DocumentId, RemoteResult, Int32?)
-  DeliveryCompleted(@protocol.AccountId, @protocol.DocumentId, @protocol.OperationId, DeliveryResult)
+  ReadCompleted(@protocol.DocumentId, Int32, RemoteResult)
+  SendCompleted(@protocol.DocumentId, Int32, DeliveryResult)
 }
 
 #derive(Eq, @debug.Debug)
@@ -187,24 +177,13 @@ pub enum Session {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct StoredDoc {
-  id : @protocol.DocumentId
-  text : String
-  changed_at : @protocol.ChangeTime
-  deleting : Bool
-  replica : Replica?
-}
-pub fn StoredDoc::of_account(@protocol.DocumentId, @protocol.AccountId, String, @protocol.ChangeTime, baseline? : @protocol.Baseline, pending? : @protocol.PendingOp, deleting? : Bool) -> Self
-pub fn StoredDoc::on_device(@protocol.DocumentId, String, @protocol.ChangeTime) -> Self
-
-#derive(Eq, @debug.Debug)
 pub enum SyncPhase {
   Ready
   Sending
   RetryWait
   Paused(PauseReason)
-  UpdateAvailable(@protocol.RemoteDocument)
-  Diverged(@protocol.RemoteDocument)
+  UpdateAvailable
+  DeletedInCloud(edited~ : Bool)
 }
 
 #derive(Eq, @debug.Debug)
@@ -234,7 +213,6 @@ pub fn Workspace::edit(Self, @protocol.DocumentId, String, @protocol.ChangeTime)
 pub fn Workspace::empty() -> Self
 pub fn Workspace::find(Self, @protocol.DocumentId) -> Doc?
 pub fn Workspace::flush_all(Self, ids~ : IdGen) -> Transition
-pub fn Workspace::has_any_docs(Self) -> Bool
 pub fn Workspace::import_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime, ids~ : IdGen) -> Transition?
 pub fn Workspace::is_listed(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_rechecking(Self) -> Bool
@@ -242,13 +220,12 @@ pub fn Workspace::is_remote_only(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_visible(Self, Doc) -> Bool
 pub fn Workspace::link_to_account(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::local_durability(Self) -> LocalDurability
-pub fn Workspace::open_remote(Self, @protocol.DocumentId) -> Transition
+pub fn Workspace::open_remote(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
+pub fn Workspace::opening(Self) -> OpeningState
 pub fn Workspace::recheck_account(Self) -> Transition
-pub fn Workspace::remote_entry(Self, @protocol.DocumentId) -> @protocol.RemoteEntry?
-pub fn Workspace::remote_open(Self) -> RemoteOpen
+pub fn Workspace::retry(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::retry_account(Self) -> Transition
-pub fn Workspace::retry_save(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
-pub fn Workspace::retry_sync(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
+pub fn Workspace::save_state(Self, Doc) -> SaveState
 pub fn Workspace::session(Self) -> Session
 pub fn Workspace::visible_docs(Self) -> Array[ListedDoc]
 
@@ -259,6 +236,8 @@ pub using @protocol {type BaseRevision}
 
 pub using @protocol {type Baseline}
 
+pub using @protocol {type Change}
+
 pub using @protocol {type ChangeTime}
 
 pub using @protocol {type DiscoveryPage}
@@ -267,11 +246,9 @@ pub using @protocol {type DocumentId}
 
 pub using @protocol {type InvalidValue}
 
+pub using @protocol {type Operation}
+
 pub using @protocol {type OperationId}
-
-pub using @protocol {type PendingContent}
-
-pub using @protocol {type PendingOp}
 
 pub using @protocol {type Receipt}
 
@@ -283,10 +260,8 @@ pub using @protocol {type SavedRevision}
 
 // Traits
 pub(open) trait StorageDriver {
-  async fn open(Self) -> Result[Array[StoredDoc], OpenFailure] noraise
-  async fn save_doc(Self, StoredDoc) -> Bool noraise
-  async fn commit_fork(Self, StoredDoc, StoredDoc) -> Bool noraise
-  async fn delete_doc(Self, @protocol.DocumentId, @protocol.AccountId?) -> Bool noraise
+  async fn open(Self) -> Result[Array[Record], OpenFailure] noraise
+  async fn write(Self, @protocol.DocumentId, Record?) -> Bool noraise
 }
 
 pub(open) trait TransportDriver {
@@ -294,5 +269,5 @@ pub(open) trait TransportDriver {
   async fn sign_out(Self) -> Bool noraise
   async fn discover(Self, @protocol.AccountId) -> DiscoveryResult noraise
   async fn fetch(Self, @protocol.AccountId, @protocol.DocumentId) -> RemoteResult noraise
-  async fn deliver(Self, @protocol.AccountId, @protocol.DocumentId, @protocol.PendingOp) -> DeliveryResult noraise
+  async fn deliver(Self, @protocol.AccountId, @protocol.DocumentId, @protocol.Operation) -> DeliveryResult noraise
 }

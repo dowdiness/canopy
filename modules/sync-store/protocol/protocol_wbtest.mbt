@@ -392,18 +392,27 @@ test "a path a server sent is checked like any other" {
 }
 
 ///|
-test "a stored change without a base revision creates the document" {
+test "the JSON of a stored operation" {
   let id = OperationId::parse("20000000-0000-4000-8000-000000000001")
   let time = ChangeTime::parse(5.0)
   let base = BaseRevision::parse(3.0)
-  let sent = (base_revision, content) => {
-    let pending : PendingOp = { id, base_revision, content, }
-    pending.operation().change
-  }
-  assert_eq(
-    sent(BaseRevision::zero(), Save("t", time)),
+  let changes : Array[Change] = [
     Create("t", time, path=None),
+    Save(base, "t", time),
+    Delete(base),
+  ]
+  let json = changes.map(change => {
+    let operation : Operation = { id, change, }
+    let json = @json.ToJson::to_json(operation)
+    assert_eq((@json.from_json(json) : Operation), operation)
+    json.stringify()
+  })
+  inspect(
+    json.join("\n"),
+    content=(
+      #|{"id":"20000000-0000-4000-8000-000000000001","change":["Create","t",5,{}]}
+      #|{"id":"20000000-0000-4000-8000-000000000001","change":["Save",3,"t",5]}
+      #|{"id":"20000000-0000-4000-8000-000000000001","change":["Delete",3]}
+    ),
   )
-  assert_eq(sent(base, Save("t", time)), Save(base, "t", time))
-  assert_eq(sent(base, Delete), Delete(base))
 }

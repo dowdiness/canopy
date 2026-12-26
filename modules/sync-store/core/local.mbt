@@ -1,13 +1,18 @@
 ///|
-/// Whether `id` is already occupied in local docs (including tombstones) or the
-/// remote catalog.
-pub fn Workspace::contains_id(self : Self, id : DocumentId) -> Bool {
-  self.docs.contains(id) || self.remote_catalog.contains(id)
+fn Workspace::load(
+  self : Workspace,
+  records : Array[Record],
+  ids~ : IdGen,
+) -> Transition {
+  let state = records
+    .iter()
+    .fold(init=self, (state, record) => state.with_doc(Doc::from_stored(record)))
+  state.advance_all(ids~)
 }
 
 ///|
-/// Create a new live local document with initial text and schedule an autosave.
-/// Returns `None` if `id` is already present in local docs or the remote catalog.
+/// Create a new document of this device and schedule an autosave. `None` if `id`
+/// is taken.
 pub fn Workspace::create_doc(
   self : Self,
   id : DocumentId,
@@ -17,13 +22,12 @@ pub fn Workspace::create_doc(
   if self.contains_id(id) {
     return None
   }
-  let doc = { ..Doc::unsaved(id, text, now), typing: true, edit_seq: 1, }
-  Some(Transition::of(self.with_doc(doc), io=[ScheduleAutosave(id, 1)]))
+  Some(self.type_into(Doc::unsaved(id, text, now)))
 }
 
 ///|
-/// Create a new live local document and persist it to local storage immediately.
-/// Returns `None` if `id` is already present in local docs or the remote catalog.
+/// Create a new document of this device and store it at once. `None` if `id` is
+/// taken.
 pub fn Workspace::import_doc(
   self : Self,
   id : DocumentId,
@@ -44,80 +48,77 @@ pub fn Workspace::edit(
   text : String,
   now : ChangeTime,
 ) -> Transition {
-  guard self.docs.get(id) is Some(doc) && !doc.deleting && doc.text != text else {
+  guard self.find(id) is Some(doc) &&
+    doc.wanted is Some(record) &&
+    !record.deleting &&
+    record.text != text else {
     return Transition::pure(self)
   }
-  let edit_seq = doc.edit_seq + 1
-  let next = {
-    ..doc,
-    text,
-    // Going back to the stored text leaves nothing to store.
-    changed_at: match doc.stored {
-      Some(stored) if stored.text == text => stored.changed_at
-      _ => now
-    },
-    typing: true,
-    write_failed: false,
-    edit_seq,
+  // Going back to the stored text leaves nothing to store.
+  let changed_at = match doc.stored {
+    Some(stored) if stored.text == text => stored.changed_at
+    _ => now
   }
-  Transition::of(self.with_doc(next), io=[ScheduleAutosave(id, edit_seq)])
+  let wanted = Some({ ..record, text, changed_at, })
+  self.type_into({ ..doc, wanted, })
+}
+
+///|
+/// Take over what was typed. The rest follows once the person pauses.
+fn Workspace::type_into(self : Workspace, doc : Doc) -> Transition {
+  let timer = self.next_number
+  let state = self.with_doc({ ..doc, typing: Some(timer), })
+  Transition::of({ ..state, next_number: timer + 1, }, io=[
+    ScheduleAutosave(doc.id, timer),
+  ])
 }
 
 ///|
 fn Workspace::autosave_elapsed(
-  self : Self,
-  id : DocumentId,
-  seq? : Int32,
-  ids~ : IdGen,
-) -> Transition {
-  guard self.docs.get(id) is Some(doc) &&
-    doc.typing &&
-    seq.unwrap_or(doc.edit_seq) == doc.edit_seq else {
-    return Transition::pure(self)
-  }
-  self.continue_with(doc, ids~)
-}
-
-///|
-/// Store `doc` and continue with it at once. An unsaved recovery document and its
-/// original are one write, so both continue.
-fn Workspace::continue_with(
   self : Workspace,
-  doc : Doc,
+  id : DocumentId,
+  timer : Int32,
   ids~ : IdGen,
 ) -> Transition {
-  let mut state = self.with_doc(doc.resumed())
-  if state.unsaved_recovery(doc.id) is Some((recovery, original)) {
-    state = state.with_doc(recovery.resumed()).with_doc(original.resumed())
+  if self.doc(id).typing == Some(timer) {
+    self.retry(id, ids~)
+  } else {
+    Transition::pure(self)
   }
-  state.advance(doc.id, ids~)
 }
 
 ///|
-pub fn Workspace::flush_all(self : Self, ids~ : IdGen) -> Transition {
-  let mut state = self
-  let io : Array[IoEffect] = []
-  for id, _ in self.docs {
-    guard state.docs.get(id) is Some(doc) && (doc.typing || doc.write_failed) else {
-      continue
-    }
-    let transition = state.continue_with(doc, ids~)
-    state = transition.workspace
-    io.append(transition.io)
-  }
-  Transition::of(state, io~)
-}
-
-///|
-pub fn Workspace::retry_save(
+/// Continue with a document now, and try again what failed about it.
+pub fn Workspace::retry(
   self : Self,
   id : DocumentId,
   ids~ : IdGen,
 ) -> Transition {
-  guard self.docs.get(id) is Some(doc) && doc.write_failed else {
-    return Transition::pure(self)
+  let documents = match self.unsaved_recovery(id) {
+    Some(recovery) => [recovery, id]
+    None => [id]
   }
-  self.continue_with(doc, ids~)
+  documents
+  .iter()
+  .fold(init=self, (state, id) => {
+    state.with_doc({ ..state.doc(id).retried(), typing: None, })
+  })
+  .advance_each(documents, ids~)
+}
+
+///|
+/// Store everything that is not stored yet.
+pub fn Workspace::flush_all(self : Self, ids~ : IdGen) -> Transition {
+  let unsaved = self
+    .docs()
+    .filter(doc => !(self.save_state(doc) is Saved))
+    .map(doc => doc.id)
+    .collect()
+  unsaved
+  .iter()
+  .fold(init=Transition::pure(self), (transition, id) => {
+    transition.and_then(state => state.retry(id, ids~))
+  })
 }
 
 ///|
@@ -126,122 +127,68 @@ pub fn Workspace::delete(
   id : DocumentId,
   ids~ : IdGen,
 ) -> Transition {
-  guard self.docs.get(id) is Some(doc) && !doc.deleting else {
+  guard self.find(id) is Some(doc) &&
+    doc.wanted is Some(record) &&
+    !record.deleting else {
     return Transition::pure(self)
   }
-  let deleting = { ..doc, deleting: true, }
-  let deleting = if doc.newer is Some(Present(_, _, _, ..)) {
-    { ..deleting, newer: None, must_read: true, }
-  } else {
-    deleting
-  }
-  self.continue_with(deleting, ids~)
+  let wanted = Some({ ..record, deleting: true, })
+  // Whether somebody edited it is looked up again.
+  self.with_doc({ ..doc, wanted, cloud: doc.cloud.unread(), }).retry(id, ids~)
 }
 
 ///|
-fn Workspace::save_completed(
-  self : Self,
-  request : Int32,
-  id : DocumentId,
-  ok : Bool,
-  ids~ : IdGen,
-) -> Transition {
-  if self.remote_open is Committing(record, opening) && opening == request {
-    return self.opening_stored(record, ok, ids~)
-  }
-  let (state, events) = self.end_write(request, id, ok)
-  { ..state.share_failure(id, (a, b) => a || b).advance(id, ids~), events, }
-}
-
-///|
-fn Workspace::fork_committed(
-  self : Self,
-  request : Int32,
-  original_id : DocumentId,
-  recovery_id : DocumentId,
-  ok : Bool,
-  ids~ : IdGen,
-) -> Transition {
-  guard self.unsaved_recovery(original_id) is Some((_, original)) &&
-    original.writing is Some({ request: active, .. }) &&
-    active == request else {
-    return Transition::pure(self)
-  }
-  let (state, recovery_events) = self.end_write(request, recovery_id, ok)
-  let (state, events) = state.end_write(request, original_id, ok)
-  events.append(recovery_events)
-  let state = if ok {
-    state.without_recovery(original_id)
-  } else {
-    // What changed since then has not been tried yet.
-    state.share_failure(original_id, (a, b) => a && b)
-  }
-  let first = state.advance(recovery_id, ids~)
-  let second = first.workspace.advance(original_id, ids~)
-  { workspace: second.workspace, io: [..first.io, ..second.io], events, }
-}
-
-///|
-fn Workspace::end_write(
+fn Workspace::written(
   self : Workspace,
-  request : Int32,
-  id : DocumentId,
-  ok : Bool,
-) -> (Workspace, Array[Event]) {
-  guard self.docs.get(id) is Some(doc) &&
-    doc.writing is Some({ request: active, record: Some(record), }) &&
-    active == request else {
-    return (self, [])
-  }
-  let (next, kept) = doc.written(record, ok)
-  (self.with_doc(next), if kept { [DeleteSaveFailed(id)] } else { [] })
-}
-
-///|
-fn Workspace::delete_completed(
-  self : Self,
-  request : Int32,
   id : DocumentId,
   ok : Bool,
   ids~ : IdGen,
 ) -> Transition {
-  guard self.docs.get(id) is Some(doc) &&
-    doc.writing is Some({ request: active, record: None, }) &&
-    active == request else {
-    return Transition::pure(self)
-  }
-  let events : Array[Event] = [DeleteCompleted(id, ok)]
+  let doc = self.doc(id)
+  guard doc.writing is Running(record) else { return Transition::pure(self) }
   if ok {
-    let original = self.unsaved_recovery(id).map(pair => pair.1.id)
-    let state = self.without_doc(id)
-    return match original {
-      Some(original) => { ..state.advance(original, ids~), events, }
-      None => Transition::of(state, events~)
-    }
+    let state = self.with_doc({ ..doc, stored: record, writing: Idle, })
+    let waiting = if doc.stored is None { state.waiting_for(id) } else { [] }
+    return state.advance_each([id, ..waiting], ids~)
   }
-  let doc = { ..doc, writing: None, }
-  let next = if doc.is_tombstone() {
-    { ..doc, write_failed: true, }
-  } else {
-    doc.kept()
-  }
-  let state = self.with_doc(next).share_failure(id, (a, b) => a || b)
-  { ..state.advance(id, ids~), events, }
+  let (failed, events) = doc.with_failed_write(record)
+  Transition::of(self.with_doc(failed), events~).and_then(state => {
+    state.advance(id, ids~)
+  })
 }
 
 ///|
-/// An unsaved recovery document and its original are one write, so either both
-/// failed or none.
-fn Workspace::share_failure(
-  self : Workspace,
-  id : DocumentId,
-  combine : (Bool, Bool) -> Bool,
-) -> Workspace {
-  guard self.unsaved_recovery(id) is Some((recovery, original)) else {
-    return self
+/// What was decided together with this write was not decided, as nothing stores
+/// it: an operation, and a deletion.
+fn Doc::with_failed_write(self : Doc, record : Record?) -> (Doc, Array[Event]) {
+  guard self.wanted is Some(wanted) else {
+    return ({ ..self, writing: Failed(record), }, [])
   }
-  let write_failed = combine(recovery.write_failed, original.write_failed)
-  self
-  .with_doc({ ..recovery, write_failed, })
-  .with_doc({ ..original, write_failed, })
+  let pending = if wanted.pending() == self.stored.bind(Record::pending) {
+    wanted.pending()
+  } else {
+    None
+  }
+  let wanted = wanted.with_pending(pending)
+  let is_kept = record.map_or(true, record => record.deleting) &&
+    wanted.deleting &&
+    self.stored is Some({ deleting: false, .. })
+  (
+    {
+      ..self,
+      wanted: Some(
+        if is_kept {
+          { ..wanted, deleting: false, }
+        } else {
+          wanted
+        },
+      ),
+      writing: Failed(record.map(record => record.with_pending(pending))),
+    },
+    if is_kept {
+      [NotRemoved(self.id)]
+    } else {
+      []
+    },
+  )
 }

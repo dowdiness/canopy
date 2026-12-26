@@ -19,8 +19,8 @@ priv struct SyncStatusInput {
 }
 
 ///|
-fn doc_durability(doc : Doc) -> LocalDurability {
-  match doc.save_state() {
+fn doc_durability(workspace : Workspace, doc : Doc) -> LocalDurability {
+  match workspace.save_state(doc) {
     Saved => Stored
     Dirty | Saving => Saving
     SaveFailed => NotStored
@@ -32,7 +32,7 @@ fn document_durability(model : Model) -> LocalDurability? {
   match model.page {
     Editing({ target: Draft(_), .. }) => Some(NotStarted)
     Editing({ target: Registered(id), .. }) =>
-      model.workspace.find(id).map(doc_durability)
+      model.workspace.find(id).map(doc => doc_durability(model.workspace, doc))
     Loading(_, _) | OpeningNew(_, _) | Recovery(_) => None
   }
 }
@@ -51,8 +51,8 @@ fn sync_status_input(model : Model) -> SyncStatusInput {
     durability: document_durability(model),
     can_link,
     sync: doc.bind(d => d.sync_phase()),
-    open_failed: match model.workspace.remote_open() {
-      Failed(id) => Some(id)
+    open_failed: match model.workspace.opening() {
+      OpenFailed(id) => Some(id)
       _ => None
     },
   }
@@ -127,7 +127,7 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
       sync_status_block(
         "Not saved on this device",
         "Retry save",
-        RetrySave(id),
+        RetryDocument(id),
         emit,
       )
     _ => @html.nothing
@@ -137,22 +137,15 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
     _ => @html.nothing
   }
   let sync_view = match (input.sync, input.doc_id) {
-    (Some(UpdateAvailable(Present(_, _, _, ..))), Some(id)) =>
+    (Some(UpdateAvailable), Some(id)) =>
       sync_status_button("Open update", Some(AcceptRemote(id)), emit)
-    (Some(UpdateAvailable(Deleted(_) | Missing)), Some(id)) =>
+    (Some(DeletedInCloud(edited=false)), Some(id)) =>
       sync_status_button(
         "Remove deleted document",
         Some(AcceptRemote(id)),
         emit,
       )
-    (Some(Diverged(Present(_, _, _, ..))), Some(id)) =>
-      sync_status_block(
-        "Conflicting changes",
-        "Open remote version",
-        AcceptRemote(id),
-        emit,
-      )
-    (Some(Diverged(Deleted(_) | Missing)), Some(id)) =>
+    (Some(DeletedInCloud(edited=true)), Some(id)) =>
       sync_status_block(
         "Deletion pending",
         "Remove deleted document",
@@ -167,7 +160,7 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
           "Sync failed."
         },
         "Retry sync",
-        RetrySync(id),
+        RetryDocument(id),
         emit,
       )
     (Some(Paused(_)), _) => sync_status_label("Sync paused")
@@ -191,13 +184,12 @@ fn render_sync_attention(
 ) -> (Html, Bool) {
   let (notice, action) : (String, (String, Msg)?) = match
     (input.sync, input.doc_id) {
-    (Some(UpdateAvailable(Present(_, _, _, ..))), Some(id)) =>
+    (Some(UpdateAvailable), Some(id)) =>
       ("", Some(("Open update", AcceptRemote(id))))
-    (Some(UpdateAvailable(Deleted(_) | Missing)), Some(id)) =>
+    (Some(DeletedInCloud(edited=false)), Some(id)) =>
       ("", Some(("Remove deleted document", AcceptRemote(id))))
-    (Some(Diverged(Present(_, _, _, ..))), _) => ("Conflicting changes", None)
-    (Some(Diverged(Deleted(_) | Missing)), _) => ("Deletion pending", None)
-    (Some(RetryWait), Some(id)) => ("", Some(("Retry sync", RetrySync(id))))
+    (Some(DeletedInCloud(edited=true)), _) => ("Deletion pending", None)
+    (Some(RetryWait), Some(id)) => ("", Some(("Retry sync", RetryDocument(id))))
     _ => ("", None)
   }
   let (action_label, message) = match action {

@@ -5,104 +5,121 @@ pub fn Workspace::link_to_account(
   ids~ : IdGen,
 ) -> Transition {
   guard self.current_account() is Some(account) &&
-    self.docs.get(id) is Some(doc) &&
-    doc.replica is None &&
-    !doc.deleting else {
+    self.find(id) is Some(doc) &&
+    doc.wanted is Some({ replica: None, deleting: false, .. } as record) else {
     return Transition::pure(self)
   }
-  self.continue_with(
-    { ..doc, replica: Some({ account, baseline: Missing, pending: None, }), },
-    ids~,
-  )
+  let replica = Some({ account, baseline: Missing, pending: None, })
+  let wanted = Some({ ..record, replica, })
+  self.with_doc({ ..doc, wanted, }).retry(id, ids~)
 }
 
 ///|
 pub fn Workspace::retry_account(self : Self) -> Transition {
   match self.session {
     SessionUnavailable | SignedOut => self.check_account()
-    SignedIn(acc, _) if self.catalog_status is Unavailable =>
-      Transition::of({ ..self, catalog_status: Loading, }, io=[Discover(acc)])
+    SignedIn(account, _) if self.catalog_status is Unavailable =>
+      Transition::of({ ..self, catalog_status: Loading, }, io=[
+        Discover(account),
+      ])
     _ => Transition::pure(self)
   }
 }
 
 ///|
 fn Workspace::check_account(self : Workspace) -> Transition {
-  Transition::of({ ..self, session: Checking, }, io=[ResolveAccount])
+  Transition::of(
+    { ..self.cancel_open(), session: Checking, rechecking: false, },
+    io=[ResolveAccount],
+  )
 }
 
 ///|
+/// Look again who is signed in, while the documents stay on the screen.
 pub fn Workspace::recheck_account(self : Self) -> Transition {
   match self.session {
     SignedIn(_, _) => {
-      let cleaned = match self.remote_open {
-        Fetching(_) | Committing(_, _) => self.clear_remote_open()
-        Idle | Failed(_) => { ..self, open_seq: self.open_seq + 1, }
+      let state = if self.opening() is Opening(_) {
+        self.cancel_open()
+      } else {
+        self
       }
-      Transition::of({ ..cleaned, rechecking: true, }, io=[ResolveAccount])
+      Transition::of({ ..state, rechecking: true, }, io=[ResolveAccount])
     }
-    SessionUnavailable | SignedOut =>
-      { ..self.clear_remote_open(), rechecking: false, }.check_account()
+    SessionUnavailable | SignedOut => self.check_account()
     Checking | SigningOut(_, _) | SignOutFailed(_, _) => Transition::pure(self)
   }
 }
 
 ///|
 fn Workspace::account_resolved(
-  self : Self,
+  self : Workspace,
   result : AccountResult,
   ids~ : IdGen,
 ) -> Transition {
   match result {
-    SignedOut => Transition::pure({ ..self.signed_out(), rechecking: false, })
+    SignedOut => Transition::pure(self.signed_out())
     AccountUnavailable =>
       Transition::pure({
-        ..self,
+        ..self.cancel_open(),
         session: SessionUnavailable,
         rechecking: false,
         catalog_status: Idle,
       })
-    Resolved(acc, name) => {
-      let same_account = self.current_account() == Some(acc)
-      let base = if same_account { self } else { self.clear_remote_open() }
-      let state = {
-        ..base,
-        session: SignedIn(acc, name),
-        rechecking: false,
-        remote_catalog: if same_account {
-          base.remote_catalog
-        } else {
-          Map([])
-        },
-        catalog_status: if same_account && base.catalog_status is Ready {
-          Ready
-        } else {
-          Loading
-        },
+    Resolved(account, name) => {
+      let state = if self.current_account() == Some(account) {
+        self
+      } else {
+        { ..self.without_list(), catalog_status: Loading, }
       }
-      let transition = state.update_docs(Doc::retried).advance_all(ids~)
-      { ..transition, io: [Discover(acc), ..transition.io], }
+      let transition = {
+        ..state,
+        session: SignedIn(account, name),
+        rechecking: false,
+        docs: state.docs.map((id, doc) => {
+          // The person decides when to try again to open it.
+          if state.opening == Some(id) {
+            doc
+          } else {
+            doc.retried()
+          }
+        }),
+      }.advance_all(ids~)
+      { ..transition, io: [Discover(account), ..transition.io], }
     }
   }
 }
 
 ///|
+/// Forget what only the cloud has of the account that was signed in.
+fn Workspace::without_list(self : Workspace) -> Workspace {
+  let state = self.cancel_open()
+  state.docs
+  .values()
+  .filter(doc => doc.wanted is None)
+  .fold(init=state, (state, doc) => state.with_doc({ ..doc, cloud: Unknown, }))
+}
+
+///|
 pub fn Workspace::begin_logout(self : Self) -> Transition {
   match self.session {
-    SignedIn(acc, name) | SignOutFailed(acc, name) =>
-      Transition::of({ ..self, session: SigningOut(acc, name), }, io=[SignOut])
+    SignedIn(account, name) | SignOutFailed(account, name) =>
+      Transition::of(
+        { ..self.cancel_open(), session: SigningOut(account, name), },
+        io=[SignOut],
+      )
     _ => Transition::pure(self)
   }
 }
 
 ///|
-fn Workspace::logout_completed(self : Self, ok : Bool) -> Workspace {
+fn Workspace::logout_completed(self : Workspace, ok : Bool) -> Workspace {
   match self.session {
-    SigningOut(acc, name) =>
+    SigningOut(account, name) =>
       if ok {
         self.signed_out()
       } else {
-        { ..self, session: SignOutFailed(acc, name), }
+        { ..self, session: SignOutFailed(account, name), }
       }
     _ => self
   }
@@ -111,16 +128,16 @@ fn Workspace::logout_completed(self : Self, ok : Bool) -> Workspace {
 ///|
 fn Workspace::signed_out(self : Workspace) -> Workspace {
   {
-    ..self.clear_remote_open(),
+    ..self.without_list(),
     session: SignedOut,
-    remote_catalog: Map([]),
+    rechecking: false,
     catalog_status: Idle,
   }
 }
 
 ///|
 fn Workspace::discovery_completed(
-  self : Self,
+  self : Workspace,
   account : AccountId,
   result : DiscoveryResult,
   ids~ : IdGen,
@@ -132,162 +149,165 @@ fn Workspace::discovery_completed(
     AccountChanged => self.check_account()
     Unavailable => Transition::pure({ ..self, catalog_status: Unavailable, })
     Discovered(entries) => {
-      let remote_catalog : Map[DocumentId, RemoteEntry] = Map([])
+      let mut state = { ..self, catalog_status: Ready, }
       for entry in entries {
-        remote_catalog[entry.document_id()] = entry
+        let doc = state.doc(entry.document_id())
+        // The device may have the ID as a document of its own.
+        guard doc.wanted is None || doc.account() == Some(account) else {
+          continue
+        }
+        let cloud : Cloud = match entry {
+          Present(_, revision, text, changed_at, ..) =>
+            Listed(revision, text, changed_at)
+          Deleted(_, revision) => Read(Deleted(revision))
+        }
+        state = state.with_doc(doc.learn(cloud))
       }
-      let state = { ..self, remote_catalog, catalog_status: Ready, }
-      // What is being opened is no longer the latest.
-      let opening = if state.remote_open is Committing(record, _) &&
-        Doc::from_stored(record).is_behind(remote_catalog) {
-        // `open_remote` leaves an attempt that is under way alone.
-        { ..state, remote_open: Idle, }.open_remote(record.id)
-      } else {
-        Transition::pure(state)
-      }
-      let transition = opening.workspace.notice_revisions().advance_all(ids~)
-      { ..transition, io: [..opening.io, ..transition.io], }
+      state.advance_all(ids~)
     }
   }
 }
 
 ///|
-fn Doc::is_behind(self : Doc, catalog : Map[DocumentId, RemoteEntry]) -> Bool {
-  catalog.get(self.id) is Some(entry) && !self.knows(entry.revision())
-}
-
-///|
-/// Documents of which the list shows a newer revision have to be read.
-fn Workspace::notice_revisions(self : Workspace) -> Workspace {
-  self.update_docs(doc => {
-    if doc.is_behind(self.remote_catalog) {
-      { ..doc, must_read: true, }
-    } else {
-      doc
-    }
-  })
-}
-
-///|
-fn Workspace::delivery_completed(
+/// Read a document that only the cloud has, or try again.
+pub fn Workspace::open_remote(
   self : Self,
-  account : AccountId,
   id : DocumentId,
-  op_id : OperationId,
-  result : DeliveryResult,
   ids~ : IdGen,
 ) -> Transition {
-  guard self.docs.get(id) is Some(doc) &&
-    doc.account() == Some(account) &&
-    doc.requesting &&
-    doc.pending() is Some(op) &&
-    op.id == op_id else {
+  guard self.current_account() is Some(_) && self.opening() != Opening(id) else {
     return Transition::pure(self)
   }
-  let answered = { ..doc.with_pending(None), requesting: false, }
-  let next = match (result, op.content) {
-    (Acknowledged(revision), Save(text, changed_at)) =>
-      answered.with_baseline(Present(revision, text, changed_at))
-    (Acknowledged(revision), Delete) =>
-      { ..answered, newer: Some(Deleted(revision)), }
-    (RevisionConflict, _) => { ..answered, must_read: true, }
-    (DocumentTooLarge, Save(text, _)) =>
-      { ..answered, refused_text: Some(text), }
-    (DocumentTooLarge, Delete) | (OperationRejected | AccountChanged, _) =>
-      answered
-    (Unavailable, _) => { ..doc, requesting: false, offline: true, }
+  let state = self.cancel_open()
+  if state.find(id) is Some(_) {
+    return Transition::pure(state)
+  }
+  { ..state, opening: Some(id), }
+  .with_doc(state.doc(id).unread())
+  .advance(id, ids~)
+}
+
+///|
+/// What is already on its way to the device is removed again.
+pub fn Workspace::cancel_open(self : Self) -> Workspace {
+  guard self.opening is Some(id) else { return self }
+  { ..self, opening: None, }.with_doc(self.doc(id).unread())
+}
+
+///|
+fn Workspace::read_completed(
+  self : Workspace,
+  id : DocumentId,
+  request : Int32,
+  result : RemoteResult,
+  ids~ : IdGen,
+) -> Transition {
+  let doc = self.doc(id)
+  guard doc.asking == Running(request) else { return Transition::pure(self) }
+  let answered = { ..doc, asking: Idle, }
+  let next = match result {
+    // A server that contradicts itself has not answered.
+    Found(remote) if doc.is_contradicted_by(remote) =>
+      { ..doc, asking: Failed(request), }
+    Found(remote) => { ..answered, cloud: Read(remote), }
+    Unavailable => { ..doc, asking: Failed(request), }
+    AccountChanged => answered
   }
   self
   .with_doc(next)
-  .answered(account, id, account_changed=result is AccountChanged, ids~)
+  .answered(
+    id,
+    ids~,
+    account_changed=result is AccountChanged && self.account_for(doc) is Some(_),
+  )
 }
 
 ///|
-/// Continue after an answer about a document of `account`.
+/// The answer counts also after signing out: it tells whether the change arrived.
+fn Workspace::send_completed(
+  self : Workspace,
+  id : DocumentId,
+  request : Int32,
+  result : DeliveryResult,
+  ids~ : IdGen,
+) -> Transition {
+  let doc = self.doc(id)
+  guard doc.asking == Running(request) &&
+    doc.wanted is Some(record) &&
+    record.pending() is Some(operation) else {
+    return Transition::pure(self)
+  }
+  let settled = {
+    ..doc,
+    asking: Idle,
+    wanted: Some(record.with_pending(None)),
+  }
+  let next = match (result, operation.change) {
+    (
+      Acknowledged(revision),
+      Create(text, changed_at, ..)
+      | Save(_, text, changed_at),
+    ) => {
+      let baseline = Baseline::Present(revision, text, changed_at)
+      {
+        ..settled.learn(Read(Present(revision, text, changed_at, path=None))),
+        wanted: Some(record.with_pending(None).with_baseline(baseline)),
+      }
+    }
+    (Acknowledged(revision), Delete(_)) =>
+      settled.learn(Read(Deleted(revision)))
+    // This device sends no moves.
+    (Acknowledged(_), Move(_, _)) => { ..settled, cloud: Unknown, }
+    (RevisionConflict, _) =>
+      if settled.is_behind() {
+        settled
+      } else {
+        { ..settled, cloud: Unknown, }
+      }
+    (DocumentTooLarge, Create(text, _, ..) | Save(_, text, _)) =>
+      { ..settled, refused_text: Some(text), }
+    (DocumentTooLarge, Delete(_) | Move(_, _)) | (OperationRejected, _) =>
+      settled
+    // It may have been accepted earlier, so it stays the same operation.
+    (AccountChanged, _) => { ..doc, asking: Idle, }
+    (Unavailable, _) => { ..doc, asking: Failed(request), }
+  }
+  // An answer to an account that was left earlier says nothing about this one.
+  let account_changed = result is AccountChanged &&
+    self.account_for(doc) is Some(_)
+  self.with_doc(next).answered(id, ids~, account_changed~)
+}
+
+///|
 fn Workspace::answered(
   self : Workspace,
-  account : AccountId,
   id : DocumentId,
   account_changed~ : Bool,
   ids~ : IdGen,
 ) -> Transition {
-  // An answer to an account that was left earlier says nothing about this one.
-  if !account_changed || self.current_account() != Some(account) {
-    return self.advance(id, ids~)
-  }
-  let checking = self.check_account()
-  let transition = checking.workspace.advance(id, ids~)
-  { ..transition, io: [..transition.io, ..checking.io], }
-}
-
-///|
-fn Workspace::document_fetched(
-  self : Workspace,
-  account : AccountId,
-  id : DocumentId,
-  result : RemoteResult,
-  ids~ : IdGen,
-) -> Transition {
-  guard self.docs.get(id) is Some(doc) &&
-    doc.account() == Some(account) &&
-    doc.requesting &&
-    doc.pending() is None else {
-    return Transition::pure(self)
-  }
-  let doc = { ..doc, requesting: false, }
-  match result {
-    Found(remote) if self.can_judge_cloud(doc) =>
-      match doc.read(remote) {
-        Same(next) => self.with_doc(next).advance(id, ids~)
-        Conflict(next) => {
-          let recovery_id = (ids.document_id)()
-          let recovery = Doc::unsaved(recovery_id, doc.text, doc.changed_at)
-          let state = self
-            .with_doc(recovery)
-            .with_doc(next)
-            .with_recovery(id, recovery_id)
-          { ..state.advance(id, ids~), events: [Forked(id, recovery_id)], }
-        }
-      }
-    Found(_) => self.with_doc(doc).advance(id, ids~)
-    Unavailable => Transition::pure(self.with_doc({ ..doc, offline: true, }))
-    AccountChanged =>
-      self.with_doc(doc).answered(account, id, account_changed=true, ids~)
+  if account_changed {
+    self.check_account().and_then(state => state.advance(id, ids~))
+  } else {
+    self.advance(id, ids~)
   }
 }
 
 ///|
+/// Take what the cloud has, which may be a deletion.
 pub fn Workspace::accept_remote(
   self : Self,
   id : DocumentId,
   ids~ : IdGen,
 ) -> Transition {
-  guard self.docs.get(id) is Some(doc) &&
-    !doc.deleting &&
-    doc.newer is Some(remote) else {
+  guard self.find(id) is Some(doc) &&
+    doc.wanted is Some(record) &&
+    doc.sync_phase() is Some(UpdateAvailable | DeletedInCloud(..)) else {
     return Transition::pure(self)
   }
-  let accepted = match remote {
-    Present(revision, text, changed_at, ..) =>
-      {
-        ..doc.with_baseline(Present(revision, text, changed_at)),
-        text,
-        changed_at,
-        newer: None,
-      }
-    Deleted(_) | Missing => { ..doc, deleting: true, }
+  let accepted = match doc.cloud {
+    Read(Present(revision, text, changed_at, ..)) =>
+      record.with_cloud(revision, text, changed_at)
+    _ => { ..record, deleting: true, }
   }
-  self.continue_with(accepted, ids~)
-}
-
-///|
-pub fn Workspace::retry_sync(
-  self : Self,
-  id : DocumentId,
-  ids~ : IdGen,
-) -> Transition {
-  guard self.docs.get(id) is Some(doc) && doc.offline else {
-    return Transition::pure(self)
-  }
-  self.continue_with(doc, ids~)
+  self.with_doc({ ..doc, wanted: Some(accepted), }).retry(id, ids~)
 }

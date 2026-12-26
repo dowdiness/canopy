@@ -62,28 +62,10 @@ pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::run(
   let transport = self.transport
   for eff in effects {
     match eff {
-      SaveDoc(req_id, doc) =>
+      Write(id, record) =>
         cmds.push(
-          @cmd.perform(
-            ok => emit({ response: DocSaved(req_id, doc.id, ok), }),
-            async fn() noraise { storage.save_doc(doc) },
-          ),
-        )
-      CommitFork(req_id, recovery, adopted) =>
-        cmds.push(
-          @cmd.perform(
-            ok => {
-              emit({
-                response: ForkCommitted(req_id, adopted.id, recovery.id, ok),
-              })
-            },
-            async fn() noraise { storage.commit_fork(recovery, adopted) },
-          ),
-        )
-      DeleteDoc(req_id, id, account) =>
-        cmds.push(
-          @cmd.perform(ok => emit({ response: DocDeleted(req_id, id, ok), }), async fn() noraise {
-            storage.delete_doc(id, account)
+          @cmd.perform(ok => emit({ response: Written(id, ok), }), async fn() noraise {
+            storage.write(id, record)
           }),
         )
       ResolveAccount =>
@@ -105,24 +87,24 @@ pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::run(
             async fn() noraise { transport.discover(account) },
           ),
         )
-      FetchRemote(account, id, open_gen) =>
+      Read(account, id, request) =>
         cmds.push(
           @cmd.perform(
-            r => emit({ response: RemoteFetched(account, id, r, open_gen), }),
+            r => emit({ response: ReadCompleted(id, request, r), }),
             async fn() noraise { transport.fetch(account, id) },
           ),
         )
-      Deliver(account, id, op) =>
+      Send(account, id, operation, request) =>
         cmds.push(
           @cmd.perform(
-            r => emit({ response: DeliveryCompleted(account, id, op.id, r), }),
-            async fn() noraise { transport.deliver(account, id, op) },
+            r => emit({ response: SendCompleted(id, request, r), }),
+            async fn() noraise { transport.deliver(account, id, operation) },
           ),
         )
-      ScheduleAutosave(id, seq) =>
+      ScheduleAutosave(id, timer) =>
         cmds.push(
           @cmd.delay(
-            emit({ response: AutosaveElapsed(id, seq), }),
+            emit({ response: AutosaveElapsed(id, timer), }),
             self.autosave_delay_ms,
           ),
         )

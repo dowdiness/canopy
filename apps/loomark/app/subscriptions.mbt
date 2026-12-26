@@ -132,7 +132,7 @@ fn subscriptions(
       _ => @sub.none
     },
     match model.active_doc() {
-      Some(doc) => reading_face_subscription(window, font_faces, doc.text)
+      Some(doc) => reading_face_subscription(window, font_faces, doc.text())
       None => @sub.none
     },
     match model.page {

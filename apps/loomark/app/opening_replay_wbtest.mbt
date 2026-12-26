@@ -26,13 +26,7 @@ priv enum OpeningEffect {
 }
 
 ///|
-fn opening_base_model() -> (
-  Model,
-  AccountId,
-  DocumentId,
-  DocumentId,
-  DocumentId,
-) {
+fn opening_base_model() -> (Model, DocumentId, DocumentId, DocumentId) {
   let editor = test_editor()
   let emit = test_emit()
   let acct = test_account(1)
@@ -76,7 +70,7 @@ fn opening_base_model() -> (
     emit,
     editor,
   )
-  (model, acct, one, two, remote)
+  (model, one, two, remote)
 }
 
 ///|
@@ -86,9 +80,9 @@ fn replay_opening(
 ) -> Unit raise {
   let editor = test_editor()
   let emit = test_emit()
-  let (initial, acct, one, two, remote) = opening_base_model()
+  let (initial, one, two, remote) = opening_base_model()
   let mut model = initial
-  let mut opening : Int32? = None
+  let mut request : Int32 = 0
   let checked = trace.mapi((i, row) => {
     let (event, expected_editor, stored, rows, retryable, expected_effect) = row
     let msg : Msg? = match event {
@@ -99,13 +93,12 @@ fn replay_opening(
         Some(
           Sync(
             @sync_store.Msg::from_response(
-              RemoteFetched(
-                acct,
+              ReadCompleted(
                 remote,
+                request,
                 Found(
                   Present(test_rev(1.0), "first", test_time(0.0), path=None),
                 ),
-                opening,
               ),
             ),
           ),
@@ -114,7 +107,7 @@ fn replay_opening(
         Some(
           Sync(
             @sync_store.Msg::from_response(
-              RemoteFetched(acct, remote, Unavailable, opening),
+              ReadCompleted(remote, request, Unavailable),
             ),
           ),
         )
@@ -126,12 +119,12 @@ fn replay_opening(
     if msg is Some(message) {
       let (next, _cmd, log) = update_with_io(model, message, emit, editor)
       for effect in log {
-        if effect is FetchRemote(_, _, generation) {
-          opening = generation
+        if effect is Read(_, _, asked) {
+          request = asked
         }
       }
-      let get_count = log.filter(e => e is FetchRemote(_, _, _)).length()
-      let put_count = log.filter(e => e is SaveDoc(_, _)).length()
+      let get_count = log.filter(e => e is Read(_, _, _)).length()
+      let put_count = log.filter(e => e is Write(_, _)).length()
       assert_eq(
         (i, event, get_count),
         (i, event, if expected_effect is Get { 1 } else { 0 }),
@@ -143,11 +136,10 @@ fn replay_opening(
       if event is StaleRetry {
         assert_eq(next.workspace, model.workspace)
       }
-      let next = if event is Body1 &&
-        next.workspace.remote_open() is Committing({ id: cid, .. }, rid) {
+      let next = if event is Body1 && next.workspace.opening() is Opening(id) {
         let (committed, _) = update(
           next,
-          Sync(@sync_store.Msg::from_response(DocSaved(rid, cid, true))),
+          Sync(@sync_store.Msg::from_response(Written(id, true))),
           emit,
           editor,
         )
@@ -167,7 +159,7 @@ fn replay_opening(
       .visible_docs()
       .filter(doc => doc.id == remote)
       .length()
-    let retry = model.workspace.remote_open() is Failed(fid) && fid == remote
+    let retry = model.workspace.opening() == OpenFailed(remote)
     assert_eq(
       (
         (i, event),
