@@ -201,12 +201,7 @@ pub fn Workspace::edit(
       let phase : SyncPhase = match rep.phase {
         UpdateAvailable(remote) => Diverged(remote)
         Staging(_) => Ready
-        RetryWait(_) =>
-          if rep.baseline.text() == Some(text) {
-            Ready
-          } else {
-            RetryWait(None)
-          }
+        RetryWait(_) if rep.baseline.text() == Some(text) => Ready
         Paused(DocumentTooLarge) => Ready
         Paused(RevisionLimitReached) => Paused(RevisionLimitReached)
         other => other

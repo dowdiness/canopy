@@ -8,21 +8,14 @@ fn Workspace::maybe_deliver(self : Self, doc : Doc, ids~ : IdGen) -> Transition 
   guard doc.lifecycle is (Live | Tombstone) && doc.save is Saved else {
     return Transition::pure(self)
   }
-  // Reuse an already-durable PendingOp (from RetryWait after network failure or reload)
-  // without touching storage or rotating its OperationId.
-  if rep.phase is RetryWait(Some(op)) {
-    let matches_doc = match op.content {
-      Delete => doc.lifecycle is Tombstone
-      Save(text, _) | Create(text, _, _) =>
-        doc.lifecycle is Live && text == doc.text
-      Move(_) => false
-    }
-    if matches_doc {
-      let next_doc = { ..doc, replica: Some({ ..rep, phase: Sending(op), }), }
-      return Transition::of(self.with_doc(next_doc), io=[
-        Deliver(rep.account, doc.id, op),
-      ])
-    }
+  // A change whose answer is missing goes first, unaltered, even when the text
+  // has changed since: only the server knows whether it arrived.
+  if rep.phase is RetryWait(Some(op)) &&
+    (op.content is Delete) == (doc.lifecycle is Tombstone) {
+    let next_doc = { ..doc, replica: Some({ ..rep, phase: Sending(op), }), }
+    return Transition::of(self.with_doc(next_doc), io=[
+      Deliver(rep.account, doc.id, op),
+    ])
   }
   // Otherwise, if a new operation is needed, persist it to storage first (WAL).
   // Delivery starts in `save_completed` once the WAL write succeeds.
@@ -233,6 +226,18 @@ fn Workspace::discovery_completed(
 }
 
 ///|
+/// Store and send what the document is now, in place of a refused change.
+fn Workspace::replace_refused(
+  self : Self,
+  doc : Doc,
+  rep : Replica,
+  ids~ : IdGen,
+) -> Transition {
+  let next_doc = { ..doc, replica: Some({ ..rep, phase: Ready, }), }
+  self.with_doc(next_doc).persist_doc(next_doc, ids~)
+}
+
+///|
 fn Workspace::delivery_completed(
   self : Self,
   account : AccountId,
@@ -299,10 +304,10 @@ fn Workspace::delivery_completed(
         events: tr.events,
       }
     }
-    OperationRejected => {
-      let reset_doc = { ..doc, replica: Some({ ..rep, phase: Ready, }), }
-      self.with_doc(reset_doc).persist_doc(reset_doc, ids~)
-    }
+    OperationRejected => self.replace_refused(doc, rep, ids~)
+    // Only the text that was sent is known to be too large.
+    DocumentTooLarge if op.content is (Save(sent, _) | Create(sent, _, _)) &&
+      sent != doc.text => self.replace_refused(doc, rep, ids~)
     DocumentTooLarge => {
       let next_doc = {
         ..doc,
