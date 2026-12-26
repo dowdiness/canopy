@@ -301,12 +301,8 @@ fn reduce(
   io : Array[@sync_core.IoEffect],
 ) -> (Model, Cmd) {
   let msg = match msg {
-    UrlRequested(Internal(url)) if model.place is Index(_) =>
-      match index_route(url) {
-        Some(CardFromIndex(id)) => DocumentSelected(id)
-        Some(NewFromIndex) => CreateRequested
-        Some(IndexPage) | None => msg
-      }
+    UrlRequested(Internal(url)) if model.place is Index(_) &&
+      Route::parse(url) is Some(AtDocument(id)) => DocumentSelected(id)
     _ => msg
   }
   let model = if is_user_mutating(msg) {

@@ -659,12 +659,12 @@ test "import markdown creates and activates new document" {
 }
 
 ///|
-test "index_route parses document URLs" {
+test "Route parses document URLs" {
   let id = test_id(3)
   let parsed = path => {
-    index_route(@url.parse("https://example.com/#/d/" + path))
+    Route::parse(@url.parse("https://example.com/#/d/" + path))
   }
-  assert_true(parsed(id.value()) is Some(CardFromIndex(it)) && it == id)
+  assert_true(parsed(id.value()) is Some(AtDocument(it)) && it == id)
   assert_true(parsed("source/36/\{id}") is None)
   assert_true(parsed("") is None)
   assert_true(Route::parse(@url.parse("https://example.com/")) is Some(AtIndex))

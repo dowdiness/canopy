@@ -342,7 +342,6 @@ fn[K : Show] grid_view(
 priv struct Header {
   count : String?
   query : String
-  new_href : String
 }
 
 ///|
@@ -361,7 +360,7 @@ fn[K] header_and_documents(index : DocumentIndex[K]) -> (Header, Documents) {
     0 => NoDocuments
     _ => Listed(query=index.query, matched=n > 0)
   }
-  ({ count, query: index.query, new_href: index.new_href, }, documents)
+  ({ count, query: index.query, }, documents)
 }
 
 ///|
@@ -392,11 +391,12 @@ fn[K] header_view(header : Header, emit : Emit[Msg[K]]) -> Html {
           }),
       ),
     ]),
-    @html.a(
-      href=header.new_href,
+    @html.button(
+      type_="button",
       class="new",
       title="New document (N)",
       attrs=@html.Attrs::build().aria_label("New document"),
+      on_click=emit(CardKey(OpenNewDocument)),
       @html.span(
         class="new-icon",
         attrs=@html.Attrs::build().aria_hidden("true"),
@@ -409,7 +409,6 @@ fn[K] header_view(header : Header, emit : Emit[Msg[K]]) -> Html {
 ///|
 fn[K] documents_view(
   documents : Documents,
-  new_href : String,
   grid : Html,
   emit : Emit[Msg[K]],
 ) -> Html {
@@ -417,7 +416,12 @@ fn[K] documents_view(
     NoDocuments =>
       @html.div(class="empty", [
         @html.p(class="empty-title", "No documents yet"),
-        @html.a(href=new_href, class="empty-action", "Write the first one"),
+        @html.button(
+          type_="button",
+          class="empty-action",
+          on_click=emit(CardKey(OpenNewDocument)),
+          "Write the first one",
+        ),
       ])
     Listed(query~, matched~) =>
       @html.div(class="empty", attrs=@html.Attrs::build().hidden(matched), [
@@ -463,10 +467,9 @@ pub fn[K : Eq + Hash + Show] view(
     .view3(slots, rows, (size, slots, rows) => {
       grid_view(emit, size, slots, rows)
     })
-  let new_href = index.map(index => index.new_href)
   let documents = header_and_documents
     .map(p => p.1)
-    .view3(new_href, grid, (d, href, g) => documents_view(d, href, g, emit))
+    .view2(grid, (d, g) => documents_view(d, g, emit))
   let main = header.view2(documents, (header, documents) => {
     @html.main_(id="index", class="index", [
       @html.div(

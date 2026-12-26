@@ -129,7 +129,9 @@ Opening from the index, by a card or by the sidebar beside it, changes the URL a
 3. If a file cannot be imported, a document that the URL names opens after all. Until then its card keeps showing that it is loading. A document chosen without a URL is given up when a file is chosen, as now.
 4. Going back while the deletion dialog is open takes effect when the dialog is answered. Today the index appears behind the dialog.
 5. After a deletion from the sidebar beside the index, the focus moves to the neighbouring card and the deletion is announced. Today this happens only for a deletion from a card.
-6. If a link in the Editor names a document that does not exist, the index that appears focuses the card of the mounted document, as after going back.
+6. New on the index is a button, as in the Editor. It was a link to `#/new`, which was never a page.
+7. Loomark needs `crypto.randomUUID`, which every supported browser has on a secure page. The page for a document that could not be created, and its "Retry creating", are gone.
+8. If a link in the Editor names a document that does not exist, the index that appears focuses the card of the mounted document, as after going back.
 
 Everything else, above all the browser history, stays as it is.
 

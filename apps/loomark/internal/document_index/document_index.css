@@ -100,8 +100,8 @@
 
 /* New document: the Editor's quiet 36px icon control, square-pen as there. */
 .loomark-index .new {
-  display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px;
-  border-radius: 8px; color: var(--lm-muted);
+  display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0;
+  border: 0; border-radius: 8px; background: none; color: var(--lm-muted); cursor: pointer;
   transition: background-color 150ms ease, color 150ms ease, transform 140ms var(--enter);
 }
 .loomark-index .new-icon { --icon: var(--icon-square-pen); width: 18px; height: 18px; }

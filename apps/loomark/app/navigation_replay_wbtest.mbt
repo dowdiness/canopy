@@ -248,8 +248,7 @@ fn replay_navigation(
         send(ViewportChanged(1024.0))
       }
       CardA | CardB => send(UrlRequested(Internal(url(href))))
-      New if model.place is Editor(_) => send(CreateRequested)
-      New => send(UrlRequested(Internal(url("#/new"))))
+      New => send(CreateRequested)
       SidebarA => send(DocumentSelected(a))
       SidebarB => send(DocumentSelected(b))
       Fail =>

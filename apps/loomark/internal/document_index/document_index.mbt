@@ -172,7 +172,6 @@ struct DocumentIndex[K] {
   presence : Presence
   cards : Array[Card[K]]
   matches : Array[Card[K]]
-  new_href : String
   query : String
   grid_width : Int32?
   resize : GridResize
@@ -440,14 +439,12 @@ fn[K : Eq] neighbour(
 ///|
 pub fn[K : Eq + Hash] DocumentIndex::DocumentIndex(
   seeds : ArrayView[Seed[K]],
-  new_href~ : String,
 ) -> DocumentIndex[K] {
   let cards = cards_of(seeds, [])
   {
     presence: InFront,
     cards,
     matches: cards,
-    new_href,
     query: "",
     grid_width: None,
     resize: Steady,

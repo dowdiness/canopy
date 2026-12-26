@@ -1,36 +1,11 @@
 ///|
-priv enum IndexRoute {
-  IndexPage
-  NewFromIndex
-  CardFromIndex(DocumentId)
-}
-
-///|
-fn index_route(url : @url.Url) -> IndexRoute? {
-  let fragment = url.fragment.unwrap_or("")
-  let path = fragment.strip_prefix("#").unwrap_or(fragment[:])
-  match path {
-    "" | "/" => Some(IndexPage)
-    "/new" => Some(NewFromIndex)
-    _ =>
-      path
-      .strip_prefix("/d/")
-      .bind(raw => {
-        Some(CardFromIndex(DocumentId::parse(raw.to_owned()))) catch {
-          _ => None
-        }
-      })
-  }
-}
-
-///|
 fn document_href(id : DocumentId) -> String {
   "#/d/\{id}"
 }
 
 ///|
 fn empty_index() -> @document_index.DocumentIndex[DocumentId] {
-  @document_index.DocumentIndex([][:], new_href="#/new")
+  @document_index.DocumentIndex([][:])
 }
 
 ///|

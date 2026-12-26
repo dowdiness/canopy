@@ -50,7 +50,7 @@ test "reuse agrees with a fresh grid after editing, changing keys, filtering and
     width : Double,
     query : String,
   ) -> DocumentIndex[String] {
-    let empty = DocumentIndex(seeds[:], new_href="#/new")
+    let empty = DocumentIndex(seeds[:])
     draw(step(step(empty, GridMeasured(width)), Searched(query)))
   }
   let widths = [608.0, 919.0, 1232.0]

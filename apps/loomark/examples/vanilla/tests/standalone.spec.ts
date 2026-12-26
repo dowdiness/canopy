@@ -189,12 +189,10 @@ test("a document URL opens that document at startup, and an unknown one the Docu
   await expect(index.locator("a.card")).toHaveCount(2)
 })
 
-test("New changes history only once and only after allocation succeeds", async ({ page }) => {
+test("New adds one history entry", async ({ page }) => {
   await openIndexWithAB(page)
-  const link = page.locator('#loomark-index a[href="#/new"]').first()
-  const start = page.url()
+  const create = page.locator("#loomark-index").getByRole("button", { name: "New document" })
   await page.evaluate(() => {
-    Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined })
     const writes: string[] = []
     Reflect.set(window, "historyWrites", writes)
     for (const method of ["pushState", "replaceState"] as const) {
@@ -202,37 +200,11 @@ test("New changes history only once and only after allocation succeeds", async (
       history[method] = (...args) => { writes.push(method); write(...args) }
     }
   })
-  await link.click()
-  await expect(page.getByText("A new document could not be created.")).toBeVisible()
-  await expect(page).toHaveURL(start)
-  expect(await page.evaluate(() => Reflect.get(window, "historyWrites"))).toEqual([])
-  await page.evaluate(() => Reflect.deleteProperty(crypto, "randomUUID"))
-  await link.click()
+  await create.click()
   await expect(page).toHaveURL(/#\/d\/[0-9a-f-]+$/)
   expect(await page.evaluate(() => Reflect.get(window, "historyWrites"))).toEqual(["pushState"])
   await page.goBack()
-  await expect(link).toBeVisible()
-})
-
-test("Back before Retry creating after final deletion keeps the index entry visible", async ({ page }) => {
-  await page.goto("/")
-  const notes = page.url()
-  await openFirstCard(page)
-  await waitForWelcome(page)
-  const length = await page.evaluate(() => history.length)
-  await openDeleteConfirmation(page, "Welcome to Loomark")
-  await page.evaluate(() => Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined }))
-  await page.getByRole("alertdialog").getByRole("button", { name: "Delete document" }).click()
-  const retry = page.getByRole("button", { name: "Retry creating" })
-  await expect(retry).toBeVisible()
-  await page.evaluate(() => Reflect.deleteProperty(crypto, "randomUUID"))
-  await page.goBack()
-  await expect(page).toHaveURL(notes)
-  await retry.click()
-  await expect(retry).toBeHidden()
-  await expect(page).toHaveURL(notes)
-  expect(await page.evaluate(() => history.length)).toBe(length)
-  await expect(page.locator("#loomark-index").getByText("No documents yet")).toBeVisible()
+  await expect(create).toBeVisible()
 })
 
 test("Notes after reload keeps the index entry and Forward", async ({ page }) => {

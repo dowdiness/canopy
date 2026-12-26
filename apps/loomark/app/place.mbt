@@ -58,10 +58,17 @@ fn Route::document(self : Self) -> DocumentId? {
 ///|
 /// `None` if the URL names nothing in Loomark.
 fn Route::parse(url : @url.Url) -> Route? {
-  match index_route(url) {
-    Some(IndexPage) => Some(AtIndex)
-    Some(CardFromIndex(id)) => Some(AtDocument(id))
-    Some(NewFromIndex) | None => None
+  let fragment = url.fragment.unwrap_or("")
+  match fragment.strip_prefix("#").unwrap_or(fragment[:]) {
+    "" | "/" => Some(AtIndex)
+    path =>
+      path
+      .strip_prefix("/d/")
+      .bind(raw => {
+        Some(AtDocument(DocumentId::parse(raw.to_owned()))) catch {
+          _ => None
+        }
+      })
   }
 }
 
