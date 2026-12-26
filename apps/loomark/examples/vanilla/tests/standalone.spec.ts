@@ -666,6 +666,7 @@ test("replica save retries preserve native typing history and persist the curren
   }))
   await page.route("**/api/documents**", route => route.fulfill({ status: 503 }))
   await openApp(page)
+  await waitForWelcome(page)
   await replaceStoreRecords(page, [{ key, value: encodeStoredDocument(document, { account: accountId }) }])
   const finishRemoteRequests: Array<() => Promise<void>> = []
   await page.unroute("**/api/documents**")
@@ -2837,6 +2838,7 @@ test("returning a failed Replica edit to saved text cannot replay obsolete text 
     await route.fulfill({ status: 503 })
   })
   await openApp(page)
+  await waitForWelcome(page)
   await replaceStoreRecords(page, [
     { key, value: encodeStoredDocument(document, { account: accountId }) },
   ])
@@ -3228,7 +3230,7 @@ test("account replica edits persist without creating a Source copy", async ({ pa
     body: JSON.stringify({ id: accountId, name: "Account A" }),
   }))
   await openApp(page)
-  await expect(page.getByRole("textbox", { name: "Text" })).toBeVisible()
+  await waitForWelcome(page)
   await replaceStoreRecords(page, [{
     key,
     value: encodeStoredDocument(document, { account: accountId }),
@@ -3261,6 +3263,7 @@ test("Replica write failure clears when a later edit saves without a retry butto
   }))
   await page.route("**/api/documents**", route => route.fulfill({ status: 503 }))
   await openApp(page)
+  await waitForWelcome(page)
   await replaceStoreRecords(page, [{ key, value: encodeStoredDocument(document, { account: accountId }) }])
   await page.reload()
   await openDocuments(page)
@@ -3314,6 +3317,7 @@ for (const lookup of ["signed-out", "unavailable"] as const) {
     })
     await page.route("**/api/documents**", route => route.fulfill({ status: 503 }))
     await openApp(page)
+    await waitForWelcome(page)
     await replaceStoreRecords(page, [{ key, value: encodeStoredDocument(document, { account: accountId }) }])
     await page.reload()
     await openDocuments(page)
@@ -3657,7 +3661,7 @@ for (const storage of ["Source", "Replica"] as const) {
     }))
     await page.route("**/api/documents**", route => route.fulfill({ status: 503 }))
     await openApp(page)
-    await expect(page.getByRole("textbox", { name: "Text" })).toBeVisible()
+    await waitForWelcome(page)
     const key = b.document_id
     await replaceStoreRecords(page, [
       { key: a.document_id, value: encodeStoredDocument(a) },
