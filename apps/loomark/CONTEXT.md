@@ -552,7 +552,7 @@ _Avoid_: deletion warning, delete prompt
 **Pending deletion**:
 A confirmed Delete document awaiting Browser storage acknowledgment. A non-open
 target shows its progress in Recent documents and on its Document index card
-while editing or browsing continues; an open
-target remains visible and permits neither editing nor Document switch.
+while editing or browsing continues; the editor
+leaves an open target at once.
 Failure restores the target to retryable availability.
 _Avoid_: loading document, optimistic deletion

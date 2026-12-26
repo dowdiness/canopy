@@ -83,7 +83,8 @@ pub enum Session {
 #derive(Eq, Debug)
 pub enum CatalogStatus {
   Idle
-  Loading
+  /// With the number of the request. Only its answer counts.
+  Loading(Int32)
   Ready
   Unavailable
 }
@@ -202,7 +203,7 @@ pub(all) enum IoEffect {
   Write(DocumentId, Record?)
   ResolveAccount(Int32)
   SignOut
-  Discover(AccountId)
+  Discover(AccountId, Int32)
   Read(AccountId, DocumentId, Int32)
   Send(AccountId, DocumentId, Operation, Int32)
   ScheduleAutosave(DocumentId, Int32)
@@ -229,7 +230,7 @@ pub(all) enum Response {
   AutosaveElapsed(DocumentId, Int32)
   AccountResolved(Int32, AccountResult)
   LogoutCompleted(Bool)
-  DiscoveryCompleted(AccountId, DiscoveryResult)
+  DiscoveryCompleted(Int32, DiscoveryResult)
   ReadCompleted(DocumentId, Int32, RemoteResult)
   SendCompleted(DocumentId, Int32, DeliveryResult)
 }

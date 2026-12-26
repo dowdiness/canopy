@@ -28,7 +28,10 @@ fn sync_status_input(model : Model) -> SyncStatusInput {
     doc_id: doc.map(d => d.id),
     save_state: active_save_state(model),
     can_link,
-    sync: doc.bind(d => d.sync_phase()),
+    // Nothing can be done about it without its account.
+    sync: doc
+    .filter(doc => model.workspace.is_visible(doc))
+    .bind(doc => doc.sync_phase()),
     open_failed: model.failed_download(),
   }
 }

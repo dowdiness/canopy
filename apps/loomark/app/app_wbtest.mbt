@@ -38,6 +38,16 @@ fn test_id(n : Int32) -> DocumentId {
 }
 
 ///|
+/// The number of the list that is being read.
+fn list_request(model : Model) -> Int32 {
+  if model.workspace.catalog_status() is Loading(request) {
+    request
+  } else {
+    0
+  }
+}
+
+///|
 fn test_account(n : Int32) -> @sync_core.AccountId {
   @sync_core.AccountId::parse("acct-\{n}") catch {
     _ => abort("invalid test account")
@@ -247,7 +257,7 @@ test "duplicate ID is rejected at Draft creation and on DiscoveryCompleted race"
     Sync(
       @sync_store.Msg::from_response(
         DiscoveryCompleted(
-          acct,
+          list_request(drafted),
           Discovered([
             Present(
               race_id,
@@ -376,7 +386,7 @@ test "account resolution, discovery, and opening a remote-only document" {
     Sync(
       @sync_store.Msg::from_response(
         DiscoveryCompleted(
-          acct,
+          list_request(model),
           Discovered([
             Present(
               remote_id,
@@ -501,7 +511,7 @@ test "remote open failure is shown and can be tried again" {
     Sync(
       @sync_store.Msg::from_response(
         DiscoveryCompleted(
-          acct,
+          list_request(model),
           Discovered([
             Present(
               remote_id,
@@ -689,7 +699,7 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     model,
     Sync(
       @sync_store.Msg::from_response(
-        DiscoveryCompleted(acct, Discovered([entry])),
+        DiscoveryCompleted(list_request(model), Discovered([entry])),
       ),
     ),
     emit,
@@ -828,34 +838,17 @@ test "allocation failure enters OpeningNew on final deletion and RetryOpeningNew
 
 ///|
 test "a link to a document of another account goes to the index" {
-  let editor = test_editor()
-  let emit = test_emit()
-  let acct_b = test_account(2)
-  let doc_id = test_id(88)
-  let model = boot_empty(
-    screen=Browsing({ position: AtDocument(doc_id), card_deletion: None, }),
-  )
-  let (model, _) = update(
-    model,
-    Sync(
-      @sync_store.Msg::from_response(
-        AccountResolved(1, Resolved(acct_b, "Bob")),
-      ),
-    ),
-    emit,
-    editor,
-  )
-  let (model, _) = update(
-    model,
-    Sync(
-      @sync_store.Msg::from_response(DiscoveryCompleted(acct_b, Discovered([]))),
-    ),
-    emit,
-    editor,
-  )
-  assert_true(
-    model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
-  )
+  let session = Session77::start()
+  session.visit(far)
+  session.downloaded()
+  session.answer(Written(far, true))
+  session.visit(test_id(1))
+  session.send(VisibilityChanged(false))
+  session.switch_account()
+  // The document of the other account is still on this device.
+  assert_true(session.model.workspace.find(far) is Some(_))
+  session.visit(far)
+  assert_true(session.model.screen is Browsing({ position: AtIndex, .. }))
 }
 
 ///|
@@ -1009,7 +1002,9 @@ test "a link to a document that nobody has goes to the index once the list says 
   let (model, _) = update(
     model,
     Sync(
-      @sync_store.Msg::from_response(DiscoveryCompleted(acct, Discovered([]))),
+      @sync_store.Msg::from_response(
+        DiscoveryCompleted(list_request(model), Discovered([])),
+      ),
     ),
     emit,
     editor,
@@ -1105,7 +1100,7 @@ fn Session77::sign_in(self : Self) -> Unit {
   let time = test_time(1.0)
   self.answer(
     DiscoveryCompleted(
-      account,
+      list_request(self.model),
       Discovered([Present(far, test_rev(1.0), "Title", time, path=None)]),
     ),
   )
@@ -1202,4 +1197,68 @@ test "a link that cannot be read shows its card instead of another document" {
     id == far,
   )
   assert_eq(session.model.failed_download(), Some(far))
+}
+
+///|
+/// Another account is signed in, which has no documents.
+fn Session77::switch_account(self : Self) -> Unit {
+  let bob = test_account(2)
+  self.answer(AccountResolved(self.check, Resolved(bob, "Bob")))
+  self.answer(DiscoveryCompleted(list_request(self.model), Discovered([])))
+}
+
+///|
+test "the editor leaves a document of another account once somebody else signs in" {
+  // The text arrives during the check, or was open before.
+  for during in [true, false] {
+    let session = Session77::start()
+    session.visit(far)
+    if !during {
+      session.downloaded()
+      assert_true(session.shows(far))
+    }
+    session.send(VisibilityChanged(false))
+    if during {
+      session.downloaded()
+    }
+    session.switch_account()
+    assert_true(session.model.active_text() != "# Far")
+  }
+}
+
+///|
+test "a delete confirmation ends when its document disappears" {
+  let session = Session77::start()
+  session.visit(far)
+  session.downloaded()
+  session.visit(test_id(1))
+  session.send(UrlChanged(test_url("https://loomark.test/#/")))
+  session.send(IndexDeleteRequested(far))
+  session.send(VisibilityChanged(false))
+  session.switch_account()
+  session.send(DocumentSelected(test_id(2)))
+  assert_true(session.shows(test_id(2)))
+}
+
+///|
+test "a link that says nothing ends the waiting for the one before" {
+  let session = Session77::start()
+  session.visit(far)
+  session.send(
+    UrlChanged(test_url("https://loomark.test/#/d/source/36/\{far}")),
+  )
+  session.downloaded()
+  assert_false(session.shows(far))
+}
+
+///|
+test "a link waits for a list that is being read again" {
+  let session = Session77::start()
+  session.send(VisibilityChanged(false))
+  let new = test_id(91)
+  session.visit(new)
+  session.answer(
+    AccountResolved(session.check, Resolved(test_account(1), "Alice")),
+  )
+  assert_eq(session.model.opening, Some(new))
 }

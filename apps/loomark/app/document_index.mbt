@@ -89,7 +89,7 @@ fn resolve_route(model : Model, id : DocumentId) -> RouteResolution {
     SignedIn(_, _, check=Some(_)) => Pending
     SignedIn(_, _, check=None) =>
       match workspace.catalog_status() {
-        Idle | Loading => Pending
+        Idle | Loading(_) => Pending
         Ready => Missing
         Unavailable => Unavailable
       }
@@ -249,11 +249,11 @@ fn open_from_index(
 
 ///|
 fn accept_url(model : Model, url : @url.Url) -> Browse {
-  let position = match index_route(url) {
-    None => return Handled(model, none)
-    Some(NewFromIndex) => return Handled(model, @nav.replace_url("#/"))
-    Some(IndexPage) => Position::AtIndex
-    Some(CardFromIndex(id)) => AtDocument(id)
+  let route = index_route(url)
+  let position = if route is Some(CardFromIndex(id)) {
+    Position::AtDocument(id)
+  } else {
+    AtIndex
   }
   if model.screen is Writing(AtDocument(_) as current) && position == current {
     return Handled(model, none)
@@ -266,7 +266,15 @@ fn accept_url(model : Model, url : @url.Url) -> Browse {
     _ => with_browsing(model, { position, card_deletion: None, })
   }
   match position {
-    AtIndex => Handled(model, none)
+    AtIndex =>
+      Handled(
+        model,
+        if route is Some(IndexPage) {
+          none
+        } else {
+          @nav.replace_url("#/")
+        },
+      )
     AtDocument(id) =>
       Forward({ ..model, opening: Some(id), }, DownloadRequested(id))
   }
@@ -327,6 +335,17 @@ fn settle_screen(model : Model) -> (Model, Cmd) {
     (Browsing(browsing), Editing(editing)) => {
       let seeds = index_seeds(model, editing)
       match browsing.card_deletion {
+        // It belongs to an account that is not signed in any more.
+        Some(id) if model.workspace.find(id) is Some(doc) &&
+          !doc.is_deleting() &&
+          !model.workspace.is_listed(id) =>
+          (
+            with_browsing({ ..model, index: model.index.listing(seeds[:]), }, {
+              ..browsing,
+              card_deletion: None,
+            }),
+            none,
+          )
         Some(id) if !seeds.iter().any(seed => seed.key == id) => {
           let index = model.index.removed(
             seeds[:],

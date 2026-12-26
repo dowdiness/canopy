@@ -22,7 +22,7 @@ pub(all) enum AccountResult {
 #derive(Eq, @debug.Debug)
 pub enum CatalogStatus {
   Idle
-  Loading
+  Loading(Int32)
   Ready
   Unavailable
 }
@@ -84,7 +84,7 @@ pub(all) enum IoEffect {
   Write(@protocol.DocumentId, Record?)
   ResolveAccount(Int32)
   SignOut
-  Discover(@protocol.AccountId)
+  Discover(@protocol.AccountId, Int32)
   Read(@protocol.AccountId, @protocol.DocumentId, Int32)
   Send(@protocol.AccountId, @protocol.DocumentId, @protocol.Operation, Int32)
   ScheduleAutosave(@protocol.DocumentId, Int32)
@@ -143,7 +143,7 @@ pub(all) enum Response {
   AutosaveElapsed(@protocol.DocumentId, Int32)
   AccountResolved(Int32, AccountResult)
   LogoutCompleted(Bool)
-  DiscoveryCompleted(@protocol.AccountId, DiscoveryResult)
+  DiscoveryCompleted(Int32, DiscoveryResult)
   ReadCompleted(@protocol.DocumentId, Int32, RemoteResult)
   SendCompleted(@protocol.DocumentId, Int32, DeliveryResult)
 }

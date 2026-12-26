@@ -19,11 +19,18 @@ pub fn Workspace::retry_account(self : Self) -> Transition {
   match self.session {
     SessionUnavailable | SignedOut => self.check_account()
     SignedIn(account, _, ..) if self.catalog_status is Unavailable =>
-      Transition::of({ ..self, catalog_status: Loading, }, io=[
-        Discover(account),
-      ])
+      self.discover(account)
     _ => Transition::pure(self)
   }
+}
+
+///|
+fn Workspace::discover(self : Workspace, account : AccountId) -> Transition {
+  let request = self.next_number
+  Transition::of(
+    { ..self, catalog_status: Loading(request), next_number: request + 1, },
+    io=[Discover(account, request)],
+  )
 }
 
 ///|
@@ -76,14 +83,15 @@ fn Workspace::account_resolved(
       let state = if self.current_account() == Some(account) {
         self
       } else {
-        { ..self.without_list(), catalog_status: Loading, }
+        self.without_list()
       }
-      let transition = {
+      {
         ..state,
         session: SignedIn(account, name, check=None),
         docs: state.docs.map((_, doc) => doc.retried()),
-      }.advance_all(ids~)
-      { ..transition, io: [Discover(account), ..transition.io], }
+      }
+      .discover(account)
+      .and_then(state => state.advance_all(ids~))
     }
   }
 }
@@ -129,11 +137,12 @@ fn Workspace::signed_out(self : Workspace) -> Workspace {
 ///|
 fn Workspace::discovery_completed(
   self : Workspace,
-  account : AccountId,
+  request : Int32,
   result : DiscoveryResult,
   ids~ : IdGen,
 ) -> Transition {
-  guard self.current_account() == Some(account) else {
+  guard self.catalog_status == Loading(request) &&
+    self.current_account() is Some(account) else {
     return Transition::pure(self)
   }
   match result {
@@ -273,6 +282,7 @@ pub fn Workspace::accept_remote(
   ids~ : IdGen,
 ) -> Transition {
   guard self.find(id) is Some(doc) &&
+    self.account_for(doc) is Some(_) &&
     doc.wanted is Some(record) &&
     doc.sync_phase() is Some(UpdateAvailable | DeletedInCloud(..)) else {
     return Transition::pure(self)

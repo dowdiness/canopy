@@ -80,10 +80,10 @@ pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::run(
             transport.sign_out()
           }),
         )
-      Discover(account) =>
+      Discover(account, request) =>
         cmds.push(
           @cmd.perform(
-            r => emit({ response: DiscoveryCompleted(account, r), }),
+            r => emit({ response: DiscoveryCompleted(request, r), }),
             async fn() noraise { transport.discover(account) },
           ),
         )

@@ -302,6 +302,33 @@ fn Model::reconcile_active(
 }
 
 ///|
+/// What belongs to another account than the one that is signed in now is left.
+/// Signing out alone changes nothing on the screen.
+fn settle_account(
+  model : Model,
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+  remember_hint : (DocumentId) -> Cmd,
+  fresh_id~ : () -> DocumentId?,
+) -> (Model, Cmd) {
+  guard model.page is Editing(editing) && !editing.composing else {
+    return (model, none)
+  }
+  let model = if editing.delete_target is Some(id) &&
+    !model.workspace.is_listed(id) {
+    { ..model, page: Editing({ ..editing, delete_target: None, }), }
+  } else {
+    model
+  }
+  guard model.workspace.current_account() is Some(_) &&
+    model.active_doc() is Some(doc) &&
+    !model.workspace.is_visible(doc) else {
+    return (model, none)
+  }
+  model.reconcile_active(emit, editor, remember_hint, fresh_id~)
+}
+
+///|
 fn Model::change_editor_mode(
   self : Self,
   kind : @editor.Mode,
@@ -796,6 +823,13 @@ fn update_with_io(
         io,
       )
   }
+  let (model, account_command) = settle_account(
+    model,
+    emit,
+    editor,
+    remember_hint,
+    fresh_id~,
+  )
   let (model, opening_command) = settle_opening(
     model, emit, editor, io, remember_hint,
   )
@@ -821,7 +855,10 @@ fn update_with_io(
   }
   (
     model,
-    batch([command, opening_command, sign_in_command, screen_command, focus]),
+    batch([
+      command, account_command, opening_command, sign_in_command, screen_command,
+      focus,
+    ]),
     io,
   )
 }

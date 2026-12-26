@@ -2417,6 +2417,7 @@ for (const sameAccount of [true, false]) {
     const remote = `/#/d/${id}`
     const read = await holdRequest(page, `**/api/documents/${id}`)
     const text = page.getByRole("textbox", { name: "Text", exact: true })
+    const answered = page.waitForResponse(`**/api/documents/${id}`)
     let reads = 0
     page.on("request", request => {
       if (request.url().endsWith(`/api/documents/${id}`)) reads++
@@ -2436,6 +2437,7 @@ for (const sameAccount of [true, false]) {
     } finally {
       read.release()
     }
+    await (await answered).finished()
     if (sameAccount) {
       await expect(text).toHaveValue("Remote A")
       await expect(text).toBeFocused()
@@ -2447,6 +2449,19 @@ for (const sameAccount of [true, false]) {
     expect(reads).toBe(1)
   })
 }
+
+test("the editor leaves a document of the account before when somebody else signs in", async ({ page }) => {
+  const { id } = await remoteCard(page)
+  const text = page.getByRole("textbox", { name: "Text", exact: true })
+  await page.goto(`/#/d/${id}`)
+  await expect(text).toHaveValue("Remote A")
+  await page.route("**/api/account", route => route.fulfill({ json: { id: "account-b", name: "Account B" } }))
+  await page.route("**/api/documents", route => route.fulfill({ json: { documents: [], next: null } }))
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+  await expect(text).toHaveValue(WELCOME_PATTERN)
+  await expect(page).not.toHaveURL(new RegExp(`${id}$`))
+  await expect(page.getByRole("button", { name: "Remote A" })).toHaveCount(0)
+})
 
 test("a tombstone returned by a remote link replaces the URL with Notes", async ({ page }) => {
   const { id, card } = await remoteCard(page)

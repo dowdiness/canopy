@@ -839,6 +839,41 @@ test "an answer to an account that was left does not check the account again" {
 }
 
 ///|
+test "only the answer to the latest list counts" {
+  let scene = Scene::start(1.0, 1.0)
+  scene.device.recheck()
+  scene.account(Resolved(me, "Alice"))
+  guard! take(scene.outbox.requests, it => it is List(_, _)) is List(_, early)
+  scene.device.recheck()
+  scene.account(Resolved(me, "Alice"))
+  early(Unavailable)
+  scene.list(1.0, 1.0)
+  assert_true(scene.device.workspace.catalog_status() is Ready)
+  scene.device.recheck()
+  scene.account(Resolved(me, "Alice"))
+  guard! take(scene.outbox.requests, it => it is List(_, _)) is List(_, early)
+  scene.device.recheck()
+  scene.account(Resolved(me, "Alice"))
+  scene.list(1.0, 1.0)
+  early(Unavailable)
+  assert_true(scene.device.workspace.catalog_status() is Ready)
+}
+
+///|
+test "an update is accepted only for the account of the document" {
+  for
+    next in [AccountResult::Resolved(test_account("user-2"), "Bob"), SignedOut] {
+    let scene = Scene::start(2.0, 1.0)
+    let read = scene.take_read()
+    scene.device.recheck()
+    scene.account(next)
+    read(found(2.0, "private"))
+    scene.device.accept_newer(one)
+    assert_eq(scene.doc(one).text, "v1")
+  }
+}
+
+///|
 test "a document that is here is opened without a request" {
   let scene = Scene::start(1.0, 1.0)
   scene.device.open(one)

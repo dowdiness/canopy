@@ -62,7 +62,7 @@ fn opening_base_model() -> (Model, DocumentId, DocumentId, DocumentId) {
     Sync(
       @sync_store.Msg::from_response(
         DiscoveryCompleted(
-          acct,
+          list_request(model),
           Discovered([
             Present(remote, test_rev(1.0), "first", test_time(0.0), path=None),
           ]),

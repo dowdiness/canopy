@@ -531,8 +531,12 @@ fn Simulation::answer(
             "list \{Repr(result)}"
           },
         )
+        // A device ignores a list that a later request replaced.
+        let is_awaited = browser.device.workspace.catalog_status() is Loading(_)
+        done(result)
         if result is Discovered(entries) &&
-          browser.device.account() == Some(account) &&
+          is_awaited &&
+          browser.device.workspace.catalog_status() is Ready &&
           account == self.account {
           for entry in entries {
             let id = entry.document_id()
@@ -541,7 +545,6 @@ fn Simulation::answer(
             browser.listed[id] = if revision > known { revision } else { known }
           }
         }
-        done(result)
       }
     }
     Read(account, id, done) => {

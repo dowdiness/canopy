@@ -119,7 +119,7 @@ fn replay_navigation(
     booted,
     Sync(
       @sync_store.Msg::from_response(
-        DiscoveryCompleted(acct, Discovered([entry])),
+        DiscoveryCompleted(list_request(booted), Discovered([entry])),
       ),
     ),
     emit,
@@ -197,7 +197,7 @@ fn replay_navigation(
         send(
           Sync(
             @sync_store.Msg::from_response(
-              DiscoveryCompleted(acct, Discovered([entry])),
+              DiscoveryCompleted(list_request(model), Discovered([entry])),
             ),
           ),
         )
@@ -227,7 +227,7 @@ fn replay_navigation(
         send(
           Sync(
             @sync_store.Msg::from_response(
-              DiscoveryCompleted(other_acct, Discovered([])),
+              DiscoveryCompleted(list_request(model), Discovered([])),
             ),
           ),
         )

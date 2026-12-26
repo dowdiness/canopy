@@ -109,10 +109,10 @@ fn Device::perform(self : Device, effect : IoEffect) -> Unit {
         WhoAmI(result => self.respond(AccountResolved(check, result))),
       )
     SignOut => requests.push(SignOut(ok => self.respond(LogoutCompleted(ok))))
-    Discover(account) =>
+    Discover(account, request) =>
       requests.push(
         List(account, result => {
-          self.respond(DiscoveryCompleted(account, result))
+          self.respond(DiscoveryCompleted(request, result))
         }),
       )
     Read(account, id, request) =>
