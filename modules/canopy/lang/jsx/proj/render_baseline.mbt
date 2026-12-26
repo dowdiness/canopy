@@ -1,7 +1,8 @@
+///| Headless session baseline & render-plan state machine (promoted from ffi/jsx).
+
 ///|
 /// The origin of a successful render and the kind currently being planned.
-#derive(Debug, Eq)
-#warnings("-unused_value")
+#derive(Eq)
 priv enum RenderKind {
   Source
   Projected
@@ -9,11 +10,11 @@ priv enum RenderKind {
 
 ///|
 /// Application cap below the signed 32-bit edge. Planning rejects the next
-/// render at this revision before any preview, dry-run, or DOM work can begin.
+/// render at this revision before any preview, dry-run, or sink work can begin.
 const MAX_SESSION_REVISION : Int32 = 2147483646
 
 ///|
-/// The logical state committed only after a successful DOM application.
+/// The logical state committed only after a successful sink application.
 #valtype
 priv struct SessionBaseline {
   mounted_origin : RenderKind
@@ -34,7 +35,7 @@ priv struct RenderPermit {
 }
 
 ///|
-/// A render decision derived before dry-run or DOM effects occur.
+/// A render decision derived before dry-run or sink effects occur.
 #valtype
 priv struct RenderPlan {
   baseline : SessionBaseline

@@ -10,8 +10,9 @@ test "parse and project basic element" {
   // prefix can legally have several roots) — the plan's original snippet
   // predates that AST divergence and asserted "Element" directly at the
   // top; check the wrapped element instead.
-  let (root, errors) = parse_to_proj_node(
-    jsx_projection_test_source, "<div>hello</div>",
+  let (root, errors) = parse(
+    "<div>hello</div>",
+    source_id=jsx_projection_test_source,
   )
   inspect(errors.length(), content="0")
   inspect((jsx_ops.kind_tag)(root.kind), content="Root")
@@ -20,15 +21,16 @@ test "parse and project basic element" {
 
 ///|
 test "projection: root wraps top-level nodes" {
-  let (root, _) = parse_to_proj_node(jsx_projection_test_source, "<div/>")
+  let (root, _) = parse("<div/>", source_id=jsx_projection_test_source)
   inspect((jsx_ops.kind_tag)(root.kind), content="Root")
   inspect(root.children.length(), content="1")
 }
 
 ///|
 test "projection: element with text child" {
-  let (root, errors) = parse_to_proj_node(
-    jsx_projection_test_source, "<p>hello world</p>",
+  let (root, errors) = parse(
+    "<p>hello world</p>",
+    source_id=jsx_projection_test_source,
   )
   inspect(errors.length(), content="0")
   let el = root.children[0]
@@ -38,8 +40,9 @@ test "projection: element with text child" {
 
 ///|
 test "projection: nested elements" {
-  let (root, errors) = parse_to_proj_node(
-    jsx_projection_test_source, "<div><h1>title</h1><p>body</p></div>",
+  let (root, errors) = parse(
+    "<div><h1>title</h1><p>body</p></div>",
+    source_id=jsx_projection_test_source,
   )
   inspect(errors.length(), content="0")
   let div = root.children[0]
@@ -50,8 +53,9 @@ test "projection: nested elements" {
 
 ///|
 test "projection: attrs are excluded from proj children" {
-  let (root, errors) = parse_to_proj_node(
-    jsx_projection_test_source, "<div class=\"a\" id=\"b\">x</div>",
+  let (root, errors) = parse(
+    "<div class=\"a\" id=\"b\">x</div>",
+    source_id=jsx_projection_test_source,
   )
   inspect(errors.length(), content="0")
   let div = root.children[0]
@@ -62,8 +66,9 @@ test "projection: attrs are excluded from proj children" {
 
 ///|
 test "projection: expression span child" {
-  let (root, errors) = parse_to_proj_node(
-    jsx_projection_test_source, "<p>{title}</p>",
+  let (root, errors) = parse(
+    "<p>{title}</p>",
+    source_id=jsx_projection_test_source,
   )
   inspect(errors.length(), content="0")
   let p = root.children[0]
@@ -72,8 +77,9 @@ test "projection: expression span child" {
 
 ///|
 test "projection: fragment" {
-  let (root, errors) = parse_to_proj_node(
-    jsx_projection_test_source, "<><span/><span/></>",
+  let (root, errors) = parse(
+    "<><span/><span/></>",
+    source_id=jsx_projection_test_source,
   )
   inspect(errors.length(), content="0")
   let fragment = root.children[0]
@@ -83,8 +89,9 @@ test "projection: fragment" {
 
 ///|
 test "projection: unclosed element still exposes parsed children" {
-  let (root, errors) = parse_to_proj_node(
-    jsx_projection_test_source, "<div><span>text",
+  let (root, errors) = parse(
+    "<div><span>text",
+    source_id=jsx_projection_test_source,
   )
   // Design B case 2: diagnostics are pushed, but children are not
   // discarded.

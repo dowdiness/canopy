@@ -12,7 +12,7 @@ fn shape_children(children : Array[DryRunNode]) -> String {
 ///|
 fn shape_node(node : DryRunNode) -> String {
   match node {
-    DryRunNode::Element(node_id, tag, attrs, children) =>
+    DryRunNode::Element(id=node_id, tag~, attrs~, children~) =>
       "E(" +
       node_id.to_string() +
       "," +
@@ -22,22 +22,34 @@ fn shape_node(node : DryRunNode) -> String {
       "," +
       shape_children(children) +
       ")"
-    DryRunNode::Text(node_id, value) =>
+    DryRunNode::Text(id=node_id, text=value) =>
       "T(" + node_id.to_string() + "," + value + ")"
-    DryRunNode::ExprSpan(node_id, raw) =>
+    DryRunNode::ExprSpan(id=node_id, raw~) =>
       "X(" + node_id.to_string() + "," + raw + ")"
   }
 }
 
 ///|
 test "dry run preserves mixed sibling order and applies nested updates" {
-  let first = DryRunModel::empty()
+  let first = DryRunModel()
     .apply([
-      DomPatch::MakeElement(-1, 1, "div", [], 0),
-      DomPatch::MakeText(1, 2, "a", 0),
-      DomPatch::MakeElement(1, 3, "span", [], 1),
-      DomPatch::MakeText(3, 4, "inside", 0),
-      DomPatch::MakeExprSpan(1, 5, "value", 2),
+      DomPatch::MakeElement(
+        parent_id=-1,
+        node_id=1,
+        tag="div",
+        attrs=[],
+        index=0,
+      ),
+      DomPatch::MakeText(parent_id=1, node_id=2, text="a", index=0),
+      DomPatch::MakeElement(
+        parent_id=1,
+        node_id=3,
+        tag="span",
+        attrs=[],
+        index=1,
+      ),
+      DomPatch::MakeText(parent_id=3, node_id=4, text="inside", index=0),
+      DomPatch::MakeExprSpan(parent_id=1, node_id=5, raw="value", index=2),
     ])
     .unwrap()
   inspect(
@@ -46,7 +58,10 @@ test "dry run preserves mixed sibling order and applies nested updates" {
   )
 
   let updated = first
-    .apply([DomPatch::SetText(4, "changed"), DomPatch::SetExpr(5, "next")])
+    .apply([
+      DomPatch::SetText(node_id=4, text="changed"),
+      DomPatch::SetExpr(node_id=5, raw="next"),
+    ])
     .unwrap()
   inspect(
     updated.shape(),
@@ -61,26 +76,45 @@ test "dry run preserves mixed sibling order and applies nested updates" {
 
 ///|
 test "dry run releases before evaluating insertion indexes" {
-  let first = DryRunModel::empty()
+  let first = DryRunModel()
     .apply([
-      DomPatch::MakeElement(-1, 1, "div", [], 0),
-      DomPatch::MakeText(1, 2, "a", 0),
-      DomPatch::MakeText(1, 3, "b", 1),
-      DomPatch::MakeText(1, 4, "c", 2),
+      DomPatch::MakeElement(
+        parent_id=-1,
+        node_id=1,
+        tag="div",
+        attrs=[],
+        index=0,
+      ),
+      DomPatch::MakeText(parent_id=1, node_id=2, text="a", index=0),
+      DomPatch::MakeText(parent_id=1, node_id=3, text="b", index=1),
+      DomPatch::MakeText(parent_id=1, node_id=4, text="c", index=2),
     ])
     .unwrap()
   let updated = first
-    .apply([DomPatch::Release(3), DomPatch::MakeText(1, 5, "new", 1)])
+    .apply([
+      DomPatch::Release(node_id=3),
+      DomPatch::MakeText(parent_id=1, node_id=5, text="new", index=1),
+    ])
     .unwrap()
   inspect(updated.shape(), content="[E(1,div,0,[T(2,a),T(5,new),T(4,c)])]")
 }
 
 ///|
 test "dry run rejects an invalid parent without mutating the prior model" {
-  let first = DryRunModel::empty()
-    .apply([DomPatch::MakeElement(-1, 1, "div", [], 0)])
+  let first = DryRunModel()
+    .apply([
+      DomPatch::MakeElement(
+        parent_id=-1,
+        node_id=1,
+        tag="div",
+        attrs=[],
+        index=0,
+      ),
+    ])
     .unwrap()
-  let failed = first.apply([DomPatch::MakeText(99, 2, "orphan", 0)])
+  let failed = first.apply([
+    DomPatch::MakeText(parent_id=99, node_id=2, text="orphan", index=0),
+  ])
   match failed {
     Ok(_) => fail("invalid patch unexpectedly succeeded")
     Err(message) => inspect(message, content="missing parent node: 99")
@@ -90,13 +124,13 @@ test "dry run rejects an invalid parent without mutating the prior model" {
 
 ///|
 test "dry run preserves string attributes verbatim and filters reserved/expr attrs" {
-  let model = DryRunModel::empty()
+  let model = DryRunModel()
     .apply([
       DomPatch::MakeElement(
-        -1,
-        1,
-        "div",
-        [
+        parent_id=-1,
+        node_id=1,
+        tag="div",
+        attrs=[
           @jsx.JsxAttr::JsxAttr(
             name="data-label",
             value=@jsx.JsxAttrValue::StringLit("a&b"),
@@ -119,16 +153,16 @@ test "dry run preserves string attributes verbatim and filters reserved/expr att
             value=@jsx.JsxAttrValue::StringLit("last&value"),
           ),
         ],
-        0,
+        index=0,
       ),
     ])
     .unwrap()
   let attrs = match model.children[0] {
-    DryRunNode::Element(_, _, attrs, _) => attrs
+    DryRunNode::Element(attrs~, ..) => attrs
     _ => fail("expected a root element")
   }
   assert_eq(attrs.length(), 3)
-  assert_true(attrs[0].value == @jsx.JsxAttrValue::StringLit("last&value"))
-  assert_true(attrs[1].value == @jsx.JsxAttrValue::StringLit("a&amp;b"))
-  assert_true(attrs[2].value == @jsx.JsxAttrValue::StringLit(""))
+  assert_eq(attrs[0], ("data-label", "last&value"))
+  assert_eq(attrs[1], ("data-other", "a&amp;b"))
+  assert_eq(attrs[2], ("hidden", ""))
 }

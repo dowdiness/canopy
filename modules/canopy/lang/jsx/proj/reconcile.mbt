@@ -1,64 +1,49 @@
-///| A patch describing a single DOM operation for incremental reconciliation.
-
-///| Pure data — no DOM, no Any. Testable with `moon test`.
+///| Pure DOM patch data and O(N) Set-backed incremental reconciliation.
 
 ///|
-
-///| Field order is documented; construct and destructure positionally:
-
-///| - MakeElement(parent_id, node_id, tag, attrs, index)
-
-///| - MakeText(parent_id, node_id, text, index)
-
-///| - MakeExprSpan(parent_id, node_id, raw, index)
-
-///| - SetText(node_id, text)
-
-///| - SetExpr(node_id, raw)
-
-///| - SetAttrs(node_id, attrs)
-
-///|
-/// - Release(node_id)
+#non_exhaustive
 #derive(Debug, Eq)
-pub(all) enum DomPatch {
-  MakeElement(Int32, Int32, String, Array[@jsx.JsxAttr], Int32)
-  MakeText(Int32, Int32, String, Int32)
-  MakeExprSpan(Int32, Int32, String, Int32)
-  SetText(Int32, String)
-  SetExpr(Int32, String)
-  SetAttrs(Int32, Array[@jsx.JsxAttr])
-  Release(Int32)
+pub enum DomPatch {
+  MakeElement(
+    parent_id~ : Int32,
+    node_id~ : Int32,
+    tag~ : String,
+    attrs~ : ReadOnlyArray[@jsx.JsxAttr],
+    index~ : Int32,
+  )
+  MakeText(parent_id~ : Int32, node_id~ : Int32, text~ : String, index~ : Int32)
+  MakeExprSpan(
+    parent_id~ : Int32,
+    node_id~ : Int32,
+    raw~ : String,
+    index~ : Int32,
+  )
+  SetText(node_id~ : Int32, text~ : String)
+  SetExpr(node_id~ : Int32, raw~ : String)
+  SetAttrs(node_id~ : Int32, attrs~ : ReadOnlyArray[@jsx.JsxAttr])
+  Release(node_id~ : Int32)
 }
 
 ///|
-/// Walk `root`, compare against previously-known NodeIds, produce patches.
-/// Returns `(patches, mounted_ids)` for the next reconcile call. The returned
-/// IDs correspond only to nodes with DOM patches; root, fragment, and error
-/// projection nodes are not mounted DOM nodes.
-pub fn reconcile(
+/// Walk `root`, compare against previously-known NodeIds in O(1) via `Set`,
+/// and produce patches. Returns `(patches, mounted_ids)` for the next reconcile
+/// call. The returned IDs correspond only to nodes with DOM patches; root,
+/// fragment, empty-tag recovery, and error projection nodes are not mounted.
+fn reconcile(
   root : @core.ProjNode[@jsx.JsxNode],
-  existing : Array[Int32],
+  existing : ArrayView[Int32],
 ) -> (Array[DomPatch], Array[Int32]) {
+  let existing_set : Set[Int32] = Set::from_iter(existing.iter())
+  let reached_set : Set[Int32] = Set([])
   let patches : Array[DomPatch] = []
   let reached : Array[Int32] = []
-  walk(root, -1, 0, existing, patches, reached)
+  walk(root, -1, 0, existing_set, reached_set, patches, reached)
   for id in existing {
-    if !in_set(id, reached) {
-      patches.push(DomPatch::Release(id))
+    if !reached_set.contains(id) {
+      patches.push(DomPatch::Release(node_id=id))
     }
   }
   (patches, reached)
-}
-
-///|
-fn in_set(id : Int32, ids : Array[Int32]) -> Bool {
-  for i in ids {
-    if i == id {
-      return true
-    }
-  }
-  false
 }
 
 ///|
@@ -66,132 +51,73 @@ fn walk(
   node : @core.ProjNode[@jsx.JsxNode],
   parent_id : Int32,
   idx : Int32,
-  existing : Array[Int32],
+  existing_set : Set[Int32],
+  reached_set : Set[Int32],
   patches : Array[DomPatch],
   reached : Array[Int32],
 ) -> Unit {
   match node.kind {
-    @jsx.JsxNode::Element(tag="", ..) => {
+    @jsx.JsxNode::Root(..)
+    | @jsx.JsxNode::Fragment(..)
+    | @jsx.JsxNode::Element(tag="", ..) =>
       for i in 0..<node.children.length() {
-        walk(node.children[i], parent_id, i, existing, patches, reached)
+        walk(
+          node.children[i],
+          parent_id,
+          i,
+          existing_set,
+          reached_set,
+          patches,
+          reached,
+        )
       }
-      return
-    }
-    _ => ()
-  }
-  let id = node.node_id
-  let is_new = !in_set(id, existing)
-  match node.kind {
     @jsx.JsxNode::Text(s) => {
+      let id = node.node_id
       reached.push(id)
-      if is_new {
-        patches.push(DomPatch::MakeText(parent_id, id, s, idx))
+      reached_set.insert(id)
+      if !existing_set.contains(id) {
+        patches.push(
+          DomPatch::MakeText(parent_id~, node_id=id, text=s, index=idx),
+        )
       } else {
-        patches.push(DomPatch::SetText(id, s))
+        patches.push(DomPatch::SetText(node_id=id, text=s))
       }
     }
     @jsx.JsxNode::ExprSpan(raw~) => {
+      let id = node.node_id
       reached.push(id)
-      if is_new {
-        patches.push(DomPatch::MakeExprSpan(parent_id, id, raw, idx))
+      reached_set.insert(id)
+      if !existing_set.contains(id) {
+        patches.push(
+          DomPatch::MakeExprSpan(parent_id~, node_id=id, raw~, index=idx),
+        )
       } else {
-        patches.push(DomPatch::SetExpr(id, raw))
+        patches.push(DomPatch::SetExpr(node_id=id, raw~))
       }
     }
     @jsx.JsxNode::Element(tag~, attrs~, ..) => {
+      let id = node.node_id
       reached.push(id)
-      if is_new {
+      reached_set.insert(id)
+      if !existing_set.contains(id) {
         patches.push(
-          DomPatch::MakeElement(parent_id, id, tag, attrs.iter().collect(), idx),
+          DomPatch::MakeElement(parent_id~, node_id=id, tag~, attrs~, index=idx),
         )
       } else {
-        patches.push(DomPatch::SetAttrs(id, attrs.iter().collect()))
+        patches.push(DomPatch::SetAttrs(node_id=id, attrs~))
       }
       for i in 0..<node.children.length() {
-        walk(node.children[i], id, i, existing, patches, reached)
+        walk(
+          node.children[i],
+          id,
+          i,
+          existing_set,
+          reached_set,
+          patches,
+          reached,
+        )
       }
     }
-    @jsx.JsxNode::Root(..) | @jsx.JsxNode::Fragment(..) =>
-      for i in 0..<node.children.length() {
-        walk(node.children[i], parent_id, i, existing, patches, reached)
-      }
     @jsx.JsxNode::Error(_) => ()
-  }
-}
-
-///|
-/// Serialize DomPatch[] to JSON using @json.Json.
-pub fn dom_patches_to_json(patches : Array[DomPatch]) -> String {
-  Json::array(patches.map(fn(p) { patch_to_json(p) })).stringify()
-}
-
-///|
-fn patch_to_json(p : DomPatch) -> Json {
-  let (tag, args) = match p {
-    DomPatch::MakeElement(pid, nid, tag, attrs, idx) =>
-      (
-        "MakeElement",
-        [
-          Json::number(pid.to_double()),
-          Json::number(nid.to_double()),
-          Json::string(tag),
-          jsx_attrs_to_json(attrs),
-          Json::number(idx.to_double()),
-        ],
-      )
-    DomPatch::MakeText(pid, nid, text, idx) =>
-      (
-        "MakeText",
-        [
-          Json::number(pid.to_double()),
-          Json::number(nid.to_double()),
-          Json::string(text),
-          Json::number(idx.to_double()),
-        ],
-      )
-    DomPatch::MakeExprSpan(pid, nid, raw, idx) =>
-      (
-        "MakeExprSpan",
-        [
-          Json::number(pid.to_double()),
-          Json::number(nid.to_double()),
-          Json::string(raw),
-          Json::number(idx.to_double()),
-        ],
-      )
-    DomPatch::SetText(nid, text) =>
-      ("SetText", [Json::number(nid.to_double()), Json::string(text)])
-    DomPatch::SetExpr(nid, raw) =>
-      ("SetExpr", [Json::number(nid.to_double()), Json::string(raw)])
-    DomPatch::SetAttrs(nid, attrs) =>
-      ("SetAttrs", [Json::number(nid.to_double()), jsx_attrs_to_json(attrs)])
-    DomPatch::Release(nid) => ("Release", [Json::number(nid.to_double())])
-  }
-  Json::object({ "$tag": Json::string(tag), "_0": Json::array(args) })
-}
-
-///|
-fn jsx_attrs_to_json(attrs : Array[@jsx.JsxAttr]) -> Json {
-  Json::array(attrs.map(fn(a) { jsx_attr_to_json(a) }))
-}
-
-///|
-fn jsx_attr_to_json(attr : @jsx.JsxAttr) -> Json {
-  Json::object({
-    "name": Json::string(attr.name),
-    "value": jsx_attr_value_to_json(attr.value),
-  })
-}
-
-///|
-fn jsx_attr_value_to_json(value : @jsx.JsxAttrValue) -> Json {
-  match value {
-    @jsx.JsxAttrValue::StringLit(s) => Json::string(s)
-    @jsx.JsxAttrValue::ExprSpan(raw~) =>
-      Json::object({
-        "type": Json::string("expr-span"),
-        "raw": Json::string(raw),
-      })
-    @jsx.JsxAttrValue::Bare => Json::object({ "type": Json::string("bare") })
   }
 }

@@ -7,19 +7,24 @@
 /// ExprSpan/Error are leaves.
 
 ///|
-/// Convenience: parse source and project in one call (for tests and REPL).
-pub fn parse_to_proj_node(
-  source_id : @diagnostic.SourceId,
+/// Parse source and return both the projected tree and 1-based structured
+/// diagnostics (combining syntax diagnostics and optional policy passes).
+pub fn parse(
   text : String,
-) -> (@core.ProjNode[@jsx.JsxNode], Array[String]) {
+  source_id~ : @diagnostic.SourceId = new_source_id(),
+  verifier? : Verifier,
+) -> (@core.ProjNode[@jsx.JsxNode], ReadOnlyArray[JsxDiagnostic]) {
   let (cst, diagnostics) = @jsx.parse_cst(source_id, text)
   let syntax_node = @seam.SyntaxNode(cst)
-  let errors = diagnostics
-    .iter()
-    .map(diagnostic => diagnostic.message)
-    .collect()
+  let line_index = @diagnostic.LineIndex::LineIndex(text)
+  let out = syntax_diagnostics_to_jsx(diagnostics, line_index)
   let root = syntax_to_proj_node(syntax_node, Ref(0))
-  (root, errors)
+  if verifier is Some(v) {
+    for d in v.check(root, text) {
+      out.push(d)
+    }
+  }
+  (root, ReadOnlyArray::from_array(out))
 }
 
 ///|

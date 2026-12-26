@@ -9,54 +9,172 @@ import {
   "dowdiness/loom_reactive",
   "dowdiness/seam",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "moonbitlang/core/ref",
 }
 
 // Values
 pub fn build_jsx_projection_memos(@loom_reactive.Parser) -> (@cells.Derived[@core.ProjNode[@jsx.JsxNode]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@jsx.JsxNode]]], @cells.Derived[@core.SourceMap])
 
-pub fn dom_patches_to_json(Array[DomPatch]) -> String
+pub fn diagnostics_to_json(ReadOnlyArray[JsxDiagnostic]) -> String
+
+pub fn dom_attrs(ReadOnlyArray[@jsx.JsxAttr]) -> ReadOnlyArray[(String, String)]
 
 pub let jsx_ops : @core.ProjKindOps[@jsx.JsxNode]
 
-pub fn parse_to_proj_node(@diagnostic.SourceId, String) -> (@core.ProjNode[@jsx.JsxNode], Array[String])
+pub fn new_source_id() -> @diagnostic.SourceId
+
+pub fn parse(String, source_id? : @diagnostic.SourceId, verifier? : Verifier) -> (@core.ProjNode[@jsx.JsxNode], ReadOnlyArray[JsxDiagnostic])
 
 pub fn populate_token_spans(@core.SourceMap, @seam.SyntaxNode, @core.ProjNode[@jsx.JsxNode]) -> Unit
 
 pub fn project_jsx_syntax(@seam.SyntaxNode, prev? : @core.ProjNode[@jsx.JsxNode], next_id~ : Int32) -> (@core.ProjNode[@jsx.JsxNode], Int32)
 
-pub fn reconcile(@core.ProjNode[@jsx.JsxNode], Array[Int32]) -> (Array[DomPatch], Array[Int32])
-
 pub fn syntax_to_proj_node(@seam.SyntaxNode, @ref.Ref[Int32]) -> @core.ProjNode[@jsx.JsxNode]
 
 // Errors
+#non_exhaustive
+pub suberror SessionError {
+  InvalidSource(String)
+  BaseRevisionMismatch(expected~ : Int32, actual~ : Int32)
+  RevisionExhausted
+  VerificationFailed(diagnostics~ : ReadOnlyArray[JsxDiagnostic])
+  DryRunFailed(message~ : String, diagnostics~ : ReadOnlyArray[JsxDiagnostic])
+  SinkFailure(message~ : String, diagnostics~ : ReadOnlyArray[JsxDiagnostic])
+}
+
+pub(all) suberror SinkError {
+  SinkApplyFailed(String)
+}
+
+pub suberror VerificationError {
+  VerificationFailed(ReadOnlyArray[JsxDiagnostic])
+}
 
 // Types and methods
+type CheckContext
+pub fn CheckContext::attr_path(Self, String) -> String
+pub fn CheckContext::child(Self, String) -> Self
+pub fn CheckContext::emit(Self, Array[JsxDiagnostic], code~ : String, severity? : DiagnosticSeverity, span_start~ : Int32, span_end~ : Int32, message~ : String, path? : String, hint? : String?) -> Unit
+
+type CompiledPolicy
+pub fn CompiledPolicy::CompiledPolicy(policy? : Policy) -> Self
+pub fn CompiledPolicy::is_url_allowed(Self, String) -> Bool
+
 #derive(Eq, @debug.Debug)
-pub(all) enum DomPatch {
-  MakeElement(Int32, Int32, String, Array[@jsx.JsxAttr], Int32)
-  MakeText(Int32, Int32, String, Int32)
-  MakeExprSpan(Int32, Int32, String, Int32)
-  SetText(Int32, String)
-  SetExpr(Int32, String)
-  SetAttrs(Int32, Array[@jsx.JsxAttr])
-  Release(Int32)
+pub(all) enum DiagnosticSeverity {
+  Error
+  Warning
+}
+pub fn DiagnosticSeverity::output(Self, &Logger) -> Unit
+pub fn DiagnosticSeverity::to_string(Self) -> String
+pub impl Show for DiagnosticSeverity
+
+#non_exhaustive
+#derive(Eq, @debug.Debug)
+pub enum DomPatch {
+  MakeElement(parent_id~ : Int32, node_id~ : Int32, tag~ : String, attrs~ : ReadOnlyArray[@jsx.JsxAttr], index~ : Int32)
+  MakeText(parent_id~ : Int32, node_id~ : Int32, text~ : String, index~ : Int32)
+  MakeExprSpan(parent_id~ : Int32, node_id~ : Int32, raw~ : String, index~ : Int32)
+  SetText(node_id~ : Int32, text~ : String)
+  SetExpr(node_id~ : Int32, raw~ : String)
+  SetAttrs(node_id~ : Int32, attrs~ : ReadOnlyArray[@jsx.JsxAttr])
+  Release(node_id~ : Int32)
 }
 
 #derive(Eq, @debug.Debug)
-pub struct DryRunModel {
-  // private fields
-}
-pub fn DryRunModel::apply(Self, Array[DomPatch]) -> Result[Self, String]
-pub fn DryRunModel::empty() -> Self
+type DryRunModel
+pub fn DryRunModel::DryRunModel() -> Self
+pub fn DryRunModel::apply_batch(Self, PatchBatch) -> Result[Self, String]
 
 #derive(Eq, @debug.Debug)
 pub enum DryRunNode {
-  Element(Int32, String, Array[@jsx.JsxAttr], Array[DryRunNode])
-  Text(Int32, String)
-  ExprSpan(Int32, String)
+  Element(id~ : Int32, tag~ : String, attrs~ : ReadOnlyArray[(String, String)], children~ : Array[DryRunNode])
+  Text(id~ : Int32, text~ : String)
+  ExprSpan(id~ : Int32, raw~ : String)
 }
+
+type HeadlessSink
+pub fn HeadlessSink::HeadlessSink() -> Self
+pub impl PatchSink for HeadlessSink
+
+#derive(Eq, @debug.Debug)
+pub struct JsxDiagnostic {
+  code : String
+  severity : DiagnosticSeverity
+  line : Int32
+  column : Int32
+  span_start : Int32
+  span_end : Int32
+  message : String
+  path : String
+  hint : String?
+}
+pub fn JsxDiagnostic::to_json(Self) -> @json.Json
+pub impl @json.ToJson for JsxDiagnostic
+
+type PatchBatch
+pub fn PatchBatch::patches(Self) -> ArrayView[DomPatch]
+
+#derive(Eq, @debug.Debug)
+pub struct Policy {
+  allowed_tags : ReadOnlyArray[String]
+  allowed_attrs : ReadOnlyArray[String]
+  url_attrs : ReadOnlyArray[String]
+  allowed_url_schemes : ReadOnlyArray[String]
+  allow_relative_urls : Bool
+  allow_protocol_relative_urls : Bool
+  allow_data_attrs : Bool
+  allow_expr_attrs : Bool
+  allow_expr_children : Bool
+}
+pub fn Policy::Policy(allowed_tags? : ReadOnlyArray[String], allowed_attrs? : ReadOnlyArray[String], url_attrs? : ReadOnlyArray[String], allowed_url_schemes? : ReadOnlyArray[String], allow_relative_urls? : Bool, allow_protocol_relative_urls? : Bool, allow_data_attrs? : Bool, allow_expr_attrs? : Bool, allow_expr_children? : Bool) -> Self
+pub fn Policy::to_json(Self) -> @json.Json
+pub impl @json.ToJson for Policy
+
+pub struct RenderResult {
+  revision : Int32
+  mounted_ids : ReadOnlyArray[Int32]
+  diagnostics : ReadOnlyArray[JsxDiagnostic]
+  must_remount : Bool
+}
+
+pub(all) struct Rule {
+  name : String
+  run : (@core.ProjNode[@jsx.JsxNode], CheckContext, Array[JsxDiagnostic]) -> Unit
+}
+
+type Session[S]
+pub fn[S : PatchSink] Session::Session(String, S, verifier? : Verifier, mode? : VerificationMode) -> Self[S] raise SessionError
+pub fn[S : PatchSink] Session::commit_tree(Self[S], @core.ProjNode[@jsx.JsxNode], base_revision~ : Int32) -> RenderResult raise SessionError
+pub fn[S] Session::diagnostics(Self[S]) -> ReadOnlyArray[JsxDiagnostic]
+pub fn[S] Session::dry_run_model(Self[S]) -> DryRunModel
+pub fn[S] Session::mounted_ids(Self[S]) -> ReadOnlyArray[Int32]
+pub fn[S : PatchSink] Session::render(Self[S], String) -> RenderResult raise SessionError
+pub fn[S] Session::revision(Self[S]) -> Int32
+pub fn[S] Session::sink(Self[S]) -> S
+pub fn[S] Session::source(Self[S]) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum VerificationMode {
+  Strict
+  Delta
+}
+
+type VerifiedTree
+pub fn VerifiedTree::diagnostics(Self) -> ReadOnlyArray[JsxDiagnostic]
+pub fn VerifiedTree::diff(Self, ArrayView[Int32]) -> (PatchBatch, ReadOnlyArray[Int32])
+pub fn VerifiedTree::root(Self) -> @core.ProjNode[@jsx.JsxNode]
+
+type Verifier
+pub fn Verifier::Verifier(policy? : Policy) -> Self
+pub fn Verifier::check(Self, @core.ProjNode[@jsx.JsxNode], String) -> ReadOnlyArray[JsxDiagnostic]
+pub fn Verifier::verify(Self, @core.ProjNode[@jsx.JsxNode], source? : String) -> VerifiedTree raise VerificationError
+pub fn Verifier::with_rule(Self, Rule) -> Self
 
 // Type aliases
 
 // Traits
+pub(open) trait PatchSink {
+  fn apply(Self, PatchBatch, remount~ : Bool) -> Unit raise SinkError
+}

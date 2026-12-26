@@ -95,10 +95,6 @@ extern "js" fn session_test_root_child_count(root_id : String) -> Int32 =
   #|(rootId) => document.getElementById(rootId).children.length
 
 ///|
-extern "js" fn session_test_root_child_identity(root_id : String) -> Int32 =
-  #|(rootId) => document.getElementById(rootId).children[0]?.testId ?? 0
-
-///|
 extern "js" fn session_test_first_nested_tag(root_id : String) -> String =
   #|(rootId) => document.getElementById(rootId).children[0]?.children[0]?.tag ?? ""
 
@@ -146,22 +142,6 @@ fn open_test_session(source : String, root_id : String) -> (@js.Any, @js.Any) {
     abort("unexpected createSession failure: \{code}: \{message}")
   }
   (created.get("session"), created)
-}
-
-///|
-/// Open a session with whitebox access to `LiveSession` while still returning
-/// the real JS handle for driving operations.
-fn open_whitebox_session(
-  source : String,
-  root_id : String,
-) -> (@js.Any, LiveSession) {
-  let (live, _) = create_live_session(source, session_test_container(root_id)) catch {
-    err => {
-      let (code, message, _) = err.parts()
-      abort("unexpected create_live_session failure: \{code}: \{message}")
-    }
-  }
-  (session_handle_js({ state: Open(live), }), live)
 }
 
 ///|
@@ -251,17 +231,47 @@ test "parseJsx and createSession validate primitive boundary arguments" {
 }
 
 ///|
-test "createSession and render expose the envelope shape and recoverable diagnostics" {
+test "createSession and render expose structured diagnostics in strict and delta modes" {
   install_session_test_document()
-  let (handle, created) = open_test_session(
-    "<div><span>unclosed</div>", "session-root-a",
+  // Strict mode (default) rejects syntax errors with VerificationFailed and structured diagnostics.
+  let strict_rejected = create_session(
+    session_test_create_opts(
+      "<div><span>unclosed</div>",
+      session_test_container("session-root-a"),
+    ),
   )
+  assert_false(strict_rejected.get("success").cast())
+  assert_eq(
+    strict_rejected.get("error").get("code").to_str(),
+    "VerificationFailed",
+  )
+  assert_true(
+    (strict_rejected.get("diagnostics").get("length").cast() : Int32) > 0,
+  )
+  let first_diag = strict_rejected.get("diagnostics").at(0)
+  assert_eq(first_diag.get("code").to_str(), "JSX_SYNTAX_ERROR")
+  assert_eq(first_diag.get("severity").to_str(), "error")
+  assert_true((first_diag.get("line").cast() : Int32) >= 1)
+  assert_true((first_diag.get("column").cast() : Int32) >= 1)
+
+  // Delta mode allows syntax recovery while surfacing structured diagnostics.
+  let delta_opts = session_test_create_opts(
+    "<div><span>unclosed</div>",
+    session_test_container("session-root-a"),
+  )
+  delta_opts.set("mode", @js.any("delta"))
+  let created = create_session(delta_opts)
   assert_true(created.get("success").cast())
   assert_false(session_test_has_own_key(created, "error"))
   assert_eq(created.get("revision").cast(), 1)
   assert_true((created.get("mountedIds").get("length").cast() : Int32) > 0)
   assert_true((created.get("diagnostics").get("length").cast() : Int32) > 0)
+  assert_eq(
+    created.get("diagnostics").at(0).get("code").to_str(),
+    "JSX_SYNTAX_ERROR",
+  )
 
+  let handle = created.get("session")
   let bad_render = handle.call("render", [@js.any(99)])
   assert_false(bad_render.get("success").cast())
   assert_eq(bad_render.get("revision").cast(), 1)
@@ -402,7 +412,7 @@ test "live sessions isolate DOM ownership" {
 test "changed element tags remount descendants across the parent boundary" {
   install_session_test_document()
   let (handle, _) = open_test_session(
-    "<di><span>x</span></di>", "session-root-a",
+    "<section><span>x</span></section>", "session-root-a",
   )
   let updated = js_render(handle, "<div><span>x</span></div>")
   assert_true(updated.get("success").cast())
@@ -427,9 +437,16 @@ test "DOM adapter honors sibling indexes for inserted children" {
 ///|
 test "DOM adapter releases removed siblings before inserting replacements" {
   install_session_test_document()
-  let (handle, _) = open_test_session(
-    "<div><span>a</span><span>b</span><span>c</span></div>", "session-root-a",
+  let opts = session_test_create_opts(
+    "<div><span>a</span><span>b</span><span>c</span></div>",
+    session_test_container("session-root-a"),
   )
+  let pol = @js.object()
+  pol.set("allowExprChildren", @js.any(true))
+  opts.set("policy", pol)
+  let created = create_session(opts)
+  assert_true(created.get("success").cast())
+  let handle = created.get("session")
   let updated = js_render(handle, "<div><span>b</span><span>c</span>{e}</div>")
   assert_true(updated.get("success").cast())
   assert_eq(session_test_nested_texts("session-root-a"), "b|c|{e}")
@@ -462,7 +479,7 @@ test "DOM failure keeps the committed revision and next success repairs dirty st
 test "remount clear failure is caught as DomApplyError and recovers" {
   install_session_test_document()
   let (handle, _) = open_test_session(
-    "<di><span>x</span></di>", "session-root-a",
+    "<section><span>x</span></section>", "session-root-a",
   )
   set_session_test_remove_failure(true)
   let failed = js_render(handle, "<div><span>x</span></div>")
@@ -539,19 +556,39 @@ test "DOM adapter removes attributes absent from SetAttrs" {
 }
 
 ///|
-test "DOM adapter reserves the renderer node identity attribute" {
+test "policy rejects renderer node identity attribute spoofing" {
   install_session_test_document()
-  let (handle, _) = open_test_session(
-    "<div data-node-id=\"spoof\"/>", "session-root-a",
+  let rejected_init = create_session(
+    session_test_create_opts(
+      "<div data-node-id=\"spoof\"/>",
+      session_test_container("session-root-a"),
+    ),
   )
+  assert_false(rejected_init.get("success").cast())
+  assert_eq(
+    rejected_init.get("error").get("code").to_str(),
+    "VerificationFailed",
+  )
+  assert_eq(
+    rejected_init.get("diagnostics").at(0).get("code").to_str(),
+    "JSX_RESERVED_ATTR",
+  )
+  assert_eq(session_test_root_child_count("session-root-a"), 0)
+
+  let (handle, _) = open_test_session("<div/>", "session-root-a")
   let initial_id = session_test_root_attribute("session-root-a", "data-node-id")
-  assert_true(initial_id != "spoof")
+  assert_true(initial_id.length() > 0)
 
   let updated = js_render(handle, "<div data-node-id=\"spoof-again\"/>")
-  assert_true(updated.get("success").cast())
-  assert_true(
-    session_test_root_attribute("session-root-a", "data-node-id") !=
-    "spoof-again",
+  assert_false(updated.get("success").cast())
+  assert_eq(updated.get("error").get("code").to_str(), "VerificationFailed")
+  assert_eq(
+    updated.get("diagnostics").at(0).get("code").to_str(),
+    "JSX_RESERVED_ATTR",
+  )
+  assert_eq(
+    session_test_root_attribute("session-root-a", "data-node-id"),
+    initial_id,
   )
   js_close(handle)
 }
@@ -570,11 +607,36 @@ test "DOM adapter uses the last applicable duplicate attribute" {
 }
 
 ///|
-test "DOM adapter normalizes bare and opaque expression attributes" {
+test "DOM adapter normalizes bare and policy-allowed expression attributes" {
   install_session_test_document()
-  let (handle, _) = open_test_session(
+  // Default-deny rejects expression attributes.
+  let (strict_handle, _) = open_test_session(
     "<div data-genui-label=\"old\"/>", "session-root-a",
   )
+  let blocked_expr = js_render(strict_handle, "<div data-genui-label={value}/>")
+  assert_false(blocked_expr.get("success").cast())
+  assert_eq(
+    blocked_expr.get("error").get("code").to_str(),
+    "VerificationFailed",
+  )
+  assert_eq(
+    blocked_expr.get("diagnostics").at(0).get("code").to_str(),
+    "JSX_DISALLOWED_EXPR_ATTR",
+  )
+  js_close(strict_handle)
+
+  // Opting into allowExprAttrs permits opaque expression attrs, which DOM adapter omits.
+  let opts = session_test_create_opts(
+    "<div data-genui-label=\"old\"/>",
+    session_test_container("session-root-a"),
+  )
+  let pol = @js.object()
+  pol.set("allowExprAttrs", @js.any(true))
+  opts.set("policy", pol)
+  let created = create_session(opts)
+  assert_true(created.get("success").cast())
+  let handle = created.get("session")
+
   let expression = js_render(handle, "<div data-genui-label={value}/>")
   assert_true(expression.get("success").cast())
   assert_false(
@@ -591,178 +653,95 @@ test "DOM adapter normalizes bare and opaque expression attributes" {
   js_close(handle)
 }
 
-// ── Whitebox invariant & fault-injection tests ──────────────────────────
-
 ///|
-test "JSX sessions own distinct stable source identities" {
+test "JS boundary rejects XSS tags, event handlers, and unsafe URLs without mutating DOM" {
   install_session_test_document()
-  let container = session_test_container("session-root-a")
-  let session_a = LiveSession::new("<div />", container)
-  let session_b = LiveSession::new("<div />", container)
-  let source_a = session_a.parser.source_id()
-  inspect(source_a == session_b.parser.source_id(), content="false")
-  ignore(session_a.parser.replace_source("<span />"))
-  inspect(session_a.parser.source_id() == source_a, content="true")
-  session_a.close()
-  session_b.close()
-}
+  let (handle, _) = open_test_session("<div>safe</div>", "session-root-a")
 
-///|
-test "mount-boundary detection is structural, not NodeId-dependent" {
-  let old_text = @jsx_ast.JsxNode::Text("visible")
-  let new_text = @jsx_ast.JsxNode::Text("visible")
-  let old_child = @canopy_core.ProjNode::ProjNode(old_text, 1, 8, 20, [])
-  let new_child = @canopy_core.ProjNode::ProjNode(new_text, 1, 8, 200, [])
-  let old = @canopy_core.ProjNode::ProjNode(
-    @jsx_ast.JsxNode::Element(tag="", attrs=[], children=[old_text]),
-    0,
-    8,
-    10,
-    [old_child],
+  // 1. Forbidden <script> tag via render
+  let xss_tag = js_render(handle, "<div><script>alert(1)</script></div>")
+  assert_false(xss_tag.get("success").cast())
+  assert_eq(xss_tag.get("error").get("code").to_str(), "VerificationFailed")
+  assert_eq(
+    xss_tag.get("diagnostics").at(0).get("code").to_str(),
+    "JSX_DISALLOWED_TAG",
   )
-  let new = @canopy_core.ProjNode::ProjNode(
-    @jsx_ast.JsxNode::Element(tag="section", attrs=[], children=[new_text]),
-    0,
-    8,
-    100,
-    [new_child],
+  assert_eq(xss_tag.get("revision").cast(), 1)
+  assert_eq(session_test_nested_texts("session-root-a"), "safe")
+
+  // 2. Event handler onClick via render
+  let xss_event = js_render(handle, "<div onClick=\"alert(1)\">bad</div>")
+  assert_false(xss_event.get("success").cast())
+  assert_eq(xss_event.get("error").get("code").to_str(), "VerificationFailed")
+  assert_eq(
+    xss_event.get("diagnostics").at(0).get("code").to_str(),
+    "JSX_FORBIDDEN_EVENT_HANDLER",
   )
-  assert_true(has_mount_boundary_transition(old, new))
-}
+  assert_eq(xss_event.get("revision").cast(), 1)
 
-///|
-test "exhausted revision rejects source before parser or DOM work" {
-  install_session_test_document()
-  let (handle, session) = open_whitebox_session(
-    "<div>initial</div>", "session-root-a",
+  // 3. Obfuscated javascript: URL and protocol-relative //evil.com URL
+  let xss_js_url = js_render(
+    handle, "<a href=\"  JaVaScRiPt:alert(1)\">click</a>",
   )
-  session.baseline = {
-    mounted_origin: Source,
-    dirty: false,
-    revision: MAX_SESSION_REVISION,
-  }
-
-  let rejected = js_render(handle, "<div>uncommitted</div>")
-  assert_false(rejected.get("success").cast())
-  assert_eq(rejected.get("revision").cast(), MAX_SESSION_REVISION)
-  assert_eq(rejected.get("error").get("code").to_str(), "RevisionExhausted")
-  assert_eq(session.parser.snapshot().source, "<div>initial</div>")
-  assert_eq(session_test_nested_texts("session-root-a"), "initial")
-  js_close(handle)
-}
-
-///|
-test "dry-run failure leaves the candidate uncommitted and repairs next time" {
-  install_session_test_document()
-  let (handle, session) = open_whitebox_session(
-    "<div>initial</div>", "session-root-a",
+  assert_false(xss_js_url.get("success").cast())
+  assert_eq(
+    xss_js_url.get("diagnostics").at(0).get("code").to_str(),
+    "JSX_UNSAFE_URL",
   )
-  let parser_rev_before = session.parser.snapshot().revision
-  // Simulate an internal model divergence without touching the real DOM.
-  session.dry_run_model = @jsx_proj.DryRunModel::empty()
-
-  let failed = js_render(handle, "<div>two</div>")
-  assert_false(failed.get("success").cast())
-  assert_eq(failed.get("revision").cast(), 1)
-  assert_eq(failed.get("error").get("code").to_str(), "DryRunError")
-  assert_eq(session.parser.snapshot().source, "<div>initial</div>")
-  assert_eq(session.parser.snapshot().revision, parser_rev_before)
-  assert_eq(session_test_nested_texts("session-root-a"), "initial")
-
-  let repaired = js_render(handle, "<div>two</div>")
-  assert_true(repaired.get("success").cast())
-  assert_eq(repaired.get("revision").cast(), 2)
-  assert_eq(session.parser.snapshot().source, "<div>two</div>")
-  assert_eq(session_test_nested_texts("session-root-a"), "two")
-  js_close(handle)
-}
-
-///|
-test "failed source render after candidate leaves parser uncommitted and recovers" {
-  install_session_test_document()
-  let (handle, session) = open_whitebox_session(
-    "<div>initial</div>", "session-root-a",
+  let xss_proto_rel = js_render(
+    handle, "<a href=\"//evil.com/phish\">click</a>",
   )
-  let tree = wbtest_js_tree_element("div", [("data-genui-kind", "stack")], [
-    wbtest_js_tree_text("candidate"),
+  assert_false(xss_proto_rel.get("success").cast())
+  assert_eq(
+    xss_proto_rel.get("diagnostics").at(0).get("code").to_str(),
+    "JSX_UNSAFE_URL",
+  )
+
+  // 4. commitTree enforces the exact same policy
+  let bad_tree = wbtest_js_tree_element("script", [], [
+    wbtest_js_tree_text("pwn"),
   ])
-  let candidate = js_commit_tree(handle, 1, tree)
-  assert_true(candidate.get("success").cast())
-  let candidate_root_identity = session_test_root_child_identity(
-    "session-root-a",
+  let tree_res = js_commit_tree(handle, 1, bad_tree)
+  assert_false(tree_res.get("success").cast())
+  assert_eq(tree_res.get("error").get("code").to_str(), "VerificationFailed")
+  assert_eq(
+    tree_res.get("diagnostics").at(0).get("code").to_str(),
+    "JSX_DISALLOWED_TAG",
   )
-  let candidate_mounted_ids = session.mounted_ids.copy()
-  let parser_rev_before = session.parser.snapshot().revision
-  let next_id_before = session.next_node_id
+  assert_eq(session_test_nested_texts("session-root-a"), "safe")
 
-  // DOM failure during previewed source render never commits to the parser.
-  set_session_test_append_failure(true)
-  let failed = js_render(handle, "<div>uncommitted</div>")
-  set_session_test_append_failure(false)
-  assert_false(failed.get("success").cast())
-  assert_eq(failed.get("revision").cast(), 2)
-  assert_eq(failed.get("error").get("code").to_str(), "DomApplyError")
-  assert_true(session.mounted_ids == candidate_mounted_ids)
-  assert_true(session.baseline.mounted_origin == Projected)
-  assert_true(session.baseline.dirty)
-  assert_eq(session.parser.snapshot().source, "<div>initial</div>")
-  assert_eq(session.parser.snapshot().revision, parser_rev_before)
-  assert_eq(session.next_node_id, next_id_before)
-
-  let recovered = js_render(handle, "<div>recovered</div>")
-  assert_true(recovered.get("success").cast())
-  assert_eq(recovered.get("revision").cast(), 3)
-  assert_true(session.baseline.mounted_origin == Source)
-  assert_false(session.baseline.dirty)
-  assert_eq(session.parser.snapshot().source, "<div>recovered</div>")
-  assert_eq(session_test_nested_texts("session-root-a"), "recovered")
-  assert_true(
-    session_test_root_child_identity("session-root-a") !=
-    candidate_root_identity,
-  )
-  // Source renders following a Projected commit never inherit negative NodeIds.
-  for id in session.mounted_ids {
-    assert_true(id >= 0)
-  }
   js_close(handle)
 }
 
+// ── Additional JS boundary security & encoding tests ────────────────────
+
 ///|
-test "render rejects unpaired surrogates as InvalidOptions without mutating parser" {
+test "Delta mode still rejects XSS tags on initial createSession" {
   install_session_test_document()
-  let (handle, session) = open_whitebox_session(
-    "<div>ok</div>", "session-root-a",
+  let opts = session_test_create_opts(
+    "<div><script>alert(1)</script></div>",
+    session_test_container("session-root-a"),
   )
-  let rev_before = session.parser.snapshot().revision
+  opts.set("mode", @js.any("delta"))
+  let rejected = create_session(opts)
+  assert_false(rejected.get("success").cast())
+  assert_eq(rejected.get("error").get("code").to_str(), "VerificationFailed")
+  assert_eq(
+    rejected.get("diagnostics").at(0).get("code").to_str(),
+    "JSX_DISALLOWED_TAG",
+  )
+  assert_eq(session_test_root_child_count("session-root-a"), 0)
+}
+
+///|
+test "render rejects unpaired surrogates as InvalidOptions without mutating DOM" {
+  install_session_test_document()
+  let (handle, _) = open_test_session("<div>ok</div>", "session-root-a")
   let lone_high = "😀".unsafe_substring(start=0, end=1)
   let rejected = js_render(handle, "<div>" + lone_high + "</div>")
   assert_false(rejected.get("success").cast())
   assert_eq(rejected.get("error").get("code").to_str(), "InvalidOptions")
-  assert_eq(session.parser.snapshot().source, "<div>ok</div>")
-  assert_eq(session.parser.snapshot().revision, rev_before)
-  js_close(handle)
-}
-
-///|
-test "localized source edit reuses unchanged JSX syntax via incremental Draft" {
-  install_session_test_document()
-  let initial = "<div><span>alpha</span><span>beta</span><span>gamma</span><span>delta</span></div>"
-  let updated = "<div><span>alpha</span><span>beta</span><span>GAMMA</span><span>delta</span></div>"
-  let (handle, session) = open_whitebox_session(initial, "session-root-a")
-
-  // Verify ChangeSet::diff + draft_changes achieves real subtree reuse
-  let changes = try! @text_change.ChangeSet::diff(initial, updated)
-  let draft = try! session.parser.draft_changes(changes)
-  assert_true(draft.reuse_count > 0)
-  // Uncommitted draft leaves live parser untouched
-  assert_eq(session.parser.snapshot().source, initial)
-
-  let committed = js_render(handle, updated)
-  assert_true(committed.get("success").cast())
-  assert_eq(session.parser.snapshot().source, updated)
-  assert_eq(
-    session_test_nested_texts("session-root-a"),
-    "alpha|beta|GAMMA|delta",
-  )
+  assert_eq(rejected.get("revision").cast(), 1)
+  assert_eq(session_test_nested_texts("session-root-a"), "ok")
   js_close(handle)
 }

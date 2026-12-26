@@ -1,19 +1,9 @@
 import {
   "dowdiness/canopy/core" @canopy_core,
-  "dowdiness/diagnostic",
   "dowdiness/js_ffi" @js,
   "dowdiness/canopy/lang/jsx/proj" @jsx_proj,
   "dowdiness/jsx" @jsx_ast,
-  "dowdiness/loom",
-  "dowdiness/text_change",
 }
-
-import {
-  "moonbitlang/core/quickcheck/shrink",
-  "moonbitlang/core/quickcheck",
-  "moonbitlang/core/quickcheck/splitmix",
-  "moonbitlang/quickcheck" @qc,
-} for "wbtest"
 
 supported_targets = "js"
 
