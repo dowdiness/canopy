@@ -46,7 +46,7 @@ priv enum Syncing {
 ///|
 priv enum Opening {
   Nothing
-  UnderWay(DocumentId)
+  UnderWay
   Failed(DocumentId)
 }
 
@@ -135,9 +135,10 @@ priv struct Browser {
   typed : Map[DocumentId, Array[String]]
   /// The last of it that was written: what a crash must leave.
   kept : Map[DocumentId, String]
-  /// The document that the person waits for, and the oldest revision that may be
-  /// shown.
-  mut opening : (DocumentId, Double)?
+  /// The document that the person waits for.
+  mut opening : DocumentId?
+  /// The newest revisions that the list showed. Nothing older may be opened.
+  listed : Map[DocumentId, Double]
   /// By recovery document.
   originals : Map[DocumentId, DocumentId]
   mut forks : Int32
@@ -190,6 +191,7 @@ fn Simulation::start(seed : Int32, browsers~ : Int32) -> Simulation raise {
       typed: Map([(id, ["v1"])]),
       kept: Map([(id, "v1")]),
       opening: None,
+      listed: Map([]),
       originals: Map([]),
       forks: 0,
       opened: 0,
@@ -230,6 +232,7 @@ fn Simulation::restart(self : Simulation, browser : Browser) -> Unit raise {
   browser.outbox = Outbox::empty()
   browser.answers.clear()
   browser.opening = None
+  browser.listed.clear()
   browser.device = Device::start(browser.disk, self.ids, browser.outbox)
   // Without the recovery document, its text is still in the original.
   for recovery, original in browser.originals {
@@ -285,12 +288,11 @@ fn Simulation::look(self : Simulation, browser : Browser) -> Unit raise {
       }
       Opened(id) => {
         self.note(browser, "opened \{id.value()}")
-        guard browser.opening is Some((wanted, oldest)) && wanted == id else {
-          fail("opened a document that nobody waits for")
-        }
+        assert_eq(browser.opening, Some(id))
         guard browser.seen(id) is Some({ text, visible: true, .. }) else {
           fail("opened a document that is not there")
         }
+        let oldest = browser.listed.get_or_default(id, 0.0)
         assert_true(
           self.cloud[(self.account, id)]
           .iter()
@@ -298,13 +300,6 @@ fn Simulation::look(self : Simulation, browser : Browser) -> Unit raise {
             document.revision >= oldest && document.text == Some(text)
           }),
           msg="opened an old text",
-        )
-        assert_true(
-          self
-          .reloaded(browser)
-          .documents()
-          .any(doc => doc.id == id && doc.text == text),
-          msg="opened a document before it is stored",
         )
         browser.opening = None
         browser.opened += 1
@@ -336,8 +331,11 @@ fn Simulation::look(self : Simulation, browser : Browser) -> Unit raise {
       )
     }
   }
-  if browser.device.account() is Some(account) && account != self.account {
-    browser.opening = None
+  if browser.device.account() != Some(self.account) {
+    browser.listed.clear()
+    if browser.device.account() is Some(_) {
+      browser.opening = None
+    }
   }
 }
 
@@ -533,14 +531,14 @@ fn Simulation::answer(
             "list \{Repr(result)}"
           },
         )
-        // From here on, the list shows that an older text is not the latest.
         if result is Discovered(entries) &&
           browser.device.account() == Some(account) &&
-          browser.opening is Some((id, oldest)) {
+          account == self.account {
           for entry in entries {
-            if entry.document_id() == id && entry.revision().value() > oldest {
-              browser.opening = Some((id, entry.revision().value()))
-            }
+            let id = entry.document_id()
+            let known = browser.listed.get_or_default(id, 0.0)
+            let revision = entry.revision().value()
+            browser.listed[id] = if revision > known { revision } else { known }
           }
         }
         done(result)
@@ -654,11 +652,10 @@ fn Simulation::finish(
       )
     }
   }
-  if browser.device.account() is Some(account) &&
-    browser.opening is Some((id, _)) {
+  if browser.device.account() is Some(account) && browser.opening is Some(id) {
     match browser.device.opening() {
       Failed(failed) => assert_eq(failed, id)
-      UnderWay(_) => fail("opening gets stuck")
+      UnderWay => fail("opening gets stuck")
       Nothing =>
         // Deleted meanwhile, so there is nothing to open.
         if account == self.account &&
@@ -703,7 +700,7 @@ fn Simulation::settle(self : Simulation) -> Unit raise {
   }
   self.exchange()
   for browser in self.browsers {
-    if browser.opening is Some((id, _)) {
+    if browser.opening is Some(id) {
       self.open(browser, id)
       self.finish(browser)
       assert_true(browser.opening is None, msg="cannot be opened")
@@ -766,17 +763,12 @@ fn Simulation::open(
 ) -> Unit raise {
   guard browser.device.account() == Some(self.account) &&
     browser.seen(id) is None &&
-    self.latest(self.account, id) is Some({ revision, .. }) else {
+    self.latest(self.account, id) is Some(_) else {
     return
   }
   self.note(browser, "open \{id.value()}")
-  if browser.device.opening() is UnderWay(current) && current == id {
-    // Only what was asked for already.
-    browser.device.open(id)
-  } else {
-    browser.opening = Some((id, revision))
-    browser.device.open(id)
-  }
+  browser.opening = Some(id)
+  browser.device.open(id)
   self.look(browser)
 }
 

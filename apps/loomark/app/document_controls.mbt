@@ -170,14 +170,14 @@ fn document_toolbar(
 ///|
 fn document_footer(
   mode : @editor.Mode,
-  durability : LocalDurability?,
+  save_state : SaveState?,
   attention : (Html, Bool),
   focus_mode : Bool,
   characters : Int32?,
   emit : Emit[Msg],
 ) -> Html {
   let (attention, has_attention) = attention
-  let has_attention = has_attention || durability == Some(NotStored)
+  let has_attention = has_attention || save_state is Some(SaveFailed)
   @html.footer(
     hidden=focus_mode && !has_attention,
     class="loomark-footer flex h-16 shrink-0 items-center justify-between gap-2 px-3 max-[520px]:px-2",
@@ -188,7 +188,7 @@ fn document_footer(
       @html.div(
         class="loomark-footer-status flex min-w-0 flex-1 items-center gap-2",
         [
-          save_indicator(durability),
+          save_indicator(save_state),
           @html.div(class="loomark-sync-attention min-w-0", attention),
         ],
       ),

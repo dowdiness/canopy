@@ -113,7 +113,7 @@ fn replay_opening(
             ),
           ),
         )
-      Retry | StaleRetry => Some(RetryOpen(remote))
+      Retry | StaleRetry => Some(DownloadRequested(remote))
       SignOut =>
         Some(Sync(@sync_store.Msg::from_response(LogoutCompleted(true))))
     }
@@ -141,10 +141,10 @@ fn replay_opening(
       if event is StaleRetry {
         assert_eq(next.workspace, model.workspace)
       }
-      let next = if event is Body1 && next.workspace.opening() is Opening(id) {
+      let next = if event is Body1 {
         let (committed, _) = update(
           next,
-          Sync(@sync_store.Msg::from_response(Written(id, true))),
+          Sync(@sync_store.Msg::from_response(Written(remote, true))),
           emit,
           editor,
         )
@@ -164,7 +164,7 @@ fn replay_opening(
       .visible_docs()
       .filter(doc => doc.id == remote)
       .length()
-    let retry = model.workspace.opening() == OpenFailed(remote)
+    let retry = model.failed_download() == Some(remote)
     assert_eq(
       (
         (i, event),

@@ -212,50 +212,44 @@ test "a new document is created in the cloud once, and then saved" {
 }
 
 ///|
-test "a cancelled open is not stored, and a reopen uses only its own answer" {
+test "a document that is not waited for any more is still downloaded, once" {
   let scene = Scene::start(1.0, 1.0)
   scene.device.open(two)
-  let early = scene.take_read()
-  scene.device.cancel_open()
-  early(found(1.0, "early"))
-  assert_true(scene.outbox.writes.is_empty())
-  scene.device.open(two)
-  let late = scene.take_read()
   scene.device.cancel_open()
   scene.device.open(two)
-  let answer = scene.take_read()
-  // The same revision with another text.
-  late(found(1.0, "late"))
-  assert_true(scene.outbox.writes.is_empty())
-  answer(found(1.0, "far"))
-  assert_eq(scene.device.texts(), ["v1"])
-  assert_eq(scene.store(), "save far")
-  assert_true(scene.news() is [Opened(_)])
+  scene.device.cancel_open()
+  let read = scene.take_read()
+  assert_false(scene.asks())
+  read(found(1.0, "far"))
+  // It is a document of this device before it is stored.
   assert_eq(scene.device.texts(), ["far", "v1"])
-}
-
-///|
-test "an open that is given up during its write leaves nothing" {
-  let scene = Scene::start(1.0, 1.0)
-  scene.device.open(two)
-  scene.take_read()(found(1.0, "far"))
-  scene.device.cancel_open()
+  assert_true(scene.doc(two).storing is NotYet)
+  assert_true(scene.doc(two).sync is Some(InSync))
   scene.store_all()
-  assert_eq(scene.kept(), ["v1"])
+  assert_eq(scene.kept(), ["far", "v1"])
   assert_true(scene.news().is_empty())
-  assert_true(scene.device.workspace.is_remote_only(two))
 }
 
 ///|
-test "signing out during the write of an open leaves nothing" {
-  let scene = Scene::start(1.0, 1.0)
-  scene.device.open(two)
-  scene.take_read()(found(1.0, "far"))
-  scene.device.sign_out()
-  guard! take(scene.outbox.requests, it => it is SignOut(_)) is SignOut(done)
-  done(true)
-  scene.store_all()
-  assert_eq(scene.kept(), ["v1"])
+test "a text that arrives after signing out is not kept" {
+  for late in [false, true] {
+    let scene = Scene::start(1.0, 1.0)
+    scene.device.open(two)
+    let read = scene.take_read()
+    scene.device.sign_out()
+    guard! take(scene.outbox.requests, it => it is SignOut(_)) is SignOut(done)
+    if late {
+      done(true)
+      read(found(1.0, "far"))
+    } else {
+      read(found(1.0, "far"))
+      done(true)
+    }
+    scene.device.retry_account()
+    scene.account(Resolved(me, "Alice"))
+    assert_true(scene.outbox.writes.is_empty())
+    assert_eq(scene.device.texts(), ["v1"])
+  }
 }
 
 ///|
@@ -272,123 +266,49 @@ test "the list of another account says nothing about a document" {
 }
 
 ///|
-test "a reopen during the write of the first attempt waits for its own text" {
+test "an account check does not disturb a download" {
   let scene = Scene::start(1.0, 1.0)
   scene.device.open(two)
-  scene.take_read()(found(1.0, "first"))
-  scene.device.cancel_open()
-  scene.device.open(two)
-  ignore(scene.store())
-  assert_true(scene.news().is_empty())
-  scene.take_read()(found(1.0, "second"))
-  scene.store_all()
+  let read = scene.take_read()
+  scene.list_again(1.0, 1.0)
+  assert_false(scene.asks())
+  read(found(1.0, "far"))
   assert_true(scene.news() is [Opened(_)])
-  assert_eq(scene.kept(), ["second", "v1"])
 }
 
 ///|
-test "a reopen during the removal of the first attempt stores its text again" {
+test "a download that failed is tried again only by the person" {
   let scene = Scene::start(1.0, 1.0)
   scene.device.open(two)
-  scene.take_read()(found(1.0, "far"))
-  scene.device.cancel_open()
-  ignore(scene.store())
+  scene.take_read()(Unavailable)
+  assert_true(scene.device.opening() is Failed(id) && id == two)
+  scene.list_again(1.0, 1.0)
+  // Also when there is a newer text now.
+  scene.list_again(1.0, 2.0)
+  assert_false(scene.asks())
+  assert_true(scene.device.opening() is Failed(_))
   scene.device.open(two)
-  scene.take_read()(found(1.0, "far"))
-  assert_eq(scene.store(), "remove \{two.value()}")
-  assert_true(scene.news().is_empty())
-  scene.store_all()
+  scene.take_read()(found(2.0, "far"))
   assert_true(scene.news() is [Opened(_)])
+  // From here on, it is like every other document.
+  ignore(scene.store(ok=false))
+  assert_true(scene.doc(two).storing is WriteFailed)
+  scene.list_again(1.0, 2.0)
+  scene.store_all()
   assert_eq(scene.kept(), ["far", "v1"])
 }
 
 ///|
-test "an account check reads again what is being opened" {
-  for written in [false, true] {
-    let scene = Scene::start(1.0, 1.0)
-    scene.device.open(two)
-    let answer = scene.take_read()
-    if written {
-      answer(found(1.0, "older"))
-    }
-    scene.device.recheck()
-    if !written {
-      answer(found(1.0, "older"))
-      assert_true(scene.outbox.writes.is_empty())
-    }
-    // Nothing is read before it is known for whom.
-    assert_false(scene.asks())
-    scene.store_all()
-    scene.account(Resolved(me, "Alice"))
-    scene.take_read()(found(1.0, "again"))
-    scene.store_all()
-    assert_eq(scene.device.texts(), ["again", "v1"])
-    assert_false(scene.asks())
-  }
-}
-
-///|
-test "an open that failed is tried again only by the person" {
+test "a text that the list shows to be old is not downloaded" {
   let scene = Scene::start(1.0, 1.0)
   scene.device.open(two)
-  scene.take_read()(Unavailable)
-  scene.list_again(1.0, 1.0)
-  assert_false(scene.asks())
-  assert_true(scene.device.opening() is Failed(id) && id == two)
-  // Also when there is a newer text now, and when the text could not be stored.
+  let old = scene.take_read()
   scene.list_again(1.0, 2.0)
-  assert_false(scene.asks())
-  scene.device.open(two)
-  scene.take_read()(found(2.0, "far"))
-  ignore(scene.store(ok=false))
-  scene.list_again(1.0, 3.0)
-  assert_false(scene.asks())
-  assert_true(scene.device.opening() is Failed(_))
-  scene.device.open(two)
-  assert_true(scene.asks())
-}
-
-///|
-test "a text that the list shows to be old is not opened" {
-  // The list comes before the answer, or during the write.
-  for before in [true, false] {
-    let scene = Scene::start(1.0, 1.0)
-    scene.device.recheck()
-    scene.account(Resolved(me, "Alice"))
-    scene.device.open(two)
-    let answer = scene.take_read()
-    if before {
-      scene.list(1.0, 2.0)
-      answer(found(1.0, "old"))
-    } else {
-      answer(found(1.0, "old"))
-      scene.list(1.0, 2.0)
-    }
-    scene.store_all()
-    assert_true(scene.news().is_empty())
-    scene.take_read()(found(2.0, "new"))
-    scene.store_all()
-    assert_true(scene.news() is [Opened(_)])
-    assert_eq(scene.device.texts(), ["new", "v1"])
-  }
-}
-
-///|
-test "an open that cannot be read or stored fails and can be tried again" {
-  let scene = Scene::start(1.0, 1.0)
-  scene.device.open(two)
-  scene.take_read()(Unavailable)
-  assert_true(scene.device.opening() is Failed(_))
-  assert_false(scene.asks())
-  scene.device.open(two)
-  scene.take_read()(found(1.0, "far"))
-  ignore(scene.store(ok=false))
-  assert_true(scene.device.opening() is Failed(_))
-  assert_true(scene.outbox.writes.is_empty())
-  scene.device.open(two)
-  scene.take_read()(found(1.0, "far"))
-  scene.store_all()
+  old(found(1.0, "old"))
+  assert_true(scene.news().is_empty())
+  scene.take_read()(found(2.0, "new"))
   assert_true(scene.news() is [Opened(_)])
+  assert_eq(scene.device.texts(), ["new", "v1"])
 }
 
 ///|
@@ -760,6 +680,21 @@ test "a deletion that cannot be stored is undone, and the person is told" {
 }
 
 ///|
+test "a deletion of a document that was never stored is undone too" {
+  let scene = Scene::start(1.0, 1.0)
+  scene.device.open(two)
+  scene.take_read()(found(1.0, "far"))
+  assert_true(scene.news() is [Opened(_)])
+  ignore(scene.store(ok=false))
+  scene.device.delete(two)
+  ignore(scene.store(ok=false))
+  assert_true(scene.news() is [NotRemoved(_)])
+  assert_false(scene.doc(two).deleting)
+  scene.store_all()
+  assert_eq(scene.kept(), ["far", "v1"])
+}
+
+///|
 test "a deletion waits for the answer to an earlier change" {
   let scene = Scene::start(1.0, 1.0)
   scene.type_and_store("mine")
@@ -878,6 +813,40 @@ test "an account that was asked for before signing out does not sign in again" {
 }
 
 ///|
+test "only the answer to the latest account check counts" {
+  let scene = Scene::start(1.0, 1.0)
+  scene.device.recheck()
+  guard! take(scene.outbox.requests, it => it is WhoAmI(_)) is WhoAmI(early)
+  scene.device.recheck()
+  early(SignedOut)
+  assert_true(scene.device.account() == Some(me))
+  scene.account(SignedOut)
+  assert_true(scene.device.account() is None)
+}
+
+///|
+test "an answer to an account that was left does not check the account again" {
+  for
+    next in [AccountResult::Resolved(test_account("user-2"), "Bob"), SignedOut] {
+    let scene = Scene::start(1.0, 1.0)
+    scene.type_and_store("mine")
+    let (_, done) = scene.take_send()
+    scene.device.recheck()
+    scene.account(next)
+    done(AccountChanged)
+    assert_false(scene.outbox.requests.any(it => it is WhoAmI(_)))
+  }
+}
+
+///|
+test "a document that is here is opened without a request" {
+  let scene = Scene::start(1.0, 1.0)
+  scene.device.open(one)
+  assert_true(scene.news() is [Opened(_)])
+  assert_false(scene.asks())
+}
+
+///|
 test "a document that somebody deleted stays until the person agrees" {
   let scene = Scene::start(2.0, 1.0)
   scene.take_read()(Found(Deleted(test_rev(2.0))))
@@ -931,6 +900,7 @@ test "another account sees nothing of the one before" {
   let scene = Scene::start(1.0, 1.0)
   scene.device.open(two)
   scene.take_read()(found(1.0, "far"))
+  assert_true(scene.news() is [Opened(_)])
   scene.device.recheck()
   scene.account(Resolved(test_account("user-2"), "Bob"))
   assert_true(scene.device.workspace.visible_docs().is_empty())

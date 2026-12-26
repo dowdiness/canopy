@@ -6,9 +6,9 @@ lockfile in `../sync_session`. CI runs this check for Loomark, its dependencies
 and verification changes. It needs no JVM.
 
 The check detects mutations and compares regenerated scenarios with the
-54 checked-in histories (20 Opening, 34 Navigation). It then replays every
-enabled edge of Opening (39 states, 86 edges) and Navigation (309 states,
-1,327 edges) against the app. `Paths.qnt` finds a shortest path to each full
+41 checked-in histories (8 Opening, 33 Navigation). It then replays every
+enabled edge of Opening (11 states, 21 edges) and Navigation (325 states,
+1,336 edges) against the app. `Paths.qnt` finds a shortest path to each full
 state by breadth-first search, then appends each available event, including
 self-loops. A nonempty frontier after 16 rounds fails the export. These paths
 do not replace longer histories such as retry followed by a stale failure
@@ -37,12 +37,12 @@ Nix). CI runs it for changes to the opening specification, verification script
 or Quint dependency, and on manual dispatch. It downloads Apalache 0.56.1 on
 first use. Leave port 8822 free so Quint starts the matching server.
 
-`OpeningCore.qnt` separates the user's choice, editor, required revision,
-durably retained content and adopted baseline. A retained update can be
-adopted without fetching it again. Only a retried refresh has a previous
-read to complete, and only a failure seen while selected can offer a retry.
+`OpeningCore.qnt` separates the user's choice, the editor and whether the text
+is on the device. A text that arrives after the user chose something else stays
+on the device, and is opened later without fetching it again. Only a failure
+seen while selected can offer a retry.
 `OpeningScenarios.qnt` checks the allowed event orders through ten steps with
-Apalache. The model covers one live remote document, two revisions, switching
+Apalache. The model covers one live remote document, switching
 to a local document, read failures, retries and sign-out. It does not prove
 liveness or model storage failures, deletion, IME or browser history.
 
@@ -54,14 +54,9 @@ requires an explicit success verdict for the unmodified model.
 Quint emits the named ITF traces and 256 simulations with seed `0x032`.
 `replay.jq` keeps all named cases and the first sample covering each new
 combination of previous phase, event, next phase and selection intent.
-`opening_replay_wbtest.mbt` checks the active editor, retained and adopted
-revisions, row count, URL membership and retry availability after each step.
-It recovers typed attempt handles from pure transitions and counts the GET
-and storage commands returned by the app via Rabbita's debug representation.
-Switching to B writes one resume hint; selecting B again writes none.
-The two-document test in `replica_orders_wbtest.mbt` also runs the retry
-command with a stubbed fetch and checks the request count, method, document
-URL and account header.
+`opening_replay_wbtest.mbt` checks the active editor, whether A is on the
+device, its rows in the list and whether a retry is offered after each step. It
+counts the reads and writes that the app asks for.
 The browser test in `standalone.spec.ts` checks actual requests and history.
 
 After changing a scenario, run `tools/verification/loomark/check.sh --update`
@@ -78,8 +73,8 @@ NEW_MOON_MOD=0 moon test --target js --release apps/loomark/app/{opening,navigat
 saved replica presence, account resolution, discovery and Back before either
 response. A saved replica waits for a matching account but not discovery.
 Without a saved copy, a catalog hit starts loading. Failed lookup or discovery
-is not evidence of absence; only a mismatch or confirmed absence replaces the
-URL. Mutations check these distinctions and cancellation despite late replies.
+is not evidence of absence; only confirmed absence replaces the URL. A replica
+of another account is not shown, so the list decides about it too. Mutations check these distinctions and cancellation despite late replies.
 This gate stops at selection; it does not generate MoonBit cases.
 
 `Navigation.qnt` separates app commands from a browser list and cursor.
@@ -93,10 +88,9 @@ after a missing URL, both immediately and on late completion (M50).
 `DirectA` starts where cold startup has confirmed the account and found A.
 The replay drives storage, account and discovery through the app to reach
 that state. `Recheck` is one logical step in Quint. The replay expands it
-into visibility and account messages, checks stale GETs on either side of
-confirmation, and requires one fresh GET for an interrupted read and none
-for an explicit retry prompt. `OtherAccount` and `Tombstone` end the link
-with a history replacement. Mutations lose the link, retry implicitly,
+into visibility and account messages and requires that a read under way goes
+on, without another GET, and that a failed one waits for the user.
+`OtherAccount` and `Tombstone` end the link with a history replacement. Mutations lose the link, retry implicitly,
 open across accounts or keep a deleted URL.
 
 Each ITF `states[]` item records `event.tag`, net app `command.tag`, resulting

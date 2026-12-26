@@ -16,7 +16,7 @@ fn view(
       Editing(editing) =>
         Some({
           generation: editing.generation,
-          show_new_document_hint: document_durability(m) is Some(NotStarted),
+          show_new_document_hint: m.page is Editing({ target: Draft(_), .. }),
           disabled: m.sign_in.blocks_editing(),
           read_only: editing.deletion_blocks_document_changes(m.workspace),
           mode: editing.mode.kind(),
@@ -27,7 +27,7 @@ fn view(
     }
   })
   let editor_panes = build_editor_view(editor_input, compact, editor, emit)
-  let durability = model.map(document_durability)
+  let save_state = model.map(active_save_state)
   let sync_input = model.map(sync_status_input)
   let sync_status = sync_input.view(input => render_sync_status(input, emit))
   let sync_attention = sync_input.map(input => {
@@ -107,9 +107,9 @@ fn view(
     }
   })
   let characters = profile.map(p => p.map(p => p.characters))
-  let footer = mode.view5(durability, sync_attention, characters, focus_mode, (
+  let footer = mode.view5(save_state, sync_attention, characters, focus_mode, (
     mode,
-    durability,
+    save_state,
     attention,
     characters,
     focus_mode,
@@ -117,7 +117,7 @@ fn view(
     match mode {
       Some(mode) =>
         document_footer(
-          mode, durability, attention, focus_mode, characters, emit,
+          mode, save_state, attention, focus_mode, characters, emit,
         )
       None => @html.nothing
     }

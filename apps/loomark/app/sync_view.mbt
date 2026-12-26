@@ -1,40 +1,18 @@
 ///|
 #derive(Eq)
-priv enum LocalDurability {
-  NotStarted
-  Saving
-  Stored
-  NotStored
-}
-
-///|
-#derive(Eq)
 priv struct SyncStatusInput {
   catalog_unavailable : Bool
   doc_id : DocumentId?
-  durability : LocalDurability?
+  save_state : SaveState?
   can_link : Bool
   sync : @sync_core.SyncPhase?
   open_failed : DocumentId?
 }
 
 ///|
-fn doc_durability(workspace : Workspace, doc : Doc) -> LocalDurability {
-  match workspace.save_state(doc) {
-    Saved => Stored
-    Dirty | Saving => Saving
-    SaveFailed => NotStored
-  }
-}
-
-///|
-fn document_durability(model : Model) -> LocalDurability? {
-  match model.page {
-    Editing({ target: Draft(_), .. }) => Some(NotStarted)
-    Editing({ target: Registered(id), .. }) =>
-      model.workspace.find(id).map(doc => doc_durability(model.workspace, doc))
-    Loading(_, _) | OpeningNew(_, _) | Recovery(_) => None
-  }
+/// `None` for a blank document that nobody typed into yet.
+fn active_save_state(model : Model) -> SaveState? {
+  model.active_doc().map(doc => model.workspace.save_state(doc))
 }
 
 ///|
@@ -45,16 +23,13 @@ fn sync_status_input(model : Model) -> SyncStatusInput {
     _ => false
   }
   {
-    catalog_unavailable: model.workspace.session() is SignedIn(_, _) &&
+    catalog_unavailable: model.workspace.session() is SignedIn(_, _, ..) &&
     model.workspace.catalog_status() is Unavailable,
     doc_id: doc.map(d => d.id),
-    durability: document_durability(model),
+    save_state: active_save_state(model),
     can_link,
     sync: doc.bind(d => d.sync_phase()),
-    open_failed: match model.workspace.opening() {
-      OpenFailed(id) => Some(id)
-      _ => None
-    },
+    open_failed: model.failed_download(),
   }
 }
 
@@ -88,9 +63,9 @@ fn sync_status_block(
 }
 
 ///|
-fn save_indicator(durability : LocalDurability?) -> Html {
-  let (label, icon) = match durability {
-    None | Some(NotStarted) =>
+fn save_indicator(save_state : SaveState?) -> Html {
+  let (label, icon) = match save_state {
+    None =>
       (
         "",
         @html.span(
@@ -99,9 +74,9 @@ fn save_indicator(durability : LocalDurability?) -> Html {
           @html.nothing,
         ),
       )
-    Some(NotStored) => ("Not saved", @view.unsaved_icon("block size-4"))
+    Some(SaveFailed) => ("Not saved", @view.unsaved_icon("block size-4"))
     Some(Saving) => ("Saving on this device", @view.saving_icon("block size-4"))
-    Some(Stored) => ("Saved on this device", @view.saved_icon("block size-4"))
+    Some(Saved) => ("Saved on this device", @view.saved_icon("block size-4"))
   }
   @html.span(
     class="loomark-save-status inline-flex h-9 shrink-0 items-center",
@@ -122,8 +97,8 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
   } else {
     @html.nothing
   }
-  let durability = match (input.durability, input.doc_id) {
-    (Some(NotStored), Some(id)) =>
+  let unsaved = match (input.save_state, input.doc_id) {
+    (Some(SaveFailed), Some(id)) =>
       sync_status_block(
         "Not saved on this device",
         "Retry save",
@@ -154,7 +129,7 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
       )
     (Some(RetryWait), Some(id)) =>
       sync_status_block(
-        if input.durability is Some(Stored) {
+        if input.save_state is Some(Saved) {
           "Saved on this device. Sync failed."
         } else {
           "Sync failed."
@@ -167,13 +142,14 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
     _ => @html.nothing
   }
   let opening = match input.open_failed {
-    Some(id) => sync_status_button("Retry opening", Some(RetryOpen(id)), emit)
+    Some(id) =>
+      sync_status_button("Retry opening", Some(DownloadRequested(id)), emit)
     None => @html.nothing
   }
   @html.div(
     class="loomark-menu-attention flex min-w-0 flex-col items-start gap-1 text-xs text-lm-muted empty:hidden",
     attrs=Attrs::build().role("status").aria_live("polite"),
-    [account, durability, link, sync_view, opening],
+    [account, unsaved, link, sync_view, opening],
   )
 }
 

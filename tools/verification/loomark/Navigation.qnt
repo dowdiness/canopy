@@ -97,7 +97,7 @@ module Navigation {
       | Tombstone => { ...moved, view: Index, wanted: false, fetching: false, ended: true }
       | Retry => { ...moved, view: Loading, fetching: true }
       | Complete => { ...moved, view: if (s.wanted) Editor else s.view, fetching: false,
-                      warm: s.wanted, wanted: false, mountedB: s.mountedB and not(s.wanted) }
+                      warm: true, wanted: false, mountedB: s.mountedB and not(s.wanted) }
       | Delete => { ...moved, view: if (f == ShowFallback) Editor else s.view, ended: true,
                     mountedB: f == DeleteOriginal or not(s.mountedB) }
       | Missing => { ...moved, view: Index, wanted: f == KeepIntent, ended: true }

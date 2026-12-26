@@ -183,7 +183,7 @@ test("a document URL opens that document at startup, and an unknown one the Docu
   await page.getByRole("button", { name: "Notes" }).click()
   await expect(index).toBeVisible()
 
-  await page.evaluate(() => { location.hash = "#/d/source/36/00000000-0000-4000-8000-000000000000" })
+  await page.evaluate(() => { location.hash = "#/d/00000000-0000-4000-8000-000000000000" })
   await page.reload()
   await expect(index).toBeVisible()
   await expect(index.locator("a.card")).toHaveCount(2)
@@ -208,7 +208,7 @@ test("New changes history only once and only after allocation succeeds", async (
   expect(await page.evaluate(() => Reflect.get(window, "historyWrites"))).toEqual([])
   await page.evaluate(() => Reflect.deleteProperty(crypto, "randomUUID"))
   await link.click()
-  await expect(page).toHaveURL(/#\/d\/source\//)
+  await expect(page).toHaveURL(/#\/d\/[0-9a-f-]+$/)
   expect(await page.evaluate(() => Reflect.get(window, "historyWrites"))).toEqual(["pushState"])
   await page.goBack()
   await expect(link).toBeVisible()
@@ -2397,7 +2397,7 @@ test("reload opens the saved Replica before discovery and preserves Back to Note
 test("a cold remote link survives delayed account lookup and opens after discovery", async ({ page }) => {
   const { id } = await remoteCard(page)
   const account = await holdRequest(page, "**/api/account")
-  const remote = `/#/d/replica/9/account-a/36/${id}`
+  const remote = `/#/d/${id}`
   try {
     await page.goto(remote)
     await account.requested
@@ -2412,46 +2412,39 @@ test("a cold remote link survives delayed account lookup and opens after discove
 })
 
 for (const sameAccount of [true, false]) {
-  test(`remote link during account recheck: ${sameAccount ? "resume" : "different account"}`, async ({ page }) => {
+  test(`remote link during account recheck: ${sameAccount ? "goes on" : "different account"}`, async ({ page }) => {
     const { id } = await remoteCard(page)
-    const remote = `/#/d/replica/9/account-a/36/${id}`
+    const remote = `/#/d/${id}`
+    const read = await holdRequest(page, `**/api/documents/${id}`)
+    const text = page.getByRole("textbox", { name: "Text", exact: true })
     let reads = 0
-    let release!: () => void
-    const gate = new Promise<void>(resolve => { release = resolve })
-    await page.route(`**/api/documents/${id}`, async route => {
-      if (++reads !== 1) return route.fallback()
-      await gate
-      await route.fulfill({ json: { id, revision: 1, deleted: false, text: "Stale", changedAt: 1, path: null } })
+    page.on("request", request => {
+      if (request.url().endsWith(`/api/documents/${id}`)) reads++
     })
-    const stale = page.waitForRequest(`**/api/documents/${id}`)
     try {
       await page.goto(remote)
-      await stale
+      await read.requested
       if (!sameAccount) {
         await page.route("**/api/account", route => route.fulfill({ json: { id: "account-b", name: "Account B" } }))
+        await page.route("**/api/documents", route => route.fulfill({ json: { documents: [], next: null } }))
       }
+      const listed = page.waitForResponse("**/api/documents")
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
-      if (sameAccount) {
-        await expect(page.getByRole("textbox", { name: "Text", exact: true })).toHaveValue("Remote A")
-        await expect(page.locator("#loomark-index")).toBeHidden()
-        await expect(page).toHaveURL(remote)
-      } else {
-        await expect(page).toHaveURL("/#/")
-        await expect(page.locator("#loomark-index")).toBeVisible()
-      }
+      await listed
+      await expect(page).toHaveURL(sameAccount ? remote : "/#/")
+      await expect(page.locator("#loomark-index")).toBeVisible()
     } finally {
-      release()
+      read.release()
     }
-    const response = await (await stale).response()
-    expect(await response?.finished()).toBeNull()
     if (sameAccount) {
-      const text = page.getByRole("textbox", { name: "Text", exact: true })
-      await expect(text).toBeFocused()
       await expect(text).toHaveValue("Remote A")
+      await expect(text).toBeFocused()
+      await expect(page).toHaveURL(remote)
     } else {
       await expect(page).toHaveURL("/#/")
+      await expect(page.locator("#loomark-index")).toBeVisible()
     }
-    expect(reads).toBe(sameAccount ? 2 : 1)
+    expect(reads).toBe(1)
   })
 }
 
@@ -2460,7 +2453,7 @@ test("a tombstone returned by a remote link replaces the URL with Notes", async 
   await page.route(`**/api/documents/${id}`, route => route.fulfill({ json: {
     id, revision: 2, deleted: true, text: null,
   } }))
-  await page.goto(`/#/d/replica/9/account-a/36/${id}`)
+  await page.goto(`/#/d/${id}`)
   await expect(page).toHaveURL("/#/")
   await expect(page.locator("#loomark-index")).toBeVisible()
   await expect(card).toHaveCount(0)
@@ -2556,7 +2549,7 @@ test("a missing document URL cancels an in-flight sidebar selection", async ({ p
     await page.getByRole("button", { name: "Remote A", exact: true }).click()
     await expect(page.getByText("Loading document", { exact: true })).toBeVisible()
     await expect(page).toHaveURL(new RegExp(`${id}$`))
-    await page.evaluate(() => { location.hash = "#/d/source/36/00000000-0000-4000-8000-000000000000" })
+    await page.evaluate(() => { location.hash = "#/d/00000000-0000-4000-8000-000000000000" })
     await expect(page).toHaveURL(/#\/$/)
     await expect(page.getByText("Loading document", { exact: true })).toHaveCount(0)
     await expect(card).toBeVisible()
@@ -2566,7 +2559,7 @@ test("a missing document URL cancels an in-flight sidebar selection", async ({ p
   await expect(page.locator("#loomark-index")).toBeVisible()
 })
 
-test("a failed refresh retries from the same card and opens only the newer text", async ({ page }) => {
+test("a failed download retries from the same card and opens only the newer text", async ({ page }) => {
   const account = "account-a"
   const id = fixtureDocumentId("refresh")
   let discoveries = 0
@@ -2575,6 +2568,8 @@ test("a failed refresh retries from the same card and opens only the newer text"
   const update = new Promise<void>(resolve => { publish = resolve })
   let release!: () => void
   const retry = new Promise<void>(resolve => { release = resolve })
+  let answerFirst!: () => void
+  const first = new Promise<void>(resolve => { answerFirst = resolve })
   await page.route("**/api/account", route => route.fulfill({ json: { id: account, name: "Account A" } }))
   await page.route("**/api/documents", async route => {
     const revision = ++discoveries
@@ -2585,9 +2580,10 @@ test("a failed refresh retries from the same card and opens only the newer text"
     } })
   })
   await page.route(`**/api/documents/${id}`, async route => {
-    if (++reads === 2) return route.fulfill({ status: 503 })
-    if (reads === 3) await retry
-    const revision = reads === 1 ? 1 : 2
+    const read = ++reads
+    if (read === 2) return route.fulfill({ status: 503 })
+    await (read === 1 ? first : retry)
+    const revision = read === 1 ? 1 : 2
     return route.fulfill({ json: { id, revision, deleted: false, text: `Journal ${revision}`, changedAt: revision, path: null } })
   })
   await page.goto("/")
@@ -2596,17 +2592,15 @@ test("a failed refresh retries from the same card and opens only the newer text"
   // Restore the same account: the old catalog remains usable during discovery.
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
   await expect.poll(() => discoveries).toBe(2)
-  await page.evaluate(installDelayedDocumentCommit, id)
-  await page.evaluate(() => { Object.assign(globalThis, { __loomarkDelayedCommitHeld: true }) })
-  try {
-    await card.click()
-    await page.waitForFunction(() => Reflect.get(globalThis, "__loomarkDelayedCommitActive"))
-    publish()
-    await expect(card).toHaveText("Journal 2")
-  } finally {
-    publish()
-    await page.evaluate(() => { Object.assign(globalThis, { __loomarkDelayedCommitHeld: false }) })
-  }
+  await card.click()
+  await expect.poll(() => reads).toBe(1)
+  // The list shows a newer text while the older one is being read.
+  publish()
+  await expect(card).toHaveText("Journal 2")
+  await expect(card).toHaveAccessibleDescription("Retry opening")
+  const late = page.waitForResponse(`**/api/documents/${id}`)
+  answerFirst()
+  await (await late).finished()
   await expect(card).toHaveAccessibleDescription("Retry opening")
   await expect(page.getByText("Retry opening", { exact: true })).toBeVisible()
   const length = await page.evaluate(() => history.length)
