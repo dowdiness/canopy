@@ -80,6 +80,36 @@ fn Contents::state_of(self : Contents, path : String) -> FileState {
 }
 
 ///|
+/// Files that belong to none of the documents yet.
+fn Contents::unknown_files(
+  self : Contents,
+  documents : Array[Document],
+) -> Map[String, String] {
+  let known = @set.Set::from_iter(
+    documents.iter().map(document => document.path),
+  )
+  self.texts.filter((path, _) => !known.contains(path) && !is_recovery(path))
+}
+
+///|
+/// Which of the documents have a file of another name now, by their place in the
+/// array, and that name.
+fn Contents::renamed(
+  self : Contents,
+  documents : Array[Document],
+) -> Array[(Int32, String)] {
+  let missing = []
+  for at, document in documents {
+    if document.agreed is Some({ text, .. }) &&
+      !self.ignored.covers(document.path) &&
+      self.state_of(document.path) is Missing {
+      missing.push((at, document.path, text))
+    }
+  }
+  find_renamed(missing, self.unknown_files(documents).iter().collect())
+}
+
+///|
 /// The folder on this device, together with what the device remembers about it.
 /// No method leaves a file or a record half written.
 priv trait Folder {

@@ -566,3 +566,59 @@ async test "a folder whose name ends like a note is a folder" {
     assert_eq(desk.texts(), ["# Note"])
   })
 }
+
+///|
+async fn Desk::states(self : Desk) -> Array[String] {
+  let found = list(self.folder, Some(self.folders))
+  guard found.get("documents") is Some(Array(documents)) else {
+    fail("no documents")
+  }
+  documents.map(document => {
+    match document {
+      {
+        "path": String(path),
+        "state": String(state),
+        "reason": String(reason),
+        ..
+      } => "\{path} \{state} \{reason}"
+      { "path": String(path), "state": String(state), .. } => "\{path} \{state}"
+      _ => fail("no state")
+    }
+  })
+}
+
+///|
+async test "reading a folder tells what the next sync does" {
+  at_desk(desk => {
+    desk.write("moved.md", "# Moved\n\nsame")
+    desk.write("edited.md", "# Edited\n\nold\n\nkept")
+    desk.write("linked.md", "# Linked")
+    desk.write("gone.md", "# Gone")
+    desk.begin()
+    @fs.rename("\{desk.folder}/moved.md", "\{desk.folder}/other.md")
+    @fs.remove("\{desk.folder}/edited.md")
+    desk.write("renamed.md", "# Edited\n\nnew\n\nkept")
+    desk.write("linked.md", "# Linked\r\n")
+    @fs.remove("\{desk.folder}/gone.md")
+    desk.write("big.md", "x".repeat(@protocol.MAX_TEXT_BYTES + 1))
+    desk.write("dos.md", "a\r\nb")
+    desk.write("new.md", "# New")
+    assert_eq(desk.states(), [
+      "big.md blocked too_large", "dos.md blocked carriage_return", "gone.md deleted",
+      "linked.md blocked carriage_return", "new.md new", "other.md synced", "renamed.md changed",
+    ])
+    guard desk.folders.describe() is [{ "unsent": Number(6, ..), .. }] else {
+      fail("another number of files that are not in the cloud")
+    }
+    assert_eq(
+      sorted(desk.attention()),
+      sorted([
+        "carriage_return dos.md", "carriage_return linked.md", "too_large big.md",
+      ]),
+    )
+    assert_eq(desk.states(), [
+      "big.md blocked too_large", "dos.md blocked carriage_return", "linked.md blocked carriage_return",
+      "new.md synced", "other.md synced", "renamed.md synced",
+    ])
+  })
+}

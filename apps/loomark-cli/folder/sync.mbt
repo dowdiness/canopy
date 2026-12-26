@@ -76,7 +76,7 @@ async fn Pass::run(self : Pass) -> Unit {
   for document in self.documents.values().collect() {
     self.sync_linked(document, listed)
   }
-  let waiting = self.unknown_files()
+  let waiting = self.contents.unknown_files(self.documents.values().collect())
   let unlinked = listed
     .values()
     .filter(entry => {
@@ -98,17 +98,6 @@ async fn Pass::run(self : Pass) -> Unit {
   }
   self.report_unreadable()
   self.report_recoveries()
-}
-
-///|
-/// Files that belong to no document yet.
-fn Pass::unknown_files(self : Pass) -> Map[String, String] {
-  let known = @set.Set::from_iter(
-    self.documents.values().map(document => document.path),
-  )
-  self.contents.texts.filter((path, _) => {
-    !known.contains(path) && !is_recovery(path)
-  })
 }
 
 ///|
@@ -210,27 +199,13 @@ async fn Pass::send(
 
 ///|
 async fn Pass::follow_renames(self : Pass) -> Unit {
-  let missing = self.documents
-    .values()
-    .filter_map(document => {
-      if document.agreed is Some({ text, .. }) &&
-        !self.contents.ignored.covers(document.path) &&
-        self.contents.state_of(document.path) is Missing {
-        Some((document.id, document.path, text))
-      } else {
-        None
-      }
-    })
-    .collect()
-  let unknown = self.unknown_files()
-  for pair in find_renamed(missing, unknown.iter().collect()) {
-    let (id, path) = pair
-    guard self.documents.get(id) is Some(document) &&
-      document.agreed is Some({ text, .. }) else {
-      continue
-    }
+  let documents = self.documents.values().collect()
+  for pair in self.contents.renamed(documents) {
+    let (at, path) = pair
+    let document = documents[at]
     // It may be another document after all.
-    if unknown.get(path) != Some(text) {
+    if document.agreed is Some({ text, .. }) &&
+      self.contents.texts.get(path) != Some(text) {
       ignore(self.folder.keep_copy(document.path, text))
     }
     self.remember({ ..document, path, })

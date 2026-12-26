@@ -162,7 +162,7 @@ priv enum State {
   Changed
   Deleted
   Ignored
-  Blocked
+  Blocked(Obstacle)
   Recovery(Conflict)
 }
 
@@ -185,53 +185,63 @@ fn FileReport::describe(self : FileReport) -> Json {
     Changed => "changed"
     Deleted => "deleted"
     Ignored => "ignored"
-    Blocked => "blocked"
+    Blocked(_) => "blocked"
     Recovery(_) => "recovery"
   }
-  if self.state is Recovery({ missing: Some((path, changes)), .. }) {
-    json["of"] = Json(path)
-    json["changes"] = describe_changes(changes)
+  match self.state {
+    Blocked(obstacle) => json["reason"] = Json(obstacle.code())
+    Recovery({ missing: Some((path, changes)), .. }) => {
+      json["of"] = Json(path)
+      json["changes"] = describe_changes(changes)
+    }
+    _ => ()
   }
   Json::object(json)
 }
 
 ///|
-/// Every file and every linked document, in the order of their paths.
+/// Every file and every linked document, in the order of their paths. What
+/// belongs together, and what cannot be sent, is judged as `sync` does.
 async fn states(folder : LocalFolder) -> Array[FileReport] {
   let contents = (folder : &Folder).contents()
   let documents = (folder : &Folder).documents()
-  let states : Map[String, FileReport] = Map([])
-  for path, text in contents.texts {
-    let state = if is_recovery(path) {
-      Recovery(Conflict::of(path, contents, documents))
-    } else {
-      New
-    }
-    states[path] = { path, state, text: Some(text), }
+  for pair in contents.renamed(documents) {
+    let (at, path) = pair
+    documents[at] = { ..documents[at], path, }
   }
+  let state_of_text = (text, otherwise) => {
+    unsendable(text).map_or(otherwise, obstacle => Blocked(obstacle))
+  }
+  let states : Map[String, FileReport] = Map([])
   for path, reason in contents.unusable {
     if reason is NotUtf8 {
-      states[path] = { path, state: Blocked, text: None, }
+      states[path] = { path, state: Blocked(reason), text: None, }
     }
+  }
+  for path, text in contents.texts {
+    if is_recovery(path) {
+      let state = Recovery(Conflict::of(path, contents, documents))
+      states[path] = { path, state, text: Some(text), }
+    }
+  }
+  for path, text in contents.unknown_files(documents) {
+    states[path] = { path, state: state_of_text(text, New), text: Some(text), }
   }
   for document in documents {
     let path = document.path
-    if contents.ignored.covers(path) {
-      states[path] = { path, state: State::Ignored, text: None, }
-      continue
-    }
-    let (state, text) = match contents.state_of(path) {
-      Missing => (Deleted, None)
-      Unusable(_) => (Blocked, None)
-      Text(text) =>
-        (
-          if document.agreed.map(agreed => agreed.text) == Some(text) {
-            Synced
+    let (state, text) = if contents.ignored.covers(path) {
+      (State::Ignored, None)
+    } else {
+      match contents.state_of(path) {
+        Missing => (Deleted, None)
+        Unusable(obstacle) => (Blocked(obstacle), None)
+        Text(text) =>
+          if document.agreed is Some(agreed) && agreed.text == text {
+            (Synced, Some(text))
           } else {
-            Changed
-          },
-          Some(text),
-        )
+            (state_of_text(text, Changed), Some(text))
+          }
+      }
     }
     states[path] = { path, state, text, }
   }
@@ -241,7 +251,8 @@ async fn states(folder : LocalFolder) -> Array[FileReport] {
 }
 
 ///|
-/// Every folder this device syncs, and how many of its files wait to be sent.
+/// Every folder this device syncs, and how many of its files have something that
+/// is not in the cloud.
 pub async fn SyncedFolders::describe(self : SyncedFolders) -> Array[Json] {
   let folders = []
   for known in self.all() {
@@ -253,7 +264,7 @@ pub async fn SyncedFolders::describe(self : SyncedFolders) -> Array[Json] {
     try {
       let unsent = states(LocalFolder::{ path: folder.path, records, })
         .iter()
-        .filter(state => state.state is (New | Changed | Deleted))
+        .filter(state => state.state is (New | Changed | Deleted | Blocked(_)))
         .count()
       json["unsent"] = Json(unsent)
     } catch {

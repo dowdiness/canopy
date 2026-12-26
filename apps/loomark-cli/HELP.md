@@ -21,7 +21,8 @@ as the documents of a Loomark account.
           For a folder, or without a path for the current one, lists its
           Markdown files. In a synced folder, state tells what the next sync does:
           new, changed and deleted are sent, synced is unchanged, ignored is left
-          out, blocked cannot be read, recovery waits for you to merge it.
+          out, recovery waits for you to merge it, blocked cannot be synced for the
+          given reason.
   edit    Applies one edit after checking that the document is the one you read.
           Reads the document, and prints the result, when the path is -.
           Any other editor works as well.
