@@ -278,6 +278,10 @@ fn Simulation::look(self : Simulation, browser : Browser) -> Unit raise {
   })
   let workspace = browser.device.workspace
   let (account, leaving) = browser.leaving
+  assert_true(
+    told.iter().all(id => leaving.contains(id)),
+    msg="a deletion is told that nobody saw",
+  )
   if account == browser.device.account() {
     for id in leaving {
       assert_eq(
@@ -833,6 +837,7 @@ fn Simulation::step(
       let id = ids[(self.random)(ids.length())]
       self.note(browser, "delete \{id.value()}")
       browser.give_up(id)
+      browser.leaving.1.push(id)
       device.delete(id)
     }
     4 => {

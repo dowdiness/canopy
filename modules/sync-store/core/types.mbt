@@ -216,8 +216,7 @@ pub(all) enum IoEffect {
 pub enum Event {
   Opened(Result[Unit, OpenFailure])
   Forked(DocumentId, DocumentId)
-  /// The deletion that the person asked for is stored, so the document is not
-  /// shown any more.
+  /// A deletion that was asked for here took the document from the list.
   Deleted(DocumentId)
   /// The deletion could not be stored, so the document stays.
   NotRemoved(DocumentId)

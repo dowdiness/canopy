@@ -288,10 +288,11 @@ pub fn Workspace::accept_remote(
     doc.sync_phase() is Some(UpdateAvailable | DeletedInCloud(..)) else {
     return Transition::pure(self)
   }
-  let accepted = match doc.cloud {
-    Read(Present(revision, text, changed_at, ..)) =>
-      record.with_cloud(revision, text, changed_at)
-    _ => { ..record, deleting: true, }
+  match doc.cloud {
+    Read(Present(revision, text, changed_at, ..)) => {
+      let wanted = Some(record.with_cloud(revision, text, changed_at))
+      self.with_doc({ ..doc, wanted, }).retry(id, ids~)
+    }
+    _ => self.want_deleted(doc, record, ids~)
   }
-  self.with_doc({ ..doc, wanted: Some(accepted), }).retry(id, ids~)
 }

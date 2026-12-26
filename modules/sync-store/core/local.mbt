@@ -126,8 +126,23 @@ pub fn Workspace::delete(
     !record.deleting else {
     return Transition::pure(self)
   }
-  let wanted = Some({ ..record, deleting: true, })
-  self.with_doc({ ..doc, wanted, }).retry(id, ids~)
+  self.want_deleted(doc, record, ids~)
+}
+
+///|
+fn Workspace::want_deleted(
+  self : Workspace,
+  doc : Doc,
+  record : Record,
+  ids~ : IdGen,
+) -> Transition {
+  let doc = { ..doc, wanted: Some({ ..record, deleting: true, }), }
+  // The document came back after an earlier deletion, and that is what is
+  // still stored.
+  let events = if doc.is_tombstone() { [Event::Deleted(doc.id)] } else { [] }
+  Transition::of(self.with_doc(doc), events~).and_then(state => {
+    state.retry(doc.id, ids~)
+  })
 }
 
 ///|
@@ -150,10 +165,8 @@ fn Workspace::written(
       },
     )
     let transition = state.advance_each([id, ..state.waiting_for(id)], ids~)
-    // It may have come back at once, because somebody edited it.
-    let is_deleted = !doc.is_tombstone() &&
-      (is_removed || transition.workspace.doc(id).is_tombstone())
-    return if is_deleted {
+    // Storing takes a document from the list only if it was deleted.
+    return if self.is_listed(id) && !transition.workspace.is_listed(id) {
       { ..transition, events: [..transition.events, Deleted(id)], }
     } else {
       transition

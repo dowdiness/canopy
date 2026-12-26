@@ -132,7 +132,8 @@ fn Workspace::write(
   // It was deleted before it was ever stored.
   if record is None && doc.wanted is Some(_) {
     let state = self.with_doc({ ..doc, wanted: None, writing: Idle, })
-    return Transition::of(state, events=[Deleted(id)]).and_then(state => {
+    let events = if self.is_listed(id) { [Event::Deleted(id)] } else { [] }
+    return Transition::of(state, events~).and_then(state => {
       state.advance_each(state.waiting_for(id), ids~)
     })
   }

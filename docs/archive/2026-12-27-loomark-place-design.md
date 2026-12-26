@@ -116,7 +116,7 @@ This includes a conflict copy that takes the place of the mounted document, also
 
 ## 5. Deletions on the index
 
-The sync core tells once that a deletion the person asked for is stored (`Deleted`). The index then announces "Document deleted" and moves the focus to the neighbouring card. Signing out, another account, or a deletion on another device do not count.
+The sync core tells when a deletion that was asked for here takes a document from the list (`Deleted`). The index then announces "Document deleted" and moves the focus to the neighbouring card. Signing out, another account, or a deletion on another device do not count.
 
 ## 6. Two ways to open stay
 
