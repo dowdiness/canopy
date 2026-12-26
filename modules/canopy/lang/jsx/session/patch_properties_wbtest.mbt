@@ -200,20 +200,22 @@ fn prop_generated_patch_model_equivalence(pair : PatchTreePair) -> Bool {
   }
 
   let (old_first_patches, old_mounted) = reconcile(old, [])
-  let old_model = match DryRunModel::empty().apply(old_first_patches) {
-    Ok(model) => model
-    Err(_) => return false
+  let old_model = DryRunModel().apply(old_first_patches) catch {
+    _ => return false
   }
-  let new = reconcile_jsx_projection(old, new_raw, Ref(1_000_000), None)
+  let new = @jsx_proj.reconcile_jsx_projection(
+    old,
+    new_raw,
+    Ref(1_000_000),
+    None,
+  )
   let (incremental_patches, incremental_ids) = reconcile(new, old_mounted)
   let (fresh_patches, fresh_ids) = reconcile(new, [])
-  let incremental_model = match old_model.apply(incremental_patches) {
-    Ok(model) => model
-    Err(_) => return false
+  let incremental_model = old_model.apply(incremental_patches) catch {
+    _ => return false
   }
-  let fresh_model = match DryRunModel::empty().apply(fresh_patches) {
-    Ok(model) => model
-    Err(_) => return false
+  let fresh_model = DryRunModel().apply(fresh_patches) catch {
+    _ => return false
   }
   patch_ids_unique_and_mounted(incremental_ids) &&
   patch_ids_unique_and_mounted(fresh_ids) &&
@@ -232,32 +234,38 @@ fn corrupt_first_make_index(patches : Array[DomPatch]) -> Array[DomPatch] {
   let result : Array[DomPatch] = []
   for patch in patches {
     match patch {
-      MakeElement(parent_id, node_id, tag, attrs, index) if !changed.val => {
+      MakeElement(parent_id~, node_id~, tag~, attrs~, index~) if !changed.val => {
         changed.val = true
         result.push(
           MakeElement(
-            parent_id,
-            node_id,
-            tag,
-            attrs,
-            if index == 0 {
-              1
-            } else {
-              0
-            },
+            parent_id~,
+            node_id~,
+            tag~,
+            attrs~,
+            index=if index == 0 { 1 } else { 0 },
           ),
         )
       }
-      MakeText(parent_id, node_id, value, index) if !changed.val => {
+      MakeText(parent_id~, node_id~, text~, index~) if !changed.val => {
         changed.val = true
         result.push(
-          MakeText(parent_id, node_id, value, if index == 0 { 1 } else { 0 }),
+          MakeText(
+            parent_id~,
+            node_id~,
+            text~,
+            index=if index == 0 { 1 } else { 0 },
+          ),
         )
       }
-      MakeExprSpan(parent_id, node_id, raw, index) if !changed.val => {
+      MakeExprSpan(parent_id~, node_id~, raw~, index~) if !changed.val => {
         changed.val = true
         result.push(
-          MakeExprSpan(parent_id, node_id, raw, if index == 0 { 1 } else { 0 }),
+          MakeExprSpan(
+            parent_id~,
+            node_id~,
+            raw~,
+            index=if index == 0 { 1 } else { 0 },
+          ),
         )
       }
       _ => result.push(patch)
@@ -280,13 +288,18 @@ test "property detector rejects in-bounds insertion-index corruption" {
   let old = lower_patch_root(old_tree, Ref(1))
   let new_raw = lower_patch_root(new_tree, Ref(100_000))
   let (old_patches, old_ids) = reconcile(old, [])
-  let old_model = DryRunModel::empty().apply(old_patches).unwrap()
-  let new = reconcile_jsx_projection(old, new_raw, Ref(1_000_000), None)
+  let old_model = DryRunModel().apply(old_patches)
+  let new = @jsx_proj.reconcile_jsx_projection(
+    old,
+    new_raw,
+    Ref(1_000_000),
+    None,
+  )
   let (incremental, _) = reconcile(new, old_ids)
   let (fresh, _) = reconcile(new, [])
-  let expected = DryRunModel::empty().apply(fresh).unwrap()
+  let expected = DryRunModel().apply(fresh)
   let corrupted = corrupt_first_make_index(incremental)
-  let corrupted_model = old_model.apply(corrupted).unwrap()
+  let corrupted_model = old_model.apply(corrupted)
   inspect(corrupted_model.shape() != expected.shape(), content="true")
 }
 
@@ -298,10 +311,15 @@ fn apply_patch_transition(
   let old = lower_patch_root(old_tree, Ref(1))
   let new_raw = lower_patch_root(new_tree, Ref(100_000))
   let (old_patches, old_ids) = reconcile(old, [])
-  let old_model = DryRunModel::empty().apply(old_patches).unwrap()
-  let new = reconcile_jsx_projection(old, new_raw, Ref(1_000_000), None)
+  let old_model = try! DryRunModel().apply(old_patches)
+  let new = @jsx_proj.reconcile_jsx_projection(
+    old,
+    new_raw,
+    Ref(1_000_000),
+    None,
+  )
   let (patches, _) = reconcile(new, old_ids)
-  old_model.apply(patches).unwrap()
+  try! old_model.apply(patches)
 }
 
 ///|

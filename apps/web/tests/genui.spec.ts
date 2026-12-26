@@ -1221,15 +1221,17 @@ test.describe('Generative UI Demo', () => {
     await expect(page.locator('#stream-btn')).toHaveText('▶ Stream');
   });
 
-  test('multiple examples produce DOM nodes', async ({ page }) => {
-    test.setTimeout(90000);
+  test('all 6 preset examples stream to completion and produce DOM nodes', async ({ page }) => {
+    test.setTimeout(180000);
 
     await openGenui(page);
 
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 6; i++) {
       await page.locator(`button[data-example="${i}"]`).click();
       await page.locator('#stream-btn').click();
       await expect(page.locator('#status-bar')).toContainText('DOM nodes rendered', { timeout: 45000 });
+      const nodeCount = parseInt((await page.locator('#html-node-count').textContent()) ?? '0', 10);
+      expect(nodeCount).toBeGreaterThan(0);
     }
   });
   test('runs and commits the recorded feasibility candidate through the browser action', async ({ page }) => {

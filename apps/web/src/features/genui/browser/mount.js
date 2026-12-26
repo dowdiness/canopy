@@ -31,6 +31,10 @@ const DEFAULT_RUNTIME = Object.freeze({
 
 const MAX_RECORDED_RESTORE_STEPS = 1_000
 
+// Demo policy: explicitly allow `{expr}` child spans rendered as text while
+// keeping default-deny tag/attribute/URL/event-handler security invariants.
+const DEMO_JSX_POLICY = Object.freeze({ allowExprChildren: true })
+
 function splitStreamPrefixes(source) {
   const prefixes = []
   let lastSplit = 0
@@ -904,7 +908,7 @@ streamBtn.addEventListener('click', async function() {
       // exactly that session, so parser/projection/DOM ownership stays local.
       let renderResult;
       if (si === 0) {
-        const created = JsxMod.createSession({ source: prefixes[si], container: htmlPreview });
+        const created = JsxMod.createSession({ source: prefixes[si], container: htmlPreview, mode: 'streaming', policy: DEMO_JSX_POLICY });
         if (!created.success) {
           throw new Error(created.error.message || 'JSX session creation failed');
         }
@@ -934,7 +938,7 @@ streamBtn.addEventListener('click', async function() {
       }
       
       if (batch.success && batch.diagnostics.length > 0) {
-        errorsList.innerHTML = batch.diagnostics.map(function(e) { return '<div class="error-item">' + esc(e) + '</div>'; }).join('');
+        errorsList.innerHTML = batch.diagnostics.map(function(e) { const loc = (e.line > 0 && e.column > 0) ? (e.line + ':' + e.column + ' ') : ''; return '<div class="error-item">' + esc(loc + '[' + e.code + '] ' + e.message) + '</div>'; }).join('');
       } else {
         errorsList.innerHTML = '<div class="text-center py-8 text-canopy-muted text-xs">No diagnostics.</div>';
       }
@@ -969,7 +973,7 @@ async function restoreMainCommit() {
   const targetRevision = committedJsxRevision
   const prefixes = splitStreamPrefixes(committedJsxSource)
   htmlPreview.replaceChildren()
-  const created = jsxModule.createSession({ source: prefixes[0], container: htmlPreview })
+  const created = jsxModule.createSession({ source: prefixes[0], container: htmlPreview, mode: 'streaming', policy: DEMO_JSX_POLICY })
   if (!created.success) {
     throw new Error(created.error.message || 'Could not restore the committed JSX session.')
   }

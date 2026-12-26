@@ -1,4 +1,4 @@
-///| JS boundary helpers, typed tree decoding, and session envelope builders.
+///| JS boundary helpers, PolicyTable decoding, structured diagnostics, and envelope builders.
 
 ///|
 priv suberror SessionError {
@@ -7,12 +7,21 @@ priv suberror SessionError {
   BaseRevisionMismatch
   RevisionExhausted
   RenderInProgress
-  DryRunError(message~ : String, diagnostics~ : Array[String])
-  DomApplyError(message~ : String, diagnostics~ : Array[String])
+  VerificationFailed(diagnostics~ : ReadOnlyArray[@jsx_session.JsxDiagnostic])
+  DryRunError(
+    message~ : String,
+    diagnostics~ : ReadOnlyArray[@jsx_session.JsxDiagnostic],
+  )
+  DomApplyError(
+    message~ : String,
+    diagnostics~ : ReadOnlyArray[@jsx_session.JsxDiagnostic],
+  )
 }
 
 ///|
-fn SessionError::parts(self : SessionError) -> (String, String, Array[String]) {
+fn SessionError::parts(
+  self : SessionError,
+) -> (String, String, ReadOnlyArray[@jsx_session.JsxDiagnostic]) {
   match self {
     InvalidOptions(message) => ("InvalidOptions", message, [])
     InvalidTree(message) => ("InvalidTree", message, [])
@@ -26,9 +35,149 @@ fn SessionError::parts(self : SessionError) -> (String, String, Array[String]) {
       ("RevisionExhausted", "session revision is exhausted", [])
     RenderInProgress =>
       ("RenderInProgress", "a session render is already in progress", [])
+    VerificationFailed(diagnostics~) =>
+      ("VerificationFailed", "JSX verification failed", diagnostics)
     DryRunError(message~, diagnostics~) => ("DryRunError", message, diagnostics)
     DomApplyError(message~, diagnostics~) =>
       ("DomApplyError", message, diagnostics)
+  }
+}
+
+///|
+fn map_engine_error(err : @jsx_session.SessionError) -> SessionError {
+  match err {
+    @jsx_session.InvalidSource(message) => InvalidOptions(message)
+    @jsx_session.BaseRevisionMismatch(..) => BaseRevisionMismatch
+    @jsx_session.RevisionExhausted => RevisionExhausted
+    @jsx_session.VerificationFailed(diagnostics~) =>
+      VerificationFailed(diagnostics~)
+    @jsx_session.DryRunFailed(message~, diagnostics~) =>
+      DryRunError(message~, diagnostics~)
+    @jsx_session.SinkFailure(message~, diagnostics~) =>
+      DomApplyError(message~, diagnostics~)
+    @jsx_session.SessionError::.. =>
+      DomApplyError(message="unexpected session engine error", diagnostics=[])
+  }
+}
+
+///|
+fn decode_string_array_opt(
+  obj : @js.Any,
+  key : String,
+  fallback : ReadOnlyArray[String],
+) -> ReadOnlyArray[String] raise SessionError {
+  let val = obj.get(key)
+  if val.is_nullish() {
+    return fallback
+  }
+  if !val.is_array() {
+    raise InvalidOptions("policy.'\{key}' must be an array of strings")
+  }
+  let len : Int32 = val.get("length").cast()
+  let out : Array[String] = []
+  for i in 0..<len {
+    let item = val.at(i)
+    if item.is_nullish() || item.type_of() != "string" {
+      raise InvalidOptions("policy.'\{key}' entries must be strings")
+    }
+    out.push((item.cast() : String))
+  }
+  ReadOnlyArray::from_array(out)
+}
+
+///|
+fn decode_bool_opt(
+  obj : @js.Any,
+  key : String,
+  fallback : Bool,
+) -> Bool raise SessionError {
+  let val = obj.get(key)
+  if val.is_nullish() {
+    return fallback
+  }
+  if val.type_of() != "boolean" {
+    raise InvalidOptions("policy.'\{key}' must be a boolean")
+  }
+  val.cast()
+}
+
+///|
+fn js_policy_to_table(
+  value : @js.Any,
+) -> @jsx_session.Policy raise SessionError {
+  let base = @jsx_session.Policy()
+  if value.is_nullish() {
+    return base
+  }
+  if value.type_of() != "object" || value.is_array() {
+    raise InvalidOptions("option 'policy' must be a plain object")
+  }
+  @jsx_session.Policy(
+    allowed_tags=decode_string_array_opt(
+      value,
+      "allowedTags",
+      base.allowed_tags,
+    ),
+    allowed_attrs=decode_string_array_opt(
+      value,
+      "allowedAttrs",
+      base.allowed_attrs,
+    ),
+    url_attrs=decode_string_array_opt(value, "urlAttrs", base.url_attrs),
+    allowed_url_schemes=decode_string_array_opt(
+      value,
+      "allowedUrlSchemes",
+      base.allowed_url_schemes,
+    ),
+    allow_relative_urls=decode_bool_opt(
+      value,
+      "allowRelativeUrls",
+      base.allow_relative_urls,
+    ),
+    allow_protocol_relative_urls=decode_bool_opt(
+      value,
+      "allowProtocolRelativeUrls",
+      base.allow_protocol_relative_urls,
+    ),
+    allow_data_attrs=decode_bool_opt(
+      value,
+      "allowDataAttrs",
+      base.allow_data_attrs,
+    ),
+    allow_expr_attrs=decode_bool_opt(
+      value,
+      "allowExprAttrs",
+      base.allow_expr_attrs,
+    ),
+    allow_expr_children=decode_bool_opt(
+      value,
+      "allowExprChildren",
+      base.allow_expr_children,
+    ),
+  )
+}
+
+///|
+fn js_mode_to_verification_mode(
+  value : @js.Any,
+) -> @jsx_session.VerificationMode raise SessionError {
+  if value.is_nullish() {
+    return @jsx_session.Strict
+  }
+  if value.type_of() != "string" {
+    raise InvalidOptions(
+      "option 'mode' must be 'strict', 'delta', or 'streaming'",
+    )
+  }
+  let s : String = value.cast()
+  match s {
+    "strict" => @jsx_session.Strict
+    "delta" => @jsx_session.Delta
+    "streaming" => @jsx_session.Streaming
+    _ =>
+      raise InvalidOptions(
+        "option 'mode' must be 'strict', 'delta', or 'streaming'",
+      )
   }
 }
 
@@ -146,12 +295,31 @@ fn js_tree_node_to_projection(
 }
 
 ///|
-fn string_array_to_js(items : Array[String]) -> @js.Any {
-  @js.any(FixedArray::makei(items.length(), i => @js.any(items[i])))
+fn diagnostic_to_js(diag : @jsx_session.JsxDiagnostic) -> @js.Any {
+  let obj = @js.object()
+  obj.set("code", @js.any(diag.code))
+  obj.set("severity", @js.any(diag.severity.to_string()))
+  obj.set("line", @js.any(diag.line))
+  obj.set("column", @js.any(diag.column))
+  obj.set("spanStart", @js.any(diag.span_start))
+  obj.set("spanEnd", @js.any(diag.span_end))
+  obj.set("message", @js.any(diag.message))
+  obj.set("path", @js.any(diag.path))
+  if diag.hint is Some(h) {
+    obj.set("hint", @js.any(h))
+  }
+  obj
 }
 
 ///|
-fn int32_array_to_js(items : Array[Int32]) -> @js.Any {
+fn diagnostics_to_js(
+  items : ReadOnlyArray[@jsx_session.JsxDiagnostic],
+) -> @js.Any {
+  @js.any(FixedArray::makei(items.length(), i => diagnostic_to_js(items[i])))
+}
+
+///|
+fn int32_array_to_js(items : ReadOnlyArray[Int32]) -> @js.Any {
   @js.any(FixedArray::makei(items.length(), i => @js.any(items[i])))
 }
 
@@ -185,21 +353,21 @@ fn is_dom_container(value : @js.Any) -> Bool {
 ///|
 fn session_ok_js(
   revision : Int32,
-  mounted_ids : Array[Int32],
-  diagnostics : Array[String],
+  mounted_ids : ReadOnlyArray[Int32],
+  diagnostics : ReadOnlyArray[@jsx_session.JsxDiagnostic],
 ) -> @js.Any {
   let obj = @js.object()
   obj.set("success", @js.any(true))
   obj.set("revision", @js.any(revision))
   obj.set("mountedIds", int32_array_to_js(mounted_ids))
-  obj.set("diagnostics", string_array_to_js(diagnostics))
+  obj.set("diagnostics", diagnostics_to_js(diagnostics))
   obj
 }
 
 ///|
 fn session_err_js(
   revision : Int32,
-  mounted_ids : Array[Int32],
+  mounted_ids : ReadOnlyArray[Int32],
   err : SessionError,
 ) -> @js.Any {
   let (code, message, diagnostics) = err.parts()
@@ -207,7 +375,7 @@ fn session_err_js(
   obj.set("success", @js.any(false))
   obj.set("revision", @js.any(revision))
   obj.set("mountedIds", int32_array_to_js(mounted_ids))
-  obj.set("diagnostics", string_array_to_js(diagnostics))
+  obj.set("diagnostics", diagnostics_to_js(diagnostics))
   obj.set("error", error_object_js(code, message))
   obj
 }

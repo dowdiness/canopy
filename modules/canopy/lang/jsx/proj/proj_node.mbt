@@ -7,22 +7,6 @@
 /// ExprSpan/Error are leaves.
 
 ///|
-/// Convenience: parse source and project in one call (for tests and REPL).
-pub fn parse_to_proj_node(
-  source_id : @diagnostic.SourceId,
-  text : String,
-) -> (@core.ProjNode[@jsx.JsxNode], Array[String]) {
-  let (cst, diagnostics) = @jsx.parse_cst(source_id, text)
-  let syntax_node = @seam.SyntaxNode(cst)
-  let errors = diagnostics
-    .iter()
-    .map(diagnostic => diagnostic.message)
-    .collect()
-  let root = syntax_to_proj_node(syntax_node, Ref(0))
-  (root, errors)
-}
-
-///|
 pub fn syntax_to_proj_node(
   node : @seam.SyntaxNode,
   counter : Ref[Int32],
@@ -167,7 +151,7 @@ fn jsx_exact_key(node : @jsx.JsxNode) -> String {
 }
 
 ///|
-fn reconcile_jsx_projection(
+pub fn reconcile_jsx_projection(
   old : @core.ProjNode[@jsx.JsxNode],
   new : @core.ProjNode[@jsx.JsxNode],
   counter : Ref[Int32],

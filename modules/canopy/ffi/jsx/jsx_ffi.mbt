@@ -82,20 +82,17 @@ fn proj_node_to_js(node : @canopy_core.ProjNode[@jsx_ast.JsxNode]) -> @js.Any {
 }
 
 ///|
-/// Parse JSX text and return the ProjNode tree as a plain JS object.
+/// Parse JSX text and return the ProjNode tree plus structured diagnostics.
 #export_name("parseJsx")
 pub fn parse_jsx(source : @js.Any) -> @js.Any {
   if source.is_nullish() || source.type_of() != "string" {
     return api_error_js("InvalidOptions", "source must be a string")
   }
   let text : String = source.cast()
-  let (proj, diagnostics) = @jsx_proj.parse_to_proj_node(
-    allocate_jsx_source_id(),
-    text,
-  )
+  let (proj, diagnostics) = @jsx_session.parse(text)
   let res = @js.object()
   res.set("success", @js.any(true))
   res.set("root", proj_node_to_js(proj))
-  res.set("diagnostics", string_array_to_js(diagnostics))
+  res.set("diagnostics", diagnostics_to_js(diagnostics))
   res
 }

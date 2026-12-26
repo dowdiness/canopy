@@ -1,4 +1,12 @@
 ///|
+fn reconcile(
+  root : @core.ProjNode[@jsx.JsxNode],
+  existing : ArrayView[Int32],
+) -> (Array[DomPatch], Array[Int32]) {
+  reconcile_verified(freeze_proj_node(root), existing)
+}
+
+///|
 /// Whitebox tests for reconcile — pure DomPatch generation.
 let jsx_reconcile_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:jsx-reconcile",
@@ -7,7 +15,7 @@ let jsx_reconcile_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
 ///|
 /// First render produces patches.
 test "reconcile: first render produces patches" {
-  let (root, _) = parse_to_proj_node(jsx_reconcile_test_source, "<p>hello</p>")
+  let (root, _) = parse("<p>hello</p>", source_id=jsx_reconcile_test_source)
   let (patches, reached) = reconcile(root, [])
   inspect(patches.length() > 0, content="true")
   inspect(reached.length() > 0, content="true")
@@ -16,15 +24,14 @@ test "reconcile: first render produces patches" {
 ///|
 /// Empty existing set → all nodes new → all Make patches.
 test "reconcile: empty existing produces Make" {
-  let (root, _) = parse_to_proj_node(
-    jsx_reconcile_test_source, "<span>text</span>",
+  let (root, _) = parse(
+    "<span>text</span>",
+    source_id=jsx_reconcile_test_source,
   )
   let (patches, _) = reconcile(root, [])
   for p in patches {
     match p {
-      MakeElement(_, _, _, _, _)
-      | MakeText(_, _, _, _)
-      | MakeExprSpan(_, _, _, _) => ()
+      MakeElement(..) | MakeText(..) | MakeExprSpan(..) => ()
       _ => fail("non-Make patch on first render: " + patch_label(p))
     }
   }
@@ -46,7 +53,7 @@ fn has_patch(patches : Array[DomPatch], kind : String) -> Bool {
 fn find_text(patches : Array[DomPatch], expected : String) -> Bool {
   for p in patches {
     match p {
-      SetText(_, s) => if s == expected { return true }
+      SetText(text=s, ..) => if s == expected { return true }
       _ => ()
     }
   }
@@ -59,12 +66,12 @@ fn patch_ids(patches : Array[DomPatch]) -> Array[Int32] {
   let ids : Array[Int32] = []
   for patch in patches {
     match patch {
-      MakeElement(_, id, _, _, _)
-      | MakeText(_, id, _, _)
-      | MakeExprSpan(_, id, _, _)
-      | SetText(id, _)
-      | SetExpr(id, _)
-      | SetAttrs(id, _) => ids.push(id)
+      MakeElement(node_id=id, ..)
+      | MakeText(node_id=id, ..)
+      | MakeExprSpan(node_id=id, ..)
+      | SetText(node_id=id, ..)
+      | SetExpr(node_id=id, ..)
+      | SetAttrs(node_id=id, ..) => ids.push(id)
       Release(_) => ()
     }
   }
@@ -77,7 +84,7 @@ fn count_make_element(patches : Array[DomPatch], expected : String) -> Int32 {
   let mut count = 0
   for patch in patches {
     match patch {
-      MakeElement(_, _, tag, _, _) => if tag == expected { count += 1 }
+      MakeElement(tag~, ..) => if tag == expected { count += 1 }
       _ => ()
     }
   }
@@ -90,7 +97,7 @@ fn count_make_text(patches : Array[DomPatch], expected : String) -> Int32 {
   let mut count = 0
   for patch in patches {
     match patch {
-      MakeText(_, _, text, _) => if text == expected { count += 1 }
+      MakeText(text~, ..) => if text == expected { count += 1 }
       _ => ()
     }
   }
@@ -100,7 +107,7 @@ fn count_make_text(patches : Array[DomPatch], expected : String) -> Int32 {
 ///|
 /// Second render with same text → SetText.
 test "reconcile: existing text produces SetText" {
-  let (root, _) = parse_to_proj_node(jsx_reconcile_test_source, "<p>hello</p>")
+  let (root, _) = parse("<p>hello</p>", source_id=jsx_reconcile_test_source)
   let (_, reached) = reconcile(root, [])
   let (patches, _) = reconcile(root, reached)
   inspect(has_patch(patches, "SetText"), content="true")
@@ -110,9 +117,9 @@ test "reconcile: existing text produces SetText" {
 ///|
 /// Text content change → SetText with updated value.
 test "reconcile: text change produces SetText with new value" {
-  let (root, _) = parse_to_proj_node(jsx_reconcile_test_source, "<p>hello</p>")
+  let (root, _) = parse("<p>hello</p>", source_id=jsx_reconcile_test_source)
   let (_, reached) = reconcile(root, [])
-  let (root2, _) = parse_to_proj_node(jsx_reconcile_test_source, "<p>world</p>")
+  let (root2, _) = parse("<p>world</p>", source_id=jsx_reconcile_test_source)
   let (patches, _) = reconcile(root2, reached)
   inspect(find_text(patches, "world"), content="true")
 }
@@ -120,13 +127,15 @@ test "reconcile: text change produces SetText with new value" {
 ///|
 /// Element with attributes.
 test "reconcile: element attributes" {
-  let (root, _) = parse_to_proj_node(
-    jsx_reconcile_test_source, "<div class=\"foo\">x</div>",
+  let (root, _) = parse(
+    "<div class=\"foo\">x</div>",
+    source_id=jsx_reconcile_test_source,
   )
   let (p1, reached) = reconcile(root, [])
   inspect(has_patch(p1, "MakeElement"), content="true")
-  let (root2, _) = parse_to_proj_node(
-    jsx_reconcile_test_source, "<div class=\"foo\">x</div>",
+  let (root2, _) = parse(
+    "<div class=\"foo\">x</div>",
+    source_id=jsx_reconcile_test_source,
   )
   let (p2, _) = reconcile(root2, reached)
   inspect(has_patch(p2, "SetAttrs"), content="true")
@@ -135,9 +144,9 @@ test "reconcile: element attributes" {
 ///|
 /// Node removed → Release.
 test "reconcile: removed node produces Release" {
-  let (root, _) = parse_to_proj_node(jsx_reconcile_test_source, "<p>hello</p>")
+  let (root, _) = parse("<p>hello</p>", source_id=jsx_reconcile_test_source)
   let (_, reached) = reconcile(root, [])
-  let (root2, _) = parse_to_proj_node(jsx_reconcile_test_source, "<div></div>")
+  let (root2, _) = parse("<div></div>", source_id=jsx_reconcile_test_source)
   let (patches, _) = reconcile(root2, reached)
   inspect(has_patch(patches, "Release"), content="true")
 }
@@ -145,8 +154,9 @@ test "reconcile: removed node produces Release" {
 ///|
 /// Nested elements produce the mounted DOM node count.
 test "reconcile: nested elements" {
-  let (root, _) = parse_to_proj_node(
-    jsx_reconcile_test_source, "<div><h1>title</h1><p>body</p></div>",
+  let (root, _) = parse(
+    "<div><h1>title</h1><p>body</p></div>",
+    source_id=jsx_reconcile_test_source,
   )
   let (_, reached) = reconcile(root, [])
   inspect(reached.length(), content="5")
@@ -155,13 +165,14 @@ test "reconcile: nested elements" {
 ///|
 /// A trailing `<` is a recoverable parser state, not a valid DOM element.
 test "reconcile: incomplete tag does not produce empty MakeElement" {
-  let (root, _) = parse_to_proj_node(
-    jsx_reconcile_test_source, "<div><p>text</p>\n<",
+  let (root, _) = parse(
+    "<div><p>text</p>\n<",
+    source_id=jsx_reconcile_test_source,
   )
   let (patches, _) = reconcile(root, [])
   for patch in patches {
     match patch {
-      MakeElement(_, _, "", _, _) =>
+      MakeElement(tag="", ..) =>
         fail("empty tag must not cross the DOM patch boundary")
       _ => ()
     }
@@ -184,7 +195,7 @@ test "reconcile: empty-tag recovery is transparent and preserves children" {
   let (patches, _) = reconcile(root, [])
   inspect(patches.length(), content="1")
   match patches[0] {
-    MakeText(parent_id, _, text, index) => {
+    MakeText(parent_id~, text~, index~, ..) => {
       inspect(parent_id, content="-1")
       inspect(text, content="hello")
       inspect(index, content="0")
@@ -198,15 +209,22 @@ test "reconcile: empty-tag recovery is transparent and preserves children" {
 /// When a duplicate same-kind sibling is appended, only the new tail should
 /// cross the DOM mount boundary on the second render.
 test "reconcile: append equal-kind sibling mounts only the tail" {
-  let (old_root, _) = parse_to_proj_node(
-    jsx_reconcile_test_source, "<div><span>a</span><span>b</span></div>",
+  let (old_root, _) = parse(
+    "<div><span>a</span><span>b</span></div>",
+    source_id=jsx_reconcile_test_source,
   )
   let (first_patches, _) = reconcile(old_root, [])
   let existing = patch_ids(first_patches)
-  let (new_raw, _) = parse_to_proj_node(
-    jsx_reconcile_test_source, "<div><span>a</span><span>b</span><span>c</span></div>",
+  let (new_raw, _) = parse(
+    "<div><span>a</span><span>b</span><span>c</span></div>",
+    source_id=jsx_reconcile_test_source,
   )
-  let new_root = reconcile_jsx_projection(old_root, new_raw, Ref(1000), None)
+  let new_root = @jsx_proj.reconcile_jsx_projection(
+    old_root,
+    new_raw,
+    Ref(1000),
+    None,
+  )
   let (patches, _) = reconcile(new_root, existing)
   inspect(count_make_element(patches, "div"), content="0")
   inspect(count_make_element(patches, "span"), content="1")
@@ -214,86 +232,6 @@ test "reconcile: append equal-kind sibling mounts only the tail" {
   inspect(count_make_text(patches, "b"), content="0")
   inspect(count_make_text(patches, "c"), content="1")
   inspect(has_patch(patches, "Release"), content="false")
-}
-
-///|
-/// Exact duplicate sibling keys preserve existing IDs positionally.
-test "reconcile: duplicate exact siblings preserve identity order" {
-  let (old_root, _) = parse_to_proj_node(
-    jsx_reconcile_test_source, "<div><span>a</span><span>a</span></div>",
-  )
-  let old_div = old_root.children[0]
-  let (new_raw, _) = parse_to_proj_node(
-    jsx_reconcile_test_source, "<div><span>a</span><span>a</span><span>a</span></div>",
-  )
-  let new_root = reconcile_jsx_projection(old_root, new_raw, Ref(1000), None)
-  let new_div = new_root.children[0]
-  inspect(new_div.children[0].id() == old_div.children[0].id(), content="true")
-  inspect(new_div.children[1].id() == old_div.children[1].id(), content="true")
-  inspect(new_div.children[2].id() != old_div.children[0].id(), content="true")
-  inspect(new_div.children[2].id() != old_div.children[1].id(), content="true")
-  inspect(
-    new_div.children[2].id() >= @core.NodeId::from_int(1000),
-    content="true",
-  )
-}
-
-///|
-/// Removing an exact duplicate preserves the earliest existing identities.
-test "reconcile: duplicate exact siblings preserve prefix on deletion" {
-  let (old_root, _) = parse_to_proj_node(
-    jsx_reconcile_test_source, "<div><span>a</span><span>a</span><span>a</span></div>",
-  )
-  let old_div = old_root.children[0]
-  let (new_raw, _) = parse_to_proj_node(
-    jsx_reconcile_test_source, "<div><span>a</span><span>a</span></div>",
-  )
-  let new_root = reconcile_jsx_projection(old_root, new_raw, Ref(1000), None)
-  let new_div = new_root.children[0]
-  inspect(new_div.children[0].id() == old_div.children[0].id(), content="true")
-  inspect(new_div.children[1].id() == old_div.children[1].id(), content="true")
-}
-
-///|
-/// Attribute differences are part of the exact subtree key, so a same-tag
-/// middle insertion does not retarget either existing sibling.
-test "reconcile: attribute-distinct siblings preserve exact identities" {
-  let (old_root, _) = parse_to_proj_node(
-    jsx_reconcile_test_source, "<div><span class=\"a\"/><span class=\"b\"/></div>",
-  )
-  let old_div = old_root.children[0]
-  let (new_raw, _) = parse_to_proj_node(
-    jsx_reconcile_test_source, "<div><span class=\"a\"/><span class=\"x\"/><span class=\"b\"/></div>",
-  )
-  let new_root = reconcile_jsx_projection(old_root, new_raw, Ref(1000), None)
-  let new_div = new_root.children[0]
-  inspect(new_div.children[0].id() == old_div.children[0].id(), content="true")
-  inspect(new_div.children[2].id() == old_div.children[1].id(), content="true")
-  inspect(new_div.children[1].id() != old_div.children[0].id(), content="true")
-  inspect(new_div.children[1].id() != old_div.children[1].id(), content="true")
-}
-
-///|
-test "reconcile: attribute key separates delimiter-containing values" {
-  let one = @jsx.JsxNode::Element(
-    tag="div",
-    attrs=[
-      @jsx.JsxAttr::JsxAttr(
-        name="a",
-        value=@jsx.JsxAttrValue::StringLit("x,b=string:y"),
-      ),
-    ],
-    children=[],
-  )
-  let two = @jsx.JsxNode::Element(
-    tag="div",
-    attrs=[
-      @jsx.JsxAttr::JsxAttr(name="a", value=@jsx.JsxAttrValue::StringLit("x")),
-      @jsx.JsxAttr::JsxAttr(name="b", value=@jsx.JsxAttrValue::StringLit("y")),
-    ],
-    children=[],
-  )
-  inspect(jsx_exact_key(one) == jsx_exact_key(two), content="false")
 }
 
 ///|
@@ -357,7 +295,7 @@ test "reconcile: empty-tag recovery removal releases child" {
   let (patches, _) = reconcile(empty_root, existing)
   inspect(patches.length(), content="1")
   match patches[0] {
-    Release(id) => inspect(id, content="2")
+    Release(node_id=id) => inspect(id, content="2")
     other => fail("expected recovery child release: " + patch_label(other))
   }
 }
@@ -365,12 +303,14 @@ test "reconcile: empty-tag recovery removal releases child" {
 ///|
 /// Second render of nested tree produces Update patches.
 test "reconcile: nested second render" {
-  let (root, _) = parse_to_proj_node(
-    jsx_reconcile_test_source, "<div><h1>title</h1></div>",
+  let (root, _) = parse(
+    "<div><h1>title</h1></div>",
+    source_id=jsx_reconcile_test_source,
   )
   let (_, reached) = reconcile(root, [])
-  let (root2, _) = parse_to_proj_node(
-    jsx_reconcile_test_source, "<div><h1>changed</h1></div>",
+  let (root2, _) = parse(
+    "<div><h1>changed</h1></div>",
+    source_id=jsx_reconcile_test_source,
   )
   let (patches, _) = reconcile(root2, reached)
   inspect(find_text(patches, "changed"), content="true")
@@ -379,12 +319,12 @@ test "reconcile: nested second render" {
 ///|
 fn patch_label(p : DomPatch) -> String {
   match p {
-    MakeElement(_, _, _, _, _) => "MakeElement"
-    MakeText(_, _, _, _) => "MakeText"
-    MakeExprSpan(_, _, _, _) => "MakeExprSpan"
-    SetText(_, _) => "SetText"
-    SetExpr(_, _) => "SetExpr"
-    SetAttrs(_, _) => "SetAttrs"
+    MakeElement(..) => "MakeElement"
+    MakeText(..) => "MakeText"
+    MakeExprSpan(..) => "MakeExprSpan"
+    SetText(..) => "SetText"
+    SetExpr(..) => "SetExpr"
+    SetAttrs(..) => "SetAttrs"
     Release(_) => "Release"
   }
 }

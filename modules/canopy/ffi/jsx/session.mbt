@@ -1,4 +1,4 @@
-///| Stateful JSX FFI sessions.
+///| Thin JS/DOM shell over headless `@jsx_session.Session`.
 
 ///|
 /// Opaque handle to a stateful JSX rendering session.
@@ -16,63 +16,38 @@ priv enum SessionState {
 }
 
 ///|
-/// Owned state for an active session. Every session has a private incremental
-/// parser and DOM element registry so sessions never share internal NodeId
-/// mappings. Source renders stage candidates via `Parser::draft_changes`
-/// and promote `Draft::commit` only after DOM application succeeds, so
-/// `parser.snapshot().source` is always the last DOM-committed source.
+/// Thin JS wrapper owning a headless `@jsx_session.Session[JsDomSink]`.
 priv struct LiveSession {
-  parser : @loom.Parser
-  registry : @js.Any
-  container : @js.Any
-  mut baseline : SessionBaseline
-  mut mounted_ids : Array[Int32]
-  mut last_source_proj : @canopy_core.ProjNode[@jsx_ast.JsxNode]?
-  mut next_node_id : Int32
-  mut dry_run_model : @jsx_proj.DryRunModel
-}
-
-///|
-fn LiveSession::new(source : String, container : @js.Any) -> LiveSession {
-  let parser = @loom.Parser(
-    source,
-    @jsx_ast.jsx_language,
-    source_id=allocate_jsx_source_id(),
-  )
-  {
-    parser,
-    registry: new_element_registry(),
-    container,
-    baseline: SessionBaseline::initial(),
-    mounted_ids: [],
-    last_source_proj: None,
-    next_node_id: 0,
-    dry_run_model: @jsx_proj.DryRunModel::empty(),
-  }
+  engine : @jsx_session.Session[JsDomSink]
 }
 
 ///|
 fn LiveSession::close(self : LiveSession) -> Unit {
-  clear_element_registry(self.registry)
+  self.engine.sink().close()
 }
 
 ///|
 fn LiveSession::run_js(
   self : LiveSession,
-  action : () -> Array[String] raise SessionError,
+  action : () -> ReadOnlyArray[@jsx_session.JsxDiagnostic] raise SessionError,
 ) -> @js.Any {
   try action() catch {
-    err => session_err_js(self.baseline.revision, self.mounted_ids, err)
+    err =>
+      session_err_js(self.engine.revision(), self.engine.mounted_ids(), err)
   } noraise {
     diagnostics =>
-      session_ok_js(self.baseline.revision, self.mounted_ids, diagnostics)
+      session_ok_js(
+        self.engine.revision(),
+        self.engine.mounted_ids(),
+        diagnostics,
+      )
   }
 }
 
 ///|
 fn with_open_session(
   session : JsxSession,
-  action : (LiveSession) -> Array[String] raise SessionError,
+  action : (LiveSession) -> ReadOnlyArray[@jsx_session.JsxDiagnostic] raise SessionError,
 ) -> @js.Any {
   match session.state {
     Open(live) => {
@@ -85,7 +60,11 @@ fn with_open_session(
       live.run_js(() => action(live))
     }
     Rendering(live) =>
-      session_err_js(live.baseline.revision, live.mounted_ids, RenderInProgress)
+      session_err_js(
+        live.engine.revision(),
+        live.engine.mounted_ids(),
+        RenderInProgress,
+      )
     Closed => closed_session_error_js()
   }
 }
@@ -114,8 +93,8 @@ fn inspect_session_js(session : JsxSession) -> @js.Any {
   match session.state {
     Open(live) | Rendering(live) => {
       result.set("closed", @js.any(false))
-      result.set("revision", @js.any(live.baseline.revision))
-      result.set("mountedIds", int32_array_to_js(live.mounted_ids))
+      result.set("revision", @js.any(live.engine.revision()))
+      result.set("mountedIds", int32_array_to_js(live.engine.mounted_ids()))
     }
     Closed => result.set("closed", @js.any(true))
   }
@@ -127,7 +106,7 @@ fn create_session_error_js(err : SessionError) -> @js.Any {
   let (code, message, diagnostics) = err.parts()
   let res = api_error_js(code, message)
   if !diagnostics.is_empty() {
-    res.set("diagnostics", string_array_to_js(diagnostics))
+    res.set("diagnostics", diagnostics_to_js(diagnostics))
   }
   res
 }
@@ -138,135 +117,26 @@ fn closed_session_error_js() -> @js.Any {
 }
 
 ///|
-fn has_mount_boundary_transition(
-  old : @canopy_core.ProjNode[@jsx_ast.JsxNode],
-  new : @canopy_core.ProjNode[@jsx_ast.JsxNode],
-) -> Bool {
-  if (old.kind, new.kind)
-    is (Element(tag=old_tag, ..), Element(tag=new_tag, ..)) &&
-    old_tag != new_tag {
-    return true
-  }
-  for xs = old.children[:], ys = new.children[:] {
-    match (xs, ys) {
-      ([x, .. x_tail], [y, .. y_tail]) =>
-        if has_mount_boundary_transition(x, y) {
-          break true
-        } else {
-          continue x_tail, y_tail
-        }
-      _ => break false
-    }
-  }
-}
-
-///|
-fn diagnostic_messages(diagnostics : @loom.DiagnosticSet) -> Array[String] {
-  diagnostics.iter().map(diagnostic => diagnostic.message).collect()
-}
-
-///|
-fn LiveSession::commit_source(
-  self : LiveSession,
-  permit : RenderPermit,
-  proj : @canopy_core.ProjNode[@jsx_ast.JsxNode],
-  next_node_id : Int32,
-  diagnostics : @loom.DiagnosticSet,
-  on_commit~ : () -> Unit = () => (),
-) -> Array[String] raise SessionError {
-  let transition = self.last_source_proj is Some(old) &&
-    has_mount_boundary_transition(old, proj)
-  self.commit_projection(
-    permit,
-    proj,
-    diagnostic_messages(diagnostics),
-    Source,
-    () => {
-      on_commit()
-      self.next_node_id = next_node_id
-      self.last_source_proj = Some(proj)
-    },
-    structural_transition=transition,
-  )
-}
-
-///|
-fn LiveSession::commit_projection(
-  self : LiveSession,
-  permit : RenderPermit,
-  proj : @canopy_core.ProjNode[@jsx_ast.JsxNode],
-  diagnostics : Array[String],
-  kind : RenderKind,
-  on_commit : () -> Unit,
-  structural_transition~ : Bool = false,
-) -> Array[String] raise SessionError {
-  let plan = permit.plan(kind, structural_transition~)
-  errdefer {
-    self.baseline = plan.fail()
-  }
-  let existing = if plan.must_remount { [] } else { self.mounted_ids.copy() }
-  let (patches, next_mounted_ids) = @jsx_proj.reconcile(proj, existing)
-  let dry_run_base = if plan.must_remount {
-    @jsx_proj.DryRunModel::empty()
-  } else {
-    self.dry_run_model
-  }
-  let dry_run_model = match dry_run_base.apply(patches) {
-    Ok(model) => model
-    Err(message) => raise DryRunError(message~, diagnostics~)
-  }
-  apply_patches_with_registry(
-    patches,
-    self.container,
-    self.registry,
-    remount=plan.must_remount,
-  ) catch {
-    DomApplyFailure(message) => raise DomApplyError(message~, diagnostics~)
-  }
-  on_commit()
-  self.baseline = plan.commit()
-  self.mounted_ids = next_mounted_ids
-  self.dry_run_model = dry_run_model
-  diagnostics
-}
-
-///|
-fn LiveSession::render_initial(
-  self : LiveSession,
-) -> Array[String] raise SessionError {
-  guard self.baseline.begin_render() is Some(permit) else {
-    raise RevisionExhausted
-  }
-  let snapshot = self.parser.snapshot()
-  let (proj, next_node_id) = @jsx_proj.project_jsx_syntax(
-    snapshot.syntax,
-    prev?=self.last_source_proj,
-    next_id=self.next_node_id,
-  )
-  self.commit_source(permit, proj, next_node_id, snapshot.diagnostics)
-}
-
-///|
 fn LiveSession::render_source(
   self : LiveSession,
   next_source : String,
-) -> Array[String] raise SessionError {
-  guard self.baseline.begin_render() is Some(permit) else {
-    raise RevisionExhausted
+) -> ReadOnlyArray[@jsx_session.JsxDiagnostic] raise SessionError {
+  let outcome = self.engine.render(next_source) catch {
+    err => raise map_engine_error(err)
   }
-  let old_source = self.parser.snapshot().source
-  let changes = @text_change.ChangeSet::diff(old_source, next_source) catch {
-    err => raise InvalidOptions("invalid source text: \{err}")
+  outcome.diagnostics
+}
+
+///|
+fn LiveSession::commit_projected_tree(
+  self : LiveSession,
+  base_revision : Int32,
+  projection : @canopy_core.ProjNode[@jsx_ast.JsxNode],
+) -> ReadOnlyArray[@jsx_session.JsxDiagnostic] raise SessionError {
+  let outcome = self.engine.commit_tree(projection, base_revision~) catch {
+    err => raise map_engine_error(err)
   }
-  let draft = try! self.parser.draft_changes(changes)
-  let (proj, next_node_id) = @jsx_proj.project_jsx_syntax(
-    draft.syntax,
-    prev?=self.last_source_proj,
-    next_id=self.next_node_id,
-  )
-  self.commit_source(permit, proj, next_node_id, draft.diagnostics, on_commit=() => {
-    ignore(try! draft.commit())
-  })
+  outcome.diagnostics
 }
 
 ///|
@@ -276,11 +146,16 @@ fn LiveSession::render_source(
 fn create_live_session(
   source : String,
   container : @js.Any,
-) -> (LiveSession, Array[String]) raise SessionError {
-  let live = LiveSession::new(source, container)
-  errdefer live.close()
-  let diagnostics = live.render_initial()
-  (live, diagnostics)
+  policy~ : @jsx_session.Policy = @jsx_session.Policy(),
+  mode~ : @jsx_session.VerificationMode = @jsx_session.Strict,
+) -> (LiveSession, ReadOnlyArray[@jsx_session.JsxDiagnostic]) raise SessionError {
+  let dom_sink = JsDomSink(container)
+  errdefer dom_sink.close()
+  let verifier = @jsx_session.Verifier(policy~)
+  let engine = @jsx_session.Session(source, dom_sink, verifier~, mode~) catch {
+    err => raise map_engine_error(err)
+  }
+  ({ engine, }, engine.diagnostics())
 }
 
 ///|
@@ -300,16 +175,18 @@ pub fn create_session(options : @js.Any) -> @js.Any {
     if !is_dom_container(container) {
       raise InvalidOptions("option 'container' must be a DOM Element")
     }
+    let policy = js_policy_to_table(options.get("policy"))
+    let mode = js_mode_to_verification_mode(options.get("mode"))
     let source : String = source_val.cast()
-    create_live_session(source, container)
+    create_live_session(source, container, policy~, mode~)
   } catch {
     err => create_session_error_js(err)
   } noraise {
     (live, diagnostics) => {
       let session : JsxSession = { state: Open(live), }
       let envelope = session_ok_js(
-        live.baseline.revision,
-        live.mounted_ids,
+        live.engine.revision(),
+        live.engine.mounted_ids(),
         diagnostics,
       )
       envelope.set("session", session_handle_js(session))
@@ -325,26 +202,6 @@ fn render_session_js(session : JsxSession, source : @js.Any) -> @js.Any {
       raise InvalidOptions("source must be a string")
     }
     live.render_source(source.cast())
-  })
-}
-
-///|
-/// Commit one typed projected JSX tree through the same dry-run and DOM commit
-/// boundary as a regular JSX session render. The base revision is checked
-/// before the parser or DOM is touched.
-fn LiveSession::commit_projected_tree(
-  self : LiveSession,
-  base_revision : Int32,
-  projection : @canopy_core.ProjNode[@jsx_ast.JsxNode],
-) -> Array[String] raise SessionError {
-  guard self.baseline.revision == base_revision else {
-    raise BaseRevisionMismatch
-  }
-  guard self.baseline.begin_render() is Some(permit) else {
-    raise RevisionExhausted
-  }
-  self.commit_projection(permit, projection, [], Projected, () => {
-    self.last_source_proj = None
   })
 }
 

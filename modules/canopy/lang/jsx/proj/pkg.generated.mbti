@@ -3,59 +3,29 @@ package "dowdiness/canopy/lang/jsx/proj"
 
 import {
   "dowdiness/canopy/core",
-  "dowdiness/diagnostic",
   "dowdiness/incr/cells",
   "dowdiness/jsx",
   "dowdiness/loom_reactive",
   "dowdiness/seam",
-  "moonbitlang/core/debug",
   "moonbitlang/core/ref",
 }
 
 // Values
 pub fn build_jsx_projection_memos(@loom_reactive.Parser) -> (@cells.Derived[@core.ProjNode[@jsx.JsxNode]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[@jsx.JsxNode]]], @cells.Derived[@core.SourceMap])
 
-pub fn dom_patches_to_json(Array[DomPatch]) -> String
-
 pub let jsx_ops : @core.ProjKindOps[@jsx.JsxNode]
-
-pub fn parse_to_proj_node(@diagnostic.SourceId, String) -> (@core.ProjNode[@jsx.JsxNode], Array[String])
 
 pub fn populate_token_spans(@core.SourceMap, @seam.SyntaxNode, @core.ProjNode[@jsx.JsxNode]) -> Unit
 
 pub fn project_jsx_syntax(@seam.SyntaxNode, prev? : @core.ProjNode[@jsx.JsxNode], next_id~ : Int32) -> (@core.ProjNode[@jsx.JsxNode], Int32)
 
-pub fn reconcile(@core.ProjNode[@jsx.JsxNode], Array[Int32]) -> (Array[DomPatch], Array[Int32])
+pub fn reconcile_jsx_projection(@core.ProjNode[@jsx.JsxNode], @core.ProjNode[@jsx.JsxNode], @ref.Ref[Int32], @ref.Ref[Array[@core.ReconcileTraceEvent]]?) -> @core.ProjNode[@jsx.JsxNode]
 
 pub fn syntax_to_proj_node(@seam.SyntaxNode, @ref.Ref[Int32]) -> @core.ProjNode[@jsx.JsxNode]
 
 // Errors
 
 // Types and methods
-#derive(Eq, @debug.Debug)
-pub(all) enum DomPatch {
-  MakeElement(Int32, Int32, String, Array[@jsx.JsxAttr], Int32)
-  MakeText(Int32, Int32, String, Int32)
-  MakeExprSpan(Int32, Int32, String, Int32)
-  SetText(Int32, String)
-  SetExpr(Int32, String)
-  SetAttrs(Int32, Array[@jsx.JsxAttr])
-  Release(Int32)
-}
-
-#derive(Eq, @debug.Debug)
-pub struct DryRunModel {
-  // private fields
-}
-pub fn DryRunModel::apply(Self, Array[DomPatch]) -> Result[Self, String]
-pub fn DryRunModel::empty() -> Self
-
-#derive(Eq, @debug.Debug)
-pub enum DryRunNode {
-  Element(Int32, String, Array[@jsx.JsxAttr], Array[DryRunNode])
-  Text(Int32, String)
-  ExprSpan(Int32, String)
-}
 
 // Type aliases
 

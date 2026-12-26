@@ -10,6 +10,34 @@ export interface ApiError {
   readonly message: string;
 }
 
+export type DiagnosticSeverity = "error" | "warning";
+
+export interface JsxDiagnostic {
+  readonly code: string;
+  readonly severity: DiagnosticSeverity;
+  readonly line: number;
+  readonly column: number;
+  readonly spanStart: number;
+  readonly spanEnd: number;
+  readonly message: string;
+  readonly path: string;
+  readonly hint?: string;
+}
+
+export type VerificationMode = "strict" | "delta" | "streaming";
+
+export interface PolicyTable {
+  readonly allowedTags: readonly string[];
+  readonly allowedAttrs: readonly string[];
+  readonly urlAttrs: readonly string[];
+  readonly allowedUrlSchemes: readonly string[];
+  readonly allowRelativeUrls: boolean;
+  readonly allowProtocolRelativeUrls: boolean;
+  readonly allowDataAttrs: boolean;
+  readonly allowExprAttrs: boolean;
+  readonly allowExprChildren: boolean;
+}
+
 export type JsxAttrValue =
   | string
   | { readonly type: "expr-span"; readonly raw: string }
@@ -80,7 +108,7 @@ export type ParseJsxResult =
   | {
       readonly success: true;
       readonly root: JsxProjNode;
-      readonly diagnostics: readonly string[];
+      readonly diagnostics: readonly JsxDiagnostic[];
     }
   | { readonly success: false; readonly error: ApiError };
 
@@ -88,7 +116,7 @@ export interface JsxSessionSuccess {
   readonly success: true;
   readonly revision: number;
   readonly mountedIds: readonly number[];
-  readonly diagnostics: readonly string[];
+  readonly diagnostics: readonly JsxDiagnostic[];
 }
 
 export interface JsxSessionFailure {
@@ -96,7 +124,7 @@ export interface JsxSessionFailure {
   readonly error: ApiError;
   readonly revision?: number;
   readonly mountedIds?: readonly number[];
-  readonly diagnostics?: readonly string[];
+  readonly diagnostics?: readonly JsxDiagnostic[];
 }
 
 export type JsxSessionResult = JsxSessionSuccess | JsxSessionFailure;
@@ -119,6 +147,8 @@ export interface JsxSession {
 export interface CreateSessionOptions {
   readonly source: string;
   readonly container: Element;
+  readonly policy?: Partial<PolicyTable>;
+  readonly mode?: VerificationMode;
 }
 
 export type CreateSessionResult =
@@ -127,12 +157,12 @@ export type CreateSessionResult =
       readonly session: JsxSession;
       readonly revision: number;
       readonly mountedIds: readonly number[];
-      readonly diagnostics: readonly string[];
+      readonly diagnostics: readonly JsxDiagnostic[];
     }
   | {
       readonly success: false;
       readonly error: ApiError;
-      readonly diagnostics?: readonly string[];
+      readonly diagnostics?: readonly JsxDiagnostic[];
     };
 
 export function parseJsx(source: string): ParseJsxResult;

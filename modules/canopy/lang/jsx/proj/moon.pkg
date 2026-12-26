@@ -1,6 +1,5 @@
 import {
   "dowdiness/canopy/core",
-  "dowdiness/diagnostic",
   "dowdiness/incr",
   "dowdiness/jsx",
   "dowdiness/jsx/syntax",
@@ -10,9 +9,5 @@ import {
 }
 
 import {
-  "moonbitlang/core/quickcheck/shrink",
-  "moonbitlang/core/quickcheck",
-  "moonbitlang/core/quickcheck/splitmix",
-  "moonbitlang/core/set",
-  "moonbitlang/quickcheck" @qc,
+  "dowdiness/diagnostic",
 } for "wbtest"

@@ -6,6 +6,35 @@ priv suberror DomApplyFailure {
 }
 
 ///|
+/// Thin DOM adapter implementing `@jsx_session.PatchSink` for `@jsx_session.Session`.
+priv struct JsDomSink {
+  container : @js.Any
+  registry : @js.Any
+}
+
+///|
+fn JsDomSink::JsDomSink(container : @js.Any) -> JsDomSink {
+  { container, registry: new_element_registry(), }
+}
+
+///|
+fn JsDomSink::close(self : JsDomSink) -> Unit {
+  clear_element_registry(self.registry)
+}
+
+///|
+impl @jsx_session.PatchSink for JsDomSink with fn apply(self, batch, remount~) {
+  apply_patches_with_registry(
+    batch.patches(),
+    self.container,
+    self.registry,
+    remount~,
+  ) catch {
+    DomApplyFailure(message) => raise @jsx_session.SinkApplyFailed(message)
+  }
+}
+
+///|
 /// JavaScript exceptions are not represented as MoonBit `raise` effects by
 /// `Any::call`. Catch them at the JavaScript boundary so a DOM failure can
 /// become the session's structured `DomApplyError` and dirty-state path. Raw
@@ -48,7 +77,7 @@ fn clear_element_registry(registry : @js.Any) -> Unit {
 /// cannot retrieve or release each other's nodes. When `remount` is true, the
 /// existing registry is cleared inside the same JS exception boundary.
 fn apply_patches_with_registry(
-  patches : Array[@jsx_proj.DomPatch],
+  patches : ArrayView[@jsx_session.DomPatch],
   container : @js.Any,
   registry : @js.Any,
   remount~ : Bool,
@@ -75,7 +104,7 @@ fn apply_patches_with_registry(
 
 ///|
 fn apply_patches_unchecked(
-  patches : Array[@jsx_proj.DomPatch],
+  patches : ArrayView[@jsx_session.DomPatch],
   container : @js.Any,
   registry : @js.Any,
 ) -> Unit raise DomApplyFailure {
@@ -86,13 +115,13 @@ fn apply_patches_unchecked(
   // Release first so projected insertion indexes are evaluated against the
   // post-removal sibling list.
   for patch in patches {
-    if patch is Release(node_id) {
+    if patch is Release(node_id~) {
       release_element(registry, node_id)
     }
   }
   for patch in patches {
     match patch {
-      MakeElement(parent_id, node_id, tag_name, attrs, index) => {
+      MakeElement(parent_id~, node_id~, tag=tag_name, attrs~, index~) => {
         let el = document.call("createElement", [@js.any(tag_name)])
         // Stash before the first potentially-throwing DOM call. This makes a
         // partial application cleanable by the session's close path.
@@ -110,7 +139,7 @@ fn apply_patches_unchecked(
         }
         insert_child(parent, el, index)
       }
-      MakeText(parent_id, node_id, text, index) => {
+      MakeText(parent_id~, node_id~, text~, index~) => {
         let el = document.call("createTextNode", [@js.any(text)])
         stash_element(registry, node_id, el)
         let parent = resolve_parent(container, registry, parent_id)
@@ -119,7 +148,7 @@ fn apply_patches_unchecked(
         }
         insert_child(parent, el, index)
       }
-      MakeExprSpan(parent_id, node_id, raw, index) => {
+      MakeExprSpan(parent_id~, node_id~, raw~, index~) => {
         let el = document.call("createElement", [@js.any("span")])
         stash_element(registry, node_id, el)
         el.set("textContent", @js.any("{\{raw}}"))
@@ -129,21 +158,21 @@ fn apply_patches_unchecked(
         }
         insert_child(parent, el, index)
       }
-      SetText(node_id, text) => {
+      SetText(node_id~, text~) => {
         let el = retrieve_element(registry, node_id)
         if el.is_nullish() {
           raise DomApplyFailure("missing node: \{node_id}")
         }
         el.set("textContent", @js.any(text))
       }
-      SetExpr(node_id, raw) => {
+      SetExpr(node_id~, raw~) => {
         let el = retrieve_element(registry, node_id)
         if el.is_nullish() {
           raise DomApplyFailure("missing node: \{node_id}")
         }
         el.set("textContent", @js.any("{\{raw}}"))
       }
-      SetAttrs(node_id, attrs) => {
+      SetAttrs(node_id~, attrs~) => {
         let el = retrieve_element(registry, node_id)
         if el.is_nullish() {
           raise DomApplyFailure("missing node: \{node_id}")
@@ -153,6 +182,8 @@ fn apply_patches_unchecked(
       Release(_) =>
         // Releases are applied in the pass above, before insertions.
         ()
+      @jsx_session.DomPatch::.. =>
+        raise DomApplyFailure("unsupported DomPatch variant")
     }
   }
 }
@@ -212,18 +243,13 @@ fn insert_child(parent : @js.Any, child : @js.Any, index : Int32) -> Unit {
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 ///|
-/// V1 applies string and bare attributes only. Opaque expression attributes
-/// stay out of the DOM because expression evaluation is outside this shell.
-fn apply_attrs(el : @js.Any, attrs : Array[@jsx_ast.JsxAttr]) -> Unit {
-  let names : Array[String] = []
-  for attr in attrs {
-    if attr.name != "data-node-id" {
-      match attr.value {
-        StringLit(_) | Bare => names.push(attr.name)
-        ExprSpan(..) => ()
-      }
-    }
-  }
+/// Apply normalized DOM attributes using the canonical `@jsx_session.dom_attrs`
+/// projection shared with `DryRunModel`.
+fn apply_attrs(el : @js.Any, attrs : ReadOnlyArray[@jsx_ast.JsxAttr]) -> Unit {
+  let materialized = @jsx_session.dom_attrs(attrs)
+  let names : Set[String] = Set::from_iter(
+    materialized.iter().map(pair => pair.0),
+  )
   let existing_names = el.call("getAttributeNames", [])
   let existing_len : Int32 = existing_names.get("length").cast()
   for i in 0..<existing_len {
@@ -232,15 +258,7 @@ fn apply_attrs(el : @js.Any, attrs : Array[@jsx_ast.JsxAttr]) -> Unit {
       ignore(el.call("removeAttribute", [@js.any(name)]))
     }
   }
-  for attr in attrs {
-    if attr.name != "data-node-id" {
-      match attr.value {
-        StringLit(val) =>
-          ignore(el.call("setAttribute", [@js.any(attr.name), @js.any(val)]))
-        Bare =>
-          ignore(el.call("setAttribute", [@js.any(attr.name), @js.any("")]))
-        ExprSpan(..) => ()
-      }
-    }
+  for pair in materialized {
+    ignore(el.call("setAttribute", [@js.any(pair.0), @js.any(pair.1)]))
   }
 }
