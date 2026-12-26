@@ -194,8 +194,8 @@ fn Workspace::finish_opening(self : Workspace, id : DocumentId) -> Transition {
   let doc = self.doc(id)
   guard self.opening == Some(id) &&
     doc.wanted is Some(_) &&
-    doc.wanted == doc.stored &&
-    !(doc.writing is Running(_)) else {
+    // Nothing is left to write.
+    doc.writing is Idle else {
     return Transition::pure(self)
   }
   Transition::of({ ..self, opening: None, }, events=[RemoteOpened(id)])
