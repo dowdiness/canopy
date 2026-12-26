@@ -4,7 +4,7 @@ pub struct Workspace {
   priv session : Session
   /// Every document that is known, also those that only the cloud has and those
   /// that were deleted there.
-  priv docs : @hashmap.HashMap[DocumentId, Doc]
+  priv docs : @sorted_map.SortedMap[DocumentId, Doc]
   priv catalog_status : CatalogStatus
   /// For the next request, timer or account check.
   priv next_number : Int32
@@ -15,7 +15,7 @@ pub fn Workspace::empty() -> Workspace {
   {
     // Nobody was asked yet, so no answer has this number.
     session: Checking(0),
-    docs: @hashmap.HashMap([]),
+    docs: @sorted_map.SortedMap([]),
     catalog_status: Idle,
     next_number: 1,
   }

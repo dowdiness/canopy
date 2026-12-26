@@ -360,12 +360,14 @@ fn Simulation::written(self : Simulation, browser : Browser) -> Unit raise {
       .iter()
       .find_first(doc => doc.id == stored_as && !doc.deleting)
       .map(doc => doc.text)
-    match browser.typed.get(id) {
-      Some(typed) =>
-        if text is Some(text) && typed.contains(text) {
-          browser.kept[id] = text
-        }
-      None => if text != browser.kept.get(id) { browser.kept.remove(id) }
+    let typed = browser.typed.get_or_default(id, [])
+    if text is Some(text) && typed.contains(text) {
+      browser.kept[id] = text
+    } else if browser.kept.get(id) is Some(kept) &&
+      text != Some(kept) &&
+      // The person gave it up, perhaps before typing again.
+      !typed.contains(kept) {
+      browser.kept.remove(id)
     }
   }
 }
