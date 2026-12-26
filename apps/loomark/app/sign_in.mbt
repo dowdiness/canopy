@@ -22,8 +22,9 @@ fn sign_in_readiness(model : Model) -> @sign_in.Readiness {
 }
 
 ///|
-fn interrupt_sign_in(model : Model, msg : Msg) -> Model {
-  if is_user_mutating(msg) && model.sign_in.blocks_editing() {
+/// The person does something else than signing in.
+fn interrupt_sign_in(model : Model) -> Model {
+  if model.sign_in.blocks_editing() {
     let transition = model.sign_in.update(
       @sign_in.Interrupted,
       sign_in_readiness(model),

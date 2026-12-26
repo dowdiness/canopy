@@ -189,6 +189,7 @@ fn follow_url(
   }
   let model = { ..model.navigated(), place, }
   guard route is AtDocument(id) else { return (model, correction) }
+  let model = interrupt_sign_in(model)
   apply_ws(model, model.workspace.download(id), io, remember_hint)
 }
 

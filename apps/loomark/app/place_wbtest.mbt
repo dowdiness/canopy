@@ -353,3 +353,23 @@ test "a stored deletion is announced before the cloud confirms it" {
   assert_eq(session.announces(written), Some(far))
   assert_true(session.model.workspace.find(far) is Some(_))
 }
+
+///|
+test "following a link ends a sign-in that is being started" {
+  let session = Session77::start()
+  session.send(LogoutRequested)
+  session.answer(LogoutCompleted(true))
+  session.send(DocumentSelected(test_id(1)))
+  guard session.model.sign_in.view(sign_in_readiness(session.model))
+    is Available(begin) else {
+    fail("signing in is not offered")
+  }
+  session.send(SignIn(Invoke(begin)))
+  assert_true(session.model.sign_in.blocks_editing())
+  // Not the echo of the URL that is shown already.
+  session.visit(test_id(1))
+  assert_true(session.model.sign_in.blocks_editing())
+  session.visit(test_id(2))
+  assert_false(session.model.sign_in.blocks_editing())
+  assert_true(session.model.shows(test_id(2)))
+}

@@ -330,7 +330,11 @@ fn reduce(
       }
     _ => msg
   }
-  let model = interrupt_sign_in(model, msg)
+  let model = if is_user_mutating(msg) {
+    interrupt_sign_in(model)
+  } else {
+    model
+  }
   let msg = match msg {
     InputChanged(generation, input, time) =>
       match editor.admit(input) {
