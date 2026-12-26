@@ -875,6 +875,35 @@ test "LogoutCompleted keeps active replica mounted" {
 }
 
 ///|
+fn row_opening(
+  model : Model,
+  id : DocumentId,
+) -> @recent_documents.OpeningStatus {
+  guard model.page is Editing(editing) else { return Idle }
+  for row in listed_rows(model, editing) {
+    if row.1.docid() == id {
+      return row.1.opening()
+    }
+  }
+  Idle
+}
+
+///|
+test "the list beside the text shows that a chosen document is loading" {
+  let session = Session77::start()
+  session.send(DocumentSelected(test_id(1)))
+  assert_true(row_opening(session.model, far) is Idle)
+  session.send(DocumentSelected(far))
+  assert_true(row_opening(session.model, far) is Loading)
+  assert_true(row_opening(session.model, test_id(2)) is Idle)
+  session.answer(ReadCompleted(far, session.read, Unavailable))
+  assert_true(row_opening(session.model, far) is Retryable)
+  session.send(DocumentSelected(far))
+  session.downloaded()
+  assert_true(row_opening(session.model, far) is Idle)
+}
+
+///|
 test "sidebar item for active doc stays Editing while browsing and selecting it enters editor" {
   let editor = test_editor()
   let emit = test_emit()

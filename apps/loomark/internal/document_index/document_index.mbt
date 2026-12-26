@@ -43,15 +43,7 @@ pub(all) struct Seed[K] {
   changed_at : Double
   status : @recent_documents.RowStatus
   deletion : @recent_documents.DeletionAvailability
-  opening : OpeningStatus
-}
-
-///|
-#derive(Eq)
-pub(all) enum OpeningStatus {
-  Idle
-  Loading
-  Retryable
+  opening : @recent_documents.OpeningStatus
 }
 
 ///|

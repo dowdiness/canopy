@@ -48,13 +48,7 @@ fn index_seeds(
       changed_at: changed_at.value(),
       status: seed.status(),
       deletion: seed.deletion(),
-      opening: if model.place.waits_for() != Some(id) {
-        Idle
-      } else if model.failed_download() == Some(id) {
-        Retryable
-      } else {
-        Loading
-      },
+      opening: seed.opening(),
     }
   })
 }

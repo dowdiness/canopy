@@ -30,6 +30,15 @@ pub(all) enum DeletionAvailability {
 }
 
 ///|
+/// Whether the person waits for the document to open.
+#derive(Eq)
+pub(all) enum OpeningStatus {
+  Idle
+  Loading
+  Retryable
+}
+
+///|
 #derive(Eq)
 struct Seed[Id] {
   docid : Id
@@ -37,6 +46,7 @@ struct Seed[Id] {
   selection : Selection
   deletion : DeletionAvailability
   status : RowStatus
+  opening : OpeningStatus
 }
 
 ///|
@@ -46,8 +56,9 @@ pub fn[Id] Seed::Seed(
   selection~ : Selection,
   deletion~ : DeletionAvailability,
   status~ : RowStatus,
+  opening~ : OpeningStatus,
 ) -> Seed[Id] {
-  { docid, source, selection, deletion, status, }
+  { docid, source, selection, deletion, status, opening, }
 }
 
 ///|
@@ -73,6 +84,11 @@ pub fn[Id] Seed::selection(self : Seed[Id]) -> Selection {
 ///|
 pub fn[Id] Seed::status(self : Seed[Id]) -> RowStatus {
   self.status
+}
+
+///|
+pub fn[Id] Seed::opening(self : Seed[Id]) -> OpeningStatus {
+  self.opening
 }
 
 ///|
@@ -163,6 +179,7 @@ fn[Id] delete_confirmation_description(row : PresentedRow[Id]) -> String {
 fn status_view(
   status : RowStatus,
   deletion : DeletionAvailability,
+  opening : OpeningStatus,
 ) -> @html.Html {
   match deletion {
     Pending =>
@@ -176,6 +193,12 @@ fn status_view(
         class="block text-xs text-lm-muted",
         attrs=@html.Attrs::build().role("status"),
         "Delete failed",
+      )
+    Available(_) | Blocked if opening is Loading =>
+      @html.span(
+        class="i-lucide-loader-circle ml-1 inline-block size-3.5 animate-spin align-[-0.15em] text-lm-muted motion-reduce:animate-none",
+        attrs=@html.Attrs::build().role("status").aria_label("Loading document"),
+        @html.nothing,
       )
     Available(_) | Blocked =>
       if status is Unsaved {
@@ -220,7 +243,7 @@ fn[Id : Show] render_row(
     )
     ignore(attrs.aria_description(row.lead.description))
   }
-  children.push(status_view(seed.status, seed.deletion))
+  children.push(status_view(seed.status, seed.deletion, seed.opening))
   @sidebar.sidebar_menu_item([
     @sidebar.sidebar_menu_button(
       is_active=seed.selection is Editing,

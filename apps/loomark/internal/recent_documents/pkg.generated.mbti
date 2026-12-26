@@ -38,6 +38,13 @@ pub enum Intent[Id] {
   ConfirmDelete(Id)
 }
 
+#derive(Eq)
+pub(all) enum OpeningStatus {
+  Idle
+  Loading
+  Retryable
+}
+
 pub struct RecentDocumentsFeature {
   // private fields
 }
@@ -52,9 +59,10 @@ pub(all) enum RowStatus {
 
 #derive(Eq)
 type Seed[Id]
-pub fn[Id] Seed::Seed(docid~ : Id, source~ : String, selection~ : Selection, deletion~ : DeletionAvailability, status~ : RowStatus) -> Self[Id]
+pub fn[Id] Seed::Seed(docid~ : Id, source~ : String, selection~ : Selection, deletion~ : DeletionAvailability, status~ : RowStatus, opening~ : OpeningStatus) -> Self[Id]
 pub fn[Id] Seed::deletion(Self[Id]) -> DeletionAvailability
 pub fn[Id] Seed::docid(Self[Id]) -> Id
+pub fn[Id] Seed::opening(Self[Id]) -> OpeningStatus
 pub fn[Id] Seed::selection(Self[Id]) -> Selection
 pub fn[Id] Seed::source(Self[Id]) -> String
 pub fn[Id] Seed::status(Self[Id]) -> RowStatus

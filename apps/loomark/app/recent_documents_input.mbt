@@ -45,6 +45,13 @@ fn listed_rows(
         selection~,
         deletion~,
         status~,
+        opening=if model.place.waits_for() != Some(item.id) {
+          Idle
+        } else if model.failed_download() == Some(item.id) {
+          Retryable
+        } else {
+          Loading
+        },
       ),
     )
   })
