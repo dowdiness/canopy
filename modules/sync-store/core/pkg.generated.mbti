@@ -157,7 +157,7 @@ pub(all) enum SaveState {
 
 #derive(Eq, @debug.Debug)
 pub enum Session {
-  Checking(Int32)
+  Checking(Int32?)
   SignedOut
   SignedIn(@protocol.AccountId, String, check~ : Int32?)
   SigningOut(@protocol.AccountId, String)

@@ -13,8 +13,7 @@ pub struct Workspace {
 ///|
 pub fn Workspace::empty() -> Workspace {
   {
-    // Nobody was asked yet, so no answer has this number.
-    session: Checking(0),
+    session: Checking(None),
     docs: @sorted_map.SortedMap([]),
     catalog_status: Idle,
     next_number: 1,

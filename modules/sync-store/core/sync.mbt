@@ -35,7 +35,7 @@ fn Workspace::discover(self : Workspace, account : AccountId) -> Transition {
 
 ///|
 fn Workspace::check_account(self : Workspace) -> Transition {
-  self.ask_account(check => Checking(check))
+  self.ask_account(check => Checking(Some(check)))
 }
 
 ///|
@@ -67,7 +67,8 @@ fn Workspace::account_resolved(
   result : AccountResult,
   ids~ : IdGen,
 ) -> Transition {
-  guard self.session is (Checking(asked) | SignedIn(_, _, check=Some(asked))) &&
+  guard self.session
+    is (Checking(Some(asked)) | SignedIn(_, _, check=Some(asked))) &&
     asked == check else {
     return Transition::pure(self)
   }

@@ -44,7 +44,6 @@ pub fn app() -> Val[Html] {
       origin~,
       account_header="X-Loomark-Account",
     ),
-    ids=@sync_browser.browser_ids(),
     autosave_delay_ms=AUTOSAVE_IDLE_MS,
   )
   let remember_hint : (DocumentId) -> Cmd = id => {
