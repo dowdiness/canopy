@@ -1422,7 +1422,9 @@ test("Import creates a new Document without changing the existing Document", asy
   const existingText = "# Existing document\n\nKeep this text.\n"
   const normalized = "Imported\ntext\n"
   await text.fill(existingText)
-  await expect.poll(() => readStoredDocuments(page)).toHaveLength(1)
+  // The welcome text is stored first.
+  await expect.poll(() => readStoredDocuments(page))
+    .toEqual([{ document_id: expect.any(String), text: existingText }])
   const [existing] = await readStoredDocuments(page)
 
   await page.getByLabel("Import Markdown")
