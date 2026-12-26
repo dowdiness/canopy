@@ -13,7 +13,7 @@ import {
   "dowdiness/dom_boundary@0.1.0",
   "dowdiness/js_ffi@0.1.0",
   "dowdiness/canopy@0.1.0",
-  "dowdiness/text_change@0.2.0",
+  "dowdiness/text_change@0.3.0",
   "dowdiness/graphviz@0.2.0",
   "dowdiness/lambda@0.1.0",
   "dowdiness/event-graph-walker@0.13.1",

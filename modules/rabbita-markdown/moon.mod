@@ -8,7 +8,7 @@ import {
   "dowdiness/diagnostic@0.1.0",
   "dowdiness/loom@0.1.0",
   "dowdiness/markdown@0.1.0",
-  "dowdiness/text_change@0.2.0",
+  "dowdiness/text_change@0.3.0",
 }
 
 readme = "README.md"

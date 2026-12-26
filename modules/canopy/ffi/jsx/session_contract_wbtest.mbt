@@ -728,59 +728,6 @@ test "failed source render after candidate leaves parser uncommitted and recover
 }
 
 ///|
-test "minimal_change_set handles identical, empty, and repeated character edits" {
-  let same = try! minimal_change_set("<div>hello</div>", "<div>hello</div>")
-  assert_true(same.is_empty())
-  assert_eq(try! same.apply("<div>hello</div>"), "<div>hello</div>")
-
-  let ins = try! minimal_change_set("", "<span/>")
-  assert_eq(try! ins.apply(""), "<span/>")
-
-  let del = try! minimal_change_set("<span/>", "")
-  assert_eq(try! del.apply("<span/>"), "")
-
-  let rep_ins = try! minimal_change_set("aaaa", "aaaaa")
-  assert_eq(try! rep_ins.apply("aaaa"), "aaaaa")
-
-  let rep_del = try! minimal_change_set("aaaaa", "aaaa")
-  assert_eq(try! rep_del.apply("aaaaa"), "aaaa")
-}
-
-///|
-test "minimal_change_set preserves UTF-16 surrogate pairs and rejects lone surrogates" {
-  // 😀 (D83D DE00) -> 😂 (D83D DE02): shared high surrogate
-  let cs1 = try! minimal_change_set("<a>😀</a>", "<a>😂</a>")
-  assert_eq(try! cs1.apply("<a>😀</a>"), "<a>😂</a>")
-
-  // 😀 (D83D DE00) -> 🨀 (D83E DE00): shared low surrogate
-  let cs2 = try! minimal_change_set("<a>😀</a>", "<a>🨀</a>")
-  assert_eq(try! cs2.apply("<a>😀</a>"), "<a>🨀</a>")
-
-  // Emoji <-> ASCII
-  let cs3 = try! minimal_change_set("a😀b", "aXb")
-  assert_eq(try! cs3.apply("a😀b"), "aXb")
-
-  // Unpaired surrogates are rejected with ChangeError::InvalidText
-  let emoji = "😀"
-  let lone_high = emoji.unsafe_substring(start=0, end=1)
-  let lone_low = emoji.unsafe_substring(start=1, end=2)
-
-  let err_high : Result[@text_change.ChangeSet, @text_change.ChangeError] = Ok(
-    minimal_change_set("<a>😀</a>", "<a>" + lone_high + "</a>"),
-  ) catch {
-    err => Err(err)
-  }
-  assert_true(err_high is Err(InvalidText))
-
-  let err_low : Result[@text_change.ChangeSet, @text_change.ChangeError] = Ok(
-    minimal_change_set("<a>😀</a>", "<a>" + lone_low + "</a>"),
-  ) catch {
-    err => Err(err)
-  }
-  assert_true(err_low is Err(InvalidText))
-}
-
-///|
 test "render rejects unpaired surrogates as InvalidOptions without mutating parser" {
   install_session_test_document()
   let (handle, session) = open_whitebox_session(
@@ -803,8 +750,8 @@ test "localized source edit reuses unchanged JSX syntax via incremental Draft" {
   let updated = "<div><span>alpha</span><span>beta</span><span>GAMMA</span><span>delta</span></div>"
   let (handle, session) = open_whitebox_session(initial, "session-root-a")
 
-  // Verify minimal_change_set + draft_changes achieves real subtree reuse
-  let changes = try! minimal_change_set(initial, updated)
+  // Verify ChangeSet::diff + draft_changes achieves real subtree reuse
+  let changes = try! @text_change.ChangeSet::diff(initial, updated)
   let draft = try! session.parser.draft_changes(changes)
   assert_true(draft.reuse_count > 0)
   // Uncommitted draft leaves live parser untouched

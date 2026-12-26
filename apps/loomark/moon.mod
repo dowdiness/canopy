@@ -13,7 +13,7 @@ import {
   "dowdiness/sync_store@0.1.0",
   "dowdiness/rabbita-sync-store@0.1.0",
   "dowdiness/loomark_doc@0.1.0",
-  "dowdiness/text_change@0.2.0",
+  "dowdiness/text_change@0.3.0",
   "dowdiness/markdown@0.1.0",
   "dowdiness/rabbita_markdown@0.1.0",
   "dowdiness/skyline@0.1.0",
