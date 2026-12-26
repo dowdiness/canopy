@@ -102,7 +102,7 @@ test "startup with empty storage seeds welcome example when not embedded" {
   )
   assert_true(model.page is Editing(_))
   assert_eq(model.active_text(), "# Welcome")
-  assert_true(document_durability(model) == Some(Saving))
+  assert_true(active_save_state(model) is Some(Saving))
 }
 
 ///|
@@ -129,11 +129,11 @@ test "startup with storage unavailable enters recovery screen" {
 }
 
 ///|
-test "editing, autosave, and save completion update durability" {
+test "editing, autosave, and save completion update the save state" {
   let editor = test_editor()
   let emit = test_emit()
   let model = boot_empty()
-  assert_true(document_durability(model) == Some(NotStarted))
+  assert_true(active_save_state(model) is None)
   let change = @editor.TextEdit::ReplaceAll("# Hello")
   let (model, _) = update(
     model,
@@ -142,7 +142,7 @@ test "editing, autosave, and save completion update durability" {
     editor,
   )
   assert_eq(model.active_text(), "# Hello")
-  assert_true(document_durability(model) == Some(Saving))
+  assert_true(active_save_state(model) is Some(Saving))
   let (model, _, io) = update_with_io(
     model,
     Sync(@sync_store.Msg::from_response(AutosaveElapsed(test_id(1), 2))),
@@ -156,7 +156,7 @@ test "editing, autosave, and save completion update durability" {
     emit,
     editor,
   )
-  assert_true(document_durability(model) == Some(Stored))
+  assert_true(active_save_state(model) is Some(Saved))
 }
 
 ///|
@@ -370,7 +370,9 @@ test "account resolution, discovery, and opening a remote-only document" {
     emit,
     editor,
   )
-  assert_true(model.workspace.session() is SignedIn(a, "Alice") && a == acct)
+  assert_true(
+    model.workspace.session() is SignedIn(a, "Alice", ..) && a == acct,
+  )
   let (model, _) = update(
     model,
     Sync(

@@ -156,7 +156,7 @@ fn Device::documents(self : Device) -> Array[Seen] {
     deleting: doc.is_deleting(),
     storing: match self.workspace.save_state(doc) {
       Saved => Stored
-      Dirty | Saving => NotYet
+      Saving => NotYet
       SaveFailed => WriteFailed
     },
     sync: doc

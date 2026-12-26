@@ -69,9 +69,11 @@ pub(all) enum DiscoveryResult {
 ///|
 #derive(Eq, Debug)
 pub enum Session {
-  Checking
+  /// With the number of the question who is signed in. Only its answer counts.
+  Checking(Int32)
   SignedOut
-  SignedIn(AccountId, String)
+  /// The account may be checked again meanwhile.
+  SignedIn(AccountId, String, check~ : Int32?)
   SigningOut(AccountId, String)
   SignOutFailed(AccountId, String)
   SessionUnavailable
@@ -155,9 +157,8 @@ pub struct Doc {
 
 ///|
 #derive(Eq, Debug)
-pub enum SaveState {
+pub(all) enum SaveState {
   Saved
-  Dirty
   Saving
   SaveFailed
 }
@@ -185,14 +186,6 @@ pub enum SyncPhase {
   UpdateAvailable
   /// The cloud does not have the document any more.
   DeletedInCloud(edited~ : Bool)
-}
-
-///|
-#derive(Eq, Debug)
-pub(all) enum LocalDurability {
-  Durable
-  Saving
-  Failed
 }
 
 ///|

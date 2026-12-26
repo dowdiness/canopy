@@ -18,7 +18,7 @@ pub fn Workspace::link_to_account(
 pub fn Workspace::retry_account(self : Self) -> Transition {
   match self.session {
     SessionUnavailable | SignedOut => self.check_account()
-    SignedIn(account, _) if self.catalog_status is Unavailable =>
+    SignedIn(account, _, ..) if self.catalog_status is Unavailable =>
       Transition::of({ ..self, catalog_status: Loading, }, io=[
         Discover(account),
       ])
@@ -28,32 +28,34 @@ pub fn Workspace::retry_account(self : Self) -> Transition {
 
 ///|
 fn Workspace::check_account(self : Workspace) -> Transition {
-  { ..self.cancel_open(), session: Checking, }.ask_account()
+  self.cancel_open().ask_account(check => Checking(check))
 }
 
 ///|
-/// Only the answer to the latest question counts.
-fn Workspace::ask_account(self : Workspace) -> Transition {
+fn Workspace::ask_account(
+  self : Workspace,
+  session : (Int32) -> Session,
+) -> Transition {
   let check = self.next_number
-  Transition::of({ ..self, checking: Some(check), next_number: check + 1, }, io=[
-    ResolveAccount(check),
-  ])
+  let state = { ..self, session: session(check), next_number: check + 1, }
+  Transition::of(state, io=[ResolveAccount(check)])
 }
 
 ///|
 /// Look again who is signed in, while the documents stay on the screen.
 pub fn Workspace::recheck_account(self : Self) -> Transition {
   match self.session {
-    SignedIn(_, _) => {
+    SignedIn(account, name, ..) => {
       let state = if self.opening() is Opening(_) {
         self.cancel_open()
       } else {
         self
       }
-      state.ask_account()
+      state.ask_account(check => SignedIn(account, name, check=Some(check)))
     }
     SessionUnavailable | SignedOut => self.check_account()
-    Checking | SigningOut(_, _) | SignOutFailed(_, _) => Transition::pure(self)
+    Checking(_) | SigningOut(_, _) | SignOutFailed(_, _) =>
+      Transition::pure(self)
   }
 }
 
@@ -64,14 +66,16 @@ fn Workspace::account_resolved(
   result : AccountResult,
   ids~ : IdGen,
 ) -> Transition {
-  guard self.checking == Some(check) else { return Transition::pure(self) }
+  guard self.session is (Checking(asked) | SignedIn(_, _, check=Some(asked))) &&
+    asked == check else {
+    return Transition::pure(self)
+  }
   match result {
     SignedOut => Transition::pure(self.signed_out())
     AccountUnavailable =>
       Transition::pure({
         ..self.cancel_open(),
         session: SessionUnavailable,
-        checking: None,
         catalog_status: Idle,
       })
     Resolved(account, name) => {
@@ -82,8 +86,7 @@ fn Workspace::account_resolved(
       }
       let transition = {
         ..state,
-        session: SignedIn(account, name),
-        checking: None,
+        session: SignedIn(account, name, check=None),
         docs: state.docs.map((id, doc) => {
           // The person decides when to try again to open it.
           if state.opening == Some(id) {
@@ -111,13 +114,9 @@ fn Workspace::without_list(self : Workspace) -> Workspace {
 ///|
 pub fn Workspace::begin_logout(self : Self) -> Transition {
   match self.session {
-    SignedIn(account, name) | SignOutFailed(account, name) =>
+    SignedIn(account, name, ..) | SignOutFailed(account, name) =>
       Transition::of(
-        {
-          ..self.cancel_open(),
-          session: SigningOut(account, name),
-          checking: None,
-        },
+        { ..self.cancel_open(), session: SigningOut(account, name), },
         io=[SignOut],
       )
     _ => Transition::pure(self)
@@ -139,12 +138,7 @@ fn Workspace::logout_completed(self : Workspace, ok : Bool) -> Workspace {
 
 ///|
 fn Workspace::signed_out(self : Workspace) -> Workspace {
-  {
-    ..self.without_list(),
-    session: SignedOut,
-    checking: None,
-    catalog_status: Idle,
-  }
+  { ..self.without_list(), session: SignedOut, catalog_status: Idle, }
 }
 
 ///|
@@ -268,7 +262,7 @@ fn Workspace::send_completed(
     }
     (Acknowledged(revision), Delete(_)) =>
       settled.learn(Read(Deleted(revision)))
-    // This device sends no moves.
+    // The text stays the same, but only a read tells it.
     (Acknowledged(_), Move(_, _)) => { ..settled, cloud: Unknown, }
     (RevisionConflict, _) =>
       if settled.is_behind() {
@@ -281,8 +275,7 @@ fn Workspace::send_completed(
     (OperationRejected, _) => settled
     // It may have been accepted earlier, so it stays the same operation.
     (AccountChanged, _) => { ..doc, asking: Idle, }
-    (Unavailable, _) | (DocumentTooLarge, Delete(_) | Move(_, _)) =>
-      { ..doc, asking: Failed(request), }
+    (Unavailable | DocumentTooLarge, _) => { ..doc, asking: Failed(request), }
   }
   // An answer to an account that was left earlier says nothing about this one.
   let account_changed = result is AccountChanged &&

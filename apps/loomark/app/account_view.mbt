@@ -52,10 +52,10 @@ fn account_controls(input : AccountControlsInput, emit : Emit[Msg]) -> Html {
             true,
             none,
           )
-        SignedIn(_, _) => ("Sign out", false, emit(LogoutRequested))
+        SignedIn(_, _, ..) => ("Sign out", false, emit(LogoutRequested))
         SigningOut(_, _) => ("Signing out…", true, none)
         SignOutFailed(_, _) => ("Retry sign-out", false, emit(LogoutRequested))
-        Checking => ("Checking account…", true, none)
+        Checking(_) => ("Checking account…", true, none)
         SessionUnavailable => return @html.nothing
       }
   }
@@ -74,7 +74,7 @@ fn account_controls(input : AccountControlsInput, emit : Emit[Msg]) -> Html {
       @html.text(progress),
     ),
     match input.session {
-      SignedIn(_, name) | SigningOut(_, name) | SignOutFailed(_, name) =>
+      SignedIn(_, name, ..) | SigningOut(_, name) | SignOutFailed(_, name) =>
         @html.span(class="min-w-0 flex-1 break-words text-sm text-lm-ink", name)
       _ => @html.nothing
     },
@@ -103,7 +103,7 @@ fn account_controls(input : AccountControlsInput, emit : Emit[Msg]) -> Html {
       ],
     ),
     match input.session {
-      SignedIn(account, _) =>
+      SignedIn(account, _, ..) =>
         @html.div(
           class="basis-full",
           @html.button(
@@ -151,8 +151,8 @@ fn settle_cli_tokens(model : Model, msg : Msg) -> Model {
     model.cli_tokens.closed()
   } else {
     match model.workspace.session() {
-      SignedIn(account, _) => model.cli_tokens.keep_for(account)
-      Checking | SessionUnavailable => model.cli_tokens
+      SignedIn(account, _, ..) => model.cli_tokens.keep_for(account)
+      Checking(_) | SessionUnavailable => model.cli_tokens
       SignedOut | SigningOut(_, _) | SignOutFailed(_, _) =>
         model.cli_tokens.closed()
     }

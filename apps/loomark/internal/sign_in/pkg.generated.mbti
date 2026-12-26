@@ -54,7 +54,7 @@ pub enum Outcome {
 }
 
 pub(all) enum Readiness {
-  SignedOut(editor~ : Editor, durability~ : @core.LocalDurability)
+  SignedOut(editor~ : Editor, save_state~ : @core.SaveState)
   EditorUnavailable
   CheckingAccount
   SignedIn

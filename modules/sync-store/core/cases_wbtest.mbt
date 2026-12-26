@@ -878,6 +878,32 @@ test "an account that was asked for before signing out does not sign in again" {
 }
 
 ///|
+test "only the answer to the latest account check counts" {
+  let scene = Scene::start(1.0, 1.0)
+  scene.device.recheck()
+  guard! take(scene.outbox.requests, it => it is WhoAmI(_)) is WhoAmI(early)
+  scene.device.recheck()
+  early(SignedOut)
+  assert_true(scene.device.account() == Some(me))
+  scene.account(SignedOut)
+  assert_true(scene.device.account() is None)
+}
+
+///|
+test "an answer to an account that was left does not check the account again" {
+  for
+    next in [AccountResult::Resolved(test_account("user-2"), "Bob"), SignedOut] {
+    let scene = Scene::start(1.0, 1.0)
+    scene.type_and_store("mine")
+    let (_, done) = scene.take_send()
+    scene.device.recheck()
+    scene.account(next)
+    done(AccountChanged)
+    assert_false(scene.outbox.requests.any(it => it is WhoAmI(_)))
+  }
+}
+
+///|
 test "a document that somebody deleted stays until the person agrees" {
   let scene = Scene::start(2.0, 1.0)
   scene.take_read()(Found(Deleted(test_rev(2.0))))

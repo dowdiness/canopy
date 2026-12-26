@@ -14,6 +14,7 @@ using @sync_core {
   type Doc,
   type DocumentId,
   type OpenFailure,
+  type SaveState,
   type Workspace,
 }
 

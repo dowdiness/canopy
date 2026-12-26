@@ -2,8 +2,6 @@
 #derive(Eq, Debug)
 pub struct Workspace {
   priv session : Session
-  /// The number of the question who is signed in, until its answer.
-  priv checking : Int32?
   /// Every document that is known, also those that only the cloud has and those
   /// that were deleted there.
   priv docs : @hashmap.HashMap[DocumentId, Doc]
@@ -17,8 +15,8 @@ pub struct Workspace {
 ///|
 pub fn Workspace::empty() -> Workspace {
   {
-    session: Checking,
-    checking: None,
+    // Nobody was asked yet, so no answer has this number.
+    session: Checking(0),
     docs: @hashmap.HashMap([]),
     catalog_status: Idle,
     opening: None,
@@ -33,7 +31,7 @@ pub fn Workspace::session(self : Self) -> Session {
 
 ///|
 pub fn Workspace::is_rechecking(self : Self) -> Bool {
-  self.checking is Some(_) && self.session is SignedIn(_, _)
+  self.session is SignedIn(_, _, check=Some(_))
 }
 
 ///|
@@ -44,7 +42,7 @@ pub fn Workspace::catalog_status(self : Self) -> CatalogStatus {
 ///|
 pub fn Workspace::current_account(self : Self) -> AccountId? {
   match self.session {
-    SignedIn(account, _) => Some(account)
+    SignedIn(account, _, ..) => Some(account)
     _ => None
   }
 }
@@ -174,18 +172,19 @@ pub fn Workspace::save_state(self : Self, doc : Doc) -> SaveState {
   } else if doc.writing == Failed(record) {
     SaveFailed
   } else {
-    Dirty
+    Saving
   }
 }
 
 ///|
-pub fn Workspace::local_durability(self : Self) -> LocalDurability {
+/// Of all documents together.
+pub fn Workspace::overall_save_state(self : Self) -> SaveState {
   let states = self.docs().map(doc => self.save_state(doc)).collect()
   if states.contains(SaveFailed) {
-    Failed
-  } else if states.all(state => state is Saved) {
-    Durable
-  } else {
+    SaveFailed
+  } else if states.contains(Saving) {
     Saving
+  } else {
+    Saved
   }
 }

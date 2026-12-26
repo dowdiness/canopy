@@ -7,7 +7,7 @@ pub(all) enum Editor {
 
 ///|
 pub(all) enum Readiness {
-  SignedOut(editor~ : Editor, durability~ : @sync_core.LocalDurability)
+  SignedOut(editor~ : Editor, save_state~ : @sync_core.SaveState)
   EditorUnavailable
   CheckingAccount
   SignedIn
@@ -207,14 +207,14 @@ fn SignIn::advance(self : Self, readiness : Readiness) -> Transition {
     return { ..self, phase: Idle, }.transition()
   }
   guard self.phase is (SavingChanges | RedirectPending(_)) &&
-    readiness is SignedOut(editor=Ready | ConfirmingDelete, durability~) else {
+    readiness is SignedOut(editor=Ready | ConfirmingDelete, save_state~) else {
     return self.transition()
   }
-  match durability {
-    @sync_core.LocalDurability::Saving => self.transition()
-    @sync_core.LocalDurability::Failed =>
+  match save_state {
+    @sync_core.SaveState::Saving => self.transition()
+    @sync_core.SaveState::SaveFailed =>
       { ..self, phase: SaveFailed, }.transition()
-    @sync_core.LocalDurability::Durable =>
+    @sync_core.SaveState::Saved =>
       match self.phase {
         SavingChanges =>
           match self.pending {

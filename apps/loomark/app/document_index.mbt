@@ -134,11 +134,11 @@ fn resolve_route(
     return Pending
   }
   match model.workspace.session() {
-    Checking => return Pending
+    Checking(_) => return Pending
     SessionUnavailable => return Unavailable
-    SignedIn(acc, _) if acc != expected => return Missing
+    SignedIn(acc, _, ..) if acc != expected => return Missing
     SignedOut | SigningOut(_, _) | SignOutFailed(_, _) => return Missing
-    SignedIn(_, _) => ()
+    SignedIn(_, _, ..) => ()
   }
   if model.workspace.is_listed(id) {
     return Found

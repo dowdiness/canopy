@@ -95,13 +95,6 @@ pub struct ListedDoc {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) enum LocalDurability {
-  Durable
-  Saving
-  Failed
-}
-
-#derive(Eq, @debug.Debug)
 pub(all) enum OpenFailure {
   StorageUnavailable
 }
@@ -157,18 +150,17 @@ pub(all) enum Response {
 }
 
 #derive(Eq, @debug.Debug)
-pub enum SaveState {
+pub(all) enum SaveState {
   Saved
-  Dirty
   Saving
   SaveFailed
 }
 
 #derive(Eq, @debug.Debug)
 pub enum Session {
-  Checking
+  Checking(Int32)
   SignedOut
-  SignedIn(@protocol.AccountId, String)
+  SignedIn(@protocol.AccountId, String, check~ : Int32?)
   SigningOut(@protocol.AccountId, String)
   SignOutFailed(@protocol.AccountId, String)
   SessionUnavailable
@@ -215,9 +207,9 @@ pub fn Workspace::is_rechecking(Self) -> Bool
 pub fn Workspace::is_remote_only(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_visible(Self, Doc) -> Bool
 pub fn Workspace::link_to_account(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
-pub fn Workspace::local_durability(Self) -> LocalDurability
 pub fn Workspace::open_remote(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::opening(Self) -> OpeningState
+pub fn Workspace::overall_save_state(Self) -> SaveState
 pub fn Workspace::recheck_account(Self) -> Transition
 pub fn Workspace::retry(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::retry_account(Self) -> Transition
