@@ -363,7 +363,8 @@ the Document index without a notice. A synced link waits for the matching
 account. A saved copy opens without waiting for the remote list. If the account
 or list cannot be checked, the index remains usable and the link survives for
 retry. A later navigation supersedes the link, even during startup or a failed
-New. Leaving the Editor waits for IME composition to end, like a Document switch.
+New. Leaving the Editor waits for IME composition to end, like a Document switch,
+and for a Delete confirmation to be answered.
 _Avoid_: routing, back button, close document
 
 **Document switch**:
@@ -513,8 +514,9 @@ imports become the Editing Document in completion order unless the user has
 navigated or started IME composition since the read began. In that case the
 import stays available without interrupting the user. Deleting the Editing
 Document counts as navigation when it actually disappears. A failed New or
-Example and deleting another document do not. Reads survive deletion of the
-last document and block Login until they finish.
+Example and deleting another document do not. A document that the URL names
+waits while an Import can still open, and opens if the file cannot be imported.
+Reads survive deletion of the last document and block Login until they finish.
 _Avoid_: open file, replace, file sync
 
 **Export**:
