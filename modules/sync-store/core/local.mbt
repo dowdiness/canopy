@@ -377,7 +377,9 @@ fn Workspace::save_completed(
         }
         Transition::pure(self.with_doc(failed))
       }
-    Dirty if ok => {
+    // An earlier write finished after the text changed again, possibly back to
+    // what was stored before that write.
+    Dirty | Saved if ok && doc.lifecycle is Live => {
       let cleaned = { ..doc, replica: cancel_staging(doc.replica), }
       self.with_doc(cleaned).persist_doc(cleaned, ids~)
     }

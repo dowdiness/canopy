@@ -1449,3 +1449,16 @@ test "create_doc and import_doc ignore duplicate IDs across local, staging, tomb
   assert_eq(ws.import_doc(id_remote, "shadow", t2, ids~), None)
   assert_true(ws.is_remote_only(id_remote))
 }
+
+///|
+test "undoing while the edit is being stored stores the undone text again" {
+  let ids = test_ids()
+  let id = test_id("9")
+  let ws = setup_synced_doc(id, test_account("user-1"), "v1", 1.0)
+  let { workspace: ws, .. } = ws.edit(id, "v2", test_time(200.0))
+  let { workspace: ws, io, .. } = ws.autosave_elapsed(id, ids~)
+  guard io is [SaveDoc(request, _)] else { fail("expected a local write") }
+  let { workspace: ws, .. } = ws.edit(id, "v1", test_time(300.0))
+  let { io, .. } = ws.save_completed(request, id, true, ids~)
+  assert_true(io is [SaveDoc(_, { text: "v1", .. })])
+}
