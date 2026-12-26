@@ -142,3 +142,36 @@ test "selection outside its text is rejected rather than clamped" {
     }
   }
 }
+
+///|
+test "incrementally replaced TextLines preserves WritingGroups focus across Markdown structures" {
+  let sources = [
+    "", "a\nb", "😀😃", "a\r\nb", "- a\n- b", "> a\n>\n> b", "```\na\n```\nb",
+    "    a\n\n    b",
+  ]
+  for before in sources {
+    let original = @text_lines.TextLines(before)
+    for start in 0..<=before.length() {
+      for end in start..<=before.length() {
+        for inserted in ["", "x", "\n", "\n\n", "\r\n", "a\nb", "😀"] {
+          let after = before.unsafe_substring(start=0, end=start) +
+            inserted +
+            before.unsafe_substring(start=end, end=before.length())
+          guard original.replace_text(after) is Some(edit) else { continue }
+          let incremental = @writing_focus.WritingGroups(edit.source)
+          let fresh = groups(after)
+          for low in 0..<=after.length() {
+            for high in low..<=after.length() {
+              let actual = incremental.focus_lines(start=low, end=high)
+              let expected = fresh.focus_lines(start=low, end=high)
+              assert_eq(
+                (actual.first, actual.last),
+                (expected.first, expected.last),
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -79,16 +79,20 @@ pub fn TextLines::replace_text(self : TextLines, text : String) -> LineEdit? {
   let first = self.line_at(edit.start)
   let last = self.line_at(edit.end)
   // Native selection and edit offsets may split UTF-16 surrogate pairs.
-  let replacement = self.lines[first].unsafe_substring(
-      start=0,
-      end=edit.start - self.starts[first],
-    ) +
-    edit.text +
-    self.lines[last].unsafe_substring(
-      start=edit.end - self.starts[last],
-      end=self.lines[last].length(),
-    )
-  let inserted = replacement.split("\n").map(line => line.to_owned()).to_array()
+  let prefix = self.lines[first].unsafe_substring(
+    start=0,
+    end=edit.start - self.starts[first],
+  )
+  let suffix = self.lines[last].unsafe_substring(
+    start=edit.end - self.starts[last],
+    end=self.lines[last].length(),
+  )
+  // Retained line fragments contain no newline. Split only the changed text;
+  // even an empty insertion yields one fragment to join with both edges.
+  let inserted = edit.text.split("\n").map(line => line.to_owned()).to_array()
+  inserted[0] = prefix + inserted[0]
+  let final_index = inserted.length() - 1
+  inserted[final_index] = inserted[final_index] + suffix
   let removed = last - first + 1
   let line_count = self.lines.length() - removed + inserted.length()
   let lines = Array::makei(line_count, index => {
