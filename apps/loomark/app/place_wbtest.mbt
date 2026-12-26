@@ -355,7 +355,7 @@ test "a stored deletion is announced before the cloud confirms it" {
 }
 
 ///|
-test "following a link ends a sign-in that is being started" {
+test "going elsewhere ends a sign-in that is being started" {
   let session = Session77::start()
   session.send(LogoutRequested)
   session.answer(LogoutCompleted(true))
@@ -372,6 +372,19 @@ test "following a link ends a sign-in that is being started" {
   session.visit(test_id(2))
   assert_false(session.model.sign_in.blocks_editing())
   assert_true(session.model.shows(test_id(2)))
+  // Going back to the index ends it too, since it can only be cancelled in the
+  // Editor.
+  for
+    msg in [
+      NotesRequested(false),
+      UrlChanged(test_url("https://loomark.test/#/")),
+    ] {
+    let session = { ..session, model: session.model, }
+    session.send(SignIn(Invoke(begin)))
+    assert_true(session.model.sign_in.blocks_editing())
+    session.send(msg)
+    assert_false(session.model.sign_in.blocks_editing())
+  }
 }
 
 ///|
@@ -389,4 +402,33 @@ test "a link goes on when the document that was being composed is deleted" {
   session.send(DeleteConfirmed(test_id(1)))
   assert_true(session.model.place == Index(None))
   assert_true(session.model.mounted() == Some(test_id(2)))
+}
+
+///|
+test "going back to the index changes the history once and opens nothing" {
+  // The link waits for an import, or leads nowhere.
+  for id in [far, test_id(404)] {
+    let session = Session77::start()
+    session.send(DocumentSelected(test_id(1)))
+    session.send(VisibilityChanged(false))
+    session.visit(id)
+    session.send(ImportFilesSelected([some_file()]))
+    session.sign_in()
+    if id == far {
+      session.downloaded()
+    }
+    assert_true(session.model.place == Editor(Linked(AtDocument(id))))
+    let (model, command) = update(
+      session.model,
+      NotesRequested(true),
+      test_emit(),
+      test_editor(),
+    )
+    let commands = @debug.to_string(command)
+    assert_eq(commands.split("Nav").count(), 2, msg=commands)
+    assert_true(commands.contains("NavBack"))
+    assert_true(model.place == Index(None))
+    assert_true(model.mounted() == Some(test_id(1)))
+    assert_false(model.expects_import())
+  }
 }

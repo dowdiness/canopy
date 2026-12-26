@@ -102,7 +102,7 @@ An embedded Loomark does not hear of the URL. The URL that the place already has
 
 A URL that names nothing in Loomark sets the place like the index, and the event replaces it by `#/`. The table below does not decide this case.
 
-The arrow back to the index only calls back or pushes `#/`. The resulting `UrlChanged` does the rest. A second click while the Editor still waits to leave does not go back further.
+The arrow back to the index calls back or pushes `#/`, and sets the place to `Linked(AtIndex)` at once. So nothing that was waited for can open before the resulting `UrlChanged`, which is an echo then. A second click while the Editor still waits to leave does not go back further.
 
 Every other change of the history follows from the URL before the event and the URL after the decision. For `UrlChanged`, "before" is the new URL.
 
@@ -125,7 +125,7 @@ Opening from the index, by a card or by the sidebar beside it, changes the URL a
 ## 7. What changes for people
 
 1. The sidebar shows that a chosen document is loading, until it opens or fails. The product description asks for it already, but only the index does it.
-2. Following a link ends a sign-in that is being started, as choosing a document in the sidebar does. The echo of our own URL change does not.
+2. Following a link or going back to the index ends a sign-in that is being started, as choosing a document in the sidebar does. The echo of our own URL change does not.
 3. If a file cannot be imported, a document that the URL names opens after all. Until then its card keeps showing that it is loading. A document chosen without a URL is given up when a file is chosen, as now.
 4. Going back while the deletion dialog is open takes effect when the dialog is answered. Today the index appears behind the dialog.
 5. After a deletion from the sidebar beside the index, the focus moves to the neighbouring card and the deletion is announced. Today this happens only for a deletion from a card.

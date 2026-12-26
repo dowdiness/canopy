@@ -274,8 +274,7 @@ fn Model::change_editor_mode(
 fn confirm_deletion(model : Model, asked : Confirmation) -> (Model, Cmd) {
   guard model.page is Editing(editing) &&
     model.confirming is None &&
-    model.workspace.find(asked.id) is Some(doc) &&
-    !doc.is_deleting() else {
+    can_be_deleted(model.workspace, asked.id) else {
     return (model, none)
   }
   (
@@ -304,6 +303,7 @@ fn is_user_mutating(msg : Msg) -> Bool {
     | StartSync(_)
     | AcceptRemote(_)
     | IndexDeleteRequested(_)
+    | NotesRequested(_)
     | LogoutRequested => true
     _ => false
   }
@@ -678,11 +678,10 @@ fn reduce(
       (model, @nav.push_url("#" + url.fragment.unwrap_or("/")))
     UrlRequested(External(href)) if model.place is Index(_) =>
       (model, @nav.load(href))
-    // The changed URL does the rest.
     NotesRequested(back) if model.mounted() is Some(_) &&
       model.place is Editor(next) =>
       (
-        { ..model.navigated(), place: model.place.without_choice(), },
+        { ..model.navigated(), place: Editor(Linked(AtIndex)), },
         if next is Linked(AtIndex) {
           none
         } else if back {
@@ -773,6 +772,8 @@ fn update_with_io(
   }
   let shown = match msg {
     UrlChanged(url) => Some(Route::parse(url).unwrap_or(AtIndex))
+    // This has a command of its own.
+    NotesRequested(_) if model.route() == Some(AtIndex) => Some(AtIndex)
     _ => previous.route()
   }
   (

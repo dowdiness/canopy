@@ -187,9 +187,8 @@ fn follow_url(
   } else {
     Index(route.document())
   }
-  let model = { ..model.navigated(), place, }
+  let model = interrupt_sign_in({ ..model.navigated(), place, })
   guard route is AtDocument(id) else { return (model, correction) }
-  let model = interrupt_sign_in(model)
   apply_ws(model, model.workspace.download(id), io, remember_hint)
 }
 
@@ -233,12 +232,16 @@ fn settle(
 }
 
 ///|
+fn can_be_deleted(workspace : Workspace, id : DocumentId) -> Bool {
+  workspace.is_listed(id) &&
+  workspace.find(id) is Some(doc) &&
+  !doc.is_deleting()
+}
+
+///|
 /// Nobody can answer about a document that is gone or already being deleted.
 fn Model::without_pointless_confirmation(self : Self) -> Self {
-  if self.confirming is Some({ id, .. }) &&
-    !(self.workspace.is_listed(id) &&
-    self.workspace.find(id) is Some(doc) &&
-    !doc.is_deleting()) {
+  if self.confirming is Some({ id, .. }) && !can_be_deleted(self.workspace, id) {
     { ..self, confirming: None, }
   } else {
     self

@@ -149,7 +149,9 @@ fn Walk::send(self : Walk, msg : Msg, opens~ : Bool = false) -> Unit raise {
       let is_held = composes ||
         (before.confirming is Some(_) && model.confirming is Some(_)) ||
         (before.expects_import() && model.expects_import())
-      let is_asked_for = opens ||
+      let is_modal = composes ||
+        (before.confirming is Some(_) && model.confirming is Some(_))
+      let is_asked_for = (opens && !is_modal) ||
         msg is AcceptRemote(_) ||
         (self.goal == Some(now.id()) && !is_held)
       assert_true(was_lost || is_asked_for, msg="a document opened by itself")
@@ -164,25 +166,22 @@ fn Walk::send(self : Walk, msg : Msg, opens~ : Bool = false) -> Unit raise {
 ///|
 /// Do what the application asks of the browser.
 fn Walk::browse(self : Walk, cmd : Cmd) -> Unit raise {
-  let commands = @debug.to_string(cmd)
-    .split("\n")
-    .to_array()
-    .map(line => line.trim().to_owned())
-    .filter(line => line.contains("Nav"))
+  // Everything before the first of them, and then one piece for each.
+  let commands = @debug.to_string(cmd).split("Nav").to_array()[1:]
   if self.model.place is Embedded(_) {
     assert_true(commands.is_empty(), msg="an embedded Loomark changed the URL")
   }
   assert_true(commands.length() <= 1, msg="two changes of the URL")
   for command in commands {
-    if command.contains("NavBack") {
+    if command.has_prefix("Back") {
       self.travel(-1)
       continue
     }
-    guard command.find("#") is Some(from) else { fail(command) }
+    guard command.find("#") is Some(from) else { fail(command.to_owned()) }
     let href = command[from:].split(")").to_array()[0]
       .trim(chars="\"")
       .to_owned()
-    if command.contains("Push") {
+    if command.has_prefix("Push") {
       self.entries = [..self.entries[:self.position + 1], href]
       self.position += 1
     } else {
@@ -418,9 +417,7 @@ fn Walk::act(self : Walk) -> Unit raise {
     5 => self.travel(-1)
     6 => self.travel(1)
     7 if model.place is Editor(_) && model.mounted() is Some(_) => {
-      if model.place is Editor(Chosen(_)) {
-        self.goal = None
-      }
+      self.goal = None
       self.leaves()
       self.send(NotesRequested(self.position > 0 && random(2) == 0))
     }
@@ -501,8 +498,9 @@ fn Walk::act(self : Walk) -> Unit raise {
       } else if random(4) == 0 {
         self.send(LogoutRequested)
       } else if random(4) == 0 && self.cloud.get(id) is Some((n, revision, _)) {
-        self.log.push("others delete \{id}")
-        self.cloud[id] = (n, revision + 1.0, None)
+        let text = if random(2) == 0 { Some("# Theirs") } else { None }
+        self.log.push("others change \{id} \{@debug.to_string(text)}")
+        self.cloud[id] = (n, revision + 1.0, text)
       }
     _ => ()
   }
