@@ -9,8 +9,30 @@ priv struct Document {
   /// document.
   agreed : Agreed?
   /// A change whose answer has not arrived.
-  sending : @protocol.PendingContent?
+  sending : Sending?
   recoveries : Array[Recovery]
+}
+
+///|
+/// Its JSON is in the records of folders, so the form of a case cannot change.
+#derive(ToJson, FromJson)
+priv enum Sending {
+  Save(String, @protocol.ChangeTime)
+  Delete
+}
+
+///|
+fn Sending::change(self : Sending, agreed : Agreed?) -> @protocol.Change {
+  let base = match agreed {
+    None => @protocol.BaseRevision::zero()
+    Some({ revision, .. }) =>
+      @protocol.BaseRevision::from_saved(revision).unwrap()
+  }
+  match (self, agreed) {
+    (Save(text, time), None) => Create(text, time, path=None)
+    (Save(text, time), Some(_)) => Save(base, text, time)
+    (Delete, _) => Delete(base)
+  }
 }
 
 ///|
