@@ -687,9 +687,7 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     editor,
   )
   assert_true(
-    model.active_doc() is Some(doc) &&
-    doc.baseline() is Present(_, "Initial", _) &&
-    doc.sync_phase() is Some(Ready),
+    model.active_doc() is Some(doc) && doc.sync_phase() is Some(Ready),
   )
   let entry : @sync_core.RemoteEntry = Present(
     test_id(1),

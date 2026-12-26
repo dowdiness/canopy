@@ -38,13 +38,13 @@ fn[T] take(from : Array[T], found : (T) -> Bool) -> T raise {
 
 ///|
 fn Scene::account(self : Scene, result : AccountResult) -> Unit raise {
-  guard take(self.outbox.requests, it => it is WhoAmI(_)) is WhoAmI(done)
+  guard! take(self.outbox.requests, it => it is WhoAmI(_)) is WhoAmI(done)
   done(result)
 }
 
 ///|
 fn Scene::list(self : Scene, first : Double, second : Double) -> Unit raise {
-  guard take(self.outbox.requests, it => it is List(_, _)) is List(_, done)
+  guard! take(self.outbox.requests, it => it is List(_, _)) is List(_, done)
   let entry = (id, revision) => {
     RemoteEntry::Present(
       id,
@@ -71,7 +71,7 @@ fn Scene::list_again(
 
 ///|
 fn Scene::take_read(self : Scene) -> ((RemoteResult) -> Unit raise) raise {
-  guard take(self.outbox.requests, it => it is Read(_, _, _))
+  guard! take(self.outbox.requests, it => it is Read(_, _, _))
     is Read(_, _, done)
   done
 }
@@ -85,7 +85,7 @@ fn found(revision : Double, text : String) -> RemoteResult {
 fn Scene::take_send(
   self : Scene,
 ) -> (@protocol.Operation, (DeliveryResult) -> Unit raise) raise {
-  guard take(self.outbox.requests, it => it is Send(_, _, _, _))
+  guard! take(self.outbox.requests, it => it is Send(_, _, _, _))
     is Send(_, _, operation, done)
   (operation, done)
 }
@@ -252,7 +252,7 @@ test "signing out during the write of an open leaves nothing" {
   scene.device.open(two)
   scene.take_read()(found(1.0, "far"))
   scene.device.sign_out()
-  guard take(scene.outbox.requests, it => it is SignOut(_)) is SignOut(done)
+  guard! take(scene.outbox.requests, it => it is SignOut(_)) is SignOut(done)
   done(true)
   scene.store_all()
   assert_eq(scene.kept(), ["v1"])

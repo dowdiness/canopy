@@ -50,9 +50,7 @@ pub struct Doc {
   // private fields
 }
 pub fn Doc::account(Self) -> @protocol.AccountId?
-pub fn Doc::baseline(Self) -> @protocol.Baseline
 pub fn Doc::is_deleting(Self) -> Bool
-pub fn Doc::is_tombstone(Self) -> Bool
 pub fn Doc::sync_phase(Self) -> SyncPhase?
 pub fn Doc::text(Self) -> String
 
@@ -192,8 +190,6 @@ pub(all) struct Transition {
   io : Array[IoEffect]
   events : Array[Event]
 }
-pub fn Transition::of(Workspace, io? : Array[IoEffect], events? : Array[Event]) -> Self
-pub fn Transition::pure(Workspace) -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct Workspace {

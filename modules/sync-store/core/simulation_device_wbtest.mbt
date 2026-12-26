@@ -16,7 +16,7 @@ fn Device::disk_with(
   id : DocumentId,
   account : AccountId,
   text : String,
-) -> Map[String, String] raise {
+) -> Map[String, String] {
   let time = test_time(100.0)
   let baseline = Baseline::Present(test_rev(1.0), text, time)
   let record = {
@@ -52,7 +52,7 @@ fn Device::start(
 }
 
 ///|
-fn Device::respond(self : Device, response : Response) -> Unit raise {
+fn Device::respond(self : Device, response : Response) -> Unit {
   self.apply(self.workspace.apply_response(response, ids=self.ids))
   self.settle_asked()
 }

@@ -263,12 +263,12 @@ fn Transition::and_then(
 }
 
 ///|
-pub fn Transition::pure(workspace : Workspace) -> Transition {
+fn Transition::pure(workspace : Workspace) -> Transition {
   { workspace, io: [], events: [], }
 }
 
 ///|
-pub fn Transition::of(
+fn Transition::of(
   workspace : Workspace,
   io~ : Array[IoEffect] = [],
   events~ : Array[Event] = [],

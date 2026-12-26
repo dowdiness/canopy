@@ -117,7 +117,7 @@ pub fn Doc::account(self : Self) -> AccountId? {
 }
 
 ///|
-pub fn Doc::baseline(self : Self) -> Baseline {
+fn Doc::baseline(self : Doc) -> Baseline {
   self.wanted.map_or(Missing, Record::baseline)
 }
 
@@ -128,7 +128,7 @@ pub fn Doc::is_deleting(self : Self) -> Bool {
 
 ///|
 /// The deletion is stored on this device, so the document is not shown any more.
-pub fn Doc::is_tombstone(self : Self) -> Bool {
+fn Doc::is_tombstone(self : Doc) -> Bool {
   self.is_deleting() && self.stored is Some({ deleting: true, .. })
 }
 
