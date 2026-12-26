@@ -99,8 +99,11 @@ pub async fn AccountDocuments::commit(
 
 ///|
 fn creates_a_document(operation : @protocol.PendingOp) -> Bool {
-  operation.base_revision == @protocol.BaseRevision::zero() &&
-  operation.content is (Save(_, _) | Create(_, _, _))
+  match operation.content {
+    Create(_, _, _) => true
+    Save(_, _) => operation.base_revision == @protocol.BaseRevision::zero()
+    Move(_) | Delete => false
+  }
 }
 
 ///|
@@ -120,12 +123,12 @@ fn AccountDocuments::accept_if_current(
     (
       #|INSERT INTO loomark_receipt (owner, operation_id, document_id, request_hash, revision)
       #|SELECT ?1, ?2, ?3, ?4, ?5 + 1
-      #|WHERE ((?6 AND NOT EXISTS (
+      #|WHERE CASE WHEN ?6 THEN NOT EXISTS (
       #|  SELECT 1 FROM loomark_document WHERE owner = ?1 AND id = ?3
-      #|)) OR EXISTS (
+      #|) ELSE EXISTS (
       #|  SELECT 1 FROM loomark_document
       #|  WHERE owner = ?1 AND id = ?3 AND revision = ?5 AND deleted = 0
-      #|)) AND NOT EXISTS (
+      #|) END AND NOT EXISTS (
       #|  SELECT 1 FROM loomark_document WHERE owner = ?1 AND path = ?7 AND id <> ?3
       #|)
       #|ON CONFLICT (owner, operation_id) DO NOTHING
