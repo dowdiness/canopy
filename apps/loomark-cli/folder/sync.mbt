@@ -259,7 +259,7 @@ async fn Pass::sync_linked(
   }
   // Only a token that may not send leaves a change waiting.
   guard document is { agreed: Some(agreed), sending: None, .. } else {
-    return self.ask_about(path, "read_only_token")
+    return self.ask_about(path, ReadOnlyToken)
   }
   let cloud = self.look_up(document.id, agreed, listed)
   let text = cloud.map(cloud => cloud.text)
@@ -278,7 +278,7 @@ async fn Pass::sync_linked(
       self.receive({ ..document, recoveries, }, file, cloud.unwrap())
     }
     Send | DeleteInCloud if !self.can_send =>
-      self.ask_about(path, "read_only_token")
+      self.ask_about(path, ReadOnlyToken)
     Send => {
       let text = file.unwrap()
       match unsendable(text) {
@@ -417,7 +417,7 @@ async fn Pass::take(
       return
     }
   }
-  self.ask_about(numbered(base, 1), "every_name_ignored")
+  self.ask_about(numbered(base, 1), EveryNameIgnored)
 }
 
 ///|
@@ -425,7 +425,7 @@ async fn Pass::send_new(self : Pass, path : String, text : String) -> Unit {
   let reason = if self.can_send {
     unsendable(text)
   } else {
-    Some("read_only_token")
+    Some(ReadOnlyToken)
   }
   if reason is Some(reason) {
     return self.ask_about(path, reason)
@@ -442,11 +442,11 @@ async fn Pass::send_new(self : Pass, path : String, text : String) -> Unit {
 
 ///|
 /// Why the cloud would not take this text as it is.
-fn unsendable(text : String) -> String? {
+fn unsendable(text : String) -> Obstacle? {
   if text.contains("\r") {
-    Some("carriage_return")
+    Some(CarriageReturn)
   } else if @utf8.encode(text).length() > @protocol.MAX_TEXT_BYTES {
-    Some("too_large")
+    Some(TooLarge)
   } else {
     None
   }

@@ -155,11 +155,22 @@ pub async fn list(
 }
 
 ///|
+/// How a file stands to what was last synced.
+priv enum State {
+  Synced
+  New
+  Changed
+  Deleted
+  Ignored
+  Blocked
+  Recovery(Conflict)
+}
+
+///|
 priv struct FileReport {
   path : String
-  state : String
+  state : State
   text : String?
-  recovery : Json?
 }
 
 ///|
@@ -168,10 +179,18 @@ fn FileReport::describe(self : FileReport) -> Json {
   if self.text is Some(text) {
     json["title"] = Json(heading(text))
   }
-  json["state"] = Json(self.state)
-  if self.recovery is Some({ "path": note, "changes": changes, .. }) {
-    json["of"] = note
-    json["changes"] = changes
+  json["state"] = match self.state {
+    Synced => "synced"
+    New => "new"
+    Changed => "changed"
+    Deleted => "deleted"
+    Ignored => "ignored"
+    Blocked => "blocked"
+    Recovery(_) => "recovery"
+  }
+  if self.state is Recovery({ missing: Some((path, changes)), .. }) {
+    json["of"] = Json(path)
+    json["changes"] = describe_changes(changes)
   }
   Json::object(json)
 }
@@ -183,39 +202,38 @@ async fn states(folder : LocalFolder) -> Array[FileReport] {
   let documents = (folder : &Folder).documents()
   let states : Map[String, FileReport] = Map([])
   for path, text in contents.texts {
-    let recovery = if is_recovery(path) {
-      Some(describe_recovery(path, contents, documents.iter()))
+    let state = if is_recovery(path) {
+      Recovery(Conflict::of(path, contents, documents))
     } else {
-      None
+      New
     }
-    let state = if recovery is Some(_) { "recovery" } else { "new" }
-    states[path] = { path, state, text: Some(text), recovery, }
+    states[path] = { path, state, text: Some(text), }
   }
   for path, reason in contents.unusable {
-    if reason == "not_utf8" {
-      states[path] = { path, state: "blocked", text: None, recovery: None, }
+    if reason is NotUtf8 {
+      states[path] = { path, state: Blocked, text: None, }
     }
   }
   for document in documents {
     let path = document.path
     if contents.ignored.covers(path) {
-      states[path] = { path, state: "ignored", text: None, recovery: None, }
+      states[path] = { path, state: State::Ignored, text: None, }
       continue
     }
     let (state, text) = match contents.state_of(path) {
-      Missing => ("deleted", None)
-      Unusable(_) => ("blocked", None)
+      Missing => (Deleted, None)
+      Unusable(_) => (Blocked, None)
       Text(text) =>
         (
           if document.agreed.map(agreed => agreed.text) == Some(text) {
-            "synced"
+            Synced
           } else {
-            "changed"
+            Changed
           },
           Some(text),
         )
     }
-    states[path] = { path, state, text, recovery: None, }
+    states[path] = { path, state, text, }
   }
   let sorted = states.values().collect()
   sorted.sort_by((a, b) => a.path.lexical_compare(b.path))
@@ -235,7 +253,7 @@ pub async fn SyncedFolders::describe(self : SyncedFolders) -> Array[Json] {
     try {
       let unsent = states(LocalFolder::{ path: folder.path, records, })
         .iter()
-        .filter(state => state.state is ("new" | "changed" | "deleted"))
+        .filter(state => state.state is (New | Changed | Deleted))
         .count()
       json["unsent"] = Json(unsent)
     } catch {

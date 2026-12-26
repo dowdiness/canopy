@@ -35,7 +35,19 @@ priv enum FileState {
   Missing
   Text(String)
   /// There is something, but not a file whose text can be synced.
-  Unusable(String)
+  Unusable(Obstacle)
+}
+
+///|
+/// Why a document cannot be synced until somebody does something about it.
+priv enum Obstacle {
+  ReadOnlyToken
+  CarriageReturn
+  TooLarge
+  NotUtf8
+  NotAFile
+  AFolder
+  EveryNameIgnored
 }
 
 ///|
@@ -46,7 +58,7 @@ priv struct Contents {
   /// In the order of their paths.
   texts : Map[String, String]
   /// Paths of files and folders that cannot be read as such, with the reason.
-  unusable : Map[String, String]
+  unusable : Map[String, Obstacle]
 }
 
 ///|
@@ -60,7 +72,7 @@ fn Contents::state_of(self : Contents, path : String) -> FileState {
   for depth in 1..<=names.length() {
     let around = names[:depth].iter().map(name => name.to_owned()).join("/")
     if self.unusable.get(around) is Some(reason) &&
-      (around == path || reason != "a_folder") {
+      (around == path || !(reason is AFolder)) {
       return Unusable(reason)
     }
   }

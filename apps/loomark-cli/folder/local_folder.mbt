@@ -90,7 +90,7 @@ async fn LocalFolder::explore(
       match @fs.kind(self.full(path), follow_symlink=false) {
         Directory => {
           if is_note {
-            contents.unusable[path] = "a_folder"
+            contents.unusable[path] = AFolder
           }
           if !contents.ignored.covers("\{path}/") {
             self.explore("\{path}/", contents)
@@ -101,12 +101,12 @@ async fn LocalFolder::explore(
             let bytes = @fs.read_file(self.full(path)).binary()
             contents.texts[path] = @utf8.decode(bytes) catch {
               _ => {
-                contents.unusable[path] = "not_utf8"
+                contents.unusable[path] = NotUtf8
                 continue
               }
             }
           }
-        _ => contents.unusable[path] = "not_a_file"
+        _ => contents.unusable[path] = NotAFile
       }
     } catch {
       @os_error.OSError(_) as error if error.is_ENOENT() => ()
