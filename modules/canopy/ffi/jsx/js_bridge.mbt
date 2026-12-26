@@ -7,7 +7,6 @@ priv suberror SessionError {
   BaseRevisionMismatch
   RevisionExhausted
   RenderInProgress
-  SourceMismatch
   DryRunError(message~ : String, diagnostics~ : Array[String])
   DomApplyError(message~ : String, diagnostics~ : Array[String])
 }
@@ -27,8 +26,6 @@ fn SessionError::parts(self : SessionError) -> (String, String, Array[String]) {
       ("RevisionExhausted", "session revision is exhausted", [])
     RenderInProgress =>
       ("RenderInProgress", "a session render is already in progress", [])
-    SourceMismatch =>
-      ("SourceMismatch", "live parser source diverged during preview", [])
     DryRunError(message~, diagnostics~) => ("DryRunError", message, diagnostics)
     DomApplyError(message~, diagnostics~) =>
       ("DomApplyError", message, diagnostics)
