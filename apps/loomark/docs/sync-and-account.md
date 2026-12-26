@@ -179,7 +179,7 @@ Invariants to keep:
 and an account the same. It uses the API above and
 [`sync-store/protocol`](../../../modules/sync-store/protocol), and nothing of the
 browser's replicas. The reasons for its rules are in the
-[design](../../../docs/plans/2026-12-25-loomark-cli-sync-design.md).
+[design](../../../docs/archive/2026-12-25-loomark-cli-sync-design.md).
 
 - [`decide`](../../loomark-cli/folder/rules.mbt) compares three texts: the file,
   the cloud, and what both last agreed on. It has no I/O.
@@ -195,8 +195,8 @@ Invariants to keep:
 - The order of writing is: copy or Recovery, then the file, then the record of
   the document. A run can stop between any two.
 - A change is recorded before it is sent. If its answer is lost, the next run
-  sends it again unchanged, but only when the document has a newer revision.
-  Otherwise the server never took it, and the current file counts.
+  does not send it again. The text in the cloud tells whether it arrived. If it
+  did not, the current file counts.
 - Only the folder itself holds `.loomark.json`; everything else that a device
   remembers is under `${XDG_DATA_HOME:-~/.local/share}/loomark`. A folder whose
   `.loomark.json` is missing or has another ctime is refused, because its missing
