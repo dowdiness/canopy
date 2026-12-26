@@ -91,7 +91,11 @@ fn Workspace::remote_fetched(
               Transition::pure(state.without_remote_entry(id))
           }
         Some(doc) => {
-          guard doc.replica is Some(rep) else { return Transition::pure(state) }
+          // While a deletion is being stored on this device, a new revision
+          // would cancel sending it. The server refuses it instead, later.
+          guard doc.replica is Some(rep) && !(doc.lifecycle is DeletingLocal) else {
+            return Transition::pure(state)
+          }
           let local_clean = rep.baseline.text() == Some(doc.text)
           match remote {
             Present(rev, rtext, rtime, ..) =>
@@ -109,6 +113,22 @@ fn Workspace::remote_fetched(
                   ..doc,
                   replica: Some({ ..rep, phase: UpdateAvailable(remote), }),
                 })
+              } else if rep.baseline.text() == Some(rtext) &&
+                !(rep.phase is (Sending(_) | RetryWait(Some(_)))) {
+                // Only the revision is new. If a change were still unanswered,
+                // it could have arrived and been taken back by somebody.
+                let next_doc = {
+                  ..doc,
+                  replica: Some({
+                    ..rep,
+                    baseline: Present(rev, rtext, rtime),
+                    phase: match rep.phase {
+                      RetryWait(None) | Diverged(_) => Ready
+                      other => other
+                    },
+                  }),
+                }
+                state.with_doc(next_doc).maybe_deliver(next_doc, ids~)
               } else {
                 let recovery_id = (ids.document_id)()
                 let recovery_doc : Doc = {
