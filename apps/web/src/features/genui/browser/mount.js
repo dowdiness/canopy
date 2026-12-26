@@ -31,6 +31,10 @@ const DEFAULT_RUNTIME = Object.freeze({
 
 const MAX_RECORDED_RESTORE_STEPS = 1_000
 
+// Demo policy: explicitly allow `{expr}` child spans rendered as text while
+// keeping default-deny tag/attribute/URL/event-handler security invariants.
+const DEMO_JSX_POLICY = Object.freeze({ allowExprChildren: true })
+
 function splitStreamPrefixes(source) {
   const prefixes = []
   let lastSplit = 0
@@ -904,7 +908,7 @@ streamBtn.addEventListener('click', async function() {
       // exactly that session, so parser/projection/DOM ownership stays local.
       let renderResult;
       if (si === 0) {
-        const created = JsxMod.createSession({ source: prefixes[si], container: htmlPreview, mode: 'delta' });
+        const created = JsxMod.createSession({ source: prefixes[si], container: htmlPreview, mode: 'streaming', policy: DEMO_JSX_POLICY });
         if (!created.success) {
           throw new Error(created.error.message || 'JSX session creation failed');
         }
@@ -969,7 +973,7 @@ async function restoreMainCommit() {
   const targetRevision = committedJsxRevision
   const prefixes = splitStreamPrefixes(committedJsxSource)
   htmlPreview.replaceChildren()
-  const created = jsxModule.createSession({ source: prefixes[0], container: htmlPreview, mode: 'delta' })
+  const created = jsxModule.createSession({ source: prefixes[0], container: htmlPreview, mode: 'streaming', policy: DEMO_JSX_POLICY })
   if (!created.success) {
     throw new Error(created.error.message || 'Could not restore the committed JSX session.')
   }

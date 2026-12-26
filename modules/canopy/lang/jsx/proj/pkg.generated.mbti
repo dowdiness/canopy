@@ -141,7 +141,7 @@ pub struct RenderResult {
 
 pub(all) struct Rule {
   name : String
-  run : (@core.ProjNode[@jsx.JsxNode], CheckContext, Array[JsxDiagnostic]) -> Unit
+  run : (VerifiedNode, CheckContext, Array[JsxDiagnostic]) -> Unit
 }
 
 type Session[S]
@@ -159,12 +159,22 @@ pub fn[S] Session::source(Self[S]) -> String
 pub(all) enum VerificationMode {
   Strict
   Delta
+  Streaming
+}
+
+#derive(Eq, @debug.Debug)
+pub struct VerifiedNode {
+  node_id : Int32
+  kind : @jsx.JsxNode
+  start : Int32
+  end : Int32
+  children : ReadOnlyArray[VerifiedNode]
 }
 
 type VerifiedTree
 pub fn VerifiedTree::diagnostics(Self) -> ReadOnlyArray[JsxDiagnostic]
 pub fn VerifiedTree::diff(Self, ArrayView[Int32]) -> (PatchBatch, ReadOnlyArray[Int32])
-pub fn VerifiedTree::root(Self) -> @core.ProjNode[@jsx.JsxNode]
+pub fn VerifiedTree::root(Self) -> VerifiedNode
 
 type Verifier
 pub fn Verifier::Verifier(policy? : Policy) -> Self

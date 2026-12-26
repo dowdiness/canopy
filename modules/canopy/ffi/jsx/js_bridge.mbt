@@ -163,13 +163,19 @@ fn js_mode_to_verification_mode(
     return @jsx_proj.Strict
   }
   if value.type_of() != "string" {
-    raise InvalidOptions("option 'mode' must be 'strict' or 'delta'")
+    raise InvalidOptions(
+      "option 'mode' must be 'strict', 'delta', or 'streaming'",
+    )
   }
   let s : String = value.cast()
   match s {
     "strict" => @jsx_proj.Strict
     "delta" => @jsx_proj.Delta
-    _ => raise InvalidOptions("option 'mode' must be 'strict' or 'delta'")
+    "streaming" => @jsx_proj.Streaming
+    _ =>
+      raise InvalidOptions(
+        "option 'mode' must be 'strict', 'delta', or 'streaming'",
+      )
   }
 }
 

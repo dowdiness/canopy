@@ -1,9 +1,9 @@
 ///| Unified headless JSX Session parameterized by `S : PatchSink`.
 ///
 /// Shares identical incremental parsing (`Parser::draft_changes` / `Draft::commit`),
-/// single-pass `PassPipeline` verification, typestate `VerifiedTree` /
-/// `VerifiedPatchBatch`, `SessionBaseline` remount planning, and `DryRunModel`
-/// validation across native headless harnesses and browser JS DOM sessions.
+/// single-pass `Verifier` checks, typestate `VerifiedTree` / `PatchBatch`,
+/// `SessionBaseline` remount planning, and `DryRunModel` validation across
+/// native headless harnesses and browser JS DOM sessions.
 
 ///|
 #non_exhaustive
@@ -139,6 +139,7 @@ fn[S : PatchSink] Session::render_initial(
   let syntax_check : SyntaxCheck = match self.mode {
     Strict => Strict
     Delta => DeltaBaseline
+    Streaming => Streaming
   }
   let verified = self.verifier.verify_with_syntax(
     proj,
@@ -152,6 +153,7 @@ fn[S : PatchSink] Session::render_initial(
   self.commit_verified(permit, verified, () => {
     self.next_node_id = next_node_id
     self.last_source_proj = Some(proj)
+    self.last_syntax_diagnostics = verified.syntax_diagnostics
   })
 }
 
@@ -176,6 +178,7 @@ pub fn[S : PatchSink] Session::render(
   let syntax_check : SyntaxCheck = match self.mode {
     Strict => Strict
     Delta => DeltaEdit(self.last_syntax_diagnostics, changes)
+    Streaming => Streaming
   }
   let verified = self.verifier.verify_with_syntax(
     proj,
@@ -195,6 +198,7 @@ pub fn[S : PatchSink] Session::render(
       ignore(try! draft.commit())
       self.next_node_id = next_node_id
       self.last_source_proj = Some(proj)
+      self.last_syntax_diagnostics = verified.syntax_diagnostics
     },
     structural_transition=transition,
   )
@@ -265,7 +269,6 @@ fn[S : PatchSink] Session::commit_verified(
   self.baseline = plan.commit()
   self.mounted_ids = next_mounted_ids
   self.dry_run_model = next_dry_run
-  self.last_syntax_diagnostics = verified.syntax_diagnostics
   let outcome : RenderResult = {
     revision: self.baseline.revision,
     mounted_ids: self.mounted_ids,

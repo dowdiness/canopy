@@ -745,3 +745,38 @@ test "render rejects unpaired surrogates as InvalidOptions without mutating DOM"
   assert_eq(session_test_nested_texts("session-root-a"), "ok")
   js_close(handle)
 }
+
+///|
+test "streaming mode accepts incremental prefixes with allowExprChildren and blocks XSS" {
+  install_session_test_document()
+  let opts = session_test_create_opts(
+    "<div class=\"card\">",
+    session_test_container("session-root-a"),
+  )
+  opts.set("mode", @js.any("streaming"))
+  let pol = @js.object()
+  pol.set("allowExprChildren", @js.any(true))
+  opts.set("policy", pol)
+  let created = create_session(opts)
+  assert_true(created.get("success").cast())
+  assert_eq(created.get("revision").cast(), 1)
+  let handle = created.get("session")
+
+  let step2 = js_render(handle, "<div class=\"card\">\n  <h1 class=\"title\">")
+  assert_true(step2.get("success").cast())
+  assert_eq(step2.get("revision").cast(), 2)
+
+  let step3 = js_render(
+    handle, "<div class=\"card\">\n  <h1 class=\"title\">Hi <span>{user.name}</span></h1>\n</div>",
+  )
+  assert_true(step3.get("success").cast())
+  assert_eq(step3.get("revision").cast(), 3)
+
+  let blocked = js_render(
+    handle, "<div class=\"card\"><script>alert(1)</script></div>",
+  )
+  assert_false(blocked.get("success").cast())
+  assert_eq(blocked.get("error").get("code").to_str(), "VerificationFailed")
+  assert_eq(blocked.get("revision").cast(), 3)
+  js_close(handle)
+}

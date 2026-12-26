@@ -385,3 +385,124 @@ test "localized source edit reuses unchanged JSX syntax via incremental Draft" {
   assert_eq(committed.revision, 2)
   assert_eq(engine.source(), updated)
 }
+
+///|
+test "Phase1 T13: VerifiedTree is recursively immutable against post-verify ProjNode mutation" {
+  let (root, _diags) = parse("<div><span>safe</span></div>")
+  let verifier = Verifier()
+  let verified = verifier.verify(root)
+  let (patches_before, ids_before) = verified.diff([])
+  let before_child_count = verified.root().children[0].children.length()
+
+  // Mutate the caller's original ProjNode.children after verification to inject <script>
+  let script_ast = @jsx.JsxNode::Element(tag="script", attrs=[], children=[
+    @jsx.JsxNode::Text("alert(1)"),
+  ])
+  let script_proj = @core.ProjNode::ProjNode(script_ast, 0, 0, 999, [])
+  root.children[0].children.push(script_proj)
+
+  // VerifiedTree must remain completely unaffected
+  assert_eq(verified.root().children[0].children.length(), before_child_count)
+  let (patches_after, ids_after) = verified.diff([])
+  assert_eq(ids_after, ids_before)
+  assert_eq(patches_after.patches().length(), patches_before.patches().length())
+  for patch in patches_after.patches() {
+    match patch {
+      MakeElement(tag~, ..) => assert_true(tag != "script")
+      _ => ()
+    }
+  }
+}
+
+///|
+test "Phase1 T14: Streaming mode allows prefix extensions with new unclosed tags but blocks policy violations" {
+  let sink = RecordingSink::new()
+  let engine = Session("<div class=\"bg-gray-800\">", sink, mode=Streaming)
+  assert_eq(engine.revision(), 1)
+
+  // Step 2 introduces a brand-new unclosed <h1> — allowed in Streaming mode
+  let r2 = engine.render(
+    "<div class=\"bg-gray-800\">\n  <h1 class=\"text-2xl\">",
+  )
+  assert_eq(r2.revision, 2)
+
+  // Mid-stream XSS injection must still be rejected in Streaming mode
+  let xss : Result[Int32, SessionError] = try {
+    let r = engine.render(
+      "<div class=\"bg-gray-800\">\n  <script>alert(1)</script>",
+    )
+    Ok(r.revision)
+  } catch {
+    err => Err(err)
+  }
+  match xss {
+    Err(VerificationFailed(diagnostics~)) => {
+      let mut found = false
+      for d in diagnostics {
+        if d.code == "JSX_DISALLOWED_TAG" {
+          found = true
+        }
+      }
+      assert_true(found)
+    }
+    _ => fail("expected Streaming mode to reject <script>")
+  }
+  assert_eq(engine.revision(), 2)
+
+  // Final closed prefix completes cleanly
+  let r3 = engine.render(
+    "<div class=\"bg-gray-800\">\n  <h1 class=\"text-2xl\">Hello, World!</h1>\n</div>",
+  )
+  assert_eq(r3.revision, 3)
+  assert_eq(r3.diagnostics.length(), 0)
+}
+
+///|
+test "Phase1 T15: Streaming mode with allow_expr_children streams Expressions and Mixed samples" {
+  let verifier = Verifier(policy=Policy(allow_expr_children=true))
+  let engine = Session(
+    "<div class=\"card\">",
+    HeadlessSink(),
+    verifier~,
+    mode=Streaming,
+  )
+  let r2 = engine.render(
+    "<div class=\"card\">\n  <p>Hello, <span>{user.name}</span>!</p>",
+  )
+  assert_eq(r2.revision, 2)
+  let r3 = engine.render(
+    "<div class=\"card\">\n  <p>Hello, <span>{user.name}</span>!</p>\n  <p>Welcome, <strong>{username}</strong> ({count})</p>\n</div>",
+  )
+  assert_eq(r3.revision, 3)
+  assert_eq(r3.diagnostics.length(), 0)
+}
+
+///|
+test "Phase1 T16: commit_tree preserves Delta syntax diagnostic baseline" {
+  let incomplete = "<div><span>hello"
+  let engine = Session(incomplete, HeadlessSink(), mode=Delta)
+  assert_eq(engine.revision(), 1)
+  assert_true(engine.diagnostics().length() >= 1)
+
+  // commit_tree displays a clean projected tree without altering parser source
+  let (clean_proj, _) = parse("<div><p>projected</p></div>")
+  let r2 = engine.commit_tree(clean_proj, base_revision=1)
+  assert_eq(r2.revision, 2)
+  assert_eq(r2.diagnostics.length(), 0)
+  assert_eq(engine.diagnostics().length(), 0)
+
+  // Re-rendering the unchanged incomplete source must still succeed in Delta
+  // because the parser's syntax diagnostic baseline was preserved.
+  let r3 = engine.render(incomplete)
+  assert_eq(r3.revision, 3)
+
+  // Introducing a brand-new syntax error must still be rejected in Delta mode.
+  let broken : Result[Int32, SessionError] = try {
+    let r = engine.render("<div><span>hello<b>")
+    Ok(r.revision)
+  } catch {
+    err => Err(err)
+  }
+  assert_true(broken is Err(VerificationFailed(..)))
+  assert_eq(engine.revision(), 3)
+}

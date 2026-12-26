@@ -25,19 +25,20 @@ pub enum DomPatch {
 }
 
 ///|
-/// Walk `root`, compare against previously-known NodeIds in O(1) via `Set`,
-/// and produce patches. Returns `(patches, mounted_ids)` for the next reconcile
-/// call. The returned IDs correspond only to nodes with DOM patches; root,
-/// fragment, empty-tag recovery, and error projection nodes are not mounted.
-fn reconcile(
-  root : @core.ProjNode[@jsx.JsxNode],
+/// Walk a frozen `VerifiedNode`, compare against previously-known NodeIds in
+/// O(1) via `Set`, and produce patches. Returns `(patches, mounted_ids)` for
+/// the next reconcile call. The returned IDs correspond only to nodes with DOM
+/// patches; root, fragment, empty-tag recovery, and error projection nodes are
+/// not mounted.
+fn reconcile_verified(
+  root : VerifiedNode,
   existing : ArrayView[Int32],
 ) -> (Array[DomPatch], Array[Int32]) {
   let existing_set : Set[Int32] = Set::from_iter(existing.iter())
   let reached_set : Set[Int32] = Set([])
   let patches : Array[DomPatch] = []
   let reached : Array[Int32] = []
-  walk(root, -1, 0, existing_set, reached_set, patches, reached)
+  walk_verified(root, -1, 0, existing_set, reached_set, patches, reached)
   for id in existing {
     if !reached_set.contains(id) {
       patches.push(DomPatch::Release(node_id=id))
@@ -47,8 +48,8 @@ fn reconcile(
 }
 
 ///|
-fn walk(
-  node : @core.ProjNode[@jsx.JsxNode],
+fn walk_verified(
+  node : VerifiedNode,
   parent_id : Int32,
   idx : Int32,
   existing_set : Set[Int32],
@@ -61,7 +62,7 @@ fn walk(
     | @jsx.JsxNode::Fragment(..)
     | @jsx.JsxNode::Element(tag="", ..) =>
       for i in 0..<node.children.length() {
-        walk(
+        walk_verified(
           node.children[i],
           parent_id,
           i,
@@ -107,7 +108,7 @@ fn walk(
         patches.push(DomPatch::SetAttrs(node_id=id, attrs~))
       }
       for i in 0..<node.children.length() {
-        walk(
+        walk_verified(
           node.children[i],
           id,
           i,

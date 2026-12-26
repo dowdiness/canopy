@@ -24,7 +24,7 @@ export interface JsxDiagnostic {
   readonly hint?: string;
 }
 
-export type VerificationMode = "strict" | "delta";
+export type VerificationMode = "strict" | "delta" | "streaming";
 
 export interface PolicyTable {
   readonly allowedTags: readonly string[];

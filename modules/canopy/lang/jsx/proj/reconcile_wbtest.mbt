@@ -1,4 +1,12 @@
 ///|
+fn reconcile(
+  root : @core.ProjNode[@jsx.JsxNode],
+  existing : ArrayView[Int32],
+) -> (Array[DomPatch], Array[Int32]) {
+  reconcile_verified(freeze_proj_node(root), existing)
+}
+
+///|
 /// Whitebox tests for reconcile — pure DomPatch generation.
 let jsx_reconcile_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
   "canopy-test:jsx-reconcile",

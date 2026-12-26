@@ -1,5 +1,6 @@
 ///| Default-deny Policy (ReadOnlyArray + ToJson), O(1) CompiledPolicy,
-/// single-pass checker, zero-copy lexmatch URL inspection, and syntax Delta mode.
+/// single-pass checker, zero-copy lexmatch URL inspection, and syntax modes
+/// (Strict, Delta, Streaming).
 
 ///|
 let default_allowed_tags : ReadOnlyArray[String] = [
@@ -372,7 +373,7 @@ pub fn CheckContext::emit(
 ///|
 pub(all) struct Rule {
   name : String
-  run : (@core.ProjNode[@jsx.JsxNode], CheckContext, Array[JsxDiagnostic]) -> Unit
+  run : (VerifiedNode, CheckContext, Array[JsxDiagnostic]) -> Unit
 }
 
 ///|
@@ -394,10 +395,11 @@ pub fn Verifier::with_rule(self : Verifier, rule : Rule) -> Verifier {
 }
 
 ///|
-/// Single-pass walk checking all `CompiledPolicy` rules in one traversal.
+/// Single-pass walk checking all `CompiledPolicy` rules in one traversal over
+/// an immutable `VerifiedNode` snapshot.
 fn CompiledPolicy::walk_and_check(
   self : CompiledPolicy,
-  node : @core.ProjNode[@jsx.JsxNode],
+  node : VerifiedNode,
   ctx : CheckContext,
   out : Array[JsxDiagnostic],
 ) -> Unit {
@@ -459,10 +461,9 @@ fn CompiledPolicy::walk_and_check(
 }
 
 ///|
-/// Run the single-pass `CompiledPolicy` check plus any user-registered extra passes.
-pub fn Verifier::check(
+fn Verifier::check_frozen(
   self : Verifier,
-  root : @core.ProjNode[@jsx.JsxNode],
+  root : VerifiedNode,
   source : String,
 ) -> ReadOnlyArray[JsxDiagnostic] {
   let ctx = CheckContext::new(source)
@@ -474,13 +475,31 @@ pub fn Verifier::check(
   ReadOnlyArray::from_array(out)
 }
 
-// ── Syntax Verification Mode (Strict vs. Delta) ─────────────────────────
+///|
+/// Run the single-pass `CompiledPolicy` check plus any user-registered extra passes.
+pub fn Verifier::check(
+  self : Verifier,
+  root : @core.ProjNode[@jsx.JsxNode],
+  source : String,
+) -> ReadOnlyArray[JsxDiagnostic] {
+  self.check_frozen(freeze_proj_node(root), source)
+}
+
+// ── Syntax Verification Mode (Strict / Delta / Streaming) ───────────────
 
 ///|
+/// Syntax diagnostic handling mode. Policy / security violations are ALWAYS
+/// rejected in all three modes:
+/// - `Strict`: finalized UI; rejects all syntax errors.
+/// - `Delta`: editing an existing document; tolerates pre-existing syntax
+///   errors and rejects newly introduced syntax errors.
+/// - `Streaming`: incrementally generated UI; tolerates recoverable syntax
+///   errors across prefix extensions.
 #derive(Eq, Debug)
 pub(all) enum VerificationMode {
   Strict
   Delta
+  Streaming
 }
 
 ///|
