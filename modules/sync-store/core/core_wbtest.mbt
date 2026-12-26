@@ -1199,8 +1199,12 @@ test "loading unsynced doc at MAX_SAFE_INTEGER computes Paused(RevisionLimitReac
     ids~,
   )
   assert_eq(after_save, [])
+  guard decode_storage_entry(doc_storage_key(saved_doc), encode_doc(saved_doc))
+    is Some(reloaded) else {
+    fail("expected decoded doc")
+  }
   assert_eq(
-    Doc::from_stored(saved_doc).sync_phase(),
+    Doc::from_stored(reloaded).sync_phase(),
     Some(Paused(RevisionLimitReached)),
   )
 }
@@ -1308,7 +1312,8 @@ test "failed CommitFork preserves atomicity across flush_all, retry_save, autosa
   )
   assert_eq(ws_after_fail.find(rec_id).unwrap().text, "local edit + more")
   assert_eq(ws_after_fail.find(rec_id).unwrap().save_state(), Dirty)
-  assert_eq(ws_after_fail.find(id).unwrap().save_state(), SaveFailed)
+  // The edit has not been tried yet, and it is written together with the original.
+  assert_eq(ws_after_fail.find(id).unwrap().save_state(), Dirty)
 
   // autosave_elapsed on recovery_id also emits CommitFork with the updated text
   let { workspace: ws_autosaved, io: auto_io, .. } = ws_after_fail.autosave_elapsed(
@@ -1482,5 +1487,5 @@ test "a text counts as saved only if the last write that finished had it" {
   let { workspace: ws, .. } = ws.edit(id, "v1", test_time(400.0))
   assert_true(ws.find(id).unwrap().save_state() is Dirty)
   let { workspace: ws, .. } = ws.edit(id, "v2", test_time(500.0))
-  assert_true(ws.find(id).unwrap().text == "v2")
+  assert_true(ws.find(id).unwrap().save_state() is Saved)
 }

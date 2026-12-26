@@ -73,6 +73,10 @@ fn Workspace::opening_stored(
   if !ok {
     return Transition::pure({ ..self, remote_open: Failed(record.id), })
   }
-  let state = { ..self.with_doc(Doc::from_stored(record)), remote_open: Idle, }
+  let state = {
+    ..self.with_doc(Doc::from_stored(record)),
+    remote_open: Idle,
+    // The list may have changed since the document was read.
+  }.notice_revisions()
   { ..state.advance(record.id, ids~), events: [RemoteOpened(record.id)], }
 }

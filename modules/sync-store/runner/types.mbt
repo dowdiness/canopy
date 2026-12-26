@@ -3,9 +3,9 @@
 /// headless run reaches quiescence.
 ///
 /// Note on `DeleteFailed`: this covers both a cancelled deletion where the
-/// document reverted to `Live` (e.g. local `delete_doc` or tombstone save
+/// document stays (e.g. local `delete_doc` or tombstone save
 /// failed) and a post-ack local cleanup failure where the remote delete
-/// succeeded and the document remains a `Tombstone`. Callers choosing user
+/// succeeded and a hidden deleted document remains. Callers choosing user
 /// guidance should inspect `doc.is_tombstone()` in `Runner::workspace()`.
 #derive(Eq, Debug)
 pub enum DocAttention {
@@ -105,7 +105,8 @@ fn collect_attention(
       Some(RetryWait) =>
         items.push(
           match ws.remote_entry(doc.id) {
-            Some(entry) if doc
+            Some(entry) if doc.needs_read() &&
+              doc
               .baseline()
               .revision()
               .map_or(true, known => known < entry.revision()) =>

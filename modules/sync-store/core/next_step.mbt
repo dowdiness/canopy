@@ -47,9 +47,13 @@ fn Workspace::advance_storage(
   let request = self.next_req_id
   if doc.is_gone() {
     let removing = { ..doc, writing: Some({ request, record: None, }), }
+    // It may still be stored as it was before it belonged to the account.
+    let account = doc.stored
+      .bind(stored => stored.replica)
+      .map(replica => replica.account)
     return Transition::of(
       { ..self.with_doc(removing), next_req_id: request + 1, },
-      io=[DeleteDoc(request, id, doc.account())],
+      io=[DeleteDoc(request, id, account)],
     )
   }
   if self.unsaved_recovery(id) is Some((recovery, original)) {

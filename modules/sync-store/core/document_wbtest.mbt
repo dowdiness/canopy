@@ -55,7 +55,7 @@ test "what a read means for each state of the document" {
     // The cloud does not have it any more.
     (agreed_doc(), removed, { ..read(agreed_doc()), newer: Some(removed), }),
     (edited, removed, { ..read(edited), newer: Some(removed), }),
-    (deleted, removed, read(deleted).with_baseline(Missing)),
+    (deleted, removed, { ..read(deleted), newer: Some(removed), }),
     (edited, Missing, read(edited).with_baseline(Missing)),
     // An old answer.
     (edited, cloud_text(2.0, "theirs"), read(edited)),
@@ -301,4 +301,177 @@ test "a conflict that is found during a write is stored after it" {
       io is [CommitFork(_, { text: "mine", .. }, { text: "theirs", .. })],
     )
   }
+}
+
+///|
+test "a document is removed from where it is stored" {
+  // Its deletion comes after, or during, a write for the account that fails.
+  for during in [false, true] {
+    let ids = test_ids()
+    let ws = stored_workspace(
+      StoredDoc::on_device(table_id, "mine", test_time(100.0)),
+      ids~,
+    )
+    let { workspace: ws, io, .. } = ws.link_to_account(table_id, ids~)
+    guard io is [SaveDoc(request, _)] else { fail("expected a local write") }
+    let ws = if during { ws.delete(table_id, ids~).workspace } else { ws }
+    let failed = ws.save_completed(request, table_id, false, ids~)
+    let { io, .. } = if during {
+      failed
+    } else {
+      failed.workspace.delete(table_id, ids~)
+    }
+    assert_true(io is [DeleteDoc(_, _, None)])
+  }
+}
+
+///|
+/// A conflict whose two documents are being stored.
+fn storing_conflict(ids~ : IdGen) -> (Workspace, Int32, DocumentId) raise {
+  let ws = stored_workspace(agreed_doc().record(), ids~)
+  let { workspace: ws, .. } = ws.edit(table_id, "mine", test_time(200.0))
+  let { workspace: ws, io, .. } = ws.remote_fetched(
+    test_account("user-1"),
+    table_id,
+    Found(cloud_text(4.0, "theirs")),
+    ids~,
+  )
+  guard io is [CommitFork(request, recovery, _)] else {
+    fail("expected a conflict")
+  }
+  (ws, request, recovery.id)
+}
+
+///|
+test "what changed while a conflict was not stored is tried at once" {
+  let ids = test_ids()
+  let (ws, request, recovery) = storing_conflict(ids~)
+  let edited = ws.edit(recovery, "more", test_time(300.0)).workspace.autosave_elapsed(
+      recovery,
+      ids~,
+    ).workspace
+  let { workspace: edited, io, .. } = edited.fork_committed(
+    request,
+    table_id,
+    recovery,
+    false,
+    ids~,
+  )
+  guard io is [CommitFork(again, { text: "more", .. }, _)] else {
+    fail("expected the edit to be stored")
+  }
+  let { workspace: edited, io, .. } = edited.fork_committed(
+    again,
+    table_id,
+    recovery,
+    false,
+    ids~,
+  )
+  assert_eq(io, [])
+  for id in [table_id, recovery] {
+    assert_eq(edited.find(id).unwrap().save_state(), SaveFailed)
+  }
+  // The same for the deletion of the original, which is then given up.
+  let deleting = ws.delete(table_id, ids~).workspace
+  let { workspace: deleting, io, .. } = deleting.fork_committed(
+    request,
+    table_id,
+    recovery,
+    false,
+    ids~,
+  )
+  guard io is [CommitFork(again, _, { deleting: true, .. })] else {
+    fail("expected the deletion to be stored")
+  }
+  let { workspace: deleting, io, events, } = deleting.fork_committed(
+    again,
+    table_id,
+    recovery,
+    false,
+    ids~,
+  )
+  assert_eq((io, events), ([], [DeleteSaveFailed(table_id)]))
+  assert_false(deleting.find(table_id).unwrap().is_deleting())
+}
+
+///|
+test "a deletion by both sides that cannot be stored here can be accepted" {
+  let ids = test_ids()
+  let account = test_account("user-1")
+  let removed : RemoteDocument = Deleted(test_rev(4.0))
+  let ws = stored_workspace(agreed_doc().record(), ids~)
+  let ws = ws.with_doc({ ..ws.docs[table_id], must_read: true, })
+  let { workspace: ws, .. } = ws.advance(table_id, ids~)
+  let { workspace: ws, io, .. } = ws.delete(table_id, ids~)
+  guard io is [SaveDoc(request, _)] else { fail("expected a local write") }
+  let { workspace: ws, .. } = ws.document_fetched(
+    account,
+    table_id,
+    Found(removed),
+    ids~,
+  )
+  let { workspace: ws, events, .. } = ws.save_completed(
+    request,
+    table_id,
+    false,
+    ids~,
+  )
+  assert_eq(events, [DeleteSaveFailed(table_id)])
+  assert_eq(
+    ws.find(table_id).unwrap().sync_phase(),
+    Some(UpdateAvailable(removed)),
+  )
+}
+
+///|
+test "a deletion that the cloud accepted is not read again" {
+  let ids = test_ids()
+  let account = test_account("user-1")
+  let ws = stored_workspace(agreed_doc().record(), ids~)
+  let { workspace: ws, io, .. } = ws.delete(table_id, ids~).stored(ids~)
+  guard io is [Deliver(_, _, operation)] else { fail("expected a deletion") }
+  let { workspace: ws, io, .. } = ws.delivery_completed(
+    account,
+    table_id,
+    operation.id,
+    Acknowledged(test_rev(4.0)),
+    ids~,
+  )
+  guard io is [DeleteDoc(request, _, _)] else { fail("expected the removal") }
+  let { workspace: ws, .. } = ws.delete_completed(
+    request,
+    table_id,
+    false,
+    ids~,
+  )
+  let { workspace: ws, io, .. } = ws.discovery_completed(
+    account,
+    Discovered([Deleted(table_id, test_rev(4.0))]),
+    ids~,
+  )
+  assert_eq(io, [])
+  assert_true(ws.retry_save(table_id, ids~).io is [DeleteDoc(_, _, _)])
+}
+
+///|
+test "an opened document that the list shows newer is read again" {
+  let ids = test_ids()
+  let account = test_account("user-1")
+  let { workspace: ws, .. } = Workspace::empty().account_resolved(
+    Resolved(account, "Alice"),
+    ids~,
+  )
+  let { workspace: ws, .. } = ws.open_remote(table_id)
+  let { workspace: ws, .. } = ws.discovery_completed(
+    account,
+    Discovered([
+      Present(table_id, test_rev(4.0), "newer", test_time(900.0), path=None),
+    ]),
+    ids~,
+  )
+  let { io, events, .. } = ws
+    .opening_fetched(account, table_id, Found(cloud_text(3.0, "older")))
+    .stored(ids~)
+  assert_eq(events, [RemoteOpened(table_id)])
+  assert_eq(io, [FetchRemote(account, table_id, None)])
 }

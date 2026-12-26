@@ -7,8 +7,8 @@ pub struct Workspace {
   priv remote_catalog : Map[DocumentId, RemoteEntry]
   priv catalog_status : CatalogStatus
   priv remote_open : RemoteOpen
-  /// Recovery documents by their original, until one write has stored both. It
-  /// also stores the text of the cloud in place of the text that was typed here.
+  /// Recovery documents by their original, until one write has stored both. If
+  /// only the original were stored, the text that was typed here would be lost.
   priv recoveries : Map[DocumentId, DocumentId]
   priv next_req_id : Int32
   priv open_seq : Int32

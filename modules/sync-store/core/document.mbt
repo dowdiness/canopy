@@ -87,7 +87,7 @@ pub fn Doc::save_state(self : Self) -> SaveState {
 ///|
 pub fn Doc::sync_phase(self : Self) -> SyncPhase? {
   guard self.replica is Some({ baseline, pending, .. }) else { return None }
-  let phase : SyncPhase = if self.newer is Some(remote) {
+  let phase : SyncPhase = if self.newer is Some(remote) && !self.deleting {
     if baseline.text() == Some(self.text) {
       UpdateAvailable(remote)
     } else {
@@ -152,6 +152,12 @@ fn Doc::next_change(self : Doc) -> (BaseRevision, PendingContent)? {
       },
     ),
   )
+}
+
+///|
+/// The cloud could not be asked what it has now.
+pub fn Doc::needs_read(self : Self) -> Bool {
+  self.must_read && self.pending() is None
 }
 
 ///|
@@ -250,12 +256,7 @@ fn Doc::read(self : Doc, remote : RemoteDocument) -> Reading {
       is Some(known) &&
       revision < known => Same(doc)
     Missing => Same({ ..doc.with_baseline(Missing), newer: None, })
-    Deleted(_) =>
-      if doc.deleting {
-        Same({ ..doc.with_baseline(Missing), newer: None, })
-      } else {
-        Same({ ..doc, newer: Some(remote), })
-      }
+    Deleted(_) => Same({ ..doc, newer: Some(remote), })
     Present(revision, text, changed_at, ..) => {
       let taken = {
         ..doc.with_baseline(Present(revision, text, changed_at)),

@@ -150,7 +150,7 @@ fn Workspace::save_completed(
     return self.opening_stored(record, ok, ids~)
   }
   let (state, events) = self.end_write(request, id, ok)
-  { ..state.advance(id, ids~), events, }
+  { ..state.share_failure(id, (a, b) => a || b).advance(id, ids~), events, }
 }
 
 ///|
@@ -170,7 +170,12 @@ fn Workspace::fork_committed(
   let (state, recovery_events) = self.end_write(request, recovery_id, ok)
   let (state, events) = state.end_write(request, original_id, ok)
   events.append(recovery_events)
-  let state = if ok { state.without_recovery(original_id) } else { state }
+  let state = if ok {
+    state.without_recovery(original_id)
+  } else {
+    // What changed since then has not been tried yet.
+    state.share_failure(original_id, (a, b) => a && b)
+  }
   let first = state.advance(recovery_id, ids~)
   let second = first.workspace.advance(original_id, ids~)
   { workspace: second.workspace, io: [..first.io, ..second.io], events, }
@@ -220,5 +225,23 @@ fn Workspace::delete_completed(
   } else {
     doc.kept()
   }
-  { ..self.with_doc(next).advance(id, ids~), events, }
+  let state = self.with_doc(next).share_failure(id, (a, b) => a || b)
+  { ..state.advance(id, ids~), events, }
+}
+
+///|
+/// An unsaved recovery document and its original are one write, so either both
+/// failed or none.
+fn Workspace::share_failure(
+  self : Workspace,
+  id : DocumentId,
+  combine : (Bool, Bool) -> Bool,
+) -> Workspace {
+  guard self.unsaved_recovery(id) is Some((recovery, original)) else {
+    return self
+  }
+  let write_failed = combine(recovery.write_failed, original.write_failed)
+  self
+  .with_doc({ ..recovery, write_failed, })
+  .with_doc({ ..original, write_failed, })
 }

@@ -140,6 +140,7 @@ fn Workspace::discovery_completed(
       // What is being opened is no longer the latest.
       let opening = if state.remote_open is Committing(record, _) &&
         Doc::from_stored(record).is_behind(remote_catalog) {
+        // `open_remote` leaves an attempt that is under way alone.
         { ..state, remote_open: Idle, }.open_remote(record.id)
       } else {
         Transition::pure(state)
@@ -187,8 +188,8 @@ fn Workspace::delivery_completed(
   let next = match (result, op.content) {
     (Acknowledged(revision), Save(text, changed_at)) =>
       answered.with_baseline(Present(revision, text, changed_at))
-    (Acknowledged(_), Delete) =>
-      { ..answered.with_baseline(Missing), must_read: false, }
+    (Acknowledged(revision), Delete) =>
+      { ..answered, newer: Some(Deleted(revision)), }
     (RevisionConflict, _) => { ..answered, must_read: true, }
     (DocumentTooLarge, Save(text, _)) =>
       { ..answered, refused_text: Some(text), }

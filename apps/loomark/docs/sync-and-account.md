@@ -15,7 +15,7 @@ This guide details how Loomark coordinates authentication, background replicatio
 
 1. [System Boundary and Responsibilities](#1-system-boundary-and-responsibilities)
 2. [Google Sign-In and Page Departure Lifecycle](#2-google-sign-in-and-page-departure-lifecycle)
-3. [Replica Persistence and State Machine](#3-replica-persistence-and-state-machine)
+3. [Document State and the Next Step](#3-document-state-and-the-next-step)
 4. [Conflict Handling and Divergence Recovery](#4-conflict-handling-and-divergence-recovery)
 5. [Network Protocol and Invariants](#5-network-protocol-and-invariants)
 6. [API Access and CLI Tokens](#6-api-access-and-cli-tokens)
@@ -85,13 +85,13 @@ still be consumed, but cannot navigate without a current sign-in waiting for it.
 - **What the cloud has:** the baseline, which is the last revision and text both sides agreed on; the change that was decided on but has no answer yet (`pending`); and a newer version that waits to be accepted.
 - **Why the next step waits:** the person is typing, a write failed, the network gave no answer, a request is on its way, or a newer revision has to be read first.
 
-An event, such as an edit or an answer, only updates facts. [`next_step.mbt`](../../../modules/sync-store/core/next_step.mbt) alone then starts the next local write and the next request. What the screen shows (`Saved`, `Sending`, `UpdateAvailable` and so on) is computed from the facts and never stored.
+An event, such as an edit or an answer, only updates facts. [`next_step.mbt`](../../../modules/sync-store/core/next_step.mbt) alone then starts the next local write and the next request of a document; only opening a document that is not on this device yet starts its own. What the screen shows (`Saved`, `Sending`, `UpdateAvailable` and so on) is computed from the facts and never stored.
 
 - **Stored record:** `StoredDoc` is what storage keeps: the text, the Change time, a deletion flag, and for a document of an account the baseline and the pending change. `codec.mbt` writes it as JSON under `doc/` or, per account, `replica/`. The form cannot change, or stored documents no longer decode.
 - **Store before sending:** A change is stored as `pending` before it is sent, so a restart sends the same operation again. If that write fails, the change is not sent.
 - **Atomic Promotion:** Starting sync replaces the local-only record with the account's record in one IndexedDB transaction.
 - **Autosave:** Edits are stored 300 ms after the last one, or when the page is hidden. An edit during a write is stored after it. Returning to the stored text also restores its Change time, so nothing is written.
-- **Retries:** A failed write or a missing answer is tried again after the next autosave, when the person asks for it, or when the account is checked again, and never in a loop.
+- **Retries:** A failed write or a missing answer is tried again at the autosave after the next edit, when the person asks for it, or when the account is checked again, and never in a loop.
 
 ---
 
@@ -107,7 +107,7 @@ When both the local device and the server receive independent edits, Loomark nev
 
 Deleting a synced document only changes what the person wants. The same steps then store it and send it:
 
-- An open target remains visible with editing disabled, while a non-open target shows progress in Recent documents, until the deletion is stored on this device. If that fails, the document stays, and the person is told.
+- The editor moves on to another document at once. Recent documents show the deletion until it is stored on this device. If that fails, the document stays, and the person is told.
 - A change that has no answer yet is resolved before the deletion is sent.
 - If the server refuses the deletion because the document has a newer revision, the document is read. The deletion is sent again when the text is still the one that was deleted here. A document that somebody edited comes back with their text, and edits that were never sent are kept in a recovery document.
 - Once the cloud does not have the document any more, the client removes the record from the device.

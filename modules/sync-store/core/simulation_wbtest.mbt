@@ -17,9 +17,10 @@ priv struct Simulation {
   account : AccountId
   /// The document that exists from the start.
   id : DocumentId
-  cloud : Map[DocumentId, CloudDocument]
+  /// By owner and ID.
+  cloud : Map[(AccountId, DocumentId), CloudDocument]
   cloud_texts : Array[String]
-  receipts : Map[OperationId, SavedRevision]
+  receipts : Map[OperationId, (AccountId, DocumentId, PendingOp, SavedRevision)]
   browsers : Array[Browser]
   log : Array[String]
 }
@@ -63,7 +64,7 @@ fn Simulation::start(seed : Int32, browsers~ : Int32) -> Simulation raise {
     ids: test_ids(),
     account,
     id,
-    cloud: Map([(id, { revision: 1.0, text: Some("v1"), })]),
+    cloud: Map([((account, id), { revision: 1.0, text: Some("v1"), })]),
     cloud_texts: ["v1"],
     receipts: Map([]),
     browsers: [],
@@ -129,7 +130,10 @@ fn Simulation::apply(
         self.note(browser, "recovery \{recovery.value()}")
         // Recovery documents belong to no account, so whoever uses the browser
         // sees them.
-        assert_eq(browser.workspace.current_account(), Some(self.account))
+        assert_eq(
+          browser.workspace.find(original).unwrap().account(),
+          browser.workspace.current_account(),
+        )
         browser.forks += 1
         if browser.wanted.get(original) is Some(text) {
           browser.wanted[recovery] = text
@@ -141,6 +145,11 @@ fn Simulation::apply(
         if browser.workspace.find(id) is Some(doc) && !doc.is_deleting() {
           browser.wanted[id] = doc.text
         }
+      DeleteCompleted(id, true) =>
+        assert_false(
+          browser.disk.keys().any(key => key.has_suffix(id.value())),
+          msg="a deleted document is still stored",
+        )
       _ => ()
     }
   }
@@ -215,41 +224,50 @@ fn Simulation::write(
 ///|
 fn Simulation::accept(
   self : Simulation,
+  owner : AccountId,
   id : DocumentId,
   operation : PendingOp,
 ) -> DeliveryResult {
-  if self.receipts.get(operation.id) is Some(revision) {
-    return Acknowledged(revision)
+  if self.receipts.get(operation.id) is Some((by, document, accepted, revision)) {
+    return if (by, document, accepted) == (owner, id, operation) {
+      Acknowledged(revision)
+    } else {
+      OperationRejected
+    }
   }
   guard !(operation.content is Save("large", _)) else {
     return DocumentTooLarge
   }
   let base = operation.base_revision.value()
-  let known = match self.cloud.get(id) {
+  let known = match self.cloud.get((owner, id)) {
     Some({ revision, text: Some(_), }) => revision == base
     Some({ text: None, .. }) => false
-    None => base == 0.0
+    None => base == 0.0 && operation.content is Save(_, _)
   }
   guard known else { return RevisionConflict }
   self.change_cloud(
+    owner,
     id,
     match operation.content {
       Save(text, _) => Some(text)
       Delete => None
     },
   )
-  self.receipts[operation.id] = test_rev(base + 1.0)
+  self.receipts[operation.id] = (owner, id, operation, test_rev(base + 1.0))
   Acknowledged(test_rev(base + 1.0))
 }
 
 ///|
 fn Simulation::change_cloud(
   self : Simulation,
+  owner : AccountId,
   id : DocumentId,
   text : String?,
 ) -> Unit {
-  let revision = self.cloud.get(id).map_or(0.0, document => document.revision)
-  self.cloud[id] = { revision: revision + 1.0, text, }
+  let revision = self.cloud
+    .get((owner, id))
+    .map_or(0.0, document => document.revision)
+  self.cloud[(owner, id)] = { revision: revision + 1.0, text, }
   if text is Some(text) {
     self.cloud_texts.push(text)
   }
@@ -289,16 +307,16 @@ fn Simulation::answer(
         AccountChanged
       } else {
         let entries : Array[RemoteEntry] = []
-        if account == self.account {
-          for id, document in self.cloud {
-            entries.push(
-              match document {
-                { revision, text: Some(text), } =>
-                  Present(id, test_rev(revision), text, time, path=None)
-                { revision, text: None, } => Deleted(id, test_rev(revision))
-              },
-            )
-          }
+        for key, document in self.cloud {
+          let (owner, id) = key
+          guard owner == account else { continue }
+          entries.push(
+            match document {
+              { revision, text: Some(text), } =>
+                Present(id, test_rev(revision), text, time, path=None)
+              { revision, text: None, } => Deleted(id, test_rev(revision))
+            },
+          )
         }
         Discovered(entries)
       }
@@ -310,7 +328,7 @@ fn Simulation::answer(
       } else if browser.signed_in != Some(account) {
         AccountChanged
       } else {
-        match self.cloud.get(id) {
+        match self.cloud.get((account, id)) {
           Some({ revision, text: Some(text), }) =>
             Found(Present(test_rev(revision), text, time, path=None))
           Some({ revision, text: None, }) => Found(Deleted(test_rev(revision)))
@@ -331,12 +349,12 @@ fn Simulation::answer(
           }) {
           1 => Unavailable
           2 => {
-            ignore(self.accept(id, operation))
+            ignore(self.accept(account, id, operation))
             Unavailable
           }
           // The server never says this about a change it accepted.
           3 if !self.receipts.contains(operation.id) => OperationRejected
-          _ => self.accept(id, operation)
+          _ => self.accept(account, id, operation)
         }
       }
       let content = @json.ToJson::to_json(operation.content).stringify()
@@ -383,6 +401,9 @@ fn Simulation::finish(
     }
     continue steps + 1
   }
+  for doc in browser.workspace.docs() {
+    assert_false(doc.save_state() is Dirty, msg="nothing stores \{doc.text}")
+  }
 }
 
 ///|
@@ -428,15 +449,21 @@ fn Simulation::check_at_rest(
   restarted~ : Bool,
 ) -> Unit raise {
   for browser in self.browsers {
+    assert_true(
+      browser.workspace.find(self.id) is Some(_) ||
+      self.cloud.get((self.account, self.id)) is Some({ text: None, .. }),
+      msg="the document is gone here only",
+    )
     for doc in browser.workspace.docs() {
-      guard doc.sync_phase() is Some(phase) && browser.workspace.is_visible(doc) else {
-        continue
-      }
+      guard browser.workspace.is_visible(doc) else { continue }
       assert_false(doc.is_deleting(), msg="a deletion gets stuck")
+      guard doc.sync_phase() is Some(phase) else { continue }
       match phase {
         Ready =>
           assert_eq(
-            self.cloud.get(doc.id).bind(document => document.text),
+            self.cloud
+            .get((self.account, doc.id))
+            .bind(document => document.text),
             Some(doc.text),
             msg="not what the cloud has",
           )
@@ -493,19 +520,21 @@ fn Simulation::step(
       self.apply(browser, browser.workspace.delete(id, ids=self.ids))
     }
     4 =>
-      if self.cloud.get(self.id) is Some({ text: Some(text), .. }) {
+      if self.cloud.get((self.account, self.id))
+        is Some({ text: Some(text), .. }) {
         self.log.push("move")
-        self.change_cloud(self.id, Some(text))
+        self.change_cloud(self.account, self.id, Some(text))
       }
     5 =>
-      if others_edit && self.cloud.get(self.id) is Some({ text: Some(_), .. }) {
+      if others_edit &&
+        self.cloud.get((self.account, self.id)) is Some({ text: Some(_), .. }) {
         let text = if (self.random)(4) == 0 {
           None
         } else {
           Some(["v1", "other \{step}"][(self.random)(2)])
         }
         self.log.push("others \{text.unwrap_or("delete")}")
-        self.change_cloud(self.id, text)
+        self.change_cloud(self.account, self.id, text)
       }
     6 => self.apply(browser, browser.workspace.recheck_account())
     7 => {
@@ -635,7 +664,10 @@ test "while others only move the document, every device change reaches the cloud
       if wanted == Some("large") {
         assert_eq(doc.unwrap().sync_phase(), Some(Paused(DocumentTooLarge)))
       } else {
-        assert_eq(simulation.cloud[simulation.id].text, wanted)
+        assert_eq(
+          simulation.cloud[(simulation.account, simulation.id)].text,
+          wanted,
+        )
         assert_true(doc is None || doc.unwrap().sync_phase() is Some(Ready))
       }
     } catch {

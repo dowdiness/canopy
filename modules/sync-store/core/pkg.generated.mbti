@@ -66,6 +66,7 @@ pub fn Doc::account(Self) -> @protocol.AccountId?
 pub fn Doc::baseline(Self) -> @protocol.Baseline
 pub fn Doc::is_deleting(Self) -> Bool
 pub fn Doc::is_tombstone(Self) -> Bool
+pub fn Doc::needs_read(Self) -> Bool
 pub fn Doc::save_state(Self) -> SaveState
 pub fn Doc::sync_phase(Self) -> SyncPhase?
 
