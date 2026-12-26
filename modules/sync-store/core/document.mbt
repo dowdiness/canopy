@@ -155,12 +155,6 @@ fn Doc::next_change(self : Doc) -> (BaseRevision, PendingContent)? {
 }
 
 ///|
-/// The cloud could not be asked what it has now.
-pub fn Doc::needs_read(self : Self) -> Bool {
-  self.must_read && self.pending() is None
-}
-
-///|
 /// The person deleted it and the cloud does not have it either.
 fn Doc::is_gone(self : Doc) -> Bool {
   self.deleting &&
