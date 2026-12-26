@@ -2574,6 +2574,65 @@ test("a missing document URL cancels an in-flight sidebar selection", async ({ p
   await expect(page.locator("#loomark-index")).toBeVisible()
 })
 
+test("the document list shows that a document chosen beside the text is loading", async ({ page }) => {
+  const { id } = await unavailableCard(page)
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let reads = 0
+  await page.route(`**/api/documents/${id}`, async route => {
+    if (++reads === 1) return route.fulfill({ status: 503 })
+    await gate
+    await route.fulfill({ json: { id, revision: 1, deleted: false, text: "Remote A", changedAt: 1, path: null } })
+  })
+  await page.goto("/")
+  await page.getByRole("link", { name: /Welcome to Loomark/ }).click()
+  const url = page.url()
+  await openDocuments(page)
+  const documents = page.getByRole("complementary", { name: "Documents" })
+  const row = documents.getByRole("button", { name: "Remote A", exact: true })
+  const loading = documents.getByRole("status", { name: "Loading document" })
+  // It stops when the document cannot be read.
+  await row.click()
+  await expect.poll(() => reads).toBe(1)
+  await expect(loading).toHaveCount(0)
+  try {
+    await row.click()
+    await expect(loading).toBeVisible()
+    const mark = await loading.boundingBox()
+    expect(Math.min(mark?.width ?? 0, mark?.height ?? 0)).toBeGreaterThan(8)
+    expect(page.url()).toBe(url)
+  } finally {
+    release()
+  }
+  await expect(page.getByRole("textbox", { name: "Text", exact: true })).toHaveValue("Remote A")
+  await expect(loading).toHaveCount(0)
+})
+
+test("Back during a delete confirmation takes effect when it is answered", async ({ page }) => {
+  await openIndexWithAB(page)
+  const index = page.locator("#loomark-index")
+  await index.getByRole("link", { name: "A", exact: true }).click()
+  await expect(index).toBeHidden()
+  await openDeleteConfirmation(page, "B")
+  await page.goBack()
+  const dialog = page.getByRole("alertdialog")
+  await expect(dialog).toBeVisible()
+  await expect(index).toBeHidden()
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(index).toBeVisible()
+  await expect(page).toHaveURL(/#\/$/)
+})
+
+test("deleting from the list beside the index moves the focus to the next card", async ({ page }) => {
+  await openIndexWithAB(page)
+  const index = page.locator("#loomark-index")
+  await openDeleteConfirmation(page, "B")
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete document" }).click()
+  await expect(index.getByRole("link", { name: "B", exact: true })).toHaveCount(0)
+  await expect(index.locator("[aria-live=polite]")).toContainText("Document deleted")
+  await expect(index.locator("a.card:focus")).toHaveCount(1)
+})
+
 test("a failed download retries from the same card and opens only the newer text", async ({ page }) => {
   const account = "account-a"
   const id = fixtureDocumentId("refresh")
