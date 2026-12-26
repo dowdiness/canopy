@@ -98,15 +98,18 @@ pub async fn AccountDocuments::commit(
 }
 
 ///|
+fn creates_a_document(operation : @protocol.PendingOp) -> Bool {
+  operation.base_revision == @protocol.BaseRevision::zero() &&
+  operation.content is Save(_, _)
+}
+
+///|
 fn AccountDocuments::accept_if_current(
   self : AccountDocuments,
   id : @protocol.DocumentId,
   operation : @protocol.PendingOp,
   request_hash~ : String,
 ) -> @d1.Statement raise {
-  let creates_a_document = operation.base_revision ==
-    @protocol.BaseRevision::zero() &&
-    operation.content is Save(_, _)
   self.db.prepare(
     (
       #|INSERT INTO loomark_receipt (owner, operation_id, document_id, request_hash, revision)
@@ -125,48 +128,69 @@ fn AccountDocuments::accept_if_current(
       Text(id.value()),
       Text(request_hash),
       Number(operation.base_revision.value()),
-      sql_bool(creates_a_document),
+      sql_bool(creates_a_document(operation)),
     ],
   )
 }
 
 ///|
+/// Write a change whose receipt this request holds. A retry finds the document
+/// already there, or past the revision, and writes nothing.
 fn AccountDocuments::write_if_accepted(
   self : AccountDocuments,
   id : @protocol.DocumentId,
   operation : @protocol.PendingOp,
   request_hash~ : String,
 ) -> @d1.Statement raise {
-  let (text, preview, changed_at) : (@d1.Value, @d1.Value, @d1.Value) = match
-    operation.content {
-    Save(text, changed_at) =>
-      (
-        Text(text),
-        Text(@lead.extract(text).primary),
-        Number(changed_at.value()),
+  let common : Array[@d1.Value] = [
+    self.owner,
+    Text(id.value()),
+    Number(operation.base_revision.value()),
+    Text(operation.id.value()),
+    Text(request_hash),
+  ]
+  match operation.content {
+    Save(text, changed_at) if creates_a_document(operation) =>
+      self.db.prepare(
+        (
+          #|INSERT INTO loomark_document (owner, id, revision, text, preview, changed_at, deleted)
+          #|SELECT ?1, ?2, ?3 + 1, ?6, ?7, ?8, 0 FROM loomark_receipt
+          #|WHERE owner = ?1 AND operation_id = ?4 AND request_hash = ?5
+          #|ON CONFLICT DO NOTHING
+        ),
+        [..common, ..text_columns(text, changed_at)],
       )
-    Delete => (Null, Null, Null)
+    Save(text, changed_at) =>
+      self.db.prepare(
+        update_if_accepted("text = ?6, preview = ?7, changed_at = ?8"),
+        [..common, ..text_columns(text, changed_at)],
+      )
+    Delete =>
+      self.db.prepare(
+        update_if_accepted(
+          "text = NULL, preview = NULL, changed_at = NULL, deleted = 1",
+        ),
+        common,
+      )
   }
-  self.db.prepare(
-    (
-      #|INSERT INTO loomark_document (owner, id, revision, text, preview, changed_at, deleted)
-      #|SELECT ?1, ?2, ?3 + 1, ?4, ?5, ?6, ?4 IS NULL FROM loomark_receipt
-      #|WHERE owner = ?1 AND operation_id = ?7 AND request_hash = ?8
-      #|ON CONFLICT (owner, id) DO UPDATE SET
-      #|  revision = excluded.revision, text = excluded.text, preview = excluded.preview,
-      #|  changed_at = excluded.changed_at, deleted = excluded.deleted
-      #|WHERE loomark_document.revision = ?3 AND loomark_document.deleted = 0
-    ),
-    [
-      self.owner,
-      Text(id.value()),
-      Number(operation.base_revision.value()),
-      text,
-      preview,
-      changed_at,
-      Text(operation.id.value()),
-      Text(request_hash),
-    ],
+}
+
+///|
+fn text_columns(
+  text : String,
+  changed_at : @protocol.ChangeTime,
+) -> Array[@d1.Value] {
+  [Text(text), Text(@lead.extract(text).primary), Number(changed_at.value())]
+}
+
+///|
+fn update_if_accepted(columns : String) -> String {
+  (
+    $|UPDATE loomark_document SET revision = ?3 + 1, \{columns}
+    $|WHERE owner = ?1 AND id = ?2 AND revision = ?3 AND deleted = 0 AND EXISTS (
+    $|  SELECT 1 FROM loomark_receipt
+    $|  WHERE owner = ?1 AND operation_id = ?4 AND request_hash = ?5
+    $|)
   )
 }
 
