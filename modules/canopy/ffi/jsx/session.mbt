@@ -166,21 +166,11 @@ fn diagnostic_messages(diagnostics : @loom.DiagnosticSet) -> Array[String] {
 }
 
 ///|
-fn is_high_surrogate(cu : UInt16) -> Bool {
-  cu >= 0xD800 && cu <= 0xDBFF
-}
-
-///|
-fn is_low_surrogate(cu : UInt16) -> Bool {
-  cu >= 0xDC00 && cu <= 0xDFFF
-}
-
-///|
 fn is_surrogate_pair_split(s : String, idx : Int32) -> Bool {
   idx > 0 &&
   idx < s.length() &&
-  is_high_surrogate(s.code_unit_at(idx - 1)) &&
-  is_low_surrogate(s.code_unit_at(idx))
+  s.code_unit_at(idx - 1).is_leading_surrogate() &&
+  s.code_unit_at(idx).is_trailing_surrogate()
 }
 
 ///|
@@ -226,12 +216,6 @@ fn minimal_change_set(
   if old_source == next_source {
     return @text_change.ChangeSet::empty(old_len)
   }
-  if old_len == 0 || next_len == 0 {
-    return @text_change.ChangeSet::replace_all(
-      old_length=old_len,
-      text=next_source,
-    )
-  }
   let shared = if old_len < next_len { old_len } else { next_len }
   let mut prefix = common_prefix_length(old_source, next_source, shared)
   if is_surrogate_pair_split(old_source, prefix) ||
@@ -263,8 +247,9 @@ fn LiveSession::commit_source(
   self : LiveSession,
   permit : RenderPermit,
   proj : @canopy_core.ProjNode[@jsx_ast.JsxNode],
+  next_node_id : Int32,
   diagnostics : @loom.DiagnosticSet,
-  on_commit : () -> Unit,
+  on_commit~ : () -> Unit = () => (),
 ) -> Array[String] raise SessionError {
   let transition = self.last_source_proj is Some(old) &&
     has_mount_boundary_transition(old, proj)
@@ -273,7 +258,11 @@ fn LiveSession::commit_source(
     proj,
     diagnostic_messages(diagnostics),
     Source,
-    on_commit,
+    () => {
+      on_commit()
+      self.next_node_id = next_node_id
+      self.last_source_proj = Some(proj)
+    },
     structural_transition=transition,
   )
 }
@@ -331,10 +320,7 @@ fn LiveSession::render_initial(
     prev?=self.last_source_proj,
     next_id=self.next_node_id,
   )
-  self.commit_source(permit, proj, snapshot.diagnostics, () => {
-    self.next_node_id = next_node_id
-    self.last_source_proj = Some(proj)
-  })
+  self.commit_source(permit, proj, next_node_id, snapshot.diagnostics)
 }
 
 ///|
@@ -349,18 +335,14 @@ fn LiveSession::render_source(
   let changes = minimal_change_set(old_source, next_source) catch {
     err => raise InvalidOptions("invalid source text: \{err}")
   }
-  let draft = self.parser.draft_changes(changes) catch {
-    @loom.SourceMismatch => raise SourceMismatch
-  }
+  let draft = try! self.parser.draft_changes(changes)
   let (proj, next_node_id) = @jsx_proj.project_jsx_syntax(
     draft.syntax,
     prev?=self.last_source_proj,
     next_id=self.next_node_id,
   )
-  self.commit_source(permit, proj, draft.diagnostics, () => {
+  self.commit_source(permit, proj, next_node_id, draft.diagnostics, on_commit=() => {
     ignore(try! draft.commit())
-    self.next_node_id = next_node_id
-    self.last_source_proj = Some(proj)
   })
 }
 
