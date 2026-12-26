@@ -142,6 +142,8 @@ priv struct Browser {
   originals : Map[DocumentId, DocumentId]
   mut forks : Int32
   mut opened : Int32
+  /// The last write but one.
+  mut write_failed : Bool
 }
 
 ///|
@@ -191,6 +193,7 @@ fn Simulation::start(seed : Int32, browsers~ : Int32) -> Simulation raise {
       originals: Map([]),
       forks: 0,
       opened: 0,
+      write_failed: false,
     }
     simulation.browsers.push(browser)
     simulation.look(browser)
@@ -398,12 +401,16 @@ fn Simulation::write(
 }
 
 ///|
-/// The worst moment for a crash.
-fn Simulation::crash_between_writes(
+/// The worst moment for a crash is between two writes, also after one failed.
+fn Simulation::write_or_fail(
   self : Simulation,
   browser : Browser,
 ) -> Unit raise {
-  if !browser.outbox.writes.is_empty() && (self.random)(4) == 0 {
+  let ok = (self.random)(6) != 0
+  self.write(browser, ok~)
+  let more = !browser.outbox.writes.is_empty() || browser.write_failed
+  browser.write_failed = !ok
+  if more && (self.random)(4) == 0 {
     self.note(browser, "crash")
     self.restart(browser)
   }
@@ -608,14 +615,16 @@ fn Simulation::finish(
   self : Simulation,
   browser : Browser,
   broken~ : Bool = false,
-  crashes~ : Bool = false,
+  /// Now and then a write fails, or everything stops.
+  trouble~ : Bool = false,
 ) -> Unit raise {
   for steps = 0 {
     guard steps < 400 else { fail("sync never comes to rest") }
     if !browser.outbox.writes.is_empty() {
-      self.write(browser, ok=!broken)
-      if crashes {
-        self.crash_between_writes(browser)
+      if trouble {
+        self.write_or_fail(browser)
+      } else {
+        self.write(browser, ok=!broken)
       }
     } else if !browser.answers.is_empty() {
       self.receive(browser, 0)
@@ -661,7 +670,7 @@ fn Simulation::finish(
 fn Simulation::exchange(self : Simulation) -> Unit raise {
   for round in 0..<4 {
     for browser in self.browsers {
-      self.finish(browser, crashes=round < 2)
+      self.finish(browser, trouble=round < 2)
       browser.device.recheck()
       self.look(browser)
     }
@@ -875,8 +884,7 @@ fn Simulation::step(
     10 | 11 => if browser.outbox.timers.pop() is Some(elapsed) { elapsed() }
     12 | 13 =>
       if !browser.outbox.writes.is_empty() {
-        self.write(browser, ok=(self.random)(6) != 0)
-        self.crash_between_writes(browser)
+        self.write_or_fail(browser)
       }
     14 | 15 => if !browser.outbox.requests.is_empty() { self.serve(browser) }
     16 | 17 => self.open(browser, self.far)
