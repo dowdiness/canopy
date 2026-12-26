@@ -79,3 +79,83 @@ test "local and replica documents round-trip through storage codec" {
     ),
   )
 }
+
+///|
+/// Browsers keep these records across releases. One that no longer decodes is a
+/// document that disappears from the screen, so the text here is what an earlier
+/// release wrote, not what this code writes.
+test "records that earlier releases stored still decode" {
+  let id = test_id("1")
+  let account = test_account("user-1")
+  let t1 = test_time(1700000000000.0)
+  let t2 = test_time(1700000005000.0)
+  let baseline : Baseline = Present(test_rev(3.0), "a\n\"界\"", t1)
+  let save : PendingOp = {
+    id: OperationId::parse("20000000-0000-4000-8000-000000000001"),
+    base_revision: BaseRevision::parse(3.0),
+    content: Save("edited", t2),
+  }
+  let deleting : Doc = {
+    ..Doc::stored_replica(
+      id,
+      account,
+      "a\n\"界\"",
+      t1,
+      baseline~,
+      phase=RetryWait(Some({ ..save, content: Delete, })),
+    ),
+    lifecycle: Tombstone,
+  }
+  let records = [
+    (
+      (
+        #|["Local",{"id":"11111111-1111-4111-8111-111111111111","text":"local","changed_at":1700000000000}]
+      ),
+      Doc::stored_local(id, "local", t1),
+    ),
+    (
+      (
+        #|["Synced",{"id":"11111111-1111-4111-8111-111111111111","text":"a\n\"界\"","changed_at":1700000000000,"deleting":false,"replica":{"account":"user-1","baseline":["Present",3,"a\n\"界\"",1700000000000]}}]
+      ),
+      Doc::stored_replica(id, account, "a\n\"界\"", t1, baseline~),
+    ),
+    (
+      (
+        #|["Synced",{"id":"11111111-1111-4111-8111-111111111111","text":"edited","changed_at":1700000005000,"deleting":false,"replica":{"account":"user-1","baseline":["Present",3,"a\n\"界\"",1700000000000],"pending":{"id":"20000000-0000-4000-8000-000000000001","base_revision":3,"content":["Save","edited",1700000005000]}}}]
+      ),
+      Doc::stored_replica(
+        id,
+        account,
+        "edited",
+        t2,
+        baseline~,
+        phase=RetryWait(Some(save)),
+      ),
+    ),
+    (
+      (
+        #|["Synced",{"id":"11111111-1111-4111-8111-111111111111","text":"edited","changed_at":1700000005000,"deleting":false,"replica":{"account":"user-1","baseline":"Missing","pending":{"id":"20000000-0000-4000-8000-000000000001","base_revision":0,"content":["Save","edited",1700000005000]}}}]
+      ),
+      Doc::stored_replica(
+        id,
+        account,
+        "edited",
+        t2,
+        phase=RetryWait(Some({ ..save, base_revision: BaseRevision::zero(), })),
+      ),
+    ),
+    (
+      (
+        #|["Synced",{"id":"11111111-1111-4111-8111-111111111111","text":"a\n\"界\"","changed_at":1700000000000,"deleting":true,"replica":{"account":"user-1","baseline":["Present",3,"a\n\"界\"",1700000000000],"pending":{"id":"20000000-0000-4000-8000-000000000001","base_revision":3,"content":"Delete"}}}]
+      ),
+      deleting,
+    ),
+  ]
+  for record in records {
+    let (stored, document) = record
+    assert_eq(
+      decode_storage_entry(doc_storage_key(document), stored),
+      Some(document),
+    )
+  }
+}
