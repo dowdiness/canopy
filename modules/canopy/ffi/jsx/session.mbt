@@ -166,83 +166,6 @@ fn diagnostic_messages(diagnostics : @loom.DiagnosticSet) -> Array[String] {
 }
 
 ///|
-fn is_surrogate_pair_split(s : String, idx : Int32) -> Bool {
-  idx > 0 &&
-  idx < s.length() &&
-  s.code_unit_at(idx - 1).is_leading_surrogate() &&
-  s.code_unit_at(idx).is_trailing_surrogate()
-}
-
-///|
-fn common_prefix_length(a : String, b : String, limit : Int32) -> Int32 {
-  for matched = 0, upper = limit; matched < upper; {
-    let candidate = matched + (upper - matched + 1) / 2
-    if a.unsafe_substring(start=matched, end=candidate) ==
-      b.unsafe_substring(start=matched, end=candidate) {
-      continue candidate, upper
-    }
-    continue matched, candidate - 1
-  } nobreak {
-    matched
-  }
-}
-
-///|
-fn common_suffix_length(a : String, b : String, limit : Int32) -> Int32 {
-  let a_len = a.length()
-  let b_len = b.length()
-  for matched = 0, upper = limit; matched < upper; {
-    let candidate = matched + (upper - matched + 1) / 2
-    if a.unsafe_substring(start=a_len - candidate, end=a_len - matched) ==
-      b.unsafe_substring(start=b_len - candidate, end=b_len - matched) {
-      continue candidate, upper
-    }
-    continue matched, candidate - 1
-  } nobreak {
-    matched
-  }
-}
-
-///|
-/// Computes a minimal single-range UTF-16-safe `ChangeSet` from `old_source`
-/// to `next_source`. Uses `unsafe_substring` so unpaired surrogates in
-/// `next_source` are rejected by `@text_change.ChangeSet::replace`.
-fn minimal_change_set(
-  old_source : String,
-  next_source : String,
-) -> @text_change.ChangeSet raise @text_change.ChangeError {
-  let old_len = old_source.length()
-  let next_len = next_source.length()
-  if old_source == next_source {
-    return @text_change.ChangeSet::empty(old_len)
-  }
-  let shared = if old_len < next_len { old_len } else { next_len }
-  let mut prefix = common_prefix_length(old_source, next_source, shared)
-  if is_surrogate_pair_split(old_source, prefix) ||
-    is_surrogate_pair_split(next_source, prefix) {
-    prefix -= 1
-  }
-  let mut suffix = common_suffix_length(
-    old_source,
-    next_source,
-    shared - prefix,
-  )
-  if is_surrogate_pair_split(old_source, old_len - suffix) ||
-    is_surrogate_pair_split(next_source, next_len - suffix) {
-    suffix -= 1
-  }
-  let old_end = old_len - suffix
-  let next_end = next_len - suffix
-  let text = next_source.unsafe_substring(start=prefix, end=next_end)
-  @text_change.ChangeSet::replace(
-    old_length=old_len,
-    start=prefix,
-    end=old_end,
-    text~,
-  )
-}
-
-///|
 fn LiveSession::commit_source(
   self : LiveSession,
   permit : RenderPermit,
@@ -332,7 +255,7 @@ fn LiveSession::render_source(
     raise RevisionExhausted
   }
   let old_source = self.parser.snapshot().source
-  let changes = minimal_change_set(old_source, next_source) catch {
+  let changes = @text_change.ChangeSet::diff(old_source, next_source) catch {
     err => raise InvalidOptions("invalid source text: \{err}")
   }
   let draft = try! self.parser.draft_changes(changes)

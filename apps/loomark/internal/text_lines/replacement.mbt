@@ -9,67 +9,17 @@ pub struct LineEdit {
 }
 
 ///|
-// Native string equality compares chunks without a JS loop over each UTF-16 unit.
-fn common_prefix_length(
-  before : String,
-  after : String,
-  limit : Int32,
-) -> Int32 {
-  for matched = 0, upper_bound = limit; matched < upper_bound; {
-    let candidate = matched + (upper_bound - matched + 1) / 2
-    if before.unsafe_substring(start=matched, end=candidate) ==
-      after.unsafe_substring(start=matched, end=candidate) {
-      continue candidate, upper_bound
-    }
-    continue matched, candidate - 1
-  } nobreak {
-    matched
-  }
-}
-
-///|
-fn common_suffix_length(
-  before : String,
-  after : String,
-  limit : Int32,
-) -> Int32 {
-  for matched = 0, upper_bound = limit; matched < upper_bound; {
-    let candidate = matched + (upper_bound - matched + 1) / 2
-    if before.unsafe_substring(
-        start=before.length() - candidate,
-        end=before.length() - matched,
-      ) ==
-      after.unsafe_substring(
-        start=after.length() - candidate,
-        end=after.length() - matched,
-      ) {
-      continue candidate, upper_bound
-    }
-    continue matched, candidate - 1
-  } nobreak {
-    matched
-  }
-}
-
-///|
 /// Returns the minimal UTF-16 `@text_change.Edit` turning `before` into `after`,
 /// or `None` when they are identical.
+///
+/// Falls back to a full-range replacement if `after` contains an unpaired UTF-16
+/// surrogate (which JS strings from DOM inputs can represent, while `ChangeSet`
+/// rejects).
 pub fn diff_edit(before : String, after : String) -> @text_change.Edit? {
-  if before == after {
-    return None
+  let changes = @text_change.ChangeSet::diff(before, after) catch {
+    _ => return Some({ start: 0, end: before.length(), text: after, })
   }
-  let shared_length = if before.length() < after.length() {
-    before.length()
-  } else {
-    after.length()
-  }
-  let start = common_prefix_length(before, after, shared_length)
-  let suffix = common_suffix_length(before, after, shared_length - start)
-  Some({
-    start,
-    end: before.length() - suffix,
-    text: after.unsafe_substring(start~, end=after.length() - suffix),
-  })
+  changes.iter().next()
 }
 
 ///|
