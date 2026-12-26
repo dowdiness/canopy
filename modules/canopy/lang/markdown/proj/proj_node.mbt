@@ -138,7 +138,8 @@ fn is_block_node(kind : @md_syntax.SyntaxKind) -> Bool {
     | BlockQuoteNode
     | UnorderedListNode
     | OrderedListNode
-    | CodeBlockNode
+    | FencedCodeBlockNode
+    | IndentedCodeBlockNode
     | HtmlBlockNode
     | ThematicBreakNode
     | ErrorNode => true

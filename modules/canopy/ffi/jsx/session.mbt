@@ -16,25 +16,10 @@ priv enum SessionState {
 }
 
 ///|
-priv enum PendingCommit {
-  InitialSource(next_node_id~ : Int32)
-  UpdatedSource(changes~ : @text_change.ChangeSet, next_node_id~ : Int32)
-  Projected
-}
-
-///|
-fn PendingCommit::kind(self : PendingCommit) -> RenderKind {
-  match self {
-    InitialSource(..) | UpdatedSource(..) => Source
-    Projected => Projected
-  }
-}
-
-///|
 /// Owned state for an active session. Every session has a private incremental
 /// parser and DOM element registry so sessions never share internal NodeId
-/// mappings. Source renders evaluate candidates via `Parser::preview_changes`
-/// and commit `Parser::apply_changes` only after DOM application succeeds, so
+/// mappings. Source renders stage candidates via `Parser::draft_changes`
+/// and promote `Draft::commit` only after DOM application succeeds, so
 /// `parser.snapshot().source` is always the last DOM-committed source.
 priv struct LiveSession {
   parser : @loom.Parser
@@ -181,12 +166,105 @@ fn diagnostic_messages(diagnostics : @loom.DiagnosticSet) -> Array[String] {
 }
 
 ///|
+fn is_high_surrogate(cu : UInt16) -> Bool {
+  cu >= 0xD800 && cu <= 0xDBFF
+}
+
+///|
+fn is_low_surrogate(cu : UInt16) -> Bool {
+  cu >= 0xDC00 && cu <= 0xDFFF
+}
+
+///|
+fn is_surrogate_pair_split(s : String, idx : Int32) -> Bool {
+  idx > 0 &&
+  idx < s.length() &&
+  is_high_surrogate(s.code_unit_at(idx - 1)) &&
+  is_low_surrogate(s.code_unit_at(idx))
+}
+
+///|
+fn common_prefix_length(a : String, b : String, limit : Int32) -> Int32 {
+  for matched = 0, upper = limit; matched < upper; {
+    let candidate = matched + (upper - matched + 1) / 2
+    if a.unsafe_substring(start=matched, end=candidate) ==
+      b.unsafe_substring(start=matched, end=candidate) {
+      continue candidate, upper
+    }
+    continue matched, candidate - 1
+  } nobreak {
+    matched
+  }
+}
+
+///|
+fn common_suffix_length(a : String, b : String, limit : Int32) -> Int32 {
+  let a_len = a.length()
+  let b_len = b.length()
+  for matched = 0, upper = limit; matched < upper; {
+    let candidate = matched + (upper - matched + 1) / 2
+    if a.unsafe_substring(start=a_len - candidate, end=a_len - matched) ==
+      b.unsafe_substring(start=b_len - candidate, end=b_len - matched) {
+      continue candidate, upper
+    }
+    continue matched, candidate - 1
+  } nobreak {
+    matched
+  }
+}
+
+///|
+/// Computes a minimal single-range UTF-16-safe `ChangeSet` from `old_source`
+/// to `next_source`. Uses `unsafe_substring` so unpaired surrogates in
+/// `next_source` are rejected by `@text_change.ChangeSet::replace`.
+fn minimal_change_set(
+  old_source : String,
+  next_source : String,
+) -> @text_change.ChangeSet raise @text_change.ChangeError {
+  let old_len = old_source.length()
+  let next_len = next_source.length()
+  if old_source == next_source {
+    return @text_change.ChangeSet::empty(old_len)
+  }
+  if old_len == 0 || next_len == 0 {
+    return @text_change.ChangeSet::replace_all(
+      old_length=old_len,
+      text=next_source,
+    )
+  }
+  let shared = if old_len < next_len { old_len } else { next_len }
+  let mut prefix = common_prefix_length(old_source, next_source, shared)
+  if is_surrogate_pair_split(old_source, prefix) ||
+    is_surrogate_pair_split(next_source, prefix) {
+    prefix -= 1
+  }
+  let mut suffix = common_suffix_length(
+    old_source,
+    next_source,
+    shared - prefix,
+  )
+  if is_surrogate_pair_split(old_source, old_len - suffix) ||
+    is_surrogate_pair_split(next_source, next_len - suffix) {
+    suffix -= 1
+  }
+  let old_end = old_len - suffix
+  let next_end = next_len - suffix
+  let text = next_source.unsafe_substring(start=prefix, end=next_end)
+  @text_change.ChangeSet::replace(
+    old_length=old_len,
+    start=prefix,
+    end=old_end,
+    text~,
+  )
+}
+
+///|
 fn LiveSession::commit_source(
   self : LiveSession,
   permit : RenderPermit,
   proj : @canopy_core.ProjNode[@jsx_ast.JsxNode],
   diagnostics : @loom.DiagnosticSet,
-  pending : PendingCommit,
+  on_commit : () -> Unit,
 ) -> Array[String] raise SessionError {
   let transition = self.last_source_proj is Some(old) &&
     has_mount_boundary_transition(old, proj)
@@ -194,7 +272,8 @@ fn LiveSession::commit_source(
     permit,
     proj,
     diagnostic_messages(diagnostics),
-    pending,
+    Source,
+    on_commit,
     structural_transition=transition,
   )
 }
@@ -205,10 +284,14 @@ fn LiveSession::commit_projection(
   permit : RenderPermit,
   proj : @canopy_core.ProjNode[@jsx_ast.JsxNode],
   diagnostics : Array[String],
-  pending : PendingCommit,
+  kind : RenderKind,
+  on_commit : () -> Unit,
   structural_transition~ : Bool = false,
 ) -> Array[String] raise SessionError {
-  let plan = permit.plan(pending.kind(), structural_transition~)
+  let plan = permit.plan(kind, structural_transition~)
+  errdefer {
+    self.baseline = plan.fail()
+  }
   let existing = if plan.must_remount { [] } else { self.mounted_ids.copy() }
   let (patches, next_mounted_ids) = @jsx_proj.reconcile(proj, existing)
   let dry_run_base = if plan.must_remount {
@@ -218,10 +301,7 @@ fn LiveSession::commit_projection(
   }
   let dry_run_model = match dry_run_base.apply(patches) {
     Ok(model) => model
-    Err(message) => {
-      self.baseline = plan.fail()
-      raise DryRunError(message~, diagnostics~)
-    }
+    Err(message) => raise DryRunError(message~, diagnostics~)
   }
   apply_patches_with_registry(
     patches,
@@ -229,26 +309,9 @@ fn LiveSession::commit_projection(
     self.registry,
     remount=plan.must_remount,
   ) catch {
-    DomApplyFailure(message) => {
-      self.baseline = plan.fail()
-      raise DomApplyError(message~, diagnostics~)
-    }
+    DomApplyFailure(message) => raise DomApplyError(message~, diagnostics~)
   }
-  match pending {
-    UpdatedSource(changes~, next_node_id~) => {
-      ignore(self.parser.apply_changes(changes)) catch {
-        @loom.SourceMismatch =>
-          abort("previewed changes no longer match live parser")
-      }
-      self.next_node_id = next_node_id
-      self.last_source_proj = Some(proj)
-    }
-    InitialSource(next_node_id~) => {
-      self.next_node_id = next_node_id
-      self.last_source_proj = Some(proj)
-    }
-    Projected => self.last_source_proj = None
-  }
+  on_commit()
   self.baseline = plan.commit()
   self.mounted_ids = next_mounted_ids
   self.dry_run_model = dry_run_model
@@ -268,12 +331,10 @@ fn LiveSession::render_initial(
     prev?=self.last_source_proj,
     next_id=self.next_node_id,
   )
-  self.commit_source(
-    permit,
-    proj,
-    snapshot.diagnostics,
-    InitialSource(next_node_id~),
-  )
+  self.commit_source(permit, proj, snapshot.diagnostics, () => {
+    self.next_node_id = next_node_id
+    self.last_source_proj = Some(proj)
+  })
 }
 
 ///|
@@ -284,27 +345,23 @@ fn LiveSession::render_source(
   guard self.baseline.begin_render() is Some(permit) else {
     raise RevisionExhausted
   }
-  let old_length = self.parser.snapshot().source.length()
-  let changes = @text_change.ChangeSet::replace_all(
-    old_length~,
-    text=next_source,
-  ) catch {
+  let old_source = self.parser.snapshot().source
+  let changes = minimal_change_set(old_source, next_source) catch {
     err => raise InvalidOptions("invalid source text: \{err}")
   }
-  let preview = self.parser.preview_changes(changes) catch {
+  let draft = self.parser.draft_changes(changes) catch {
     @loom.SourceMismatch => raise SourceMismatch
   }
   let (proj, next_node_id) = @jsx_proj.project_jsx_syntax(
-    preview.syntax,
+    draft.syntax,
     prev?=self.last_source_proj,
     next_id=self.next_node_id,
   )
-  self.commit_source(
-    permit,
-    proj,
-    preview.diagnostics,
-    UpdatedSource(changes~, next_node_id~),
-  )
+  self.commit_source(permit, proj, draft.diagnostics, () => {
+    ignore(try! draft.commit())
+    self.next_node_id = next_node_id
+    self.last_source_proj = Some(proj)
+  })
 }
 
 ///|
@@ -381,7 +438,9 @@ fn LiveSession::commit_projected_tree(
   guard self.baseline.begin_render() is Some(permit) else {
     raise RevisionExhausted
   }
-  self.commit_projection(permit, projection, [], Projected)
+  self.commit_projection(permit, projection, [], Projected, () => {
+    self.last_source_proj = None
+  })
 }
 
 ///|
