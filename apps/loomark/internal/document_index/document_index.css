@@ -255,7 +255,7 @@
   height: 34px; padding: 0 14px; display: inline-flex; align-items: center;
   border: 0; border-radius: 9px; background: var(--lm-surface); color: var(--lm-ink);
   box-shadow: 0 0 0 1px var(--lm-edge-strong);
-  font: 500 13px/1 var(--ui); text-decoration: none; cursor: pointer;
+  font: 500 13px/1 var(--ui); cursor: pointer;
   transition: background-color 150ms ease;
 }
 .loomark-index .empty-action:hover { background: var(--lm-hover); }

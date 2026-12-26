@@ -193,6 +193,7 @@ enum Msg[K] {
   Searched(String)
   SearchLeft
   SearchCleared
+  NewRequested
   CardKey(CardKeyAction)
   CardFocused(K)
   FocusDone
@@ -636,8 +637,9 @@ pub fn[K : Eq + Hash] DocumentIndex::listing(
 }
 
 ///|
+/// Behind the Editor it says nothing and does not take the focus.
 pub fn[K] DocumentIndex::covered(self : DocumentIndex[K]) -> DocumentIndex[K] {
-  { ..self, presence: Covered, }
+  { ..self, presence: Covered, focus_pending: false, announcement: "", }
 }
 
 ///|
@@ -674,7 +676,6 @@ pub fn[K : Eq + Hash] DocumentIndex::returned_from(
         self.focused
       },
       highlight: None,
-      announcement: "",
     },
     cards_of(seeds, self.cards),
   ).return_focus()
@@ -767,7 +768,7 @@ pub fn[K : Eq] DocumentIndex::update(
       (searched(index, ""), @browser.focus_after_render(SEARCH_ID))
     CardKey(MoveFocus(direction)) => (move_focus(index, direction), @cmd.none)
     CardKey(FocusSearch) => (index, @browser.focus_after_render(SEARCH_ID))
-    CardKey(OpenNewDocument) => (index, on_new)
+    NewRequested | CardKey(OpenNewDocument) => (index, on_new)
     CardKey(LetBrowserHandle) => (index, @cmd.none)
     CardFocused(key) =>
       ({ ..index, focused: Some(key), focus_pending: false, }, @cmd.none)

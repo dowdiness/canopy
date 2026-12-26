@@ -396,7 +396,7 @@ fn[K] header_view(header : Header, emit : Emit[Msg[K]]) -> Html {
       class="new",
       title="New document (N)",
       attrs=@html.Attrs::build().aria_label("New document"),
-      on_click=emit(CardKey(OpenNewDocument)),
+      on_click=emit(NewRequested),
       @html.span(
         class="new-icon",
         attrs=@html.Attrs::build().aria_hidden("true"),
@@ -419,7 +419,7 @@ fn[K] documents_view(
         @html.button(
           type_="button",
           class="empty-action",
-          on_click=emit(CardKey(OpenNewDocument)),
+          on_click=emit(NewRequested),
           "Write the first one",
         ),
       ])

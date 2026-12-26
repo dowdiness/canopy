@@ -232,12 +232,18 @@ fn Session77::announces(self : Self, msg : Msg, id : DocumentId) -> Bool raise {
   let index = self.model.index
   self.send(msg)
   guard self.model.page is Editing(editing) else { fail("no document") }
+  let seeds = index_seeds(self.model, editing)
   let announced = index.removed(
-    index_seeds(self.model, editing)[:],
+    seeds[:],
     key=id,
     announcement="Document deleted",
   )
-  self.model.index != index && self.model.index == announced
+  let silent = [index, index.listing(seeds[:]), index.covered()]
+  if !silent.contains(self.model.index) {
+    assert_true(self.model.index == announced)
+    return true
+  }
+  false
 }
 
 ///|
@@ -288,6 +294,23 @@ test "signing out or a deletion elsewhere is not announced as a deletion" {
   assert_true(session.model.workspace.is_listed(far))
   assert_false(session.announces(LogoutRequested, far))
   assert_false(session.model.workspace.is_listed(far))
+  let written = Sync(@sync_store.Msg::from_response(Written(far, true)))
+  assert_false(session.announces(written, far))
+}
+
+///|
+test "a deletion that also opens a document leaves nothing to say on the index" {
+  let session = Session77::start()
+  session.send(CreateRequested)
+  guard! session.model.page is Editing({ generation, target: Draft(id), .. })
+  session.send(TextChanged(generation, ReplaceAll("new"), test_time(3000.0)))
+  session.send(UrlChanged(test_url("https://loomark.test/#/")))
+  session.send(IndexDeleteRequested(id))
+  let link = "https://loomark.test/" + document_href(test_id(1))
+  session.send(UrlChanged(test_url(link)))
+  session.send(DeleteConfirmed(id))
+  assert_true(session.model.shows(test_id(1)))
+  assert_true(session.model.index == session.model.index.covered())
 }
 
 ///|
