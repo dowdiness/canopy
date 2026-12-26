@@ -106,8 +106,8 @@ impl Cloud for FakeCloud with fn open(self, id) {
 }
 
 ///|
-impl Cloud for FakeCloud with fn send(self, id, change) {
-  let answer = if self.answers.get(change.id) is Some(revision) {
+impl Cloud for FakeCloud with fn send(self, id, operation) {
+  let answer = if self.answers.get(operation.id) is Some(revision) {
     Some(revision)
   } else {
     let current = match self.documents.get(id) {
@@ -115,20 +115,20 @@ impl Cloud for FakeCloud with fn send(self, id, change) {
       Some((revision, Some(_))) => revision.value()
       None => 0.0
     }
-    if current != change.base_revision.value() {
+    if current != operation.change.base_revision().value() {
       None
     } else {
       let revision = @protocol.SavedRevision::parse(current + 1.0)
-      let text = match change.content {
-        Save(text, _) | Create(text, _, _) => Some(text)
-        Move(_) => self.documents[id].1
-        Delete => {
+      let text = match operation.change {
+        Create(text, _, ..) | Save(_, text, _) => Some(text)
+        Move(_, _) => self.documents[id].1
+        Delete(_) => {
           self.deleted.push(self.documents[id].1.unwrap())
           None
         }
       }
       self.documents[id] = (revision, text)
-      self.answers[change.id] = revision
+      self.answers[operation.id] = revision
       Some(revision)
     }
   }

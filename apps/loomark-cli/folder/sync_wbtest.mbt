@@ -36,15 +36,15 @@ async fn Desk::answer(
         None => (404, "{\"error\":\"not_found\"}")
       }
     }
-    let change = @protocol.decode_mutation(
+    let operation = @protocol.decode_operation(
       @json.parse(body),
       deleting=verb is Delete,
     ).unwrap()
-    return match (self.cloud : &Cloud).send(id, change) {
+    return match (self.cloud : &Cloud).send(id, operation) {
       Some(revision) =>
         (
           200,
-          @protocol.encode_receipt({ id, operation_id: change.id, revision, }).stringify(),
+          @protocol.encode_receipt({ id, operation_id: operation.id, revision, }).stringify(),
         )
       None => (409, "{\"error\":\"revision_conflict\"}")
     }
@@ -399,11 +399,15 @@ async test "a change without an answer does not conflict with the next one" {
           fail("the change was not remembered before it was sent")
         }
         ignore(
-          (desk.cloud : &Cloud).send(id, {
-            id: @protocol.OperationId::parse(new_id()),
-            base_revision: @protocol.BaseRevision::parse(1.0),
-            content,
-          }),
+          (desk.cloud : &Cloud).send(
+            id,
+            (
+              {
+                id: @protocol.OperationId::parse(new_id()),
+                base_revision: @protocol.BaseRevision::parse(1.0),
+                content,
+              } : @protocol.PendingOp).operation(),
+          ),
         )
         @async.sleep(5_000)
       }

@@ -38,11 +38,11 @@ async fn change_document(
     max_bytes=@protocol.MAX_REQUEST_BYTES,
     if_larger=DocumentTooLarge,
   )
-  guard @protocol.decode_mutation(body, deleting=change is Delete)
+  guard @protocol.decode_operation(body, deleting=change is Delete)
     is Some(operation) else {
     raise @access.Refused(InvalidRequest)
   }
-  if operation.content is (Save(text, _) | Create(text, _, _)) &&
+  if operation.change is (Create(text, _, ..) | Save(_, text, _)) &&
     @utf8.encode(text).length() > @protocol.MAX_TEXT_BYTES {
     raise @access.Refused(DocumentTooLarge)
   }

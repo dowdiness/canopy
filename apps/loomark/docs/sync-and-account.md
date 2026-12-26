@@ -120,7 +120,7 @@ Deleting a synced document enters a durable `Deleting` state:
 - **Reused operation ID (HTTP 422):** Loomark retires the rejected ID and sends the change under a new one. A pending deletion remains a deletion.
 - **Interrupted delivery:** When the outcome is uncertain, Loomark retries the same operation ID with the same text on reconnection. Text typed since then follows once the answer is known.
 - **Paths:** A document can have a path, such as `notes/plan.md`: where its file is in the synced folders. The list and the document carry it, as `null` when there is none. A `PUT` sends the text, the path, or, for a new document only, both; the server keeps what is not sent. A move raises the revision but not the Change time. Two documents of an account cannot have the same path, ignoring the case of ASCII letters. The server answers 409 `revision_conflict` to a taken path, and a deleted document gives its path up. [`DocumentPath`](../../../modules/sync-store/protocol/ids.mbt) is the only place that decides which paths are valid. The browser ignores paths, and nothing sends one yet.
-- **Stored operations:** IndexedDB keeps `PendingOp` as it is. Add a new case instead of changing an existing one, or stored documents no longer decode and disappear.
+- **Stored changes:** A device stores the change it is about to send as a `PendingOp`: a text or a deletion. Its JSON cannot change, or stored documents no longer decode and disappear. `Operation` is what the server is asked, and is free to change with the server.
 
 ---
 

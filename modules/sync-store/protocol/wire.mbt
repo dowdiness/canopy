@@ -18,75 +18,61 @@ pub fn decode_error_code(body : String) -> String? {
 }
 
 ///|
-pub fn encode_mutation(op : PendingOp) -> Json {
+pub fn encode_operation(operation : Operation) -> Json {
+  let change = operation.change
   let fields : Map[String, Json] = {
-    "operationId": Json(op.id.value()),
-    "baseRevision": Json(op.base_revision.value()),
+    "operationId": Json(operation.id.value()),
+    "baseRevision": Json(change.base_revision().value()),
   }
-  if op.content is (Save(text, changed_at) | Create(text, changed_at, _)) {
+  if change is (Create(text, changed_at, ..) | Save(_, text, changed_at)) {
     fields["text"] = Json(text)
     fields["changedAt"] = Json(changed_at.value())
   }
-  if op.content is (Create(_, _, path) | Move(path)) {
+  if change is (Create(_, _, path=Some(path)) | Move(_, path)) {
     fields["path"] = Json(path.value())
   }
   Json(fields)
 }
 
 ///|
-pub fn decode_mutation(value : Json, deleting~ : Bool) -> PendingOp? {
+pub fn decode_operation(value : Json, deleting~ : Bool) -> Operation? {
   try {
-    guard value is Object(f) else { return None }
-    match f {
-      { "operationId": String(op_id), "baseRevision": Number(base_rev, ..), .. } if deleting &&
-        f.length() == 2 =>
-        Some({
-          id: OperationId::parse(op_id),
-          base_revision: BaseRevision::parse(base_rev),
-          content: Delete,
-        })
-      {
-        "operationId": String(op_id),
-        "baseRevision": Number(base_rev, ..),
-        "text": String(text),
-        "changedAt": Number(changed_at, ..),
-        ..
-      } if !deleting && f.length() == 4 =>
-        Some({
-          id: OperationId::parse(op_id),
-          base_revision: BaseRevision::parse(base_rev),
-          content: Save(text, ChangeTime::parse(changed_at)),
-        })
-      {
-        "operationId": String(op_id),
-        "baseRevision": 0,
-        "text": String(text),
-        "changedAt": Number(changed_at, ..),
-        "path": String(path),
-        ..
-      } if !deleting && f.length() == 5 =>
-        Some({
-          id: OperationId::parse(op_id),
-          base_revision: BaseRevision::zero(),
-          content: Create(
-            text,
-            ChangeTime::parse(changed_at),
-            DocumentPath::parse(path),
-          ),
-        })
-      {
-        "operationId": String(op_id),
-        "baseRevision": Number(base_rev, ..),
-        "path": String(path),
-        ..
-      } if !deleting && f.length() == 3 =>
-        Some({
-          id: OperationId::parse(op_id),
-          base_revision: BaseRevision::parse(base_rev),
-          content: Move(DocumentPath::parse(path)),
-        })
-      _ => None
+    guard value is Object(f) &&
+      f is { "operationId": String(id), "baseRevision": Number(base, ..), .. } else {
+      return None
     }
+    let base = BaseRevision::parse(base)
+    let is_new = base == BaseRevision::zero()
+    let change : Change = match f {
+      _ if deleting => {
+        guard f.length() == 2 else { return None }
+        Delete(base)
+      }
+      { "text": String(text), "changedAt": Number(changed_at, ..), .. } if f.length() ==
+        4 => {
+        let changed_at = ChangeTime::parse(changed_at)
+        if is_new {
+          Create(text, changed_at, path=None)
+        } else {
+          Save(base, text, changed_at)
+        }
+      }
+      {
+        "text": String(text),
+        "changedAt": Number(changed_at, ..),
+        "path": String(path),
+        ..
+      } if is_new && f.length() == 5 =>
+        Create(
+          text,
+          ChangeTime::parse(changed_at),
+          path=Some(DocumentPath::parse(path)),
+        )
+      { "path": String(path), .. } if f.length() == 3 =>
+        Move(base, DocumentPath::parse(path))
+      _ => return None
+    }
+    Some({ id: OperationId::parse(id), change, })
   } catch {
     _ => None
   }
@@ -105,7 +91,7 @@ pub fn encode_receipt(receipt : Receipt) -> Json {
 pub fn decode_receipt(
   body : String,
   doc_id : DocumentId,
-  pending : PendingOp,
+  operation : Operation,
 ) -> SavedRevision? {
   try {
     guard @json.parse(body) is Object(f) &&
@@ -118,11 +104,11 @@ pub fn decode_receipt(
         ..
       } &&
       id == doc_id.value() &&
-      op == pending.id.value() else {
+      op == operation.id.value() else {
       return None
     }
     let revision = SavedRevision::parse(rev)
-    if revision.value() == pending.base_revision.value() + 1.0 {
+    if revision.value() == operation.change.base_revision().value() + 1.0 {
       Some(revision)
     } else {
       None

@@ -1,23 +1,21 @@
 ///|
-test "wire mutation round-trips between encode_mutation and decode_mutation" {
+test "an operation keeps its meaning on the way to the server" {
   let op_id = OperationId::parse("20000000-0000-4000-8000-000000000001")
   let t = ChangeTime::parse(1700000000000.0)
-  let save_op : PendingOp = {
+  let save_op : Operation = {
     id: op_id,
-    base_revision: BaseRevision::zero(),
-    content: Save("hello", t),
+    change: Create("hello", t, path=None),
   }
-  let encoded_save = encode_mutation(save_op)
-  assert_eq(decode_mutation(encoded_save, deleting=false), Some(save_op))
-  assert_eq(decode_mutation(encoded_save, deleting=true), None)
-  let del_op : PendingOp = {
+  let encoded_save = encode_operation(save_op)
+  assert_eq(decode_operation(encoded_save, deleting=false), Some(save_op))
+  assert_eq(decode_operation(encoded_save, deleting=true), None)
+  let del_op : Operation = {
     id: op_id,
-    base_revision: BaseRevision::parse(2.0),
-    content: Delete,
+    change: Delete(BaseRevision::parse(2.0)),
   }
-  let encoded_del = encode_mutation(del_op)
-  assert_eq(decode_mutation(encoded_del, deleting=true), Some(del_op))
-  assert_eq(decode_mutation(encoded_del, deleting=false), None)
+  let encoded_del = encode_operation(del_op)
+  assert_eq(decode_operation(encoded_del, deleting=true), Some(del_op))
+  assert_eq(decode_operation(encoded_del, deleting=false), None)
 }
 
 ///|
@@ -27,10 +25,9 @@ test "wire receipt, document, and discovery page round-trip" {
   let rev2 = SavedRevision::parse(2.0)
   let rev3 = SavedRevision::parse(3.0)
   let t = ChangeTime::parse(100.0)
-  let pending : PendingOp = {
+  let pending : Operation = {
     id: op_id,
-    base_revision: BaseRevision::parse(1.0),
-    content: Save("hi", t),
+    change: Save(BaseRevision::parse(1.0), "hi", t),
   }
   let receipt_body = encode_receipt({
     id: doc_id,
@@ -103,10 +100,9 @@ test "discovery enforces MAX_PREVIEW_CHARS and BaseRevision enforces upper bound
 test "receipt parser accepts only the matching operation and expected revision" {
   let doc_id = DocumentId::parse("10000000-0000-4000-8000-000000000001")
   let op_id = OperationId::parse("20000000-0000-4000-8000-000000000002")
-  let pending : PendingOp = {
+  let pending : Operation = {
     id: op_id,
-    base_revision: BaseRevision::zero(),
-    content: Save("exact text", ChangeTime::parse(0.0)),
+    change: Create("exact text", ChangeTime::parse(0.0), path=None),
   }
   let valid = "{\"id\":\"10000000-0000-4000-8000-000000000001\",\"operationId\":\"20000000-0000-4000-8000-000000000002\",\"revision\":1}"
   assert_eq(decode_receipt(valid, doc_id, pending).unwrap().value(), 1.0)
@@ -240,28 +236,28 @@ test "a mutation has exactly the fields its kind needs" {
     "changedAt": 1700000000000,
   }
   assert_true(
-    decode_mutation(empty_save, deleting=false)
-    is Some({ content: Save("", _), .. }),
+    decode_operation(empty_save, deleting=false)
+    is Some({ change: Create("", _, path=None), .. }),
   )
   let without_time : Json = {
     "operationId": Json(id),
     "baseRevision": 0,
     "text": "text",
   }
-  assert_true(decode_mutation(without_time, deleting=false) is None)
+  assert_true(decode_operation(without_time, deleting=false) is None)
   let forged : Json = {
     "operationId": Json(id),
     "baseRevision": 0,
     "owner": "forged",
   }
-  assert_true(decode_mutation(forged, deleting=false) is None)
-  assert_true(decode_mutation(forged, deleting=true) is None)
+  assert_true(decode_operation(forged, deleting=false) is None)
+  assert_true(decode_operation(forged, deleting=true) is None)
 }
 
 ///|
 test "a save needs a Change time in whole milliseconds since the epoch" {
   let changed_at = (value : Json) => {
-    decode_mutation(
+    decode_operation(
       {
         "operationId": "a2000000-0000-4000-8000-000000000001",
         "baseRevision": 0,
@@ -339,39 +335,41 @@ test "a change sends only what changed" {
   let id = OperationId::parse("20000000-0000-4000-8000-000000000001")
   let time = ChangeTime::parse(5.0)
   let path = DocumentPath::parse("notes/plan.md")
-  let create : PendingOp = {
+  let create : Operation = {
     id,
-    base_revision: BaseRevision::zero(),
-    content: Create("hello", time, path),
+    change: Create("hello", time, path=Some(path)),
   }
-  let rename : PendingOp = {
+  let rename : Operation = { id, change: Move(BaseRevision::parse(2.0), path), }
+  let save : Operation = {
     id,
-    base_revision: BaseRevision::parse(2.0),
-    content: Move(path),
+    change: Save(BaseRevision::parse(2.0), "hello", time),
   }
   assert_eq(
-    encode_mutation(create).stringify(),
+    encode_operation(create).stringify(),
     (
       #|{"operationId":"20000000-0000-4000-8000-000000000001","baseRevision":0,"text":"hello","changedAt":5,"path":"notes/plan.md"}
     ),
   )
   assert_eq(
-    encode_mutation(rename).stringify(),
+    encode_operation(rename).stringify(),
     (
       #|{"operationId":"20000000-0000-4000-8000-000000000001","baseRevision":2,"path":"notes/plan.md"}
     ),
   )
-  for operation in [create, rename] {
-    let encoded = encode_mutation(operation)
-    assert_eq(decode_mutation(encoded, deleting=false), Some(operation))
-    assert_eq(decode_mutation(encoded, deleting=true), None)
+  for operation in [create, rename, save] {
+    let encoded = encode_operation(operation)
+    assert_eq(decode_operation(encoded, deleting=false), Some(operation))
+    assert_eq(decode_operation(encoded, deleting=true), None)
   }
   // Text and path go together only for a new document.
-  let both = encode_mutation({
-    ..create,
-    base_revision: BaseRevision::parse(1.0),
-  })
-  assert_eq(decode_mutation(both, deleting=false), None)
+  let both : Json = {
+    "operationId": Json(id.value()),
+    "baseRevision": 1,
+    "text": "hello",
+    "changedAt": 5,
+    "path": "notes/plan.md",
+  }
+  assert_eq(decode_operation(both, deleting=false), None)
 }
 
 ///|
@@ -391,4 +389,21 @@ test "a path a server sent is checked like any other" {
     assert_eq(decode_remote_document(document(path), id), None)
     assert_eq(decode_discovery_page(page(path), None), None)
   }
+}
+
+///|
+test "a stored change without a base revision creates the document" {
+  let id = OperationId::parse("20000000-0000-4000-8000-000000000001")
+  let time = ChangeTime::parse(5.0)
+  let base = BaseRevision::parse(3.0)
+  let sent = (base_revision, content) => {
+    let pending : PendingOp = { id, base_revision, content, }
+    pending.operation().change
+  }
+  assert_eq(
+    sent(BaseRevision::zero(), Save("t", time)),
+    Create("t", time, path=None),
+  )
+  assert_eq(sent(base, Save("t", time)), Save(base, "t", time))
+  assert_eq(sent(base, Delete), Delete(base))
 }

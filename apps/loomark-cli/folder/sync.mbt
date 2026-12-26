@@ -119,7 +119,7 @@ async fn Pass::settle(
     (Missing, None, _) => self.forget(document)
     (Missing, Some(_), _) => raise document_lost(document.id)
     // Only this device knew the document, so its first text is the one sent.
-    (_, None, Save(text, _) | Create(text, _, _)) =>
+    (_, None, Save(text, _)) =>
       self.sent(document, {
         revision: @protocol.SavedRevision::parse(1.0),
         text,
@@ -162,11 +162,12 @@ async fn Pass::send(
       @protocol.BaseRevision::from_saved(revision).unwrap()
   }
   self.remember({ ..document, sending: Some(content), })
-  let answer = self.cloud.send(document.id, {
+  let change : @protocol.PendingOp = {
     id: @protocol.OperationId::parse(new_id()),
     base_revision,
     content,
-  }) catch {
+  }
+  let answer = self.cloud.send(document.id, change.operation()) catch {
     @account.Failed(problem) => {
       // The server may refuse just this document.
       let error = problem.explain()
@@ -176,11 +177,10 @@ async fn Pass::send(
     error => raise error
   }
   match (answer, content) {
-    (Some(revision), Save(text, _) | Create(text, _, _)) =>
-      self.sent(document, { revision, text, })
+    (Some(revision), Save(text, _)) => self.sent(document, { revision, text, })
     (Some(_), Delete) => self.deleted_in_cloud(document, copy)
-    // The next pass finds out what is there now.
-    (None, _) | (Some(_), Move(_)) => self.outdated = true
+    // The next pass finds out what is there instead.
+    (None, _) => self.outdated = true
   }
 }
 

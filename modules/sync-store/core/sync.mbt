@@ -275,7 +275,7 @@ fn Workspace::delivery_completed(
   // this only takes note; storing the deletion ends with what is left to send.
   if doc.lifecycle is DeletingLocal {
     let next_rep : Replica = match (result, op.content) {
-      (Acknowledged(rev), Save(text, time) | Create(text, time, _)) =>
+      (Acknowledged(rev), Save(text, time)) =>
         { ..rep, baseline: Present(rev, text, time), phase: Ready, }
       (Unavailable, _) => { ..rep, phase: RetryWait(Some(op)), }
       _ => { ..rep, phase: RetryWait(None), }
@@ -291,9 +291,7 @@ fn Workspace::delivery_completed(
     Acknowledged(rev) =>
       match op.content {
         Delete => self.forget(id, account)
-        // Nothing here sends a path alone.
-        Move(_) => Transition::pure(self)
-        Save(sent_text, sent_time) | Create(sent_text, sent_time, _) => {
+        Save(sent_text, sent_time) => {
           let next_rep : Replica = {
             ..rep,
             baseline: Present(rev, sent_text, sent_time),
@@ -334,7 +332,7 @@ fn Workspace::delivery_completed(
     OperationRejected => self.replace_refused(doc, rep, ids~)
     // Only the text that was sent is known to be too large, and a deletion does
     // not depend on it.
-    DocumentTooLarge if op.content is (Save(sent, _) | Create(sent, _, _)) &&
+    DocumentTooLarge if op.content is Save(sent, _) &&
       (sent != doc.text || doc.is_deleting()) =>
       self.replace_refused(doc, rep, ids~)
     DocumentTooLarge => {

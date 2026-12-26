@@ -15,7 +15,7 @@ pub struct AccountDocuments {
   // private fields
 }
 pub fn AccountDocuments::AccountDocuments(@d1.Database, @protocol.AccountId) -> Self
-pub async fn AccountDocuments::commit(Self, @protocol.DocumentId, @protocol.PendingOp) -> ChangeOutcome
+pub async fn AccountDocuments::commit(Self, @protocol.DocumentId, @protocol.Operation) -> ChangeOutcome
 pub async fn AccountDocuments::open(Self, @protocol.DocumentId) -> @protocol.RemoteDocument
 pub async fn AccountDocuments::page(Self, after~ : @protocol.DocumentId?) -> @protocol.DiscoveryPage
 

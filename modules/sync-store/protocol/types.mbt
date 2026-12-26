@@ -40,16 +40,12 @@ pub fn Baseline::text(self : Self) -> String? {
 }
 
 ///|
-/// Only what changed is sent; the server keeps the rest. Devices store these
-/// values, so the form of an existing case cannot change.
+/// A change to a text that a device stores until the server answers. Its JSON is
+/// what devices have stored, so the form of a case cannot change.
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) enum PendingContent {
   Save(String, ChangeTime)
   Delete
-  /// A new document that already has a path.
-  Create(String, ChangeTime, DocumentPath)
-  /// Only the path. The text and its Change time stay.
-  Move(DocumentPath)
 }
 
 ///|
@@ -58,6 +54,45 @@ pub(all) struct PendingOp {
   id : OperationId
   base_revision : BaseRevision
   content : PendingContent
+}
+
+///|
+/// What the server is asked to do with a document. Only what changed is sent;
+/// the server keeps the rest.
+#derive(Eq, Debug)
+pub(all) enum Change {
+  Create(String, ChangeTime, path~ : DocumentPath?)
+  Save(BaseRevision, String, ChangeTime)
+  /// The text and its Change time stay.
+  Move(BaseRevision, DocumentPath)
+  Delete(BaseRevision)
+}
+
+///|
+pub fn Change::base_revision(self : Self) -> BaseRevision {
+  match self {
+    Create(_, _, ..) => BaseRevision::zero()
+    Save(base, _, _) | Move(base, _) | Delete(base) => base
+  }
+}
+
+///|
+/// A change with the ID under which it is sent, and sent again.
+#derive(Eq, Debug)
+pub(all) struct Operation {
+  id : OperationId
+  change : Change
+}
+
+///|
+pub fn PendingOp::operation(self : Self) -> Operation {
+  let change : Change = match self.content {
+    Save(text, changed_at) if self.base_revision == BaseRevision::zero() =>
+      Create(text, changed_at, path=None)
+    Save(text, changed_at) => Save(self.base_revision, text, changed_at)
+    Delete => Delete(self.base_revision)
+  }
+  { id: self.id, change, }
 }
 
 ///|

@@ -75,7 +75,7 @@ pub async fn AccountDocuments::open(
 pub async fn AccountDocuments::commit(
   self : AccountDocuments,
   id : @protocol.DocumentId,
-  operation : @protocol.PendingOp,
+  operation : @protocol.Operation,
 ) -> ChangeOutcome {
   let request_hash = fingerprint(id, operation)
   let results = self.db.batch([
@@ -98,26 +98,18 @@ pub async fn AccountDocuments::commit(
 }
 
 ///|
-fn creates_a_document(operation : @protocol.PendingOp) -> Bool {
-  match operation.content {
-    Create(_, _, _) => true
-    Save(_, _) => operation.base_revision == @protocol.BaseRevision::zero()
-    Move(_) | Delete => false
-  }
-}
-
-///|
 /// The place is checked here because a violation of the unique index would fail
 /// the whole transaction instead of refusing the change.
 fn AccountDocuments::accept_if_current(
   self : AccountDocuments,
   id : @protocol.DocumentId,
-  operation : @protocol.PendingOp,
+  operation : @protocol.Operation,
   request_hash~ : String,
 ) -> @d1.Statement raise {
-  let path : @d1.Value = match operation.content {
-    Create(_, _, path) | Move(path) => Text(path.value())
-    Save(_, _) | Delete => Null
+  let path = match operation.change {
+    Create(_, _, path~) => path
+    Move(_, path) => Some(path)
+    Save(_, _, _) | Delete(_) => None
   }
   self.db.prepare(
     (
@@ -138,9 +130,9 @@ fn AccountDocuments::accept_if_current(
       Text(operation.id.value()),
       Text(id.value()),
       Text(request_hash),
-      Number(operation.base_revision.value()),
-      sql_bool(creates_a_document(operation)),
-      path,
+      Number(operation.change.base_revision().value()),
+      sql_bool(operation.change is Create(_, _, ..)),
+      path_value(path),
     ],
   )
 }
@@ -151,33 +143,40 @@ fn AccountDocuments::accept_if_current(
 fn AccountDocuments::write_if_accepted(
   self : AccountDocuments,
   id : @protocol.DocumentId,
-  operation : @protocol.PendingOp,
+  operation : @protocol.Operation,
   request_hash~ : String,
 ) -> @d1.Statement raise {
   let common : Array[@d1.Value] = [
     self.owner,
     Text(id.value()),
-    Number(operation.base_revision.value()),
+    Number(operation.change.base_revision().value()),
     Text(operation.id.value()),
     Text(request_hash),
   ]
-  match operation.content {
-    Save(text, changed_at) if creates_a_document(operation) =>
-      self.insert_if_accepted(common, text, changed_at, Null)
-    Create(text, changed_at, path) =>
-      self.insert_if_accepted(common, text, changed_at, Text(path.value()))
-    Save(text, changed_at) =>
+  match operation.change {
+    Create(text, changed_at, path~) =>
+      self.db.prepare(
+        (
+          #|INSERT INTO loomark_document (owner, id, revision, text, preview, changed_at, path, deleted)
+          #|SELECT ?1, ?2, ?3 + 1, ?6, ?7, ?8, ?9, 0 FROM loomark_receipt
+          #|WHERE owner = ?1 AND operation_id = ?4 AND request_hash = ?5 AND NOT EXISTS (
+          #|  SELECT 1 FROM loomark_document WHERE owner = ?1 AND id = ?2
+          #|)
+        ),
+        [..common, ..text_columns(text, changed_at), path_value(path)],
+      )
+    Save(_, text, changed_at) =>
       self.db.prepare(
         update_if_accepted("text = ?6, preview = ?7, changed_at = ?8"),
         [..common, ..text_columns(text, changed_at)],
       )
-    Move(path) =>
+    Move(_, path) =>
       self.db.prepare(
         update_if_accepted("path = ?6"),
-        [..common, Text(path.value())],
+        [..common, path_value(Some(path))],
       )
     // A deleted document gives its place up.
-    Delete =>
+    Delete(_) =>
       self.db.prepare(
         update_if_accepted(
           "text = NULL, preview = NULL, changed_at = NULL, path = NULL, deleted = 1",
@@ -188,23 +187,8 @@ fn AccountDocuments::write_if_accepted(
 }
 
 ///|
-fn AccountDocuments::insert_if_accepted(
-  self : AccountDocuments,
-  common : Array[@d1.Value],
-  text : String,
-  changed_at : @protocol.ChangeTime,
-  path : @d1.Value,
-) -> @d1.Statement raise {
-  self.db.prepare(
-    (
-      #|INSERT INTO loomark_document (owner, id, revision, text, preview, changed_at, path, deleted)
-      #|SELECT ?1, ?2, ?3 + 1, ?6, ?7, ?8, ?9, 0 FROM loomark_receipt
-      #|WHERE owner = ?1 AND operation_id = ?4 AND request_hash = ?5 AND NOT EXISTS (
-      #|  SELECT 1 FROM loomark_document WHERE owner = ?1 AND id = ?2
-      #|)
-    ),
-    [..common, ..text_columns(text, changed_at), path],
-  )
+fn path_value(path : @protocol.DocumentPath?) -> @d1.Value {
+  path.map_or(Null, path => Text(path.value()))
 }
 
 ///|
@@ -229,7 +213,7 @@ fn update_if_accepted(columns : String) -> String {
 ///|
 fn AccountDocuments::receipt_for(
   self : AccountDocuments,
-  operation : @protocol.PendingOp,
+  operation : @protocol.Operation,
 ) -> @d1.Statement raise {
   self.db.prepare(
     "SELECT request_hash, revision FROM loomark_receipt WHERE owner = ?1 AND operation_id = ?2",
@@ -242,24 +226,25 @@ fn AccountDocuments::receipt_for(
 /// on the exact form of each case.
 async fn fingerprint(
   id : @protocol.DocumentId,
-  operation : @protocol.PendingOp,
+  operation : @protocol.Operation,
 ) -> String {
-  let base_revision = Json(operation.base_revision.value())
-  let request : Json = match operation.content {
-    Save(text, changed_at) =>
-      [Json(id.value()), base_revision, Json(text), Json(changed_at.value())]
-    Delete => [Json(id.value()), base_revision, Json::null()]
-    Create(text, changed_at, path) =>
-      [
-        Json(id.value()),
-        base_revision,
-        Json(text),
-        Json(changed_at.value()),
-        Json(path.value()),
-      ]
-    Move(path) => [Json(id.value()), base_revision, Json(path.value())]
+  let request = [
+    Json(id.value()),
+    Json(operation.change.base_revision().value()),
+  ]
+  match operation.change {
+    Create(text, changed_at, path~) => {
+      request.append([Json(text), Json(changed_at.value())])
+      if path is Some(path) {
+        request.push(Json(path.value()))
+      }
+    }
+    Save(_, text, changed_at) =>
+      request.append([Json(text), Json(changed_at.value())])
+    Move(_, path) => request.push(Json(path.value()))
+    Delete(_) => request.push(Json::null())
   }
-  @crypto.sha256(request.stringify())
+  @crypto.sha256(Json(request).stringify())
 }
 
 ///|

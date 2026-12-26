@@ -17,11 +17,11 @@ pub fn decode_discovery_page(String, String?) -> DiscoveryPage?
 
 pub fn decode_error_code(String) -> String?
 
-pub fn decode_mutation(@json.Json, deleting~ : Bool) -> PendingOp?
+pub fn decode_operation(@json.Json, deleting~ : Bool) -> Operation?
 
 pub fn decode_path(@json.Json) -> DocumentPath? raise InvalidValue
 
-pub fn decode_receipt(String, DocumentId, PendingOp) -> SavedRevision?
+pub fn decode_receipt(String, DocumentId, Operation) -> SavedRevision?
 
 pub fn decode_remote_document(String, DocumentId) -> RemoteDocument?
 
@@ -29,7 +29,7 @@ pub fn encode_discovery_page(DiscoveryPage) -> @json.Json
 
 pub fn encode_error_code(String) -> @json.Json
 
-pub fn encode_mutation(PendingOp) -> @json.Json
+pub fn encode_operation(Operation) -> @json.Json
 
 pub fn encode_receipt(Receipt) -> @json.Json
 
@@ -74,6 +74,15 @@ pub fn Baseline::next_base_revision(Self) -> BaseRevision?
 pub fn Baseline::revision(Self) -> SavedRevision?
 pub fn Baseline::text(Self) -> String?
 
+#derive(Eq, @debug.Debug)
+pub(all) enum Change {
+  Create(String, ChangeTime, path~ : DocumentPath?)
+  Save(BaseRevision, String, ChangeTime)
+  Move(BaseRevision, DocumentPath)
+  Delete(BaseRevision)
+}
+pub fn Change::base_revision(Self) -> BaseRevision
+
 #derive(Compare, Eq, @debug.Debug)
 pub struct ChangeTime(Double)
 pub fn ChangeTime::parse(Double) -> Self raise InvalidValue
@@ -104,6 +113,12 @@ pub impl Eq for DocumentPath
 pub impl @json.FromJson for DocumentPath
 pub impl @json.ToJson for DocumentPath
 
+#derive(Eq, @debug.Debug)
+pub(all) struct Operation {
+  id : OperationId
+  change : Change
+}
+
 #derive(Eq, Hash, @debug.Debug)
 pub struct OperationId(String)
 pub fn OperationId::parse(String) -> Self raise InvalidValue
@@ -115,8 +130,6 @@ pub impl @json.ToJson for OperationId
 pub(all) enum PendingContent {
   Save(String, ChangeTime)
   Delete
-  Create(String, ChangeTime, DocumentPath)
-  Move(DocumentPath)
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
@@ -125,6 +138,7 @@ pub(all) struct PendingOp {
   base_revision : BaseRevision
   content : PendingContent
 }
+pub fn PendingOp::operation(Self) -> Operation
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Receipt {
