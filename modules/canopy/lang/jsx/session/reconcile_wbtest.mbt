@@ -219,7 +219,12 @@ test "reconcile: append equal-kind sibling mounts only the tail" {
     "<div><span>a</span><span>b</span><span>c</span></div>",
     source_id=jsx_reconcile_test_source,
   )
-  let new_root = reconcile_jsx_projection(old_root, new_raw, Ref(1000), None)
+  let new_root = @jsx_proj.reconcile_jsx_projection(
+    old_root,
+    new_raw,
+    Ref(1000),
+    None,
+  )
   let (patches, _) = reconcile(new_root, existing)
   inspect(count_make_element(patches, "div"), content="0")
   inspect(count_make_element(patches, "span"), content="1")
@@ -227,92 +232,6 @@ test "reconcile: append equal-kind sibling mounts only the tail" {
   inspect(count_make_text(patches, "b"), content="0")
   inspect(count_make_text(patches, "c"), content="1")
   inspect(has_patch(patches, "Release"), content="false")
-}
-
-///|
-/// Exact duplicate sibling keys preserve existing IDs positionally.
-test "reconcile: duplicate exact siblings preserve identity order" {
-  let (old_root, _) = parse(
-    "<div><span>a</span><span>a</span></div>",
-    source_id=jsx_reconcile_test_source,
-  )
-  let old_div = old_root.children[0]
-  let (new_raw, _) = parse(
-    "<div><span>a</span><span>a</span><span>a</span></div>",
-    source_id=jsx_reconcile_test_source,
-  )
-  let new_root = reconcile_jsx_projection(old_root, new_raw, Ref(1000), None)
-  let new_div = new_root.children[0]
-  inspect(new_div.children[0].id() == old_div.children[0].id(), content="true")
-  inspect(new_div.children[1].id() == old_div.children[1].id(), content="true")
-  inspect(new_div.children[2].id() != old_div.children[0].id(), content="true")
-  inspect(new_div.children[2].id() != old_div.children[1].id(), content="true")
-  inspect(
-    new_div.children[2].id() >= @core.NodeId::from_int(1000),
-    content="true",
-  )
-}
-
-///|
-/// Removing an exact duplicate preserves the earliest existing identities.
-test "reconcile: duplicate exact siblings preserve prefix on deletion" {
-  let (old_root, _) = parse(
-    "<div><span>a</span><span>a</span><span>a</span></div>",
-    source_id=jsx_reconcile_test_source,
-  )
-  let old_div = old_root.children[0]
-  let (new_raw, _) = parse(
-    "<div><span>a</span><span>a</span></div>",
-    source_id=jsx_reconcile_test_source,
-  )
-  let new_root = reconcile_jsx_projection(old_root, new_raw, Ref(1000), None)
-  let new_div = new_root.children[0]
-  inspect(new_div.children[0].id() == old_div.children[0].id(), content="true")
-  inspect(new_div.children[1].id() == old_div.children[1].id(), content="true")
-}
-
-///|
-/// Attribute differences are part of the exact subtree key, so a same-tag
-/// middle insertion does not retarget either existing sibling.
-test "reconcile: attribute-distinct siblings preserve exact identities" {
-  let (old_root, _) = parse(
-    "<div><span class=\"a\"/><span class=\"b\"/></div>",
-    source_id=jsx_reconcile_test_source,
-  )
-  let old_div = old_root.children[0]
-  let (new_raw, _) = parse(
-    "<div><span class=\"a\"/><span class=\"x\"/><span class=\"b\"/></div>",
-    source_id=jsx_reconcile_test_source,
-  )
-  let new_root = reconcile_jsx_projection(old_root, new_raw, Ref(1000), None)
-  let new_div = new_root.children[0]
-  inspect(new_div.children[0].id() == old_div.children[0].id(), content="true")
-  inspect(new_div.children[2].id() == old_div.children[1].id(), content="true")
-  inspect(new_div.children[1].id() != old_div.children[0].id(), content="true")
-  inspect(new_div.children[1].id() != old_div.children[1].id(), content="true")
-}
-
-///|
-test "reconcile: attribute key separates delimiter-containing values" {
-  let one = @jsx.JsxNode::Element(
-    tag="div",
-    attrs=[
-      @jsx.JsxAttr::JsxAttr(
-        name="a",
-        value=@jsx.JsxAttrValue::StringLit("x,b=string:y"),
-      ),
-    ],
-    children=[],
-  )
-  let two = @jsx.JsxNode::Element(
-    tag="div",
-    attrs=[
-      @jsx.JsxAttr::JsxAttr(name="a", value=@jsx.JsxAttrValue::StringLit("x")),
-      @jsx.JsxAttr::JsxAttr(name="b", value=@jsx.JsxAttrValue::StringLit("y")),
-    ],
-    children=[],
-  )
-  inspect(jsx_exact_key(one) == jsx_exact_key(two), content="false")
 }
 
 ///|

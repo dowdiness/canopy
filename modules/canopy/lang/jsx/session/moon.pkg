@@ -1,0 +1,17 @@
+import {
+  "dowdiness/canopy/core",
+  "dowdiness/canopy/lang/jsx/proj" @jsx_proj,
+  "dowdiness/diagnostic",
+  "dowdiness/jsx",
+  "dowdiness/loom",
+  "dowdiness/seam",
+  "dowdiness/text_change",
+}
+
+import {
+  "moonbitlang/core/quickcheck/shrink",
+  "moonbitlang/core/quickcheck",
+  "moonbitlang/core/quickcheck/splitmix",
+  "moonbitlang/core/set",
+  "moonbitlang/quickcheck" @qc,
+} for "wbtest"

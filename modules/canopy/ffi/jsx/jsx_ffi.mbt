@@ -89,7 +89,7 @@ pub fn parse_jsx(source : @js.Any) -> @js.Any {
     return api_error_js("InvalidOptions", "source must be a string")
   }
   let text : String = source.cast()
-  let (proj, diagnostics) = @jsx_proj.parse(text)
+  let (proj, diagnostics) = @jsx_session.parse(text)
   let res = @js.object()
   res.set("success", @js.any(true))
   res.set("root", proj_node_to_js(proj))

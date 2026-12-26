@@ -2,6 +2,7 @@ import {
   "dowdiness/canopy/core" @canopy_core,
   "dowdiness/js_ffi" @js,
   "dowdiness/canopy/lang/jsx/proj" @jsx_proj,
+  "dowdiness/canopy/lang/jsx/session" @jsx_session,
   "dowdiness/jsx" @jsx_ast,
 }
 

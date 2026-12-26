@@ -7,27 +7,6 @@
 /// ExprSpan/Error are leaves.
 
 ///|
-/// Parse source and return both the projected tree and 1-based structured
-/// diagnostics (combining syntax diagnostics and optional policy passes).
-pub fn parse(
-  text : String,
-  source_id~ : @diagnostic.SourceId = new_source_id(),
-  verifier? : Verifier,
-) -> (@core.ProjNode[@jsx.JsxNode], ReadOnlyArray[JsxDiagnostic]) {
-  let (cst, diagnostics) = @jsx.parse_cst(source_id, text)
-  let syntax_node = @seam.SyntaxNode(cst)
-  let line_index = @diagnostic.LineIndex::LineIndex(text)
-  let out = syntax_diagnostics_to_jsx(diagnostics, line_index)
-  let root = syntax_to_proj_node(syntax_node, Ref(0))
-  if verifier is Some(v) {
-    for d in v.check(root, text) {
-      out.push(d)
-    }
-  }
-  (root, ReadOnlyArray::from_array(out))
-}
-
-///|
 pub fn syntax_to_proj_node(
   node : @seam.SyntaxNode,
   counter : Ref[Int32],
@@ -172,7 +151,7 @@ fn jsx_exact_key(node : @jsx.JsxNode) -> String {
 }
 
 ///|
-fn reconcile_jsx_projection(
+pub fn reconcile_jsx_projection(
   old : @core.ProjNode[@jsx.JsxNode],
   new : @core.ProjNode[@jsx.JsxNode],
   counter : Ref[Int32],

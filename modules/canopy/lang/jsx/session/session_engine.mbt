@@ -25,17 +25,25 @@ pub struct RenderResult {
 }
 
 ///|
-struct Session[S] {
+/// Cohesive incremental-source state owned by a `Session`.
+/// Kept separate from the currently displayed UI state so projected commits
+/// (`commit_tree`) never overwrite the parser's Delta syntax baseline.
+priv struct SourceState {
   parser : @loom.Parser
+  mut last_proj : @core.ProjNode[@jsx.JsxNode]?
+  mut syntax_diagnostics : ReadOnlyArray[JsxDiagnostic]
+  mut next_node_id : Int32
+}
+
+///|
+struct Session[S] {
+  source : SourceState
   sink : S
   verifier : Verifier
   mode : VerificationMode
   mut baseline : SessionBaseline
   mut mounted_ids : ReadOnlyArray[Int32]
-  mut last_source_proj : @core.ProjNode[@jsx.JsxNode]?
-  mut last_syntax_diagnostics : ReadOnlyArray[JsxDiagnostic]
   mut diagnostics : ReadOnlyArray[JsxDiagnostic]
-  mut next_node_id : Int32
   mut dry_run_model : DryRunModel
 }
 
@@ -74,21 +82,23 @@ pub fn[S : PatchSink] Session::Session(
     @jsx.jsx_language,
     source_id=new_source_id(),
   )
-  let engine : Session[S] = {
-    parser,
+  let session : Session[S] = {
+    source: {
+      parser,
+      last_proj: None,
+      syntax_diagnostics: [],
+      next_node_id: 0,
+    },
     sink,
     verifier,
     mode,
     baseline: SessionBaseline::initial(),
     mounted_ids: [],
-    last_source_proj: None,
-    last_syntax_diagnostics: [],
     diagnostics: [],
-    next_node_id: 0,
     dry_run_model: DryRunModel(),
   }
-  ignore(engine.render_initial())
-  engine
+  ignore(session.render_initial())
+  session
 }
 
 ///|
@@ -110,7 +120,7 @@ pub fn[S] Session::mounted_ids(self : Session[S]) -> ReadOnlyArray[Int32] {
 
 ///|
 pub fn[S] Session::source(self : Session[S]) -> String {
-  self.parser.snapshot().source
+  self.source.parser.snapshot().source
 }
 
 ///|
@@ -130,11 +140,11 @@ fn[S : PatchSink] Session::render_initial(
   guard self.baseline.begin_render() is Some(permit) else {
     raise RevisionExhausted
   }
-  let snapshot = self.parser.snapshot()
-  let (proj, next_node_id) = project_jsx_syntax(
+  let snapshot = self.source.parser.snapshot()
+  let (proj, next_node_id) = @jsx_proj.project_jsx_syntax(
     snapshot.syntax,
-    prev?=self.last_source_proj,
-    next_id=self.next_node_id,
+    prev?=self.source.last_proj,
+    next_id=self.source.next_node_id,
   )
   let syntax_check : SyntaxCheck = match self.mode {
     Strict => Strict
@@ -145,15 +155,14 @@ fn[S : PatchSink] Session::render_initial(
     proj,
     source=snapshot.source,
     syntax_diagnostics=Some(snapshot.diagnostics),
-    origin=Source,
     syntax_check~,
   ) catch {
     VerificationFailed(diagnostics) => raise VerificationFailed(diagnostics~)
   }
-  self.commit_verified(permit, verified, () => {
-    self.next_node_id = next_node_id
-    self.last_source_proj = Some(proj)
-    self.last_syntax_diagnostics = verified.syntax_diagnostics
+  self.commit_verified(permit, verified, origin=Source, () => {
+    self.source.next_node_id = next_node_id
+    self.source.last_proj = Some(proj)
+    self.source.syntax_diagnostics = verified.syntax_diagnostics
   })
 }
 
@@ -165,40 +174,40 @@ pub fn[S : PatchSink] Session::render(
   guard self.baseline.begin_render() is Some(permit) else {
     raise RevisionExhausted
   }
-  let old_source = self.parser.snapshot().source
+  let old_source = self.source.parser.snapshot().source
   let changes = @text_change.ChangeSet::diff(old_source, next_source) catch {
     err => raise InvalidSource("invalid source text: \{err}")
   }
-  let draft = try! self.parser.draft_changes(changes)
-  let (proj, next_node_id) = project_jsx_syntax(
+  let draft = try! self.source.parser.draft_changes(changes)
+  let (proj, next_node_id) = @jsx_proj.project_jsx_syntax(
     draft.syntax,
-    prev?=self.last_source_proj,
-    next_id=self.next_node_id,
+    prev?=self.source.last_proj,
+    next_id=self.source.next_node_id,
   )
   let syntax_check : SyntaxCheck = match self.mode {
     Strict => Strict
-    Delta => DeltaEdit(self.last_syntax_diagnostics, changes)
+    Delta => DeltaEdit(self.source.syntax_diagnostics, changes)
     Streaming => Streaming
   }
   let verified = self.verifier.verify_with_syntax(
     proj,
     source=next_source,
     syntax_diagnostics=Some(draft.diagnostics),
-    origin=Source,
     syntax_check~,
   ) catch {
     VerificationFailed(diagnostics) => raise VerificationFailed(diagnostics~)
   }
-  let transition = self.last_source_proj is Some(old) &&
+  let transition = self.source.last_proj is Some(old) &&
     has_mount_boundary_transition(old, proj)
   self.commit_verified(
     permit,
     verified,
+    origin=Source,
     () => {
       ignore(try! draft.commit())
-      self.next_node_id = next_node_id
-      self.last_source_proj = Some(proj)
-      self.last_syntax_diagnostics = verified.syntax_diagnostics
+      self.source.next_node_id = next_node_id
+      self.source.last_proj = Some(proj)
+      self.source.syntax_diagnostics = verified.syntax_diagnostics
     },
     structural_transition=transition,
   )
@@ -223,12 +232,13 @@ pub fn[S : PatchSink] Session::commit_tree(
     projection,
     source="",
     syntax_diagnostics=None,
-    origin=Projected,
     syntax_check=Strict,
   ) catch {
     VerificationFailed(diagnostics) => raise VerificationFailed(diagnostics~)
   }
-  self.commit_verified(permit, verified, () => self.last_source_proj = None)
+  self.commit_verified(permit, verified, origin=Projected, () => {
+    self.source.last_proj = None
+  })
 }
 
 ///|
@@ -236,10 +246,11 @@ fn[S : PatchSink] Session::commit_verified(
   self : Session[S],
   permit : RenderPermit,
   verified : VerifiedTree,
+  origin~ : RenderKind,
   on_commit : () -> Unit,
   structural_transition~ : Bool = false,
 ) -> RenderResult raise SessionError {
-  let plan = permit.plan(verified.origin, structural_transition~)
+  let plan = permit.plan(origin, structural_transition~)
   let diagnostics = verified.diagnostics()
   let existing : ArrayView[Int32] = if plan.must_remount {
     [][:]
@@ -252,15 +263,11 @@ fn[S : PatchSink] Session::commit_verified(
   } else {
     self.dry_run_model
   }
-  let next_dry_run = match dry_run_base.apply_batch(batch) {
-    Ok(model) => model
-    Err(message) => {
-      self.baseline = plan.fail()
-      raise DryRunFailed(message~, diagnostics~)
-    }
-  }
   errdefer {
     self.baseline = plan.fail()
+  }
+  let next_dry_run = dry_run_base.apply_batch(batch) catch {
+    DryRunApplyFailed(message) => raise DryRunFailed(message~, diagnostics~)
   }
   PatchSink::apply(self.sink, batch, remount=plan.must_remount) catch {
     SinkApplyFailed(message) => raise SinkFailure(message~, diagnostics~)

@@ -1,4 +1,4 @@
-///| Thin JS/DOM shell over headless `@jsx_proj.SessionEngine`.
+///| Thin JS/DOM shell over headless `@jsx_session.Session`.
 
 ///|
 /// Opaque handle to a stateful JSX rendering session.
@@ -16,9 +16,9 @@ priv enum SessionState {
 }
 
 ///|
-/// Thin JS wrapper owning a headless `SessionEngine[JsDomSink]`.
+/// Thin JS wrapper owning a headless `@jsx_session.Session[JsDomSink]`.
 priv struct LiveSession {
-  engine : @jsx_proj.Session[JsDomSink]
+  engine : @jsx_session.Session[JsDomSink]
 }
 
 ///|
@@ -29,7 +29,7 @@ fn LiveSession::close(self : LiveSession) -> Unit {
 ///|
 fn LiveSession::run_js(
   self : LiveSession,
-  action : () -> ReadOnlyArray[@jsx_proj.JsxDiagnostic] raise SessionError,
+  action : () -> ReadOnlyArray[@jsx_session.JsxDiagnostic] raise SessionError,
 ) -> @js.Any {
   try action() catch {
     err =>
@@ -47,7 +47,7 @@ fn LiveSession::run_js(
 ///|
 fn with_open_session(
   session : JsxSession,
-  action : (LiveSession) -> ReadOnlyArray[@jsx_proj.JsxDiagnostic] raise SessionError,
+  action : (LiveSession) -> ReadOnlyArray[@jsx_session.JsxDiagnostic] raise SessionError,
 ) -> @js.Any {
   match session.state {
     Open(live) => {
@@ -120,7 +120,7 @@ fn closed_session_error_js() -> @js.Any {
 fn LiveSession::render_source(
   self : LiveSession,
   next_source : String,
-) -> ReadOnlyArray[@jsx_proj.JsxDiagnostic] raise SessionError {
+) -> ReadOnlyArray[@jsx_session.JsxDiagnostic] raise SessionError {
   let outcome = self.engine.render(next_source) catch {
     err => raise map_engine_error(err)
   }
@@ -132,7 +132,7 @@ fn LiveSession::commit_projected_tree(
   self : LiveSession,
   base_revision : Int32,
   projection : @canopy_core.ProjNode[@jsx_ast.JsxNode],
-) -> ReadOnlyArray[@jsx_proj.JsxDiagnostic] raise SessionError {
+) -> ReadOnlyArray[@jsx_session.JsxDiagnostic] raise SessionError {
   let outcome = self.engine.commit_tree(projection, base_revision~) catch {
     err => raise map_engine_error(err)
   }
@@ -146,13 +146,13 @@ fn LiveSession::commit_projected_tree(
 fn create_live_session(
   source : String,
   container : @js.Any,
-  policy~ : @jsx_proj.Policy = @jsx_proj.Policy(),
-  mode~ : @jsx_proj.VerificationMode = @jsx_proj.Strict,
-) -> (LiveSession, ReadOnlyArray[@jsx_proj.JsxDiagnostic]) raise SessionError {
+  policy~ : @jsx_session.Policy = @jsx_session.Policy(),
+  mode~ : @jsx_session.VerificationMode = @jsx_session.Strict,
+) -> (LiveSession, ReadOnlyArray[@jsx_session.JsxDiagnostic]) raise SessionError {
   let dom_sink = JsDomSink(container)
   errdefer dom_sink.close()
-  let verifier = @jsx_proj.Verifier(policy~)
-  let engine = @jsx_proj.Session(source, dom_sink, verifier~, mode~) catch {
+  let verifier = @jsx_session.Verifier(policy~)
+  let engine = @jsx_session.Session(source, dom_sink, verifier~, mode~) catch {
     err => raise map_engine_error(err)
   }
   ({ engine, }, engine.diagnostics())

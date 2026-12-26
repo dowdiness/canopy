@@ -12,7 +12,7 @@ pub(open) trait PatchSink {
 
 ///|
 /// Zero-overhead no-op sink for headless sessions.
-/// `SessionEngine` already maintains and validates its `DryRunModel` on every
+/// `Session` already maintains and validates its `DryRunModel` on every
 /// commit, so headless callers inspect `engine.dry_run_model()` directly
 /// without applying `DryRunModel` twice.
 struct HeadlessSink {}

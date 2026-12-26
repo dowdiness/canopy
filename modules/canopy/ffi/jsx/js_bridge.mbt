@@ -7,21 +7,21 @@ priv suberror SessionError {
   BaseRevisionMismatch
   RevisionExhausted
   RenderInProgress
-  VerificationFailed(diagnostics~ : ReadOnlyArray[@jsx_proj.JsxDiagnostic])
+  VerificationFailed(diagnostics~ : ReadOnlyArray[@jsx_session.JsxDiagnostic])
   DryRunError(
     message~ : String,
-    diagnostics~ : ReadOnlyArray[@jsx_proj.JsxDiagnostic],
+    diagnostics~ : ReadOnlyArray[@jsx_session.JsxDiagnostic],
   )
   DomApplyError(
     message~ : String,
-    diagnostics~ : ReadOnlyArray[@jsx_proj.JsxDiagnostic],
+    diagnostics~ : ReadOnlyArray[@jsx_session.JsxDiagnostic],
   )
 }
 
 ///|
 fn SessionError::parts(
   self : SessionError,
-) -> (String, String, ReadOnlyArray[@jsx_proj.JsxDiagnostic]) {
+) -> (String, String, ReadOnlyArray[@jsx_session.JsxDiagnostic]) {
   match self {
     InvalidOptions(message) => ("InvalidOptions", message, [])
     InvalidTree(message) => ("InvalidTree", message, [])
@@ -44,18 +44,18 @@ fn SessionError::parts(
 }
 
 ///|
-fn map_engine_error(err : @jsx_proj.SessionError) -> SessionError {
+fn map_engine_error(err : @jsx_session.SessionError) -> SessionError {
   match err {
-    @jsx_proj.InvalidSource(message) => InvalidOptions(message)
-    @jsx_proj.BaseRevisionMismatch(..) => BaseRevisionMismatch
-    @jsx_proj.RevisionExhausted => RevisionExhausted
-    @jsx_proj.VerificationFailed(diagnostics~) =>
+    @jsx_session.InvalidSource(message) => InvalidOptions(message)
+    @jsx_session.BaseRevisionMismatch(..) => BaseRevisionMismatch
+    @jsx_session.RevisionExhausted => RevisionExhausted
+    @jsx_session.VerificationFailed(diagnostics~) =>
       VerificationFailed(diagnostics~)
-    @jsx_proj.DryRunFailed(message~, diagnostics~) =>
+    @jsx_session.DryRunFailed(message~, diagnostics~) =>
       DryRunError(message~, diagnostics~)
-    @jsx_proj.SinkFailure(message~, diagnostics~) =>
+    @jsx_session.SinkFailure(message~, diagnostics~) =>
       DomApplyError(message~, diagnostics~)
-    @jsx_proj.SessionError::.. =>
+    @jsx_session.SessionError::.. =>
       DomApplyError(message="unexpected session engine error", diagnostics=[])
   }
 }
@@ -102,15 +102,17 @@ fn decode_bool_opt(
 }
 
 ///|
-fn js_policy_to_table(value : @js.Any) -> @jsx_proj.Policy raise SessionError {
-  let base = @jsx_proj.Policy()
+fn js_policy_to_table(
+  value : @js.Any,
+) -> @jsx_session.Policy raise SessionError {
+  let base = @jsx_session.Policy()
   if value.is_nullish() {
     return base
   }
   if value.type_of() != "object" || value.is_array() {
     raise InvalidOptions("option 'policy' must be a plain object")
   }
-  @jsx_proj.Policy(
+  @jsx_session.Policy(
     allowed_tags=decode_string_array_opt(
       value,
       "allowedTags",
@@ -158,9 +160,9 @@ fn js_policy_to_table(value : @js.Any) -> @jsx_proj.Policy raise SessionError {
 ///|
 fn js_mode_to_verification_mode(
   value : @js.Any,
-) -> @jsx_proj.VerificationMode raise SessionError {
+) -> @jsx_session.VerificationMode raise SessionError {
   if value.is_nullish() {
-    return @jsx_proj.Strict
+    return @jsx_session.Strict
   }
   if value.type_of() != "string" {
     raise InvalidOptions(
@@ -169,9 +171,9 @@ fn js_mode_to_verification_mode(
   }
   let s : String = value.cast()
   match s {
-    "strict" => @jsx_proj.Strict
-    "delta" => @jsx_proj.Delta
-    "streaming" => @jsx_proj.Streaming
+    "strict" => @jsx_session.Strict
+    "delta" => @jsx_session.Delta
+    "streaming" => @jsx_session.Streaming
     _ =>
       raise InvalidOptions(
         "option 'mode' must be 'strict', 'delta', or 'streaming'",
@@ -293,7 +295,7 @@ fn js_tree_node_to_projection(
 }
 
 ///|
-fn diagnostic_to_js(diag : @jsx_proj.JsxDiagnostic) -> @js.Any {
+fn diagnostic_to_js(diag : @jsx_session.JsxDiagnostic) -> @js.Any {
   let obj = @js.object()
   obj.set("code", @js.any(diag.code))
   obj.set("severity", @js.any(diag.severity.to_string()))
@@ -310,7 +312,9 @@ fn diagnostic_to_js(diag : @jsx_proj.JsxDiagnostic) -> @js.Any {
 }
 
 ///|
-fn diagnostics_to_js(items : ReadOnlyArray[@jsx_proj.JsxDiagnostic]) -> @js.Any {
+fn diagnostics_to_js(
+  items : ReadOnlyArray[@jsx_session.JsxDiagnostic],
+) -> @js.Any {
   @js.any(FixedArray::makei(items.length(), i => diagnostic_to_js(items[i])))
 }
 
@@ -350,7 +354,7 @@ fn is_dom_container(value : @js.Any) -> Bool {
 fn session_ok_js(
   revision : Int32,
   mounted_ids : ReadOnlyArray[Int32],
-  diagnostics : ReadOnlyArray[@jsx_proj.JsxDiagnostic],
+  diagnostics : ReadOnlyArray[@jsx_session.JsxDiagnostic],
 ) -> @js.Any {
   let obj = @js.object()
   obj.set("success", @js.any(true))

@@ -1,9 +1,14 @@
 ///| Pure fake DOM model for validating the DomPatch contract before sink effects.
 
 ///|
+pub suberror DryRunError {
+  DryRunApplyFailed(String)
+}
+
+///|
 #derive(Debug, Eq)
 struct DryRunModel {
-  children : Array[DryRunNode]
+  children : ReadOnlyArray[DryRunNode]
 }
 
 ///|
@@ -13,7 +18,7 @@ pub enum DryRunNode {
     id~ : Int32,
     tag~ : String,
     attrs~ : ReadOnlyArray[(String, String)],
-    children~ : Array[DryRunNode],
+    children~ : ReadOnlyArray[DryRunNode],
   )
   Text(id~ : Int32, text~ : String)
   ExprSpan(id~ : Int32, raw~ : String)
@@ -22,6 +27,11 @@ pub enum DryRunNode {
 ///|
 pub fn DryRunModel::DryRunModel() -> DryRunModel {
   { children: [], }
+}
+
+///|
+pub fn DryRunModel::children(self : DryRunModel) -> ReadOnlyArray[DryRunNode] {
+  self.children
 }
 
 ///|
@@ -52,90 +62,15 @@ pub fn dom_attrs(
 }
 
 ///|
-/// Apply a DomPatch sequence without mutating the input model.
-/// Release patches are processed first, matching DOM sink application order.
-fn DryRunModel::apply(
-  self : DryRunModel,
-  patches : Array[DomPatch],
-) -> Result[DryRunModel, String] {
-  let result = self.copy()
-  for patch in patches {
-    if patch is Release(node_id~) {
-      ignore(remove_node(result.children, node_id))
-    }
-  }
-  for patch in patches {
-    match patch {
-      MakeElement(parent_id~, node_id~, tag~, attrs~, index~) => {
-        if contains_node(result.children, node_id) {
-          return Err("duplicate node: \{node_id}")
-        }
-        match
-          insert_node(
-            result.children,
-            parent_id,
-            DryRunNode::Element(id=node_id, tag~, attrs=dom_attrs(attrs), children=[]),
-            index,
-          ) {
-          Ok(_) => ()
-          Err(message) => return Err(message)
-        }
-      }
-      MakeText(parent_id~, node_id~, text~, index~) => {
-        if contains_node(result.children, node_id) {
-          return Err("duplicate node: \{node_id}")
-        }
-        match
-          insert_node(
-            result.children,
-            parent_id,
-            DryRunNode::Text(id=node_id, text~),
-            index,
-          ) {
-          Ok(_) => ()
-          Err(message) => return Err(message)
-        }
-      }
-      MakeExprSpan(parent_id~, node_id~, raw~, index~) => {
-        if contains_node(result.children, node_id) {
-          return Err("duplicate node: \{node_id}")
-        }
-        match
-          insert_node(
-            result.children,
-            parent_id,
-            DryRunNode::ExprSpan(id=node_id, raw~),
-            index,
-          ) {
-          Ok(_) => ()
-          Err(message) => return Err(message)
-        }
-      }
-      SetText(node_id~, text~) =>
-        if !update_node(result.children, node_id, DryRunUpdate::Text(text)) {
-          return Err("missing text node: \{node_id}")
-        }
-      SetExpr(node_id~, raw~) =>
-        if !update_node(result.children, node_id, DryRunUpdate::ExprSpan(raw)) {
-          return Err("missing expression node: \{node_id}")
-        }
-      SetAttrs(node_id~, attrs~) =>
-        if !update_node(
-            result.children,
-            node_id,
-            DryRunUpdate::Attrs(dom_attrs(attrs)),
-          ) {
-          return Err("missing element node: \{node_id}")
-        }
-      Release(_) => ()
-    }
-  }
-  Ok(result)
-}
-
-///|
-fn DryRunModel::copy(self : DryRunModel) -> DryRunModel {
-  { children: self.children.map(copy_node), }
+priv enum DraftNode {
+  Element(
+    id~ : Int32,
+    tag~ : String,
+    attrs~ : ReadOnlyArray[(String, String)],
+    children~ : Array[DraftNode],
+  )
+  Text(id~ : Int32, text~ : String)
+  ExprSpan(id~ : Int32, raw~ : String)
 }
 
 ///|
@@ -146,17 +81,110 @@ priv enum DryRunUpdate {
 }
 
 ///|
-fn copy_node(node : DryRunNode) -> DryRunNode {
+fn thaw_node(node : DryRunNode) -> DraftNode {
   match node {
-    Element(id~, tag~, attrs~, children~) =>
-      Element(id~, tag~, attrs~, children=children.map(copy_node))
-    Text(id~, text~) => Text(id~, text~)
-    ExprSpan(id~, raw~) => ExprSpan(id~, raw~)
+    Element(id~, tag~, attrs~, children~) => {
+      let out : Array[DraftNode] = []
+      for child in children {
+        out.push(thaw_node(child))
+      }
+      DraftNode::Element(id~, tag~, attrs~, children=out)
+    }
+    Text(id~, text~) => DraftNode::Text(id~, text~)
+    ExprSpan(id~, raw~) => DraftNode::ExprSpan(id~, raw~)
   }
 }
 
 ///|
-fn contains_node(children : Array[DryRunNode], node_id : Int32) -> Bool {
+fn freeze_draft_node(node : DraftNode) -> DryRunNode {
+  match node {
+    Element(id~, tag~, attrs~, children~) =>
+      DryRunNode::Element(
+        id~,
+        tag~,
+        attrs~,
+        children=ReadOnlyArray::from_array(children.map(freeze_draft_node)),
+      )
+    Text(id~, text~) => DryRunNode::Text(id~, text~)
+    ExprSpan(id~, raw~) => DryRunNode::ExprSpan(id~, raw~)
+  }
+}
+
+///|
+/// Apply a DomPatch sequence without mutating the input model.
+/// Release patches are processed first, matching DOM sink application order.
+fn DryRunModel::apply(
+  self : DryRunModel,
+  patches : Array[DomPatch],
+) -> DryRunModel raise DryRunError {
+  let children : Array[DraftNode] = []
+  for child in self.children {
+    children.push(thaw_node(child))
+  }
+  for patch in patches {
+    if patch is Release(node_id~) {
+      ignore(remove_node(children, node_id))
+    }
+  }
+  for patch in patches {
+    match patch {
+      MakeElement(parent_id~, node_id~, tag~, attrs~, index~) => {
+        if contains_node(children, node_id) {
+          raise DryRunApplyFailed("duplicate node: \{node_id}")
+        }
+        insert_node(
+          children,
+          parent_id,
+          DraftNode::Element(id=node_id, tag~, attrs=dom_attrs(attrs), children=[]),
+          index,
+        )
+      }
+      MakeText(parent_id~, node_id~, text~, index~) => {
+        if contains_node(children, node_id) {
+          raise DryRunApplyFailed("duplicate node: \{node_id}")
+        }
+        insert_node(
+          children,
+          parent_id,
+          DraftNode::Text(id=node_id, text~),
+          index,
+        )
+      }
+      MakeExprSpan(parent_id~, node_id~, raw~, index~) => {
+        if contains_node(children, node_id) {
+          raise DryRunApplyFailed("duplicate node: \{node_id}")
+        }
+        insert_node(
+          children,
+          parent_id,
+          DraftNode::ExprSpan(id=node_id, raw~),
+          index,
+        )
+      }
+      SetText(node_id~, text~) =>
+        if !update_node(children, node_id, DryRunUpdate::Text(text)) {
+          raise DryRunApplyFailed("missing text node: \{node_id}")
+        }
+      SetExpr(node_id~, raw~) =>
+        if !update_node(children, node_id, DryRunUpdate::ExprSpan(raw)) {
+          raise DryRunApplyFailed("missing expression node: \{node_id}")
+        }
+      SetAttrs(node_id~, attrs~) =>
+        if !update_node(
+            children,
+            node_id,
+            DryRunUpdate::Attrs(dom_attrs(attrs)),
+          ) {
+          raise DryRunApplyFailed("missing element node: \{node_id}")
+        }
+      Release(_) => ()
+    }
+  }
+  { children: ReadOnlyArray::from_array(children.map(freeze_draft_node)), }
+}
+
+///|
+fn contains_node(children : Array[DraftNode], node_id : Int32) -> Bool {
   for child in children {
     match child {
       Element(id~, children=nested, ..) =>
@@ -170,7 +198,7 @@ fn contains_node(children : Array[DryRunNode], node_id : Int32) -> Bool {
 }
 
 ///|
-fn remove_node(children : Array[DryRunNode], node_id : Int32) -> Bool {
+fn remove_node(children : Array[DraftNode], node_id : Int32) -> Bool {
   for index in 0..<children.length() {
     match children[index] {
       Element(id~, children=nested, ..) => {
@@ -194,48 +222,72 @@ fn remove_node(children : Array[DryRunNode], node_id : Int32) -> Bool {
 
 ///|
 fn insert_node(
-  children : Array[DryRunNode],
+  children : Array[DraftNode],
   parent_id : Int32,
-  node : DryRunNode,
+  node : DraftNode,
   index : Int32,
-) -> Result[Unit, String] {
+) -> Unit raise DryRunError {
   if parent_id == -1 {
-    return insert_at(children, node, index)
+    insert_at(children, node, index)
+    return
   }
   for child in children {
     match child {
       Element(id=node_id, children=nested, ..) => {
         if node_id == parent_id {
-          return insert_at(nested, node, index)
+          insert_at(nested, node, index)
+          return
         }
-        match insert_node(nested, parent_id, node, index) {
-          Ok(_) => return Ok(())
-          Err(_) => ()
+        if insert_node_opt(nested, parent_id, node, index) {
+          return
         }
       }
       Text(..) | ExprSpan(..) => ()
     }
   }
-  Err("missing parent node: \{parent_id}")
+  raise DryRunApplyFailed("missing parent node: \{parent_id}")
+}
+
+///|
+fn insert_node_opt(
+  children : Array[DraftNode],
+  parent_id : Int32,
+  node : DraftNode,
+  index : Int32,
+) -> Bool raise DryRunError {
+  for child in children {
+    match child {
+      Element(id=node_id, children=nested, ..) => {
+        if node_id == parent_id {
+          insert_at(nested, node, index)
+          return true
+        }
+        if insert_node_opt(nested, parent_id, node, index) {
+          return true
+        }
+      }
+      Text(..) | ExprSpan(..) => ()
+    }
+  }
+  false
 }
 
 ///|
 fn insert_at(
-  children : Array[DryRunNode],
-  node : DryRunNode,
+  children : Array[DraftNode],
+  node : DraftNode,
   index : Int32,
-) -> Result[Unit, String] {
+) -> Unit raise DryRunError {
   if index < 0 {
-    return Err("negative sibling index: \{index}")
+    raise DryRunApplyFailed("negative sibling index: \{index}")
   }
   let position = index.min(children.length())
   children.insert(position, node)
-  Ok(())
 }
 
 ///|
 fn update_node(
-  children : Array[DryRunNode],
+  children : Array[DraftNode],
   node_id : Int32,
   update : DryRunUpdate,
 ) -> Bool {
@@ -245,7 +297,7 @@ fn update_node(
         if id == node_id {
           match update {
             DryRunUpdate::Attrs(new_attrs) =>
-              children[index] = DryRunNode::Element(
+              children[index] = DraftNode::Element(
                 id~,
                 tag~,
                 attrs=new_attrs,
@@ -263,7 +315,7 @@ fn update_node(
         if id == node_id {
           match update {
             DryRunUpdate::Text(value) =>
-              children[index] = DryRunNode::Text(id~, text=value)
+              children[index] = DraftNode::Text(id~, text=value)
             DryRunUpdate::ExprSpan(_) | DryRunUpdate::Attrs(_) => return false
           }
           return true
@@ -272,7 +324,7 @@ fn update_node(
         if id == node_id {
           match update {
             DryRunUpdate::ExprSpan(raw) =>
-              children[index] = DryRunNode::ExprSpan(id~, raw~)
+              children[index] = DraftNode::ExprSpan(id~, raw~)
             DryRunUpdate::Text(_) | DryRunUpdate::Attrs(_) => return false
           }
           return true

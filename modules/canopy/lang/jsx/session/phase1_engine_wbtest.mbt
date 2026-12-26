@@ -272,10 +272,10 @@ test "Phase1 Delta mode: tolerates pre-existing syntax errors but ALWAYS blocks 
 test "SessionEngine owns distinct stable source identities" {
   let engine_a = Session("<div />", HeadlessSink())
   let engine_b = Session("<div />", HeadlessSink())
-  let source_a = engine_a.parser.source_id()
-  assert_true(source_a != engine_b.parser.source_id())
-  ignore(engine_a.parser.replace_source("<span />"))
-  assert_true(engine_a.parser.source_id() == source_a)
+  let source_a = engine_a.source.parser.source_id()
+  assert_true(source_a != engine_b.source.parser.source_id())
+  ignore(engine_a.source.parser.replace_source("<span />"))
+  assert_true(engine_a.source.parser.source_id() == source_a)
 }
 
 ///|
@@ -299,7 +299,7 @@ test "exhausted revision rejects render before parser or sink work" {
 ///|
 test "dry-run divergence leaves candidate uncommitted and repairs next render" {
   let engine = Session("<div>initial</div>", HeadlessSink())
-  let parser_rev_before = engine.parser.snapshot().revision
+  let parser_rev_before = engine.source.parser.snapshot().revision
   engine.dry_run_model = DryRunModel()
 
   let failed : Result[RenderResult, SessionError] = Ok(
@@ -310,7 +310,7 @@ test "dry-run divergence leaves candidate uncommitted and repairs next render" {
   assert_true(failed is Err(DryRunFailed(..)))
   assert_eq(engine.revision(), 1)
   assert_eq(engine.source(), "<div>initial</div>")
-  assert_eq(engine.parser.snapshot().revision, parser_rev_before)
+  assert_eq(engine.source.parser.snapshot().revision, parser_rev_before)
 
   let repaired = engine.render("<div>two</div>")
   assert_eq(repaired.revision, 2)
@@ -342,8 +342,8 @@ test "failed source render after projected commit leaves parser uncommitted and 
   let cand = engine.commit_tree(tree, base_revision=1)
   assert_eq(cand.revision, 2)
   let candidate_mounted_ids = engine.mounted_ids()
-  let parser_rev_before = engine.parser.snapshot().revision
-  let next_id_before = engine.next_node_id
+  let parser_rev_before = engine.source.parser.snapshot().revision
+  let next_id_before = engine.source.next_node_id
 
   // Call 3 fails at sink: parser stays uncommitted, baseline marked dirty
   let failed : Result[RenderResult, SessionError] = Ok(
@@ -356,8 +356,8 @@ test "failed source render after projected commit leaves parser uncommitted and 
   assert_true(engine.baseline.mounted_origin == Projected)
   assert_true(engine.baseline.dirty)
   assert_eq(engine.source(), "<div>initial</div>")
-  assert_eq(engine.parser.snapshot().revision, parser_rev_before)
-  assert_eq(engine.next_node_id, next_id_before)
+  assert_eq(engine.source.parser.snapshot().revision, parser_rev_before)
+  assert_eq(engine.source.next_node_id, next_id_before)
 
   // Call 4 succeeds, clears dirty, and never inherits negative NodeIds
   let recovered = engine.render("<div>recovered</div>")
@@ -377,7 +377,7 @@ test "localized source edit reuses unchanged JSX syntax via incremental Draft" {
   let engine = Session(initial, HeadlessSink())
 
   let changes = try! @text_change.ChangeSet::diff(initial, updated)
-  let draft = try! engine.parser.draft_changes(changes)
+  let draft = try! engine.source.parser.draft_changes(changes)
   assert_true(draft.reuse_count > 0)
   assert_eq(engine.source(), initial)
 

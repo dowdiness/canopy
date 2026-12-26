@@ -6,7 +6,7 @@ priv suberror DomApplyFailure {
 }
 
 ///|
-/// Thin DOM adapter implementing `@jsx_proj.PatchSink` for `SessionEngine`.
+/// Thin DOM adapter implementing `@jsx_session.PatchSink` for `@jsx_session.Session`.
 priv struct JsDomSink {
   container : @js.Any
   registry : @js.Any
@@ -23,14 +23,14 @@ fn JsDomSink::close(self : JsDomSink) -> Unit {
 }
 
 ///|
-impl @jsx_proj.PatchSink for JsDomSink with fn apply(self, batch, remount~) {
+impl @jsx_session.PatchSink for JsDomSink with fn apply(self, batch, remount~) {
   apply_patches_with_registry(
     batch.patches(),
     self.container,
     self.registry,
     remount~,
   ) catch {
-    DomApplyFailure(message) => raise @jsx_proj.SinkApplyFailed(message)
+    DomApplyFailure(message) => raise @jsx_session.SinkApplyFailed(message)
   }
 }
 
@@ -77,7 +77,7 @@ fn clear_element_registry(registry : @js.Any) -> Unit {
 /// cannot retrieve or release each other's nodes. When `remount` is true, the
 /// existing registry is cleared inside the same JS exception boundary.
 fn apply_patches_with_registry(
-  patches : ArrayView[@jsx_proj.DomPatch],
+  patches : ArrayView[@jsx_session.DomPatch],
   container : @js.Any,
   registry : @js.Any,
   remount~ : Bool,
@@ -104,7 +104,7 @@ fn apply_patches_with_registry(
 
 ///|
 fn apply_patches_unchecked(
-  patches : ArrayView[@jsx_proj.DomPatch],
+  patches : ArrayView[@jsx_session.DomPatch],
   container : @js.Any,
   registry : @js.Any,
 ) -> Unit raise DomApplyFailure {
@@ -182,7 +182,8 @@ fn apply_patches_unchecked(
       Release(_) =>
         // Releases are applied in the pass above, before insertions.
         ()
-      @jsx_proj.DomPatch::.. => ()
+      @jsx_session.DomPatch::.. =>
+        raise DomApplyFailure("unsupported DomPatch variant")
     }
   }
 }
@@ -242,10 +243,10 @@ fn insert_child(parent : @js.Any, child : @js.Any, index : Int32) -> Unit {
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 ///|
-/// Apply normalized DOM attributes using the canonical `@jsx_proj.materializable_dom_attrs`
+/// Apply normalized DOM attributes using the canonical `@jsx_session.dom_attrs`
 /// projection shared with `DryRunModel`.
 fn apply_attrs(el : @js.Any, attrs : ReadOnlyArray[@jsx_ast.JsxAttr]) -> Unit {
-  let materialized = @jsx_proj.dom_attrs(attrs)
+  let materialized = @jsx_session.dom_attrs(attrs)
   let names : Set[String] = Set::from_iter(
     materialized.iter().map(pair => pair.0),
   )

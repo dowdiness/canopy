@@ -49,7 +49,6 @@ struct VerifiedTree {
   root : VerifiedNode
   diagnostics : ReadOnlyArray[JsxDiagnostic]
   syntax_diagnostics : ReadOnlyArray[JsxDiagnostic]
-  origin : RenderKind
 }
 
 ///|
@@ -89,7 +88,6 @@ pub fn Verifier::verify(
     root,
     source~,
     syntax_diagnostics=None,
-    origin=Projected,
     syntax_check=Strict,
   )
 }
@@ -105,7 +103,6 @@ fn Verifier::verify_with_syntax(
   root : @core.ProjNode[@jsx.JsxNode],
   source~ : String,
   syntax_diagnostics~ : @loom.DiagnosticSet?,
-  origin~ : RenderKind,
   syntax_check~ : SyntaxCheck,
 ) -> VerifiedTree raise VerificationError {
   let frozen = freeze_proj_node(root)
@@ -146,7 +143,6 @@ fn Verifier::verify_with_syntax(
     root: frozen,
     diagnostics: ReadOnlyArray::from_array(all_diags),
     syntax_diagnostics: ReadOnlyArray::from_array(syntax_diags),
-    origin,
   }
 }
 
@@ -165,6 +161,6 @@ pub fn VerifiedTree::diff(
 pub fn DryRunModel::apply_batch(
   self : DryRunModel,
   batch : PatchBatch,
-) -> Result[DryRunModel, String] {
+) -> DryRunModel raise DryRunError {
   self.apply(batch.patches)
 }

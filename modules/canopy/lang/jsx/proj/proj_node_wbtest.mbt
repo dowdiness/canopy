@@ -5,6 +5,17 @@ let jsx_projection_test_source : @diagnostic.SourceId = @diagnostic.SourceId(
 )
 
 ///|
+fn parse(
+  text : String,
+  source_id~ : @diagnostic.SourceId = jsx_projection_test_source,
+) -> (@core.ProjNode[@jsx.JsxNode], Array[String]) {
+  let (cst, diagnostics) = @jsx.parse_cst(source_id, text)
+  let root = syntax_to_proj_node(@seam.SyntaxNode(cst), Ref(0))
+  let errors = diagnostics.iter().map(d => d.message).collect()
+  (root, errors)
+}
+
+///|
 test "parse and project basic element" {
   // parse_to_proj_node always wraps in Root (Task 1.2 Step 5: a streaming
   // prefix can legally have several roots) — the plan's original snippet
@@ -217,4 +228,90 @@ test "project_jsx_syntax preserves div id and keeps all NodeIds unique on child 
     seen[id] = true
     assert_true(id < after_next_id)
   }
+}
+
+///|
+/// Exact duplicate sibling keys preserve existing IDs positionally.
+test "reconcile: duplicate exact siblings preserve identity order" {
+  let (old_root, _) = parse(
+    "<div><span>a</span><span>a</span></div>",
+    source_id=jsx_projection_test_source,
+  )
+  let old_div = old_root.children[0]
+  let (new_raw, _) = parse(
+    "<div><span>a</span><span>a</span><span>a</span></div>",
+    source_id=jsx_projection_test_source,
+  )
+  let new_root = reconcile_jsx_projection(old_root, new_raw, Ref(1000), None)
+  let new_div = new_root.children[0]
+  inspect(new_div.children[0].id() == old_div.children[0].id(), content="true")
+  inspect(new_div.children[1].id() == old_div.children[1].id(), content="true")
+  inspect(new_div.children[2].id() != old_div.children[0].id(), content="true")
+  inspect(new_div.children[2].id() != old_div.children[1].id(), content="true")
+  inspect(
+    new_div.children[2].id() >= @core.NodeId::from_int(1000),
+    content="true",
+  )
+}
+
+///|
+/// Removing an exact duplicate preserves the earliest existing identities.
+test "reconcile: duplicate exact siblings preserve prefix on deletion" {
+  let (old_root, _) = parse(
+    "<div><span>a</span><span>a</span><span>a</span></div>",
+    source_id=jsx_projection_test_source,
+  )
+  let old_div = old_root.children[0]
+  let (new_raw, _) = parse(
+    "<div><span>a</span><span>a</span></div>",
+    source_id=jsx_projection_test_source,
+  )
+  let new_root = reconcile_jsx_projection(old_root, new_raw, Ref(1000), None)
+  let new_div = new_root.children[0]
+  inspect(new_div.children[0].id() == old_div.children[0].id(), content="true")
+  inspect(new_div.children[1].id() == old_div.children[1].id(), content="true")
+}
+
+///|
+/// Attribute differences are part of the exact subtree key, so a same-tag
+/// middle insertion does not retarget either existing sibling.
+test "reconcile: attribute-distinct siblings preserve exact identities" {
+  let (old_root, _) = parse(
+    "<div><span class=\"a\"/><span class=\"b\"/></div>",
+    source_id=jsx_projection_test_source,
+  )
+  let old_div = old_root.children[0]
+  let (new_raw, _) = parse(
+    "<div><span class=\"a\"/><span class=\"x\"/><span class=\"b\"/></div>",
+    source_id=jsx_projection_test_source,
+  )
+  let new_root = reconcile_jsx_projection(old_root, new_raw, Ref(1000), None)
+  let new_div = new_root.children[0]
+  inspect(new_div.children[0].id() == old_div.children[0].id(), content="true")
+  inspect(new_div.children[2].id() == old_div.children[1].id(), content="true")
+  inspect(new_div.children[1].id() != old_div.children[0].id(), content="true")
+  inspect(new_div.children[1].id() != old_div.children[1].id(), content="true")
+}
+
+///|
+test "reconcile: attribute key separates delimiter-containing values" {
+  let one = @jsx.JsxNode::Element(
+    tag="div",
+    attrs=[
+      @jsx.JsxAttr::JsxAttr(
+        name="a",
+        value=@jsx.JsxAttrValue::StringLit("x,b=string:y"),
+      ),
+    ],
+    children=[],
+  )
+  let two = @jsx.JsxNode::Element(
+    tag="div",
+    attrs=[
+      @jsx.JsxAttr::JsxAttr(name="a", value=@jsx.JsxAttrValue::StringLit("x")),
+      @jsx.JsxAttr::JsxAttr(name="b", value=@jsx.JsxAttrValue::StringLit("y")),
+    ],
+    children=[],
+  )
+  inspect(jsx_exact_key(one) == jsx_exact_key(two), content="false")
 }
