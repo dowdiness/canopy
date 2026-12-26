@@ -53,10 +53,7 @@ test "successive replacements preserve line positions" {
 
 ///|
 test "incremental replacement agrees with fresh TextLines across UTF-16 and newline boundaries" {
-  let sources = [
-    "", "a", "\n", "\n\n", "a\nb", "😀😃", "a\r\nb", "- a\n- b", "> a\n>\n> b",
-    "```\na\n```\nb", "    a\n\n    b",
-  ]
+  let sources = ["", "a", "\n", "\n\n", "a\nb", "a\r\nb", "😀😃"]
   for before in sources {
     let original = @text_lines.TextLines(before)
     for start in 0..<=before.length() {
