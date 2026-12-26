@@ -72,9 +72,9 @@ The event itself does what the person asked for at once. Following a link or a r
 
 1. A confirmation ends if its document is not listed any more, or is already being deleted.
 2. What is waited for goes on, by the table below. This rests while nothing is mounted, during IME composition, during a confirmation, and while an import can still open.
-3. The mounted document is left if it is gone or being deleted, or, after IME composition, if it belongs to another account than the one signed in now. The next local document takes its place, or else a blank one. If none can be created, `Stay` and `Chosen` become `Linked` with the document that was left. If the next document is the one that is waited for, the waiting ends. Otherwise the place does not change. The epoch advances, so that no import opens afterwards. Signing out alone changes nothing.
+3. The mounted document is left if it is gone or being deleted, or, after IME composition, if it belongs to another account than the one signed in now. The next local document takes its place, or else a blank one. If none can be created, `Stay` and `Chosen` become `Linked` with the document that was left. Otherwise the place does not change. Signing out alone changes nothing.
 
-Rule 2 comes before rule 3, so that a document that is ready is opened directly and not after a blank one.
+Rule 2 comes before rule 3, so that a document that is ready is opened directly and not after a blank one. A document that is lost in this sense takes its IME composition with it, and the epoch advances, so that no import opens afterwards. Neither may hold up rule 2 then.
 
 | The document waited for | `Linked(AtDocument)` | `Index(Some)` | `Chosen`, `Embedded(Some)` |
 |---|---|---|---|

@@ -207,7 +207,7 @@ fn Walk::check(self : Walk) -> Unit raise {
   if model.place is Editor(Stay | Chosen(_)) {
     assert_true(model.mounted() is Some(_), msg="no document in front")
   }
-  if model.place is Editor(Linked(AtDocument(id))) {
+  if model.place is Editor(Linked(AtDocument(id))) && model.confirming is None {
     assert_true(model.mounted() != Some(id), msg="waits for what it shows")
   }
   if model.confirming is Some({ id, .. }) {

@@ -220,7 +220,7 @@ fn settle(
   remember_hint : (DocumentId) -> Cmd,
   fresh_id~ : () -> DocumentId?,
 ) -> (Model, Cmd) {
-  let model = model.without_pointless_confirmation()
+  let model = model.without_pointless_confirmation().without_lost_holds()
   let (model, opened) = continue_waiting(model, emit, editor, io, remember_hint)
   let (model, left) = leave_lost_document(
     model,
@@ -243,6 +243,36 @@ fn Model::without_pointless_confirmation(self : Self) -> Self {
   } else {
     self
   }
+}
+
+///|
+/// The Editor cannot go on with the mounted document: it is gone or being
+/// deleted, or it belongs to another account than the one signed in now.
+/// Signing out alone changes nothing on the screen.
+fn Model::has_lost_document(self : Self) -> Bool {
+  guard self.page is Editing({ target: Registered(id), composing, .. }) else {
+    return false
+  }
+  match self.workspace.find(id) {
+    None => true
+    Some(doc) =>
+      doc.is_deleting() ||
+      (
+        !composing &&
+        self.workspace.current_account() is Some(_) &&
+        !self.workspace.is_visible(doc)
+      )
+  }
+}
+
+///|
+/// A document that is lost takes its IME composition with it, and no import
+/// opens afterwards. So neither holds up what the person waits for.
+fn Model::without_lost_holds(self : Self) -> Self {
+  guard self.has_lost_document() && self.page is Editing(editing) else {
+    return self
+  }
+  { ..self.navigated(), page: Editing({ ..editing, composing: false, }), }
 }
 
 ///|
@@ -291,9 +321,7 @@ fn continue_waiting(
 }
 
 ///|
-/// Leave a mounted document that is gone or being deleted, or that belongs to
-/// another account than the one signed in now. Signing out alone changes
-/// nothing on the screen.
+/// Something else takes the place of a document that is lost.
 fn leave_lost_document(
   model : Model,
   emit : Emit[Msg],
@@ -301,35 +329,12 @@ fn leave_lost_document(
   remember_hint : (DocumentId) -> Cmd,
   fresh_id~ : () -> DocumentId?,
 ) -> (Model, Cmd) {
-  guard model.page is Editing(editing) && editing.target is Registered(id) else {
+  guard model.has_lost_document() && model.page is Editing(editing) else {
     return (model, none)
   }
-  let is_lost = match model.workspace.find(id) {
-    None => true
-    Some(doc) =>
-      doc.is_deleting() ||
-      (
-        !editing.composing &&
-        model.workspace.current_account() is Some(_) &&
-        !model.workspace.is_visible(doc)
-      )
-  }
-  guard is_lost else { return (model, none) }
-  let model = model.navigated()
+  let id = editing.id()
   if next_local_doc(model.workspace, excluding=id) is Some(next) {
-    let place = if model.place.waits_for() == Some(next) {
-      model.place.with_document_in_front()
-    } else {
-      model.place
-    }
-    return activate_doc(
-      { ..model, place, },
-      editing,
-      next,
-      emit,
-      editor,
-      remember_hint,
-    )
+    return activate_doc(model, editing, next, emit, editor, remember_hint)
   }
   if fresh_id() is Some(draft) && !model.workspace.contains_id(draft) {
     return mount_doc(

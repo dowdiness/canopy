@@ -373,3 +373,20 @@ test "following a link ends a sign-in that is being started" {
   assert_false(session.model.sign_in.blocks_editing())
   assert_true(session.model.shows(test_id(2)))
 }
+
+///|
+test "a link goes on when the document that was being composed is deleted" {
+  // Document 71 is known to nobody, so the link leads back to the index.
+  let session = Session77::start()
+  session.send(DocumentSelected(test_id(1)))
+  session.send(DeleteRequested(test_id(1)))
+  guard session.model.page is Editing(editing) else { fail("no document") }
+  session.model = {
+    ..session.model,
+    page: Editing({ ..editing, composing: true, }),
+  }
+  session.visit(test_id(71))
+  session.send(DeleteConfirmed(test_id(1)))
+  assert_true(session.model.place == Index(None))
+  assert_true(session.model.mounted() == Some(test_id(2)))
+}
