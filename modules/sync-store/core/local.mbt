@@ -201,7 +201,7 @@ pub fn Workspace::edit(
       let phase : SyncPhase = match rep.phase {
         UpdateAvailable(remote) => Diverged(remote)
         Staging(_) => Ready
-        RetryWait(_) if rep.baseline.text() == Some(text) => Ready
+        RetryWait(None) if rep.baseline.text() == Some(text) => Ready
         Paused(DocumentTooLarge) => Ready
         Paused(RevisionLimitReached) => Paused(RevisionLimitReached)
         other => other
@@ -337,6 +337,10 @@ fn Workspace::save_completed(
             Some({ phase: Staging({ content: Delete, .. } as op), .. } as rep),
           ) =>
             self.promote_staged({ ..saved_doc, lifecycle: Tombstone, }, rep, op)
+          (DeletingLocal, Some({ phase: Sending(_) | RetryWait(_), .. })) => {
+            let deleted = { ..saved_doc, lifecycle: Tombstone, }
+            self.with_doc(deleted).maybe_deliver(deleted, ids~)
+          }
           (DeletingLocal, _) => {
             let del_req = self.next_req_id
             let next = { ..self.with_doc(saved_doc), next_req_id: del_req + 1, }
@@ -427,10 +431,14 @@ pub fn Workspace::delete(
   }
   match doc.replica {
     Some(rep) => {
+      let phase : SyncPhase = match rep.phase {
+        Sending(_) | RetryWait(_) => rep.phase
+        _ => Ready
+      }
       let deleting_doc = {
         ..doc,
         lifecycle: DeletingLocal,
-        replica: Some({ ..rep, phase: Ready, }),
+        replica: Some({ ..rep, phase, }),
       }
       self.persist_doc(deleting_doc, ids~)
     }

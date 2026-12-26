@@ -9,13 +9,19 @@ fn Workspace::maybe_deliver(self : Self, doc : Doc, ids~ : IdGen) -> Transition 
     return Transition::pure(self)
   }
   // A change whose answer is missing goes first, unaltered, even when the text
-  // has changed since: only the server knows whether it arrived.
-  if rep.phase is RetryWait(Some(op)) &&
-    (op.content is Delete) == (doc.lifecycle is Tombstone) {
+  // has changed or been deleted since: only the server knows whether it arrived.
+  if rep.phase is RetryWait(Some(op)) {
     let next_doc = { ..doc, replica: Some({ ..rep, phase: Sending(op), }), }
     return Transition::of(self.with_doc(next_doc), io=[
       Deliver(rep.account, doc.id, op),
     ])
+  }
+  if doc.lifecycle is Tombstone && rep.baseline is Missing {
+    return if rep.phase.unanswered() is None {
+      self.forget(doc.id, rep.account)
+    } else {
+      Transition::pure(self)
+    }
   }
   // Otherwise, if a new operation is needed, persist it to storage first (WAL).
   // Delivery starts in `save_completed` once the WAL write succeeds.
@@ -33,6 +39,18 @@ fn Workspace::maybe_deliver(self : Self, doc : Doc, ids~ : IdGen) -> Transition 
   }
   let reset = { ..doc, replica: Some({ ..rep, phase: Ready, }), }
   self.with_doc(reset).persist_doc(reset, ids~)
+}
+
+///|
+/// Remove a document from this device that the cloud does not have any more.
+fn Workspace::forget(
+  self : Self,
+  id : DocumentId,
+  account : AccountId,
+) -> Transition {
+  let req_id = self.next_req_id
+  let next = { ..self.without_remote_entry(id), next_req_id: req_id + 1, }
+  Transition::of(next, io=[DeleteDoc(req_id, id, Some(account))])
 }
 
 ///|
@@ -210,7 +228,7 @@ fn Workspace::discovery_completed(
         if catalog.get(id) is Some(entry) {
           let local_rev = rep.baseline.revision().map_or(0.0, r => r.value())
           if entry.revision().value() > local_rev &&
-            !(rep.phase is (Staging(_) | Sending(_))) {
+            rep.phase.unanswered() is None {
             let open_gen = if state.is_opening(id) {
               Some(state.open_seq)
             } else {
@@ -256,14 +274,7 @@ fn Workspace::delivery_completed(
   match result {
     Acknowledged(rev) =>
       match op.content {
-        Delete => {
-          let req_id = self.next_req_id
-          let next = {
-            ..self.without_remote_entry(id),
-            next_req_id: req_id + 1,
-          }
-          Transition::of(next, io=[DeleteDoc(req_id, id, Some(account))])
-        }
+        Delete => self.forget(id, account)
         // Nothing here sends a path alone.
         Move(_) => Transition::pure(self)
         Save(sent_text, sent_time) | Create(sent_text, sent_time, _) => {
@@ -305,9 +316,11 @@ fn Workspace::delivery_completed(
       }
     }
     OperationRejected => self.replace_refused(doc, rep, ids~)
-    // Only the text that was sent is known to be too large.
+    // Only the text that was sent is known to be too large, and a deletion does
+    // not depend on it.
     DocumentTooLarge if op.content is (Save(sent, _) | Create(sent, _, _)) &&
-      sent != doc.text => self.replace_refused(doc, rep, ids~)
+      (sent != doc.text || doc.is_deleting()) =>
+      self.replace_refused(doc, rep, ids~)
     DocumentTooLarge => {
       let next_doc = {
         ..doc,
@@ -350,13 +363,8 @@ pub fn Workspace::accept_remote(self : Self, id : DocumentId) -> Transition {
       self.persist_raw(next_doc)
     }
     Deleted(_) | Missing => {
-      let req_id = self.next_req_id
       let deleting_doc = { ..doc, lifecycle: DeletingLocal, }
-      let next = {
-        ..self.with_doc(deleting_doc).without_remote_entry(id),
-        next_req_id: req_id + 1,
-      }
-      Transition::of(next, io=[DeleteDoc(req_id, id, Some(rep.account))])
+      self.with_doc(deleting_doc).forget(id, rep.account)
     }
   }
 }

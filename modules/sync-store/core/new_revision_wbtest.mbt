@@ -139,8 +139,8 @@ test "a conflict ends when the cloud has the text from before it again" {
 }
 
 ///|
-/// The change may have arrived, and somebody may have taken it back.
-test "the old text is a conflict while the answer to a change is missing" {
+/// "v2" arrived, its answer did not, and somebody took it back.
+test "a change that was taken back is a conflict with newer typing" {
   let ids = test_ids()
   let (sending, operation) = sending_an_edit(ids~)
   let { workspace: waiting, .. } = sending.delivered(
@@ -153,9 +153,201 @@ test "the old text is a conflict while the answer to a change is missing" {
     "v3",
     test_time(300.0),
   )
+  // Only the answer tells what the text in the cloud means.
   for ws in [sending, waiting, typing] {
-    assert_true(ws.fetched(3.0, "v1", ids~).events is [Forked(_, _)])
+    for text in ["v1", "v2"] {
+      let transition = ws.fetched(3.0, text, ids~)
+      assert_eq(transition.workspace, ws)
+      assert_eq((transition.io, transition.events), ([], []))
+    }
   }
+  let (ws, again) = saved_and_sent(
+    typing.autosave_elapsed(same_text_id, ids~),
+    ids~,
+  )
+  let (ws, newer) = saved_and_sent(
+    ws.delivered(again, Acknowledged(test_rev(2.0)), ids~),
+    ids~,
+  )
+  let { workspace: ws, .. } = ws.delivered(newer, RevisionConflict, ids~)
+  assert_true(ws.fetched(3.0, "v1", ids~).events is [Forked(_, _)])
+}
+
+///|
+test "going back to the old text after a lost answer reaches the cloud" {
+  let ids = test_ids()
+  let (ws, first) = sending_an_edit(ids~)
+  let { workspace: ws, .. } = ws.delivered(first, Unavailable, ids~)
+  let { workspace: ws, .. } = ws.edit(same_text_id, "v1", test_time(300.0))
+  let (ws, again) = saved_and_sent(
+    ws.autosave_elapsed(same_text_id, ids~),
+    ids~,
+  )
+  assert_eq(again, first)
+  let (_, undo) = saved_and_sent(
+    ws.delivered(again, Acknowledged(test_rev(2.0)), ids~),
+    ids~,
+  )
+  assert_eq(undo.content, Save("v1", test_time(300.0)))
+}
+
+///|
+test "an old read does not take a newer revision back" {
+  let ids = test_ids()
+  let ws = setup_synced_doc(same_text_id, same_text_account, "v2", 3.0)
+  let transition = ws.fetched(2.0, "v1", ids~)
+  assert_eq(transition.workspace, ws)
+  assert_eq(transition.io, [])
+}
+
+///|
+test "a deletion waits for the answer to an earlier change" {
+  // Deleted while the change is on its way, or after its answer was lost. The
+  // answer comes before or after the deletion is stored.
+  for lost in [false, true] {
+    for answered_first in [false, true] {
+      guard !(lost && answered_first) else { continue }
+      let ids = test_ids()
+      let (ws, change) = sending_an_edit(ids~)
+      let ws = if lost {
+        ws.delivered(change, Unavailable, ids~).workspace
+      } else {
+        ws
+      }
+      let deleting = ws.delete(same_text_id, ids~)
+      let answer = Acknowledged(test_rev(2.0))
+      let transition = if answered_first {
+        deleting.workspace.delivered(change, answer, ids~)
+      } else {
+        guard deleting.io is [SaveDoc(request, stored)] else {
+          fail("expected a local write")
+        }
+        // A restart in between still knows both.
+        guard decode_storage_entry(doc_storage_key(stored), encode_doc(stored))
+          is Some(reloaded) else {
+          fail("expected a stored document")
+        }
+        assert_true(reloaded.is_tombstone())
+        assert_eq(reloaded.sync_phase(), Some(RetryWait(Some(change))))
+        let { workspace: ws, io, .. } = deleting.workspace.save_completed(
+          request,
+          same_text_id,
+          true,
+          ids~,
+        )
+        assert_true(ws.find(same_text_id).unwrap().is_tombstone())
+        if lost {
+          assert_eq(io, [Deliver(same_text_account, same_text_id, change)])
+        } else {
+          assert_eq(io, [])
+        }
+        ws.delivered(change, answer, ids~)
+      }
+      let (_, deletion) = saved_and_sent(transition, ids~)
+      assert_eq(deletion.content, Delete)
+      assert_eq(deletion.base_revision.value(), 2.0)
+    }
+  }
+}
+
+///|
+test "a read during the storing of a deletion does not cancel it" {
+  let ids = test_ids()
+  let (ws, change) = sending_an_edit(ids~)
+  let deleting = ws.delete(same_text_id, ids~)
+  let { workspace: ws, .. } = deleting.workspace.delivered(
+    change,
+    RevisionConflict,
+    ids~,
+  )
+  let { workspace: ws, .. } = ws.fetched(2.0, "v2", ids~)
+  let (_, deletion) = saved_and_sent({ ..deleting, workspace: ws, }, ids~)
+  assert_eq(deletion.content, Delete)
+}
+
+///|
+test "a new document that is deleted before its answer leaves the cloud too" {
+  for result in [Acknowledged(test_rev(1.0)), DocumentTooLarge] {
+    let ids = test_ids()
+    let { workspace: ws, .. } = Workspace::empty().account_resolved(
+      Resolved(same_text_account, "Alice"),
+      ids~,
+    )
+    let { workspace: ws, io, .. } = ws
+      .import_doc(same_text_id, "v1", test_time(100.0), ids~)
+      .unwrap()
+    guard io is [SaveDoc(request, _)] else { fail("expected a local write") }
+    let { workspace: ws, .. } = ws.save_completed(
+      request,
+      same_text_id,
+      true,
+      ids~,
+    )
+    let (ws, create) = saved_and_sent(
+      ws.link_to_account(same_text_id, ids~),
+      ids~,
+    )
+    let { workspace: ws, io, .. } = ws.delete(same_text_id, ids~)
+    guard io is [SaveDoc(request, _)] else { fail("expected a local write") }
+    let { workspace: ws, .. } = ws.save_completed(
+      request,
+      same_text_id,
+      true,
+      ids~,
+    )
+    let answered = ws.delivered(create, result, ids~)
+    if result is DocumentTooLarge {
+      // It never reached the cloud, so only this device has to forget it.
+      guard answered.io is [SaveDoc(request, _)] else {
+        fail("expected a local write")
+      }
+      let { io, .. } = answered.workspace.save_completed(
+        request,
+        same_text_id,
+        true,
+        ids~,
+      )
+      assert_true(io is [DeleteDoc(_, _, _)])
+    } else {
+      let (_, deletion) = saved_and_sent(answered, ids~)
+      assert_eq(deletion.content, Delete)
+    }
+  }
+}
+
+///|
+/// A deletion that the server refused, waiting for what the cloud has now.
+fn refused_deletion(ids~ : IdGen) -> Workspace raise {
+  let ws = setup_synced_doc(same_text_id, same_text_account, "v1", 1.0)
+  let (ws, deletion) = saved_and_sent(ws.delete(same_text_id, ids~), ids~)
+  ws.delivered(deletion, RevisionConflict, ids~).workspace
+}
+
+///|
+test "a document somebody edited comes back instead of being deleted" {
+  let ids = test_ids()
+  let { workspace: ws, io, .. } = refused_deletion(ids~).fetched(
+    2.0,
+    "theirs",
+    ids~,
+  )
+  assert_true(io is [SaveDoc(_, _)])
+  let doc = ws.find(same_text_id).unwrap()
+  assert_eq(doc.text, "theirs")
+  assert_eq(doc.lifecycle, Live)
+  assert_eq(doc.sync_phase(), Some(Ready))
+}
+
+///|
+test "a document that both sides deleted is forgotten" {
+  let ids = test_ids()
+  let { io, .. } = refused_deletion(ids~).remote_fetched(
+    same_text_account,
+    same_text_id,
+    Found(Deleted(test_rev(2.0))),
+    ids~,
+  )
+  assert_true(io is [DeleteDoc(_, _, _)])
 }
 
 ///|

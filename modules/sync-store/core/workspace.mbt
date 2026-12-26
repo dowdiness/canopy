@@ -77,7 +77,7 @@ fn Workspace::load_storage(
         events.append(tr.events)
         if doc.lifecycle is Live &&
           state.remote_catalog.get(doc.id) is Some(entry) &&
-          !(rep.phase is (Staging(_) | Sending(_))) {
+          rep.phase.unanswered() is None {
           let local_rev = rep.baseline.revision().map_or(0.0, r => r.value())
           if entry.revision().value() > local_rev {
             let open_gen = if state.is_opening(doc.id) {

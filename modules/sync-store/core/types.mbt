@@ -140,7 +140,8 @@ pub enum DocLifecycle {
   Live
   /// Local deletion or replica tombstone write in flight; shown disabled until storage confirms.
   DeletingLocal
-  /// Durable synchronized deletion awaiting server DELETE acknowledgement; hidden from lists.
+  /// Durable synchronized deletion; hidden from lists. An earlier change that is
+  /// still unanswered is resolved first, then the server is asked to DELETE.
   Tombstone
 }
 
