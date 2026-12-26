@@ -87,12 +87,6 @@ pub fn Workspace::docs(self : Self) -> Iter[Doc] {
 }
 
 ///|
-/// Whether the ID is taken, here or in the cloud.
-pub fn Workspace::contains_id(self : Self, id : DocumentId) -> Bool {
-  self.docs.contains(id)
-}
-
-///|
 pub fn Workspace::is_visible(self : Self, doc : Doc) -> Bool {
   doc.account() is None || doc.account() == self.current_account()
 }

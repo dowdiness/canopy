@@ -1431,31 +1431,23 @@ for (const forward of [false, true]) {
   })
 }
 
-for (const failNew of [false, true]) {
-  test(`deleting the last document keeps pending Import during ${failNew ? "creation retry" : "sign-in"}`, async ({ page }) => {
-    await page.route("**/api/account", route => route.fulfill({ status: 401 }))
-    await openApp(page)
-    await waitForWelcome(page)
-    const release = await holdImport(page)
-    if (failNew) await page.evaluate(() => Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined }))
-    await openDeleteConfirmation(page, "Welcome to Loomark")
-    await page.getByRole("alertdialog").getByRole("button", { name: "Delete document" }).click()
-    if (failNew) {
-      await expect(page.getByRole("button", { name: "Retry creating" })).toBeVisible()
-      await page.evaluate(() => Reflect.deleteProperty(crypto, "randomUUID"))
-    } else {
-      await expect(page.getByRole("textbox", { name: "Text", exact: true })).toHaveValue("")
-      const toggle = page.getByRole("button", { name: "Toggle documents" })
-      if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click()
-      await page.getByRole("button", { name: "More actions" }).click()
-      await expect(page.getByRole("button", { name: "Login with Google" })).toBeDisabled()
-    }
-    await release()
-    await expect.poll(() => readStoredDocuments(page).then(ds => ds.map(d => d.text))).toEqual(["Imported\ntext\n"])
-    await page.reload()
-    await expect.poll(() => readStoredDocuments(page).then(ds => ds.map(d => d.text))).toEqual(["Imported\ntext\n"])
-  })
-}
+test("deleting the last document keeps pending Import and Login waits", async ({ page }) => {
+  await page.route("**/api/account", route => route.fulfill({ status: 401 }))
+  await openApp(page)
+  await waitForWelcome(page)
+  const release = await holdImport(page)
+  await openDeleteConfirmation(page, "Welcome to Loomark")
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete document" }).click()
+  await expect(page.getByRole("textbox", { name: "Text", exact: true })).toHaveValue("")
+  const toggle = page.getByRole("button", { name: "Toggle documents" })
+  if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click()
+  await page.getByRole("button", { name: "More actions" }).click()
+  await expect(page.getByRole("button", { name: "Login with Google" })).toBeDisabled()
+  await release()
+  await expect.poll(() => readStoredDocuments(page).then(ds => ds.map(d => d.text))).toEqual(["Imported\ntext\n"])
+  await page.reload()
+  await expect.poll(() => readStoredDocuments(page).then(ds => ds.map(d => d.text))).toEqual(["Imported\ntext\n"])
+})
 
 test("parallel imports keep completion order across their own URL updates", async ({ page }) => {
   await openApp(page)

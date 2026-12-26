@@ -160,7 +160,7 @@ fn replay_navigation(
         msg,
         emit,
         editor,
-        fresh_id=() => Some(draft),
+        ids=next_id(draft),
         now=() => test_time(5000.0 + drafts.to_double()),
       )
       for eff in emitted_io {

@@ -198,7 +198,7 @@ fn Device::create(
   text : String,
   time : ChangeTime,
 ) -> Unit {
-  self.apply(self.workspace.create_doc(id, text, time).unwrap())
+  self.apply(self.workspace.create_doc(id, text, time))
 }
 
 ///|

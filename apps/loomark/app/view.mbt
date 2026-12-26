@@ -23,7 +23,7 @@ fn view(
           preview: editing.preview,
           japanese,
         })
-      Loading(_, _) | OpeningNew(_, _) | Recovery(_) => None
+      Loading(_, _) | Recovery(_) => None
     }
   })
   let editor_panes = build_editor_view(editor_input, compact, editor, emit)
@@ -36,7 +36,7 @@ fn view(
   let recent_seeds = model.map(m => {
     match m.page {
       Editing(editing) => recent_document_seeds(m, editing)
-      Loading(_, _) | OpeningNew(_, _) | Recovery(_) => @vector.Vector([])
+      Loading(_, _) | Recovery(_) => @vector.Vector([])
     }
   })
   let delete_confirmation = model.map(m => m.confirming.map(asked => asked.id))
@@ -116,16 +116,10 @@ fn view(
   let phase = page.map(p => {
     match p {
       Loading(_, _) => LoadingScreen
-      OpeningNew(_, _) => OpeningNewScreen
       Recovery(failure) => RecoveryScreen(failure)
       Editing(_) => EditingScreen
     }
   })
-  let creation_action = @html.button(
-    class="mt-4 inline-flex h-8 cursor-pointer items-center justify-center rounded-sm border border-lm-rule bg-lm-paper px-3 text-sm font-medium text-lm-ink hover:bg-lm-accent-soft",
-    on_click=emit(RetryOpeningNewCreation),
-    "Retry creating",
-  )
   let focus_disabled = model.map(m => {
     !m.can_change_document() || m.sign_in.blocks_editing()
   })
@@ -188,7 +182,6 @@ fn view(
         editor,
         footer,
         dialogs,
-        creation_action,
       }
     },
   )

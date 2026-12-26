@@ -175,67 +175,44 @@ fn create_document(
   intent : CreationIntent,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId? = @sync_browser.fresh_document_id,
-  now~ : () -> ChangeTime = @sync_browser.now_change_time,
+  now~ : () -> ChangeTime,
+  ids~ : @sync_core.IdGen,
   io : Array[@sync_core.IoEffect],
 ) -> (Model, Cmd) {
-  let (mode, next_gen, place) = match model.page {
+  let (mode, generation, place) = match model.page {
+    Loading(_, _) => (EditorMode::Text, 0, model.place)
     Editing(editing) if model.can_change_document() =>
       (
         editing.mode,
         editing.generation + 1,
         model.place.with_document_in_front(),
       )
-    Loading(_, _) => (EditorMode::Text, 0, model.place)
-    OpeningNew(mode, gen) =>
+    Editing(_) | Recovery(_) => return (model, none)
+  }
+  let id = (ids.document_id)()
+  let (workspace, text, target, caret) = match intent {
+    NewDocument => (model.workspace, "", EditingTarget::Draft(id), none)
+    Example(content) => {
+      let transition = model.workspace.create_doc(id, content, now())
+      io.append(transition.io)
       (
-        mode,
-        gen,
-        // Behind the index if the person went back to it.
-        if model.place is Editor(_) {
-          Editor(Stay)
-        } else {
-          model.place
-        },
+        transition.workspace,
+        content,
+        Registered(id),
+        caret_at_start_after_render(),
       )
-    _ => return (model, none)
-  }
-  guard fresh_id() is Some(id) && !model.workspace.contains_id(id) else {
-    return match model.page {
-      Editing(_) =>
-        (model, emit(Notify("A new document could not be created.")))
-      Loading(_, _) | OpeningNew(_, _) =>
-        ({ ..model, page: OpeningNew(mode, next_gen), }, none)
-      Recovery(_) => (model, none)
     }
-  }
-  let (workspace, ws_effects, text, target) = match intent {
-    NewDocument => (model.workspace, [], "", EditingTarget::Draft(id))
-    Example(content) =>
-      match model.workspace.create_doc(id, content, now()) {
-        Some(t) => (t.workspace, t.io, content, EditingTarget::Registered(id))
-        None => return (model, none)
-      }
   }
   let (next, surface) = mount_doc(
     { ..model.navigated(), workspace, place, },
     target,
     text,
     mode,
-    next_gen,
+    generation,
     emit,
     editor,
   )
-  io.append(ws_effects)
-  let command = batch([
-    surface,
-    if intent is Example(_) {
-      caret_at_start_after_render()
-    } else {
-      none
-    },
-  ])
-  (next, command)
+  (next, batch([surface, caret]))
 }
 
 ///|
@@ -318,7 +295,6 @@ fn reduce(
   msg : Msg,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId? = @sync_browser.fresh_document_id,
   now~ : () -> ChangeTime = @sync_browser.now_change_time,
   ids~ : @sync_core.IdGen = @sync_browser.browser_ids(),
   remember_hint~ : (DocumentId) -> Cmd = _ => none,
@@ -373,15 +349,7 @@ fn reduce(
                 } else {
                   first_document
                 }
-                create_document(
-                  model,
-                  intent,
-                  emit,
-                  editor,
-                  fresh_id~,
-                  now~,
-                  io,
-                )
+                create_document(model, intent, emit, editor, now~, ids~, io)
               }
             }
             return (model, batch([page_cmd, ws_cmd]))
@@ -419,22 +387,12 @@ fn reduce(
       if text == before {
         return (model, none)
       }
-      let ({ workspace, io: ws_effects, .. }, next_target) = match
-        editing.target {
-        Draft(id) =>
-          match model.workspace.create_doc(id, text, time) {
-            Some(t) => (t, EditingTarget::Registered(id))
-            None => {
-              guard fresh_id() is Some(retry_id) &&
-                model.workspace.create_doc(retry_id, text, time) is Some(t) else {
-                return (model, editor.restore(before))
-              }
-              (t, EditingTarget::Registered(retry_id))
-            }
-          }
-        Registered(id) =>
-          (model.workspace.edit(id, text, time), EditingTarget::Registered(id))
+      let id = editing.id()
+      let { workspace, io: next_io, .. } = match editing.target {
+        Draft(_) => model.workspace.create_doc(id, text, time)
+        Registered(_) => model.workspace.edit(id, text, time)
       }
+      io.append(next_io)
       let (preview, render) = editor.accepted(
         editing.preview,
         generation,
@@ -446,15 +404,9 @@ fn reduce(
         {
           ..model,
           workspace,
-          page: Editing({ ..editing, target: next_target, preview, }),
+          page: Editing({ ..editing, target: Registered(id), preview, }),
         },
-        batch([
-          render,
-          {
-            io.append(ws_effects)
-            none
-          },
-        ]),
+        render,
       )
     }
     CompositionStarted(generation) if model.page is Editing(editing) &&
@@ -468,12 +420,10 @@ fn reduce(
       generation == editing.generation =>
       ({ ..model, page: Editing({ ..editing, composing: false, }), }, none)
     CreateRequested if model.page is Editing(_) =>
-      create_document(model, NewDocument, emit, editor, fresh_id~, now~, io)
-    RetryOpeningNewCreation if model.page is OpeningNew(_, _) =>
-      create_document(model, NewDocument, emit, editor, fresh_id~, now~, io)
+      create_document(model, NewDocument, emit, editor, now~, ids~, io)
     ExampleSelected(generation, text) if model.page is Editing(editing) &&
       generation == editing.generation =>
-      create_document(model, Example(text), emit, editor, fresh_id~, now~, io)
+      create_document(model, Example(text), emit, editor, now~, ids~, io)
     ImportFilesSelected(files) if model.page is Editing(_) &&
       files.get(0) is Some(file) => {
       let epoch = model.navigation_epoch
@@ -498,11 +448,13 @@ fn reduce(
       guard result is Ok(bytes) && decode_import(bytes) is Some(text) else {
         return (model, emit(Notify("The Markdown file could not be imported.")))
       }
-      guard fresh_id() is Some(id) &&
-        model.workspace.import_doc(id, text, now(), ids~) is Some(transition) else {
-        return (model, emit(Notify("A new document could not be created.")))
-      }
-      let (model, save_cmd) = apply_ws(model, transition, io, remember_hint)
+      let id = (ids.document_id)()
+      let (model, save_cmd) = apply_ws(
+        model,
+        model.workspace.import_doc(id, text, now(), ids~),
+        io,
+        remember_hint,
+      )
       guard epoch == model.navigation_epoch &&
         model.page is Editing(editing) &&
         model.can_change_document() else {
@@ -720,7 +672,6 @@ fn update_with_io(
   msg : Msg,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId? = @sync_browser.fresh_document_id,
   now~ : () -> ChangeTime = @sync_browser.now_change_time,
   ids~ : @sync_core.IdGen = @sync_browser.browser_ids(),
   remember_hint~ : (DocumentId) -> Cmd = _ => none,
@@ -739,7 +690,6 @@ fn update_with_io(
     msg,
     emit,
     editor,
-    fresh_id~,
     now~,
     ids~,
     remember_hint~,
@@ -751,7 +701,7 @@ fn update_with_io(
     editor,
     io,
     remember_hint,
-    fresh_id~,
+    ids~,
   )
   let model = release_anchor_on_text_change(previous, model)
   let (model, sign_in_command) = update_sign_in(

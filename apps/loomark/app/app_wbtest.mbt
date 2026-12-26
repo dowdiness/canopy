@@ -33,6 +33,12 @@ fn app_test_ids() -> @sync_core.IdGen {
 let test_generator : @sync_core.IdGen = app_test_ids()
 
 ///|
+/// The next document gets this ID.
+fn next_id(id : DocumentId) -> @sync_core.IdGen {
+  { ..test_generator, document_id: () => id, }
+}
+
+///|
 fn test_id(n : Int32) -> DocumentId {
   let suffix = n.to_string().pad_start(12, '0')
   DocumentId::parse("11111111-1111-4111-8111-\{suffix}") catch {
@@ -109,7 +115,7 @@ fn boot_empty(
     Sync(@sync_store.Msg::from_response(Opened(Ok([])))),
     emit,
     editor,
-    fresh_id=() => Some(test_id(1)),
+    ids=next_id(test_id(1)),
     now=() => test_time(1000.0),
   )
   model
@@ -187,7 +193,7 @@ test "creating new document discards untouched ephemeral doc and switches" {
     CreateRequested,
     emit,
     editor,
-    fresh_id=() => Some(test_id(2)),
+    ids=next_id(test_id(2)),
     now=() => test_time(2000.0),
   )
   assert_eq(model.workspace.find(test_id(1)), None)
@@ -221,114 +227,6 @@ test "first edit promotes Draft target to Registered while preserving generation
 }
 
 ///|
-test "duplicate ID is rejected at Draft creation and on DiscoveryCompleted race" {
-  let editor = test_editor()
-  let emit = test_emit()
-  let existing_id = test_id(1)
-  let race_id = test_id(2)
-  let acct = test_account(1)
-  let model = boot_empty(first_document=Example("Existing body"))
-  // 1. Duplicate local ID is rejected before mounting a Draft
-  let (dup_local, _) = update(
-    model,
-    CreateRequested,
-    emit,
-    editor,
-    fresh_id=() => Some(existing_id),
-    now=() => test_time(2000.0),
-  )
-  guard dup_local.page is Editing(ed_local) else { abort("expected Editing") }
-  assert_true(ed_local.target == Registered(existing_id))
-  assert_eq(dup_local.active_text(), "Existing body")
-  // 2. Runtime race: Draft(race_id) mounts while unused, then DiscoveryCompleted
-  // introduces a remote-only doc with race_id before first edit
-  let (signed_in, _) = update(
-    model,
-    Sync(
-      @sync_store.Msg::from_response(
-        AccountResolved(1, Resolved(acct, "Alice")),
-      ),
-    ),
-    emit,
-    editor,
-  )
-  let (drafted, _) = update(
-    signed_in,
-    CreateRequested,
-    emit,
-    editor,
-    fresh_id=() => Some(race_id),
-    now=() => test_time(2000.0),
-  )
-  let (raced, _) = update(
-    drafted,
-    Sync(
-      @sync_store.Msg::from_response(
-        DiscoveryCompleted(
-          list_request(drafted),
-          Discovered([
-            Present(
-              race_id,
-              test_rev(1.0),
-              "Remote body",
-              test_time(1500.0),
-              path=None,
-            ),
-          ]),
-        ),
-      ),
-    ),
-    emit,
-    editor,
-  )
-  guard raced.page is Editing(before_race) else { abort("expected Editing") }
-  assert_true(before_race.target == Draft(race_id))
-  // 2a. When retry ID generation fails, Draft stays unpromoted and remote stays intact
-  let (blocked, _) = update(
-    raced,
-    TextChanged(
-      before_race.generation,
-      @editor.TextEdit::ReplaceAll("Shadow"),
-      test_time(2500.0),
-    ),
-    emit,
-    editor,
-    fresh_id=() => None,
-  )
-  guard blocked.page is Editing(ed_blocked) else { abort("expected Editing") }
-  assert_true(ed_blocked.target == Draft(race_id))
-  assert_eq(blocked.active_doc(), None)
-  assert_true(blocked.workspace.is_remote_only(race_id))
-  // 2b. When a fresh retry ID is available, Draft recovers with new ID, same generation, and updated URL
-  let retry_id = test_id(3)
-  let raced_editor = { ..raced, place: Editor(Stay), }
-  let (recovered, cmd) = update(
-    raced_editor,
-    TextChanged(
-      before_race.generation,
-      @editor.TextEdit::ReplaceAll("Recovered text"),
-      test_time(2500.0),
-    ),
-    emit,
-    editor,
-    fresh_id=() => Some(retry_id),
-  )
-  guard recovered.page is Editing(ed_recovered) else {
-    abort("expected Editing")
-  }
-  assert_true(ed_recovered.target == Registered(retry_id))
-  assert_eq(ed_recovered.generation, before_race.generation)
-  assert_eq(recovered.active_text(), "Recovered text")
-  assert_true(recovered.workspace.is_remote_only(race_id))
-  assert_true(recovered.shows(retry_id))
-  assert_true(
-    @debug.to_string(cmd).contains(
-      @debug.to_string(@browser.replace_document(document_href(retry_id))),
-    ),
-  )
-}
-
-///|
 test "deleting last document reconciles to a fresh empty document" {
   let editor = test_editor()
   let emit = test_emit()
@@ -340,7 +238,7 @@ test "deleting last document reconciles to a fresh empty document" {
     DeleteConfirmed(test_id(1)),
     emit,
     editor,
-    fresh_id=() => Some(test_id(2)),
+    ids=next_id(test_id(2)),
     now=() => test_time(3000.0),
   )
   guard model.page is Editing(after) else { abort("expected Editing") }
@@ -569,7 +467,7 @@ test "a deletion from a card stays on the index" {
     DeleteConfirmed(test_id(1)),
     emit,
     editor,
-    fresh_id=() => Some(test_id(2)),
+    ids=next_id(test_id(2)),
     now=() => test_time(3000.0),
   )
   // The card stays while the removal is under way.
@@ -753,7 +651,7 @@ test "import markdown creates and activates new document" {
     ImportReadCompleted(model.navigation_epoch, Ok(bytes)),
     emit,
     editor,
-    fresh_id=() => Some(test_id(7)),
+    ids=next_id(test_id(7)),
     now=() => test_time(4000.0),
   )
   assert_true(model.imports.is_empty())
@@ -769,43 +667,8 @@ test "index_route parses document URLs" {
   assert_true(parsed(id.value()) is Some(CardFromIndex(it)) && it == id)
   assert_true(parsed("source/36/\{id}") is None)
   assert_true(parsed("") is None)
-}
-
-///|
-test "allocation failure enters OpeningNew on final deletion and RetryOpeningNewCreation recovers" {
-  let emit = test_emit()
-  let editor = test_editor()
-  let (model, _) = initial_state(emit, false, NewDocument, Embedded(None))
-  let existing = device_record(test_id(1), "Note 1", test_time(1000.0))
-  let (model, _) = update(
-    model,
-    Sync(@sync_store.Msg::from_response(Opened(Ok([existing])))),
-    emit,
-    editor,
-    fresh_id=() => Some(test_id(1)),
-    now=() => test_time(1000.0),
-  )
-  let (model, _) = update(model, DeleteRequested(test_id(1)), emit, editor)
-  let (model, _) = update(
-    model,
-    DeleteConfirmed(test_id(1)),
-    emit,
-    editor,
-    fresh_id=() => None,
-    now=() => test_time(2000.0),
-  )
-  assert_true(model.page is OpeningNew(_, _))
-  let (model, _) = update(
-    model,
-    RetryOpeningNewCreation,
-    emit,
-    editor,
-    fresh_id=() => Some(test_id(2)),
-    now=() => test_time(3000.0),
-  )
-  assert_true(
-    model.page is Editing({ target: Draft(id), .. }) && id == test_id(2),
-  )
+  assert_true(Route::parse(@url.parse("https://example.com/")) is Some(AtIndex))
+  assert_true(Route::parse(@url.parse("https://example.com/#/new")) is None)
 }
 
 ///|
@@ -844,7 +707,7 @@ test "LogoutCompleted keeps active replica mounted" {
     Sync(@sync_store.Msg::from_response(Opened(Ok([replica])))),
     emit,
     editor,
-    fresh_id=() => Some(test_id(2)),
+    ids=next_id(test_id(2)),
   )
   let (model, _) = update(
     model,
@@ -975,7 +838,7 @@ test "a link to a document that nobody has goes to the index once the list says 
     Sync(@sync_store.Msg::from_response(Opened(Ok([replica])))),
     emit,
     editor,
-    fresh_id=() => Some(test_id(2)),
+    ids=next_id(test_id(2)),
     now=() => test_time(2000.0),
   )
   assert_true(model.place is Index(Some(_)))
@@ -1013,19 +876,10 @@ fn update(
   msg : Msg,
   emit : Emit[Msg],
   editor : MarkdownEditor,
-  fresh_id~ : () -> DocumentId? = @sync_browser.fresh_document_id,
   now~ : () -> ChangeTime = @sync_browser.now_change_time,
   ids~ : @sync_core.IdGen = @sync_browser.browser_ids(),
 ) -> (Model, Cmd) {
-  let (next, cmd, _io) = update_with_io(
-    model,
-    msg,
-    emit,
-    editor,
-    fresh_id~,
-    now~,
-    ids~,
-  )
+  let (next, cmd, _io) = update_with_io(model, msg, emit, editor, now~, ids~)
   (next, cmd)
 }
 
@@ -1065,7 +919,6 @@ fn Session77::send(self : Self, msg : Msg) -> Unit {
     msg,
     test_emit(),
     test_editor(),
-    fresh_id=() => Some((test_generator.document_id)()),
     ids=test_generator,
   )
   self.model = model

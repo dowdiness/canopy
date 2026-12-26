@@ -11,34 +11,28 @@ fn Workspace::load(
 }
 
 ///|
-/// Create a new document of this device and schedule an autosave. `None` if `id`
-/// is taken.
+/// Create a new document of this device, under an ID that was never used, and
+/// schedule an autosave.
 pub fn Workspace::create_doc(
   self : Self,
   id : DocumentId,
   text : String,
   now : ChangeTime,
-) -> Transition? {
-  if self.contains_id(id) {
-    return None
-  }
-  Some(self.type_into(Doc::unsaved(id, text, now)))
+) -> Transition {
+  self.type_into(Doc::unsaved(id, text, now))
 }
 
 ///|
-/// Create a new document of this device and store it at once. `None` if `id` is
-/// taken.
+/// Create a new document of this device, under an ID that was never used, and
+/// store it at once.
 pub fn Workspace::import_doc(
   self : Self,
   id : DocumentId,
   text : String,
   now : ChangeTime,
   ids~ : IdGen,
-) -> Transition? {
-  if self.contains_id(id) {
-    return None
-  }
-  Some(self.with_doc(Doc::unsaved(id, text, now)).advance(id, ids~))
+) -> Transition {
+  self.with_doc(Doc::unsaved(id, text, now)).advance(id, ids~)
 }
 
 ///|

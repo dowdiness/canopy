@@ -25,9 +25,6 @@ priv struct Walk {
   /// The document that the person asked for last and does not see yet.
   mut goal : DocumentId?
   mut fresh : Int32
-  mut can_create : Bool
-  /// Creating a document fails once in so many times.
-  failure_rate : Int32
   mut steps : Int32
   log : Array[String]
 }
@@ -83,12 +80,6 @@ fn Walk::start(seed : Int32, embedded~ : Bool) -> Walk raise {
     imports: [],
     goal: model.place.waits_for(),
     fresh: 500,
-    can_create: true,
-    failure_rate: if random(4) == 0 {
-      2
-    } else {
-      12
-    },
     steps: 0,
     log: ["at " + url],
   }
@@ -130,13 +121,14 @@ fn Walk::send(self : Walk, msg : Msg, opens~ : Bool = false) -> Unit raise {
     msg,
     test_emit(),
     test_editor(),
-    fresh_id=() => {
-      guard self.can_create else { return None }
-      self.fresh += 1
-      Some(test_id(self.fresh))
-    },
     now=() => test_time(5000.0 + self.steps.to_double()),
-    ids=test_generator,
+    ids={
+      ..test_generator,
+      document_id: () => {
+        self.fresh += 1
+        test_id(self.fresh)
+      },
+    },
   )
   self.model = model
   self.io.append(io)
@@ -356,10 +348,7 @@ fn Walk::reply(self : Walk, index : Int32, works~ : Bool) -> Unit raise {
 ///|
 fn Walk::finish_import(self : Walk, index : Int32, works~ : Bool) -> Unit raise {
   let (epoch, stayed) = self.imports.remove(index)
-  let opens = works &&
-    stayed &&
-    self.model.can_change_document() &&
-    self.can_create
+  let opens = works && stayed && self.model.can_change_document()
   let text = "# Import \{self.steps}"
   self.log.push("import read \{works}, opens \{opens}")
   let result : Result[Bytes, Error] = if works {
@@ -422,10 +411,8 @@ fn Walk::act(self : Walk) -> Unit raise {
       self.send(NotesRequested(self.position > 0 && random(2) == 0))
     }
     8 if model.can_change_document() => {
-      if self.can_create {
-        self.goal = None
-        self.leaves()
-      }
+      self.goal = None
+      self.leaves()
       self.send(CreateRequested, opens=true)
     }
     9 | 10 if !listed.is_empty() && model.page is Editing(_) => {
@@ -491,11 +478,7 @@ fn Walk::act(self : Walk) -> Unit raise {
           }
       }
     19 =>
-      if model.page is OpeningNew(_, _) {
-        self.can_create = true
-        self.goal = if is_index { self.goal } else { None }
-        self.send(RetryOpeningNewCreation, opens=true)
-      } else if random(4) == 0 {
+      if random(4) == 0 {
         self.send(LogoutRequested)
       } else if random(4) == 0 && self.cloud.get(id) is Some((n, revision, _)) {
         let text = if random(2) == 0 { Some("# Theirs") } else { None }
@@ -509,12 +492,7 @@ fn Walk::act(self : Walk) -> Unit raise {
 ///|
 /// Everything is answered well, and the person answers what they are asked.
 fn Walk::come_to_rest(self : Walk) -> Unit raise {
-  self.can_create = true
   self.log.push("rest")
-  if self.model.page is OpeningNew(_, _) {
-    self.goal = if self.model.place is Index(_) { self.goal } else { None }
-    self.send(RetryOpeningNewCreation, opens=true)
-  }
   if self.model.confirming is Some(_) {
     self.send(DeleteCancelled)
   }
@@ -556,7 +534,6 @@ test "random events never separate the URL, the place and the document" {
     try {
       for _ in 0..<40 {
         walk.steps += 1
-        walk.can_create = (walk.random)(walk.failure_rate) > 0
         match (walk.random)(5) {
           0 | 1 => walk.act()
           2 if !walk.urls.is_empty() => walk.tell_url()

@@ -25,7 +25,6 @@ using @cmd {batch, none}
 priv enum Page {
   /// What to open when nothing is stored yet.
   Loading(CreationIntent, DocumentId?)
-  OpeningNew(EditorMode, Int32)
   Editing(EditingDocument)
   Recovery(OpenFailure)
 }
@@ -115,10 +114,7 @@ fn EditorMode::engaged(self : Self, pane : ScrollPane) -> EditorMode {
 fn Model::active_doc(self : Self) -> Doc? {
   match self.page {
     Editing({ target: Registered(id), .. }) => self.workspace.find(id)
-    Editing({ target: Draft(_), .. })
-    | Loading(_, _)
-    | OpeningNew(_, _)
-    | Recovery(_) => None
+    Editing({ target: Draft(_), .. }) | Loading(_, _) | Recovery(_) => None
   }
 }
 
@@ -203,7 +199,6 @@ priv enum Msg {
   DownloadRequested(DocumentId)
   DocumentSelected(DocumentId)
   CreateRequested
-  RetryOpeningNewCreation
   DeleteRequested(DocumentId)
   DeleteCancelled
   DeleteConfirmed(DocumentId)

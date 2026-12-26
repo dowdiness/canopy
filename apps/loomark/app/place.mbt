@@ -115,7 +115,7 @@ fn Model::route(self : Self) -> Route? {
 fn Model::mounted(self : Self) -> DocumentId? {
   match self.page {
     Editing(editing) => Some(editing.id())
-    Loading(_, _) | OpeningNew(_, _) | Recovery(_) => None
+    Loading(_, _) | Recovery(_) => None
   }
 }
 
@@ -217,7 +217,7 @@ fn settle(
   editor : MarkdownEditor,
   io : Array[@sync_core.IoEffect],
   remember_hint : (DocumentId) -> Cmd,
-  fresh_id~ : () -> DocumentId?,
+  ids~ : @sync_core.IdGen,
 ) -> (Model, Cmd) {
   let model = model.without_pointless_confirmation().without_lost_holds()
   let (model, opened) = continue_waiting(model, emit, editor, io, remember_hint)
@@ -226,7 +226,7 @@ fn settle(
     emit,
     editor,
     remember_hint,
-    fresh_id~,
+    ids~,
   )
   (model, batch([opened, left]))
 }
@@ -330,7 +330,7 @@ fn leave_lost_document(
   emit : Emit[Msg],
   editor : MarkdownEditor,
   remember_hint : (DocumentId) -> Cmd,
-  fresh_id~ : () -> DocumentId?,
+  ids~ : @sync_core.IdGen,
 ) -> (Model, Cmd) {
   guard model.has_lost_document() && model.page is Editing(editing) else {
     return (model, none)
@@ -339,24 +339,13 @@ fn leave_lost_document(
   if next_local_doc(model.workspace, excluding=id) is Some(next) {
     return activate_doc(model, editing, next, emit, editor, remember_hint)
   }
-  if fresh_id() is Some(draft) && !model.workspace.contains_id(draft) {
-    return mount_doc(
-      model,
-      Draft(draft),
-      "",
-      editing.mode,
-      editing.generation + 1,
-      emit,
-      editor,
-    )
-  }
-  let place = match model.place {
-    // The URL still names the document that was left.
-    Editor(Stay | Chosen(_)) => Place::Editor(Linked(AtDocument(id)))
-    place => place
-  }
-  (
-    { ..model, page: OpeningNew(editing.mode, editing.generation + 1), place, },
-    none,
+  mount_doc(
+    model,
+    Draft((ids.document_id)()),
+    "",
+    editing.mode,
+    editing.generation + 1,
+    emit,
+    editor,
   )
 }

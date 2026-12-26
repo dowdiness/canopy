@@ -23,8 +23,7 @@ offers exactly the observed events allowed there, including self-loops. The
 check compares the exported tags (including root events) with every `Event`
 constructor in the AST to catch events missing from the entire graph.
 
-`edges.jq` emits temporary MoonBit tests. Only Opening `Start` and Navigation
-`Start` and `OnlyB` skip message delivery. Each replay builds its reported
+`edges.jq` emits temporary MoonBit tests. Only `Start` skips message delivery. Each replay builds its reported
 event sequence from steps that finished their assertions. The sorted reports
 must match the distinct ITF paths exactly, so a duplicate cannot hide a skip.
 When changing the graph, review state and edge counts in both `*Edges.qnt`
@@ -107,11 +106,6 @@ fresh `Draft`; the replay supplies a distinct ID per creation. Mutations also
 cover replacing the active B, reusing a draft and deleting the original local
 document instead of the mounted B (M53–55).
 
-The `OnlyB` root checks a single local document. `DeleteNoId` deletes it and
-fails to allocate the replacement. Back keeps the failed creation retryable
-at `Home`; `RetryCreation` mounts the new draft behind the index without
-navigating. Mutations ignore Back or reveal the draft on Retry.
-
 History has at most three entries (optional direct document, index, opened
 document). The model allows two creations and one outstanding remote read.
 It excludes traversal to discarded drafts, deletion after New and reselection
@@ -130,10 +124,9 @@ Login readiness requires no outstanding reads or saves. Both completion orders
 are checked: the latest completion activates unless navigation, deletion or IME
 composition invalidated that request. Mutations cover restoring eligibility on
 Forward after Back (M52), losing pending reads on last-document deletion (M56),
-dropping completion when replacement allocation failed (M57), first completion
-winning, interrupting IME and premature login. It also checks Back from a
-failed card with a sidebar import pending, completion between requesting
-Notes and browser traversal, and failed ordinary New preserving eligibility.
+first completion winning, interrupting IME and premature login. It also checks
+Back from a failed card with a sidebar import pending, and completion between
+requesting Notes and browser traversal.
 
 A separate check places the deletion acknowledgment before, between or after
 the two import completions, in both completion orders. Active deletion prevents

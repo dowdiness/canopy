@@ -50,7 +50,7 @@ The URL is computed, not stored:
 | `Editor(Stay)`, `Editor(Chosen(_))` | the mounted document |
 | `Editor(Linked(route))` | `route` |
 
-If the last document is deleted and no new one can be created, nothing is mounted (`OpeningNew`). The place is then `Linked` with the deleted document, which the URL still names. So `Stay` and `Chosen` always have a mounted document. The types do not enforce this. Separate places for each page would, but they need three more types. The random test in §8 checks it instead.
+`Stay` and `Chosen` need a mounted document. The types do not enforce this. Separate places for each page would, but they need three more types. The random test in §8 checks it instead.
 
 Two more facts stay beside the place:
 
@@ -72,7 +72,7 @@ The event itself does what the person asked for at once. Following a link or a r
 
 1. A confirmation ends if its document is not listed any more, or is already being deleted.
 2. What is waited for goes on, by the table below. This rests while nothing is mounted, during IME composition, during a confirmation, and while an import can still open.
-3. The mounted document is left if it is gone or being deleted, or, after IME composition, if it belongs to another account than the one signed in now. The next local document takes its place, or else a blank one. If none can be created, `Stay` and `Chosen` become `Linked` with the document that was left. Otherwise the place does not change. Signing out alone changes nothing.
+3. The mounted document is left if it is gone or being deleted, or, after IME composition, if it belongs to another account than the one signed in now. The next local document takes its place, or else a blank one. The place does not change. Signing out alone changes nothing.
 
 Rule 2 comes before rule 3, so that a document that is ready is opened directly and not after a blank one. A document that is lost in this sense takes its IME composition with it, and the epoch advances, so that no import opens afterwards. Neither may hold up rule 2 then.
 
@@ -92,7 +92,7 @@ A document of another account is not listed, so it counts as one that does not e
 
 Only the person repeats a failed download: by choosing the document again, by the retry, or by following its link again.
 
-New, an example and an import that opens end every wait: the place becomes `Editor(Stay)`, or `Embedded(None)`. "Retry creating" only turns `Linked` into `Stay`. If the person went back to the index before, the new document appears behind it, as now.
+New, an example and an import that opens end every wait: the place becomes `Editor(Stay)`, or `Embedded(None)`.
 
 The epoch also advances when the person navigates, chooses a document, creates one or starts IME composition.
 
@@ -137,7 +137,7 @@ Everything else, above all the browser history, stays as it is.
 
 - The unit tests, the Quint replay (its histories must not change) and the E2E suites that exist.
 - New first: a test per cell of the table in §3 and per row of §4, and one that takes random events through the application. After each event it checks that the browser's URL, the place and the mounted document agree, and at the end that no wait goes on without a reason. Mistakes put in on purpose must be caught.
-- Named cases from the review: two imports that finish in the other order, Back and Forward to a failed document, a link to the index during IME composition, signing out during a deletion, and creation that fails after the last deletion.
+- Named cases from the review: two imports that finish in the other order, Back and Forward to a failed document, a link to the index during IME composition and signing out during a deletion.
 - An independent review by another model.
 
 ## 9. Also cleaned up
