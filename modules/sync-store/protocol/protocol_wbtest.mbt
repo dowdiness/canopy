@@ -39,9 +39,11 @@ test "wire receipt, document, and discovery page round-trip" {
   }).stringify()
   assert_eq(decode_receipt(receipt_body, doc_id, pending), Some(rev2))
 
-  let present = RemoteDocument::Present(rev2, "body", t)
-  let doc_body = encode_remote_document(doc_id, present).unwrap().stringify()
-  assert_eq(decode_remote_document(doc_body, doc_id), Some(present))
+  for path in [None, Some(DocumentPath::parse("notes/plan.md"))] {
+    let present = RemoteDocument::Present(rev2, "body", t, path~)
+    let doc_body = encode_remote_document(doc_id, present).unwrap().stringify()
+    assert_eq(decode_remote_document(doc_body, doc_id), Some(present))
+  }
 
   let deleted = RemoteDocument::Deleted(rev3)
   let del_doc_body = encode_remote_document(doc_id, deleted)
@@ -50,8 +52,9 @@ test "wire receipt, document, and discovery page round-trip" {
   assert_eq(decode_remote_document(del_doc_body, doc_id), Some(deleted))
   assert_eq(encode_remote_document(doc_id, Missing), None)
 
+  let path = Some(DocumentPath::parse("notes/plan.md"))
   let page : DiscoveryPage = {
-    documents: [RemoteEntry::Present(doc_id, rev2, "preview", t)],
+    documents: [RemoteEntry::Present(doc_id, rev2, "preview", t, path~)],
     next: None,
   }
   assert_eq(
@@ -72,11 +75,11 @@ test "discovery enforces MAX_PREVIEW_CHARS and BaseRevision enforces upper bound
   let ok_preview = "a".repeat(MAX_PREVIEW_CHARS)
   let bad_preview = "a".repeat(MAX_PREVIEW_CHARS + 1)
   let ok_page : DiscoveryPage = {
-    documents: [Present(id, rev, ok_preview, t)],
+    documents: [Present(id, rev, ok_preview, t, path=None)],
     next: None,
   }
   let bad_page : DiscoveryPage = {
-    documents: [Present(id, rev, bad_preview, t)],
+    documents: [Present(id, rev, bad_preview, t, path=None)],
     next: None,
   }
   assert_eq(
@@ -130,10 +133,10 @@ test "remote parser distinguishes present documents, tombstones, and malformed t
   let doc_id = DocumentId::parse("10000000-0000-4000-8000-000000000001")
   assert_true(
     decode_remote_document(
-      "{\"id\":\"10000000-0000-4000-8000-000000000001\",\"revision\":3,\"deleted\":false,\"text\":\"remote\",\"changedAt\":5}",
+      "{\"id\":\"10000000-0000-4000-8000-000000000001\",\"revision\":3,\"deleted\":false,\"text\":\"remote\",\"changedAt\":5,\"path\":null}",
       doc_id,
     )
-    is Some(RemoteDocument::Present(revision, "remote", _)) &&
+    is Some(RemoteDocument::Present(revision, "remote", _, ..)) &&
     revision.value() == 3.0,
   )
   assert_true(
@@ -157,7 +160,7 @@ test "remote parser distinguishes present documents, tombstones, and malformed t
 test "discovery parser rejects duplicate IDs and mismatched cursors" {
   let first = "10000000-0000-4000-8000-000000000001"
   let second = "10000000-0000-4000-8000-000000000002"
-  let body = "{\"documents\":[{\"id\":\"\{first}\",\"revision\":1,\"deleted\":false,\"preview\":\"First\",\"changedAt\":1},{\"id\":\"\{second}\",\"revision\":2,\"deleted\":true}],\"next\":\"\{second}\"}"
+  let body = "{\"documents\":[{\"id\":\"\{first}\",\"revision\":1,\"deleted\":false,\"preview\":\"First\",\"changedAt\":1,\"path\":null},{\"id\":\"\{second}\",\"revision\":2,\"deleted\":true}],\"next\":\"\{second}\"}"
   guard decode_discovery_page(body, None) is Some(page) else {
     fail("valid discovery page")
   }
@@ -273,4 +276,119 @@ test "a save needs a Change time in whole milliseconds since the epoch" {
   assert_false(changed_at(-1))
   assert_false(changed_at(1.5))
   assert_false(changed_at("1"))
+}
+
+///|
+fn path_of(value : String) -> DocumentPath? {
+  Some(DocumentPath::parse(value)) catch {
+    _ => None
+  }
+}
+
+///|
+test "a document path stays inside the folder and names a Markdown file" {
+  let longest_name = "\{"界".repeat(84)}.md" // 252 + 3 bytes
+  let folders = "\{"a".repeat(254)}/".repeat(4) // 1020 bytes
+  for
+    path in [
+      "plan.md",
+      "notes/2026/plan.md",
+      "日本語/メモ 1.md",
+      "a..b.md",
+      longest_name,
+      "\{folders}a.md",
+    ] {
+    assert_eq(path_of(path).map(path => path.value()), Some(path))
+  }
+  for
+    path in [
+      "",
+      ".md",
+      "../x.md",
+      "a/../x.md",
+      "/x.md",
+      "a//x.md",
+      "x.md/",
+      "./x.md",
+      ".x.md",
+      ".git/x.md",
+      "a\\x.md",
+      "a\nx.md",
+      "a\u{0}x.md",
+      "a\u{85}x.md",
+      "x.txt",
+      "x.MD",
+      "notes",
+      "a\{longest_name}",
+      "a\{longest_name}/x.md",
+      "\{folders}ab.md",
+    ] {
+    assert_eq(path_of(path), None)
+  }
+}
+
+///|
+test "only the case of ASCII letters is ignored between paths" {
+  assert_true(path_of("Notes/Plan.md") == path_of("notes/pLAN.md"))
+  assert_true(path_of("É.md") != path_of("é.md"))
+  assert_true(path_of("a.md") != path_of("b.md"))
+}
+
+///|
+test "a change sends only what changed" {
+  let id = OperationId::parse("20000000-0000-4000-8000-000000000001")
+  let time = ChangeTime::parse(5.0)
+  let path = DocumentPath::parse("notes/plan.md")
+  let create : PendingOp = {
+    id,
+    base_revision: BaseRevision::zero(),
+    content: Create("hello", time, path),
+  }
+  let rename : PendingOp = {
+    id,
+    base_revision: BaseRevision::parse(2.0),
+    content: Move(path),
+  }
+  assert_eq(
+    encode_mutation(create).stringify(),
+    (
+      #|{"operationId":"20000000-0000-4000-8000-000000000001","baseRevision":0,"text":"hello","changedAt":5,"path":"notes/plan.md"}
+    ),
+  )
+  assert_eq(
+    encode_mutation(rename).stringify(),
+    (
+      #|{"operationId":"20000000-0000-4000-8000-000000000001","baseRevision":2,"path":"notes/plan.md"}
+    ),
+  )
+  for operation in [create, rename] {
+    let encoded = encode_mutation(operation)
+    assert_eq(decode_mutation(encoded, deleting=false), Some(operation))
+    assert_eq(decode_mutation(encoded, deleting=true), None)
+  }
+  // Text and path go together only for a new document.
+  let both = encode_mutation({
+    ..create,
+    base_revision: BaseRevision::parse(1.0),
+  })
+  assert_eq(decode_mutation(both, deleting=false), None)
+}
+
+///|
+test "a path a server sent is checked like any other" {
+  let id = DocumentId::parse("10000000-0000-4000-8000-000000000001")
+  let document = path => {
+    "{\"id\":\"\{id}\",\"revision\":1,\"deleted\":false,\"text\":\"t\",\"changedAt\":1,\"path\":\{path}}"
+  }
+  let page = path => {
+    "{\"documents\":[{\"id\":\"\{id}\",\"revision\":1,\"deleted\":false,\"preview\":\"p\",\"changedAt\":1,\"path\":\{path}}],\"next\":null}"
+  }
+  for path in ["null", "\"a/b.md\""] {
+    assert_true(decode_remote_document(document(path), id) is Some(_))
+    assert_true(decode_discovery_page(page(path), None) is Some(_))
+  }
+  for path in ["\"../b.md\"", "\"/b.md\"", "1"] {
+    assert_eq(decode_remote_document(document(path), id), None)
+    assert_eq(decode_discovery_page(page(path), None), None)
+  }
 }

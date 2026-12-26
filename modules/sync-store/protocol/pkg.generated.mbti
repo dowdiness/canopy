@@ -9,7 +9,7 @@ import {
 // Values
 pub const MAX_PREVIEW_CHARS : Int32 = 80
 
-pub const MAX_REQUEST_BYTES : Int32 = 6292480
+pub const MAX_REQUEST_BYTES : Int32 = 6298624
 
 pub const MAX_TEXT_BYTES : Int32 = 1048576
 
@@ -18,6 +18,8 @@ pub fn decode_discovery_page(String, String?) -> DiscoveryPage?
 pub fn decode_error_code(String) -> String?
 
 pub fn decode_mutation(@json.Json, deleting~ : Bool) -> PendingOp?
+
+pub fn decode_path(@json.Json) -> DocumentPath? raise InvalidValue
 
 pub fn decode_receipt(String, DocumentId, PendingOp) -> SavedRevision?
 
@@ -42,6 +44,7 @@ pub(all) suberror InvalidValue {
   InvalidOperationId
   InvalidRevision
   InvalidChangeTime
+  InvalidDocumentPath
 }
 
 // Types and methods
@@ -93,6 +96,14 @@ pub impl Show for DocumentId
 pub impl @json.FromJson for DocumentId
 pub impl @json.ToJson for DocumentId
 
+#derive(@debug.Debug)
+pub struct DocumentPath(String)
+pub fn DocumentPath::parse(String) -> Self raise InvalidValue
+pub fn DocumentPath::value(Self) -> String
+pub impl Eq for DocumentPath
+pub impl @json.FromJson for DocumentPath
+pub impl @json.ToJson for DocumentPath
+
 #derive(Eq, Hash, @debug.Debug)
 pub struct OperationId(String)
 pub fn OperationId::parse(String) -> Self raise InvalidValue
@@ -104,6 +115,8 @@ pub impl @json.ToJson for OperationId
 pub(all) enum PendingContent {
   Save(String, ChangeTime)
   Delete
+  Create(String, ChangeTime, DocumentPath)
+  Move(DocumentPath)
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
@@ -123,13 +136,13 @@ pub(all) struct Receipt {
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum RemoteDocument {
   Missing
-  Present(SavedRevision, String, ChangeTime)
+  Present(SavedRevision, String, ChangeTime, path~ : DocumentPath?)
   Deleted(SavedRevision)
 }
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RemoteEntry {
-  Present(DocumentId, SavedRevision, String, ChangeTime)
+  Present(DocumentId, SavedRevision, String, ChangeTime, path~ : DocumentPath?)
   Deleted(DocumentId, SavedRevision)
 }
 pub fn RemoteEntry::document_id(Self) -> DocumentId

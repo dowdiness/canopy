@@ -42,7 +42,7 @@ async fn change_document(
     is Some(operation) else {
     raise @access.Refused(InvalidRequest)
   }
-  if operation.content is Save(text, _) &&
+  if operation.content is (Save(text, _) | Create(text, _, _)) &&
     @utf8.encode(text).length() > @protocol.MAX_TEXT_BYTES {
     raise @access.Refused(DocumentTooLarge)
   }

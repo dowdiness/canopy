@@ -61,7 +61,7 @@ fn Workspace::remote_fetched(
       match state.docs.get(id) {
         None =>
           match remote {
-            Present(rev, text, changed_at) => {
+            Present(rev, text, changed_at, ..) => {
               guard was_opening else { return Transition::pure(state) }
               let doc : Doc = {
                 id,
@@ -94,7 +94,7 @@ fn Workspace::remote_fetched(
           guard doc.replica is Some(rep) else { return Transition::pure(state) }
           let local_clean = rep.baseline.text() == Some(doc.text)
           match remote {
-            Present(rev, rtext, rtime) =>
+            Present(rev, rtext, rtime, ..) =>
               if rtext == doc.text {
                 state.persist_raw({
                   ..doc,

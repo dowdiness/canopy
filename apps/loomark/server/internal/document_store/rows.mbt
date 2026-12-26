@@ -6,12 +6,14 @@ fn read_document(row : Json) -> @protocol.RemoteDocument raise {
       "revision": Number(revision, ..),
       "text": String(text),
       "changed_at": Number(changed_at, ..),
+      "path": path,
       ..
     } =>
       Present(
         @protocol.SavedRevision::parse(revision),
         text,
         @protocol.ChangeTime::parse(changed_at),
+        path=@protocol.decode_path(path),
       )
     {
       "deleted": 1,
@@ -33,6 +35,7 @@ fn read_entry(row : Json) -> @protocol.RemoteEntry raise {
       "revision": Number(revision, ..),
       "preview": String(preview),
       "changed_at": Number(changed_at, ..),
+      "path": path,
       ..
     } if preview.char_length() <= @protocol.MAX_PREVIEW_CHARS =>
       Present(
@@ -40,6 +43,7 @@ fn read_entry(row : Json) -> @protocol.RemoteEntry raise {
         @protocol.SavedRevision::parse(revision),
         preview,
         @protocol.ChangeTime::parse(changed_at),
+        path=@protocol.decode_path(path),
       )
     {
       "deleted": 1,

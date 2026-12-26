@@ -77,7 +77,13 @@ impl Cloud for FakeCloud with fn list(self) {
       let (id, (revision, text)) = entry
       match text {
         Some(text) =>
-          @protocol.RemoteEntry::Present(id, revision, heading(text), time)
+          @protocol.RemoteEntry::Present(
+            id,
+            revision,
+            heading(text),
+            time,
+            path=None,
+          )
         None => Deleted(id, revision)
       }
     })
@@ -92,7 +98,7 @@ impl Cloud for FakeCloud with fn open(self, id) {
   let time = @protocol.ChangeTime::parse(0.0)
   let answer : @protocol.RemoteDocument = match self.documents.get(id) {
     None => Missing
-    Some((revision, Some(text))) => Present(revision, text, time)
+    Some((revision, Some(text))) => Present(revision, text, time, path=None)
     Some((revision, None)) => Deleted(revision)
   }
   (self.after_each_change)()
@@ -114,7 +120,8 @@ impl Cloud for FakeCloud with fn send(self, id, change) {
     } else {
       let revision = @protocol.SavedRevision::parse(current + 1.0)
       let text = match change.content {
-        Save(text, _) => Some(text)
+        Save(text, _) | Create(text, _, _) => Some(text)
+        Move(_) => self.documents[id].1
         Delete => {
           self.deleted.push(self.documents[id].1.unwrap())
           None

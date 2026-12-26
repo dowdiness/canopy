@@ -69,6 +69,7 @@ pub(all) suberror InvalidValue {
   InvalidOperationId
   InvalidRevision
   InvalidChangeTime
+  InvalidDocumentPath
 }
 
 ///|
@@ -247,5 +248,60 @@ pub impl @json.FromJson for SavedRevision with fn from_json(json, path) {
       }
     _ =>
       raise @json.JsonDecodeError((path, "expected number for SavedRevision"))
+  }
+}
+
+///|
+/// Where a document's file is, relative to the synced folder. Because the CLI
+/// writes files at paths a server sent, a value of this type never leads out of
+/// that folder.
+#derive(Debug)
+pub struct DocumentPath(String)
+
+///|
+/// Names separated by `/`, the last one ending in `.md`. A name does not start
+/// with a dot, which excludes `..` as well as hidden files.
+pub fn DocumentPath::parse(value : String) -> DocumentPath raise InvalidValue {
+  guard @utf8.encode(value).length() <= 1024 &&
+    value.has_suffix(".md") &&
+    value.split("/").all(is_visible_name) else {
+    raise InvalidDocumentPath
+  }
+  DocumentPath(value)
+}
+
+///|
+fn is_visible_name(name : StringView) -> Bool {
+  !name.is_empty() &&
+  !name.has_prefix(".") &&
+  @utf8.encode(name).length() <= 255 &&
+  name.iter().all(char => !char.is_control() && char != '\\')
+}
+
+///|
+pub fn DocumentPath::value(self : Self) -> String {
+  self.0
+}
+
+///|
+/// Paths that differ only in the case of ASCII letters are the same place, as
+/// they are on a disk that ignores case and in the server's index.
+pub impl Eq for DocumentPath with fn equal(self, other) {
+  self.0.equal_ignore_ascii_case(other.0)
+}
+
+///|
+pub impl @json.ToJson for DocumentPath with fn to_json(self) {
+  Json::string(self.0)
+}
+
+///|
+pub impl @json.FromJson for DocumentPath with fn from_json(json, path) {
+  match json {
+    Json::String(s) =>
+      DocumentPath::parse(s) catch {
+        _ => raise @json.JsonDecodeError((path, "invalid document path"))
+      }
+    _ => raise @json.JsonDecodeError((path, "expected string for DocumentPath"))
   }
 }

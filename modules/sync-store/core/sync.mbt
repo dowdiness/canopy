@@ -13,7 +13,9 @@ fn Workspace::maybe_deliver(self : Self, doc : Doc, ids~ : IdGen) -> Transition 
   if rep.phase is RetryWait(Some(op)) {
     let matches_doc = match op.content {
       Delete => doc.lifecycle is Tombstone
-      Save(text, _) => doc.lifecycle is Live && text == doc.text
+      Save(text, _) | Create(text, _, _) =>
+        doc.lifecycle is Live && text == doc.text
+      Move(_) => false
     }
     if matches_doc {
       let next_doc = { ..doc, replica: Some({ ..rep, phase: Sending(op), }), }
@@ -257,7 +259,9 @@ fn Workspace::delivery_completed(
           }
           Transition::of(next, io=[DeleteDoc(req_id, id, Some(account))])
         }
-        Save(sent_text, sent_time) => {
+        // Nothing here sends a path alone.
+        Move(_) => Transition::pure(self)
+        Save(sent_text, sent_time) | Create(sent_text, sent_time, _) => {
           let next_rep : Replica = {
             ..rep,
             baseline: Present(rev, sent_text, sent_time),
@@ -326,7 +330,7 @@ pub fn Workspace::accept_remote(self : Self, id : DocumentId) -> Transition {
     return Transition::pure(self)
   }
   match remote {
-    Present(rev, text, changed_at) => {
+    Present(rev, text, changed_at, ..) => {
       let next_doc = {
         ..doc,
         text,

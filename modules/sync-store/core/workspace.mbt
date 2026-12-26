@@ -152,7 +152,7 @@ pub fn Workspace::is_listed(self : Self, id : DocumentId) -> Bool {
     Some(doc) => self.is_visible(doc) && doc.lifecycle is (Live | DeletingLocal)
     None =>
       match self.remote_catalog.get(id) {
-        Some(Present(_, _, _, _)) => self.current_account() is Some(_)
+        Some(Present(_, _, _, _, ..)) => self.current_account() is Some(_)
         _ => false
       }
   }
@@ -167,7 +167,7 @@ pub fn Workspace::has_any_docs(self : Self) -> Bool {
 pub fn Workspace::is_remote_only(self : Self, id : DocumentId) -> Bool {
   self.docs.get(id) is None &&
   self.current_account() is Some(_) &&
-  self.remote_catalog.get(id) is Some(Present(_, _, _, _))
+  self.remote_catalog.get(id) is Some(Present(_, _, _, _, ..))
 }
 
 ///|
@@ -221,7 +221,7 @@ pub fn Workspace::visible_docs(self : Self) -> Array[ListedDoc] {
       if seen.contains(id) {
         continue
       }
-      if entry is Present(_, _, preview, changed_at) {
+      if entry is Present(_, _, preview, changed_at, ..) {
         rows.push(
           (
             IndexKey(changed_at, id),

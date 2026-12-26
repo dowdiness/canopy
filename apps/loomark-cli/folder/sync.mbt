@@ -74,7 +74,7 @@ async fn Pass::run(self : Pass) -> Unit {
   let unlinked = listed
     .values()
     .filter(entry => {
-      entry is Present(id, _, _, _) && !self.documents.contains(id)
+      entry is Present(id, _, _, _, ..) && !self.documents.contains(id)
     })
     .collect()
   for entries in unlinked.chunks(8) {
@@ -82,7 +82,7 @@ async fn Pass::run(self : Pass) -> Unit {
       entries.map(entry => () => self.cloud.open(entry.document_id())),
     )
     for i, entry in entries {
-      if texts[i] is Present(revision, text, _) {
+      if texts[i] is Present(revision, text, _, ..) {
         self.take(entry.document_id(), { revision, text, }, waiting)
       }
     }
@@ -119,12 +119,12 @@ async fn Pass::settle(
     (Missing, None, _) => self.forget(document)
     (Missing, Some(_), _) => raise document_lost(document.id)
     // Only this device knew the document, so its first text is the one sent.
-    (_, None, Save(text, _)) =>
+    (_, None, Save(text, _) | Create(text, _, _)) =>
       self.sent(document, {
         revision: @protocol.SavedRevision::parse(1.0),
         text,
       })
-    (Present(revision, current, _), _, Save(text, _)) if current == text =>
+    (Present(revision, current, _, ..), _, Save(text, _)) if current == text =>
       self.sent(document, { revision, text, })
     (Deleted(_), _, Delete) => self.deleted_in_cloud(document, None)
     // Either it did not arrive, or somebody changed the document after it.
@@ -176,10 +176,11 @@ async fn Pass::send(
     error => raise error
   }
   match (answer, content) {
-    (Some(revision), Save(text, _)) => self.sent(document, { revision, text, })
+    (Some(revision), Save(text, _) | Create(text, _, _)) =>
+      self.sent(document, { revision, text, })
     (Some(_), Delete) => self.deleted_in_cloud(document, copy)
-    // The next pass finds out what is there instead.
-    (None, _) => self.outdated = true
+    // The next pass finds out what is there now.
+    (None, _) | (Some(_), Move(_)) => self.outdated = true
   }
 }
 
@@ -281,11 +282,11 @@ async fn Pass::look_up(
 ) -> Agreed? {
   match listed.get(id) {
     Some(Deleted(_, _)) => None
-    Some(Present(_, revision, _, _)) if revision == agreed.revision =>
+    Some(Present(_, revision, _, _, ..)) if revision == agreed.revision =>
       Some(agreed)
     _ =>
       match self.cloud.open(id) {
-        Present(revision, text, _) => Some({ revision, text, })
+        Present(revision, text, _, ..) => Some({ revision, text, })
         Deleted(_) => None
         Missing => raise document_lost(id)
       }

@@ -32,7 +32,7 @@ pub async fn AccountDocuments::page(
   let rows = self.db
     .prepare(
       (
-        #|SELECT id, revision, deleted, preview, changed_at FROM loomark_document
+        #|SELECT id, revision, deleted, preview, changed_at, path FROM loomark_document
         #|WHERE owner = ?1 AND id > ?2 ORDER BY id LIMIT ?3
       ),
       [
@@ -61,7 +61,7 @@ pub async fn AccountDocuments::open(
 ) -> @protocol.RemoteDocument {
   let row = self.db
     .prepare(
-      "SELECT revision, text, deleted, changed_at FROM loomark_document WHERE owner = ?1 AND id = ?2",
+      "SELECT revision, text, deleted, changed_at, path FROM loomark_document WHERE owner = ?1 AND id = ?2",
       [self.owner, Text(id.value())],
     )
     .first()
@@ -69,8 +69,8 @@ pub async fn AccountDocuments::open(
 }
 
 ///|
-/// Apply a change if it was made against the current revision. D1, not a
-/// pre-read here, decides that. The receipt, the document and the answer are
+/// Apply a change if it was made against the current revision and no other
+/// document has its path. D1, not a pre-read here, decides that. The receipt, the document and the answer are
 /// one transaction, so a retry of the same operation gets the same answer.
 pub async fn AccountDocuments::commit(
   self : AccountDocuments,
@@ -100,25 +100,33 @@ pub async fn AccountDocuments::commit(
 ///|
 fn creates_a_document(operation : @protocol.PendingOp) -> Bool {
   operation.base_revision == @protocol.BaseRevision::zero() &&
-  operation.content is Save(_, _)
+  operation.content is (Save(_, _) | Create(_, _, _))
 }
 
 ///|
+/// The place is checked here because a violation of the unique index would fail
+/// the whole transaction instead of refusing the change.
 fn AccountDocuments::accept_if_current(
   self : AccountDocuments,
   id : @protocol.DocumentId,
   operation : @protocol.PendingOp,
   request_hash~ : String,
 ) -> @d1.Statement raise {
+  let path : @d1.Value = match operation.content {
+    Create(_, _, path) | Move(path) => Text(path.value())
+    Save(_, _) | Delete => Null
+  }
   self.db.prepare(
     (
       #|INSERT INTO loomark_receipt (owner, operation_id, document_id, request_hash, revision)
       #|SELECT ?1, ?2, ?3, ?4, ?5 + 1
-      #|WHERE (?6 AND NOT EXISTS (
+      #|WHERE ((?6 AND NOT EXISTS (
       #|  SELECT 1 FROM loomark_document WHERE owner = ?1 AND id = ?3
       #|)) OR EXISTS (
       #|  SELECT 1 FROM loomark_document
       #|  WHERE owner = ?1 AND id = ?3 AND revision = ?5 AND deleted = 0
+      #|)) AND NOT EXISTS (
+      #|  SELECT 1 FROM loomark_document WHERE owner = ?1 AND path = ?7 AND id <> ?3
       #|)
       #|ON CONFLICT (owner, operation_id) DO NOTHING
     ),
@@ -129,6 +137,7 @@ fn AccountDocuments::accept_if_current(
       Text(request_hash),
       Number(operation.base_revision.value()),
       sql_bool(creates_a_document(operation)),
+      path,
     ],
   )
 }
@@ -151,28 +160,48 @@ fn AccountDocuments::write_if_accepted(
   ]
   match operation.content {
     Save(text, changed_at) if creates_a_document(operation) =>
-      self.db.prepare(
-        (
-          #|INSERT INTO loomark_document (owner, id, revision, text, preview, changed_at, deleted)
-          #|SELECT ?1, ?2, ?3 + 1, ?6, ?7, ?8, 0 FROM loomark_receipt
-          #|WHERE owner = ?1 AND operation_id = ?4 AND request_hash = ?5
-          #|ON CONFLICT DO NOTHING
-        ),
-        [..common, ..text_columns(text, changed_at)],
-      )
+      self.insert_if_accepted(common, text, changed_at, Null)
+    Create(text, changed_at, path) =>
+      self.insert_if_accepted(common, text, changed_at, Text(path.value()))
     Save(text, changed_at) =>
       self.db.prepare(
         update_if_accepted("text = ?6, preview = ?7, changed_at = ?8"),
         [..common, ..text_columns(text, changed_at)],
       )
+    Move(path) =>
+      self.db.prepare(
+        update_if_accepted("path = ?6"),
+        [..common, Text(path.value())],
+      )
+    // A deleted document gives its place up.
     Delete =>
       self.db.prepare(
         update_if_accepted(
-          "text = NULL, preview = NULL, changed_at = NULL, deleted = 1",
+          "text = NULL, preview = NULL, changed_at = NULL, path = NULL, deleted = 1",
         ),
         common,
       )
   }
+}
+
+///|
+fn AccountDocuments::insert_if_accepted(
+  self : AccountDocuments,
+  common : Array[@d1.Value],
+  text : String,
+  changed_at : @protocol.ChangeTime,
+  path : @d1.Value,
+) -> @d1.Statement raise {
+  self.db.prepare(
+    (
+      #|INSERT INTO loomark_document (owner, id, revision, text, preview, changed_at, path, deleted)
+      #|SELECT ?1, ?2, ?3 + 1, ?6, ?7, ?8, ?9, 0 FROM loomark_receipt
+      #|WHERE owner = ?1 AND operation_id = ?4 AND request_hash = ?5 AND NOT EXISTS (
+      #|  SELECT 1 FROM loomark_document WHERE owner = ?1 AND id = ?2
+      #|)
+    ),
+    [..common, ..text_columns(text, changed_at), path],
+  )
 }
 
 ///|
@@ -207,7 +236,7 @@ fn AccountDocuments::receipt_for(
 
 ///|
 /// Identifies the whole request, Change time included. Stored receipts depend
-/// on this exact form.
+/// on the exact form of each case.
 async fn fingerprint(
   id : @protocol.DocumentId,
   operation : @protocol.PendingOp,
@@ -217,6 +246,15 @@ async fn fingerprint(
     Save(text, changed_at) =>
       [Json(id.value()), base_revision, Json(text), Json(changed_at.value())]
     Delete => [Json(id.value()), base_revision, Json::null()]
+    Create(text, changed_at, path) =>
+      [
+        Json(id.value()),
+        base_revision,
+        Json(text),
+        Json(changed_at.value()),
+        Json(path.value()),
+      ]
+    Move(path) => [Json(id.value()), base_revision, Json(path.value())]
   }
   @crypto.sha256(request.stringify())
 }

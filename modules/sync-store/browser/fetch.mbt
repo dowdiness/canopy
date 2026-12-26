@@ -168,10 +168,10 @@ pub impl @core.TransportDriver for FetchTransport with fn deliver(
   doc_id,
   op,
 ) {
-  let verb = if op.content is @protocol.PendingContent::Save(_, _) {
-    "PUT"
-  } else {
+  let verb = if op.content is @protocol.PendingContent::Delete {
     "DELETE"
+  } else {
+    "PUT"
   }
   let r = ffi_fetch(
     self.origin + "/api/documents/" + doc_id.value(),

@@ -2,7 +2,8 @@
 pub const MAX_TEXT_BYTES : Int32 = 1048576
 
 ///|
-pub const MAX_REQUEST_BYTES : Int32 = 6292480
+/// JSON can spell one byte of a text or a path with six (`\u0061`).
+pub const MAX_REQUEST_BYTES : Int32 = 6298624
 
 ///|
 pub const MAX_PREVIEW_CHARS : Int32 = 80
@@ -39,10 +40,16 @@ pub fn Baseline::text(self : Self) -> String? {
 }
 
 ///|
+/// Only what changed is sent; the server keeps the rest. Devices store these
+/// values, so the form of an existing case cannot change.
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) enum PendingContent {
   Save(String, ChangeTime)
   Delete
+  /// A new document that already has a path.
+  Create(String, ChangeTime, DocumentPath)
+  /// Only the path. The text and its Change time stay.
+  Move(DocumentPath)
 }
 
 ///|
@@ -65,28 +72,29 @@ pub(all) struct Receipt {
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) enum RemoteDocument {
   Missing
-  Present(SavedRevision, String, ChangeTime)
+  /// A document that no folder has yet has no path.
+  Present(SavedRevision, String, ChangeTime, path~ : DocumentPath?)
   Deleted(SavedRevision)
 }
 
 ///|
 #derive(Eq, Debug)
 pub(all) enum RemoteEntry {
-  Present(DocumentId, SavedRevision, String, ChangeTime)
+  Present(DocumentId, SavedRevision, String, ChangeTime, path~ : DocumentPath?)
   Deleted(DocumentId, SavedRevision)
 }
 
 ///|
 pub fn RemoteEntry::document_id(self : Self) -> DocumentId {
   match self {
-    Present(id, _, _, _) | Deleted(id, _) => id
+    Present(id, _, _, _, ..) | Deleted(id, _) => id
   }
 }
 
 ///|
 pub fn RemoteEntry::revision(self : Self) -> SavedRevision {
   match self {
-    Present(_, rev, _, _) | Deleted(_, rev) => rev
+    Present(_, rev, _, _, ..) | Deleted(_, rev) => rev
   }
 }
 

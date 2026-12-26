@@ -42,8 +42,8 @@ impl Cloud for Server with fn open(self, id) {
 ///|
 impl Cloud for Server with fn send(self, id, change) {
   let verb : @http.RequestMethod = match change.content {
-    Save(_, _) => Put
     Delete => Delete
+    Save(_, _) | Create(_, _, _) | Move(_) => Put
   }
   let (status, body) = self.0.ask(
     verb,
