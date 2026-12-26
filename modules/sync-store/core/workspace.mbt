@@ -6,8 +6,6 @@ pub struct Workspace {
   /// that were deleted there.
   priv docs : @hashmap.HashMap[DocumentId, Doc]
   priv catalog_status : CatalogStatus
-  /// The document that the person waits for. It is not theirs until it is stored.
-  priv opening : DocumentId?
   /// For the next request, timer or account check.
   priv next_number : Int32
 }
@@ -19,7 +17,6 @@ pub fn Workspace::empty() -> Workspace {
     session: Checking(0),
     docs: @hashmap.HashMap([]),
     catalog_status: Idle,
-    opening: None,
     next_number: 1,
   }
 }
@@ -48,14 +45,19 @@ pub fn Workspace::current_account(self : Self) -> AccountId? {
 }
 
 ///|
-pub fn Workspace::opening(self : Self) -> OpeningState {
-  guard self.opening is Some(id) else { return NotOpening }
-  let { writing, asking, .. } = self.doc(id)
-  if writing is Failed(_) || asking is Failed(_) {
-    OpenFailed(id)
-  } else {
-    Opening(id)
-  }
+/// `None` unless only the cloud has the document.
+pub fn Workspace::download_state(
+  self : Self,
+  id : DocumentId,
+) -> DownloadState? {
+  guard self.is_remote_only(id) else { return None }
+  Some(
+    match self.doc(id).asking {
+      Idle => NotStarted
+      Running(_) => Downloading
+      Failed(_) => DownloadFailed
+    },
+  )
 }
 
 ///|
@@ -67,12 +69,10 @@ fn Workspace::doc(self : Workspace, id : DocumentId) -> Doc {
 fn Workspace::with_doc(self : Workspace, doc : Doc) -> Workspace {
   let is_known = doc
     is ({ wanted: Some(_), .. }
-    | { stored: Some(_), .. }
-    | { writing: Running(_), .. }
     | { cloud: Listed(_, _, _) | Read(Present(_, _, _, ..) | Deleted(_)), .. })
   {
     ..self,
-    docs: if is_known || self.opening == Some(doc.id) {
+    docs: if is_known {
       self.docs.insert(doc.id, doc)
     } else {
       self.docs.remove(doc.id)
@@ -81,21 +81,15 @@ fn Workspace::with_doc(self : Workspace, doc : Doc) -> Workspace {
 }
 
 ///|
-/// Whether the person has the document here, not only in the list.
-fn Workspace::is_here(self : Workspace, doc : Doc) -> Bool {
-  doc.wanted is Some(_) && self.opening != Some(doc.id)
-}
-
-///|
 pub fn Workspace::find(self : Self, id : DocumentId) -> Doc? {
-  self.docs.get(id).filter(doc => self.is_here(doc))
+  self.docs.get(id).filter(doc => doc.wanted is Some(_))
 }
 
 ///|
 /// All documents that the person has here, including tombstones and documents of
 /// accounts that are not signed in.
 pub fn Workspace::docs(self : Self) -> Iter[Doc] {
-  self.docs.values().filter(doc => self.is_here(doc))
+  self.docs.values().filter(doc => doc.wanted is Some(_))
 }
 
 ///|
@@ -111,7 +105,7 @@ pub fn Workspace::is_visible(self : Self, doc : Doc) -> Bool {
 
 ///|
 fn Workspace::is_remote_only_doc(self : Workspace, doc : Doc) -> Bool {
-  !self.is_here(doc) &&
+  doc.wanted is None &&
   self.current_account() is Some(_) &&
   doc.cloud is (Listed(_, _, _) | Read(Present(_, _, _, ..)))
 }
@@ -124,7 +118,7 @@ pub fn Workspace::is_remote_only(self : Self, id : DocumentId) -> Bool {
 ///|
 fn Workspace::shows(self : Workspace, doc : Doc) -> Bool {
   self.is_remote_only_doc(doc) ||
-  (self.is_here(doc) && self.is_visible(doc) && !doc.is_tombstone())
+  (doc.wanted is Some(_) && self.is_visible(doc) && !doc.is_tombstone())
 }
 
 ///|
@@ -139,7 +133,7 @@ pub fn Workspace::visible_docs(self : Self) -> Array[ListedDoc] {
     guard self.shows(doc) && doc.content() is Some((text, changed_at)) else {
       continue
     }
-    let remote_only = !self.is_here(doc)
+    let remote_only = doc.wanted is None
     rows.push(
       (
         IndexKey(changed_at, doc.id),

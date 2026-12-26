@@ -55,10 +55,16 @@ pub fn Doc::sync_phase(Self) -> SyncPhase?
 pub fn Doc::text(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub enum DownloadState {
+  NotStarted
+  Downloading
+  DownloadFailed
+}
+
+#derive(Eq, @debug.Debug)
 pub enum Event {
   Opened(Result[Unit, OpenFailure])
   Forked(@protocol.DocumentId, @protocol.DocumentId)
-  RemoteOpened(@protocol.DocumentId)
   Removed(@protocol.DocumentId)
   NotRemoved(@protocol.DocumentId)
   LogoutCompleted(Bool)
@@ -97,13 +103,6 @@ pub struct ListedDoc {
 #derive(Eq, @debug.Debug)
 pub(all) enum OpenFailure {
   StorageUnavailable
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) enum OpeningState {
-  NotOpening
-  Opening(@protocol.DocumentId)
-  OpenFailed(@protocol.DocumentId)
 }
 
 #derive(Eq, @debug.Debug)
@@ -190,13 +189,14 @@ pub struct Workspace {
 pub fn Workspace::accept_remote(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::apply_response(Self, Response, ids~ : IdGen) -> Transition
 pub fn Workspace::begin_logout(Self) -> Transition
-pub fn Workspace::cancel_open(Self) -> Self
 pub fn Workspace::catalog_status(Self) -> CatalogStatus
 pub fn Workspace::contains_id(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::create_doc(Self, @protocol.DocumentId, String, @protocol.ChangeTime) -> Transition?
 pub fn Workspace::current_account(Self) -> @protocol.AccountId?
 pub fn Workspace::delete(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::docs(Self) -> Iter[Doc]
+pub fn Workspace::download(Self, @protocol.DocumentId) -> Transition
+pub fn Workspace::download_state(Self, @protocol.DocumentId) -> DownloadState?
 pub fn Workspace::edit(Self, @protocol.DocumentId, String, @protocol.ChangeTime) -> Transition
 pub fn Workspace::empty() -> Self
 pub fn Workspace::find(Self, @protocol.DocumentId) -> Doc?
@@ -207,8 +207,6 @@ pub fn Workspace::is_rechecking(Self) -> Bool
 pub fn Workspace::is_remote_only(Self, @protocol.DocumentId) -> Bool
 pub fn Workspace::is_visible(Self, Doc) -> Bool
 pub fn Workspace::link_to_account(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
-pub fn Workspace::open_remote(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
-pub fn Workspace::opening(Self) -> OpeningState
 pub fn Workspace::overall_save_state(Self) -> SaveState
 pub fn Workspace::recheck_account(Self) -> Transition
 pub fn Workspace::retry(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition

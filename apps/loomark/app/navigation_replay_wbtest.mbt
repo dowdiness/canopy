@@ -148,7 +148,7 @@ fn replay_navigation(
     }
     let href = match dest {
       Home => "#/"
-      _ => document_href(model.workspace, key)
+      _ => document_href(key)
     }
     let mut commands = ""
     let log : Array[@sync_core.IoEffect] = []
@@ -204,7 +204,6 @@ fn replay_navigation(
         assert_eq(log.filter(e => e is Read(_, _, _)).length(), 1)
       }
       Recheck => {
-        let stale_request = last_request
         send(VisibilityChanged(false))
         send(
           Sync(
@@ -213,26 +212,8 @@ fn replay_navigation(
             ),
           ),
         )
-        assert_eq(
-          log.filter(e => e is Read(_, _, _)).length(),
-          if view is Loading {
-            1
-          } else {
-            0
-          },
-        )
-        assert_false(log.iter().any(e => e is Write(_, _)))
-        if view is Loading {
-          let resumed = model
-          send(
-            Sync(
-              @sync_store.Msg::from_response(
-                ReadCompleted(a, stale_request, Found(remote_doc)),
-              ),
-            ),
-          )
-          assert_eq(model.workspace, resumed.workspace)
-        }
+        // A read that is under way goes on.
+        assert_false(log.iter().any(e => e is (Read(_, _, _) | Write(_, _))))
       }
       OtherAccount => {
         send(VisibilityChanged(false))
@@ -262,7 +243,8 @@ fn replay_navigation(
       DirectB => {
         model = {
           ..initial,
-          screen: startup_screen(Some(url(document_href(initial.workspace, b)))),
+          screen: startup_screen(Some(url(document_href(b)))),
+          opening: Some(b),
         }
         send(ViewportChanged(1024.0))
       }
@@ -279,8 +261,7 @@ fn replay_navigation(
             ),
           ),
         )
-      Retry =>
-        send(UrlRequested(Internal(url(document_href(model.workspace, a)))))
+      Retry => send(UrlRequested(Internal(url(document_href(a)))))
       Complete => {
         send(
           Sync(
@@ -289,9 +270,7 @@ fn replay_navigation(
             ),
           ),
         )
-        if model.workspace.opening() is Opening(id) {
-          send(Sync(@sync_store.Msg::from_response(Written(id, true))))
-        }
+        send(Sync(@sync_store.Msg::from_response(Written(a, true))))
       }
       Delete => {
         guard model.page is Editing(editing) else { fail("mounted doc") }
@@ -305,8 +284,7 @@ fn replay_navigation(
           model.workspace.find(mounted) is None,
         )
       }
-      Missing =>
-        send(UrlChanged(url(document_href(model.workspace, test_id(404)))))
+      Missing => send(UrlChanged(url(document_href(test_id(404)))))
       Notes => send(NotesRequested(slots[position]))
       Back => position -= 1
       Forward => position += 1
@@ -344,18 +322,15 @@ fn replay_navigation(
       Index =>
         assert_true(
           model.screen is Browsing({ position: AtIndex, .. }) &&
-          model.workspace.opening() is NotOpening,
+          model.opening is None,
         )
       Loading | Failed => {
         assert_true(
-          model.screen is Browsing({ position: OpeningLink(pos, _), .. }) &&
+          model.screen is Browsing({ position: AtDocument(pos), .. }) &&
           pos == a,
         )
-        if view is Loading {
-          assert_true(model.workspace.opening() == Opening(a))
-        } else {
-          assert_true(model.workspace.opening() == OpenFailed(a))
-        }
+        assert_eq(model.opening, Some(a))
+        assert_eq(model.failed_download() is Some(_), view is Failed)
       }
       Editor => {
         assert_true(model.screen == Writing(AtDocument(key)))

@@ -29,10 +29,7 @@ fn sync_status_input(model : Model) -> SyncStatusInput {
     save_state: active_save_state(model),
     can_link,
     sync: doc.bind(d => d.sync_phase()),
-    open_failed: match model.workspace.opening() {
-      OpenFailed(id) => Some(id)
-      _ => None
-    },
+    open_failed: model.failed_download(),
   }
 }
 
@@ -145,7 +142,8 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
     _ => @html.nothing
   }
   let opening = match input.open_failed {
-    Some(id) => sync_status_button("Retry opening", Some(RetryOpen(id)), emit)
+    Some(id) =>
+      sync_status_button("Retry opening", Some(DownloadRequested(id)), emit)
     None => @html.nothing
   }
   @html.div(

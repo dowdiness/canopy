@@ -1,6 +1,6 @@
 // A is a live catalog entry until sign-out. B and the initial editor are local.
-// Opening A fetches its body once, persists it locally, and activates A only if
-// the user still wants A when the body arrives.
+// Opening A fetches its body once and keeps it on the device. A is activated only
+// if the user still wants A when the body arrives.
 module OpeningCore {
   type Event = Start | ChooseA | ChooseB | Body1 | Unavailable | Retry | SignOut | StaleRetry
   type Phase = Idle | Fetch | Failed | SignedOut
@@ -11,7 +11,7 @@ module OpeningCore {
 
   pure def allowed(s: State, e: Event): bool = match e {
     | Start => false
-    | ChooseA => s.active != A and not(s.wanted) and (s.phase == Idle or s.phase == Failed)
+    | ChooseA => s.active != A and not(s.wanted) and s.phase != SignedOut
     | ChooseB => s.wanted
     | Body1 => s.phase == Fetch
     | Unavailable => s.phase == Fetch
@@ -25,8 +25,7 @@ module OpeningCore {
     | ChooseA => if (s.stored) { ...s, phase: Idle, active: A, wanted: false }
                  else { ...s, phase: Fetch, wanted: true }
     | ChooseB => { ...s, active: B, wanted: false, phase: if (s.phase == Failed) Idle else s.phase }
-    | Body1 => if (s.wanted) { ...s, phase: Idle, active: A, wanted: false, stored: true }
-               else { ...s, phase: Idle }
+    | Body1 => { phase: Idle, active: if (s.wanted) A else s.active, wanted: false, stored: true }
     // Only a failure observed while selected offers a retry capability.
     | Unavailable => { ...s, phase: if (s.wanted) Failed else Idle }
     | Retry => { ...s, phase: Fetch }

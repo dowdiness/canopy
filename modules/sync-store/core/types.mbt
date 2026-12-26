@@ -137,8 +137,7 @@ priv enum Progress[T] {
 #derive(Eq, Debug)
 pub struct Doc {
   id : DocumentId
-  /// As the person has it. `None` if only the cloud has it, or while it is not
-  /// read yet to be opened.
+  /// As the person has it. `None` if only the cloud has it.
   priv wanted : Record?
   /// What is on this device for certain.
   priv stored : Record?
@@ -215,7 +214,6 @@ pub(all) enum IoEffect {
 pub enum Event {
   Opened(Result[Unit, OpenFailure])
   Forked(DocumentId, DocumentId)
-  RemoteOpened(DocumentId)
   Removed(DocumentId)
   /// The deletion could not be stored, so the document stays.
   NotRemoved(DocumentId)
@@ -281,12 +279,12 @@ pub struct ListedDoc {
 }
 
 ///|
-/// How far the document is that the person waits for.
+/// How far the text of a document is that only the cloud has.
 #derive(Eq, Debug)
-pub(all) enum OpeningState {
-  NotOpening
-  Opening(DocumentId)
-  OpenFailed(DocumentId)
+pub enum DownloadState {
+  NotStarted
+  Downloading
+  DownloadFailed
 }
 
 ///|

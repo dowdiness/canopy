@@ -6,9 +6,9 @@ lockfile in `../sync_session`. CI runs this check for Loomark, its dependencies
 and verification changes. It needs no JVM.
 
 The check detects mutations and compares regenerated scenarios with the
-54 checked-in histories (20 Opening, 34 Navigation). It then replays every
-enabled edge of Opening (39 states, 86 edges) and Navigation (309 states,
-1,327 edges) against the app. `Paths.qnt` finds a shortest path to each full
+41 checked-in histories (8 Opening, 33 Navigation). It then replays every
+enabled edge of Opening (11 states, 21 edges) and Navigation (325 states,
+1,336 edges) against the app. `Paths.qnt` finds a shortest path to each full
 state by breadth-first search, then appends each available event, including
 self-loops. A nonempty frontier after 16 rounds fails the export. These paths
 do not replace longer histories such as retry followed by a stale failure
@@ -37,12 +37,12 @@ Nix). CI runs it for changes to the opening specification, verification script
 or Quint dependency, and on manual dispatch. It downloads Apalache 0.56.1 on
 first use. Leave port 8822 free so Quint starts the matching server.
 
-`OpeningCore.qnt` separates the user's choice, editor, required revision,
-durably retained content and adopted baseline. A retained update can be
-adopted without fetching it again. Only a retried refresh has a previous
-read to complete, and only a failure seen while selected can offer a retry.
+`OpeningCore.qnt` separates the user's choice, the editor and whether the text
+is on the device. A text that arrives after the user chose something else stays
+on the device, and is opened later without fetching it again. Only a failure
+seen while selected can offer a retry.
 `OpeningScenarios.qnt` checks the allowed event orders through ten steps with
-Apalache. The model covers one live remote document, two revisions, switching
+Apalache. The model covers one live remote document, switching
 to a local document, read failures, retries and sign-out. It does not prove
 liveness or model storage failures, deletion, IME or browser history.
 
@@ -93,9 +93,8 @@ after a missing URL, both immediately and on late completion (M50).
 `DirectA` starts where cold startup has confirmed the account and found A.
 The replay drives storage, account and discovery through the app to reach
 that state. `Recheck` is one logical step in Quint. The replay expands it
-into visibility and account messages, checks stale GETs on either side of
-confirmation, and requires one fresh GET for an interrupted read and none
-for an explicit retry prompt. `OtherAccount` and `Tombstone` end the link
+into visibility and account messages and requires that a read under way goes
+on, without another GET, and that a failed one waits for the user. `OtherAccount` and `Tombstone` end the link
 with a history replacement. Mutations lose the link, retry implicitly,
 open across accounts or keep a deleted URL.
 

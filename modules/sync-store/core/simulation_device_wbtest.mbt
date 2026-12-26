@@ -4,8 +4,7 @@ priv struct Device {
   mut workspace : Workspace
   ids : IdGen
   outbox : Outbox
-  /// What the person waits for. The core forgets it when the account is checked,
-  /// and the application asks again.
+  /// What the person waits for. The application remembers it, not the core.
   mut asked : DocumentId?
   owner : AccountId
 }
@@ -57,17 +56,18 @@ fn Device::respond(self : Device, response : Response) -> Unit {
 }
 
 ///|
-/// What the application does for the document that its URL names.
+/// What the application does for the document that the person waits for.
 fn Device::settle_asked(self : Device) -> Unit {
-  guard self.asked is Some(id) &&
-    self.workspace.opening() is NotOpening &&
-    !self.workspace.is_rechecking() &&
-    self.workspace.current_account() is Some(account) else {
-    return
-  }
-  if self.workspace.is_remote_only(id) {
-    self.apply(self.workspace.open_remote(id, ids=self.ids))
-  } else if self.workspace.catalog_status() is Ready || account != self.owner {
+  guard self.asked is Some(id) else { return }
+  if self.workspace.find(id) is Some(doc) && self.workspace.is_visible(doc) {
+    self.asked = None
+    self.outbox.news.push(Opened(id))
+  } else if self.workspace.is_remote_only(id) {
+    if self.workspace.download_state(id) is Some(NotStarted) {
+      self.apply(self.workspace.download(id))
+    }
+  } else if self.workspace.current_account() is Some(account) &&
+    (self.workspace.catalog_status() is Ready || account != self.owner) {
     self.asked = None
   }
 }
@@ -79,10 +79,6 @@ fn Device::apply(self : Device, transition : Transition) -> Unit {
     match event {
       Forked(original, recovery) =>
         self.outbox.news.push(Forked(original~, recovery~))
-      RemoteOpened(id) => {
-        self.asked = None
-        self.outbox.news.push(Opened(id))
-      }
       NotRemoved(id) => self.outbox.news.push(NotRemoved(id))
       Removed(id) => self.outbox.news.push(Removed(id))
       _ => ()
@@ -177,15 +173,11 @@ fn Device::documents(self : Device) -> Array[Seen] {
 
 ///|
 fn Device::opening(self : Device) -> Opening {
-  match self.workspace.opening() {
-    NotOpening =>
-      match self.asked {
-        None => Nothing
-        Some(id) if self.workspace.catalog_status() is Unavailable => Failed(id)
-        Some(id) => UnderWay(id)
-      }
-    Opening(id) => UnderWay(id)
-    OpenFailed(id) => Failed(id)
+  guard self.asked is Some(id) else { return Nothing }
+  match self.workspace.download_state(id) {
+    Some(DownloadFailed) => Failed(id)
+    None if self.workspace.catalog_status() is Unavailable => Failed(id)
+    _ => UnderWay(id)
   }
 }
 
@@ -236,20 +228,14 @@ fn Device::retry_save(self : Device, id : DocumentId) -> Unit {
 
 ///|
 fn Device::open(self : Device, id : DocumentId) -> Unit {
-  if self.workspace.opening() is OpenFailed(failed) && failed == id {
-    self.apply(self.workspace.open_remote(id, ids=self.ids))
-    self.settle_asked()
-  } else if self.asked != Some(id) {
-    self.workspace = self.workspace.cancel_open()
-    self.asked = Some(id)
-    self.settle_asked()
-  }
+  self.asked = Some(id)
+  self.apply(self.workspace.download(id))
+  self.settle_asked()
 }
 
 ///|
 fn Device::cancel_open(self : Device) -> Unit {
   self.asked = None
-  self.workspace = self.workspace.cancel_open()
 }
 
 ///|

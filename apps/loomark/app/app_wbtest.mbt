@@ -38,8 +38,8 @@ fn test_id(n : Int32) -> DocumentId {
 }
 
 ///|
-fn test_account(n : Int32) -> AccountId {
-  AccountId::parse("acct-\{n}") catch {
+fn test_account(n : Int32) -> @sync_core.AccountId {
+  @sync_core.AccountId::parse("acct-\{n}") catch {
     _ => abort("invalid test account")
   }
 }
@@ -305,9 +305,7 @@ test "duplicate ID is rejected at Draft creation and on DiscoveryCompleted race"
   assert_true(recovered.screen == Writing(AtDocument(retry_id)))
   assert_true(
     @debug.to_string(cmd).contains(
-      @debug.to_string(
-        @browser.replace_document(document_href(recovered.workspace, retry_id)),
-      ),
+      @debug.to_string(@browser.replace_document(document_href(retry_id))),
     ),
   )
 }
@@ -403,7 +401,7 @@ test "account resolution, discovery, and opening a remote-only document" {
     editor,
   )
   guard io is [Read(_, _, request)] else { abort("expected a read") }
-  assert_true(model.workspace.opening() == Opening(remote_id))
+  assert_eq(model.opening, Some(remote_id))
   let (model, _) = update(
     model,
     Sync(
@@ -425,15 +423,9 @@ test "account resolution, discovery, and opening a remote-only document" {
     emit,
     editor,
   )
-  // The editor waits until the text is stored.
-  assert_eq(model.workspace.opening(), Opening(remote_id))
-  let (model, _) = update(
-    model,
-    Sync(@sync_store.Msg::from_response(Written(remote_id, true))),
-    emit,
-    editor,
-  )
-  assert_true(model.workspace.opening() is NotOpening)
+  // It is a document of this device now, and is shown while it is saved.
+  assert_true(model.opening is None)
+  assert_true(active_save_state(model) is Some(Saving))
   guard model.page is Editing(editing) else { abort("expected Editing") }
   assert_eq(editing.id(), remote_id)
   assert_eq(model.active_text(), "# Remote Doc\nFull body")
@@ -445,20 +437,13 @@ test "routing to missing document redirects to index once signed out" {
   let editor = test_editor()
   let emit = test_emit()
   let missing_id = test_id(404)
-  let acct = test_account(1)
   let model = boot_empty(
-    screen=Browsing({
-      position: OpeningLink(missing_id, Some(acct)),
-      card_deletion: None,
-    }),
+    screen=Browsing({ position: AtDocument(missing_id), card_deletion: None, }),
   )
-  // While session is Checking, account-scoped route stays Pending on OpeningLink
+  // The account may have the document.
   assert_true(
     model.screen ==
-    Browsing({
-      position: OpeningLink(missing_id, Some(acct)),
-      card_deletion: None,
-    }),
+    Browsing({ position: AtDocument(missing_id), card_deletion: None, }),
   )
   // Once SignedOut, Missing resolves to AtIndex
   let (model, _) = update(
@@ -473,16 +458,12 @@ test "routing to missing document redirects to index once signed out" {
 }
 
 ///|
-test "routing stays on OpeningLink when account session is unavailable" {
+test "routing stays on the link when account session is unavailable" {
   let editor = test_editor()
   let emit = test_emit()
   let target_id = test_id(503)
-  let acct = test_account(1)
   let model = boot_empty(
-    screen=Browsing({
-      position: OpeningLink(target_id, Some(acct)),
-      card_deletion: None,
-    }),
+    screen=Browsing({ position: AtDocument(target_id), card_deletion: None, }),
   )
   let (model, _) = update(
     model,
@@ -492,15 +473,12 @@ test "routing stays on OpeningLink when account session is unavailable" {
   )
   assert_true(
     model.screen ==
-    Browsing({
-      position: OpeningLink(target_id, Some(acct)),
-      card_deletion: None,
-    }),
+    Browsing({ position: AtDocument(target_id), card_deletion: None, }),
   )
 }
 
 ///|
-test "remote open failure sets open_failed and RetryOpen retries fetch" {
+test "remote open failure is shown and can be tried again" {
   let editor = test_editor()
   let emit = test_emit()
   let acct = test_account(1)
@@ -556,10 +534,11 @@ test "remote open failure sets open_failed and RetryOpen retries fetch" {
     emit,
     editor,
   )
-  assert_true(model.workspace.opening() == OpenFailed(remote_id))
-  // Clicking the failed card again triggers RetryOpen
+  assert_eq(model.failed_download(), Some(remote_id))
+  // Clicking the failed card again reads it again.
   let (model, _) = update(model, DocumentSelected(remote_id), emit, editor)
-  assert_true(model.workspace.opening() == Opening(remote_id))
+  assert_eq(model.opening, Some(remote_id))
+  assert_true(model.failed_download() is None)
 }
 
 ///|
@@ -800,24 +779,14 @@ test "import markdown creates and activates new document" {
 }
 
 ///|
-test "index_route parses source, replica, and bare document URLs" {
+test "index_route parses document URLs" {
   let id = test_id(3)
-  let src_url = @url.parse("https://example.com/#/d/source/36/\{id}")
-  assert_true(
-    index_route(src_url) is Some(CardFromIndex(parsed, None)) && parsed == id,
-  )
-  let rep_url = @url.parse(
-    "https://example.com/#/d/replica/9/account-a/36/\{id}",
-  )
-  assert_true(
-    index_route(rep_url) is Some(CardFromIndex(parsed, Some(acct))) &&
-    parsed == id &&
-    acct.value() == "account-a",
-  )
-  let bad_len = @url.parse(
-    "https://example.com/#/d/replica/3/account-a/36/\{id}",
-  )
-  assert_true(index_route(bad_len) is None)
+  let parsed = path => {
+    index_route(@url.parse("https://example.com/#/d/" + path))
+  }
+  assert_true(parsed(id.value()) is Some(CardFromIndex(it)) && it == id)
+  assert_true(parsed("source/36/\{id}") is None)
+  assert_true(parsed("") is None)
 }
 
 ///|
@@ -858,17 +827,13 @@ test "allocation failure enters OpeningNew on final deletion and RetryOpeningNew
 }
 
 ///|
-test "replica URL with different account redirects to index when signed in" {
+test "a link to a document of another account goes to the index" {
   let editor = test_editor()
   let emit = test_emit()
-  let acct_a = test_account(1)
   let acct_b = test_account(2)
   let doc_id = test_id(88)
   let model = boot_empty(
-    screen=Browsing({
-      position: OpeningLink(doc_id, Some(acct_a)),
-      card_deletion: None,
-    }),
+    screen=Browsing({ position: AtDocument(doc_id), card_deletion: None, }),
   )
   let (model, _) = update(
     model,
@@ -883,20 +848,7 @@ test "replica URL with different account redirects to index when signed in" {
   let (model, _) = update(
     model,
     Sync(
-      @sync_store.Msg::from_response(
-        DiscoveryCompleted(
-          acct_b,
-          Discovered([
-            Present(
-              doc_id,
-              test_rev(1.0),
-              "# Bob's doc",
-              test_time(5000.0),
-              path=None,
-            ),
-          ]),
-        ),
-      ),
+      @sync_store.Msg::from_response(DiscoveryCompleted(acct_b, Discovered([]))),
     ),
     emit,
     editor,
@@ -970,7 +922,7 @@ test "sidebar item for active doc stays Editing while browsing and selecting it 
   assert_true(rows.length() == 1)
   let (_, seed) = rows[0]
   assert_true(seed.selection() is Editing)
-  let href = document_href(model.workspace, editing.id())
+  let href = document_href(editing.id())
   let (model, cmd) = update(model, DocumentSelected(editing.id()), emit, editor)
   assert_true(
     @debug.to_string(cmd).contains(
@@ -996,7 +948,7 @@ test "selecting local doc from Browsing enters Writing synchronously before UrlC
   )
   guard model.page is Editing(editing) else { abort("expected Editing") }
   let id = editing.id()
-  let href = document_href(model.workspace, id)
+  let href = document_href(id)
   let (model, cmd) = update(model, DocumentSelected(id), emit, editor)
   // Screen must become Writing immediately (removing #loomark-editor inert) before UrlChanged arrives.
   assert_true(model.screen == Writing(AtDocument(id)))
@@ -1017,7 +969,7 @@ test "selecting local doc from Browsing enters Writing synchronously before UrlC
 }
 
 ///|
-test "missing source link settles immediately on Opened without waiting for account" {
+test "a link to a document that nobody has goes to the index once the list says so" {
   let editor = test_editor()
   let emit = test_emit()
   let missing_id = test_id(99)
@@ -1029,7 +981,7 @@ test "missing source link settles immediately on Opened without waiting for acco
     replica: Some({ account: acct, baseline: Missing, pending: None, }),
   }
   let screen = Screen::Browsing({
-    position: OpeningLink(missing_id, None),
+    position: AtDocument(missing_id),
     card_deletion: None,
   })
   let (model, _) = initial_state(emit, false, NewDocument, screen)
@@ -1041,9 +993,7 @@ test "missing source link settles immediately on Opened without waiting for acco
     fresh_id=() => Some(test_id(2)),
     now=() => test_time(2000.0),
   )
-  // Source link is purely local: settles to AtIndex immediately even while Checking.
-  assert_true(model.screen is Browsing({ position: AtIndex, .. }))
-  // Selecting the replica after AccountResolved activates it cleanly.
+  assert_true(model.screen is Browsing({ position: AtDocument(_), .. }))
   let (model, _) = update(
     model,
     Sync(
@@ -1055,6 +1005,16 @@ test "missing source link settles immediately on Opened without waiting for acco
     editor,
     ids=app_test_ids(),
   )
+  assert_true(model.screen is Browsing({ position: AtDocument(_), .. }))
+  let (model, _) = update(
+    model,
+    Sync(
+      @sync_store.Msg::from_response(DiscoveryCompleted(acct, Discovered([]))),
+    ),
+    emit,
+    editor,
+  )
+  assert_true(model.screen is Browsing({ position: AtIndex, .. }))
   let (model, _) = update(model, DocumentSelected(replica_id), emit, editor)
   assert_true(model.screen is Writing(AtDocument(id)) && id == replica_id)
   assert_eq(model.active_text(), "# Synced\n")
@@ -1080,4 +1040,74 @@ fn update(
     ids~,
   )
   (next, cmd)
+}
+
+///|
+test "a document chosen beside the editor opens although the account is checked meanwhile" {
+  let editor = test_editor()
+  let emit = test_emit()
+  let acct = test_account(1)
+  let remote_id = test_id(77)
+  let mut model = boot_empty(
+    screen=Browsing({ position: AtIndex, card_deletion: None, }),
+    first_document=Example("# First"),
+  )
+  let mut request = 0
+  let mut check = 0
+  let send = msg => {
+    let (next, _, io) = update_with_io(model, msg, emit, editor)
+    model = next
+    for effect in io {
+      match effect {
+        Read(_, _, number) => request = number
+        ResolveAccount(number) => check = number
+        _ => ()
+      }
+    }
+  }
+  let answer = response => send(Sync(@sync_store.Msg::from_response(response)))
+  let list = () => {
+    answer(
+      DiscoveryCompleted(
+        acct,
+        Discovered([
+          Present(
+            remote_id,
+            test_rev(1.0),
+            "Title",
+            test_time(5000.0),
+            path=None,
+          ),
+        ]),
+      ),
+    )
+  }
+  answer(AccountResolved(1, Resolved(acct, "Alice")))
+  list()
+  send(DocumentSelected(test_id(1)))
+  assert_true(model.screen == Writing(AtDocument(test_id(1))))
+  // It is given up if nobody can say whether the document exists.
+  send(DocumentSelected(remote_id))
+  send(VisibilityChanged(false))
+  answer(AccountResolved(check, AccountUnavailable))
+  assert_true(model.opening is None)
+  send(VisibilityChanged(false))
+  answer(AccountResolved(check, Resolved(acct, "Alice")))
+  list()
+  assert_true(model.screen == Writing(AtDocument(test_id(1))))
+  send(DocumentSelected(remote_id))
+  // The editor and the URL stay with the first document until then.
+  assert_true(model.screen == Writing(AtDocument(test_id(1))))
+  send(VisibilityChanged(false))
+  answer(AccountResolved(check, Resolved(acct, "Alice")))
+  list()
+  answer(
+    ReadCompleted(
+      remote_id,
+      request,
+      Found(Present(test_rev(1.0), "# Far", test_time(5000.0), path=None)),
+    ),
+  )
+  assert_true(model.screen == Writing(AtDocument(remote_id)))
+  assert_eq(model.active_text(), "# Far")
 }

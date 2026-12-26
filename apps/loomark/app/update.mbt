@@ -53,9 +53,7 @@ fn apply_ws(
       let repointed = { ..editing, target: Registered(recovery_id), }
       let next_screen = match next.screen {
         Writing(AtDocument(wid)) if wid == original_id => {
-          extra_cmds.push(
-            @browser.replace_document(document_href(workspace, recovery_id)),
-          )
+          extra_cmds.push(@browser.replace_document(document_href(recovery_id)))
           Screen::Writing(AtDocument(recovery_id))
         }
         other => other
@@ -176,6 +174,11 @@ fn initial_state(
       compact,
       workspace: Workspace::empty(),
       screen,
+      opening: if screen is Browsing({ position: AtDocument(id), .. }) {
+        Some(id)
+      } else {
+        None
+      },
       index: if screen is Browsing(_) {
         empty_index()
       } else {
@@ -355,44 +358,6 @@ fn is_user_mutating(msg : Msg) -> Bool {
 }
 
 ///|
-fn select_document(
-  model : Model,
-  id : DocumentId,
-  emit : Emit[Msg],
-  editor : MarkdownEditor,
-  io : Array[@sync_core.IoEffect],
-  remember_hint : (DocumentId) -> Cmd,
-  ids~ : @sync_core.IdGen,
-) -> (Model, Cmd) {
-  guard model.page is Editing(editing) && editing.can_activate(model.workspace) else {
-    return (model.cancel_selection(), none)
-  }
-  if model.workspace.is_remote_only(id) {
-    return apply_ws(
-      model,
-      model.workspace.open_remote(id, ids~),
-      io,
-      remember_hint,
-    )
-  }
-  if id == editing.id() {
-    return match model.screen {
-      Browsing(_) => enter_editor(model.cancel_selection(), none)
-      _ => (model.cancel_selection(), none)
-    }
-  }
-  guard model.workspace.find(id) is Some(doc) &&
-    model.workspace.is_visible(doc) &&
-    !doc.is_deleting() else {
-    return (model.cancel_selection(), none)
-  }
-  let (next, command) = activate_doc(
-    model, editing, id, emit, editor, remember_hint,
-  )
-  enter_editor(next, command)
-}
-
-///|
 fn reduce(
   model : Model,
   msg : Msg,
@@ -455,16 +420,6 @@ fn reduce(
           }
           Opened(Err(failure)) if model.page is Loading(_, _) =>
             return ({ ..model, page: Recovery(failure), }, ws_cmd)
-          RemoteOpened(id) =>
-            if model.workspace.find(id) is Some(_) &&
-              model.page is Editing(editing) &&
-              !model.sign_in.blocks_editing() &&
-              editing.can_activate(model.workspace) {
-              let (next, act_cmd) = activate_doc(
-                model, editing, id, emit, editor, remember_hint,
-              )
-              return enter_editor(next, batch([ws_cmd, act_cmd]))
-            }
           Removed(_) | NotRemoved(_) => {
             let (model, rec_cmd) = model.reconcile_active(
               emit,
@@ -741,21 +696,13 @@ fn reduce(
     CliTokens(event) => update_cli_tokens(model, event, emit)
     LogoutRequested =>
       apply_ws(model, model.workspace.begin_logout(), io, remember_hint)
-    StartSync(id) => {
-      let (model, cmd) = apply_ws(
+    StartSync(id) =>
+      apply_ws(
         model,
         model.workspace.link_to_account(id, ids~),
         io,
         remember_hint,
       )
-      let url_cmd = if model.screen is Writing(AtDocument(active)) &&
-        active == id {
-        @browser.replace_document(document_href(model.workspace, id))
-      } else {
-        none
-      }
-      (model, batch([cmd, url_cmd]))
-    }
     AcceptRemote(id) => {
       let (model, ws_cmd) = apply_ws(
         model,
@@ -775,10 +722,20 @@ fn reduce(
     }
     RetryDocument(id) =>
       apply_ws(model, model.workspace.retry(id, ids~), io, remember_hint)
-    RetryOpen(id) if model.workspace.opening() == OpenFailed(id) =>
-      apply_ws(model, model.workspace.open_remote(id, ids~), io, remember_hint)
-    DocumentSelected(id) =>
-      select_document(model, id, emit, editor, io, remember_hint, ids~)
+    DownloadRequested(id) if model.opening == Some(id) =>
+      apply_ws(model, model.workspace.download(id), io, remember_hint)
+    DocumentSelected(id) => {
+      guard model.page is Editing(editing) &&
+        editing.can_activate(model.workspace) else {
+        return (model.cancel_selection(), none)
+      }
+      apply_ws(
+        { ..model, opening: Some(id), },
+        model.workspace.download(id),
+        io,
+        remember_hint,
+      )
+    }
     _ => (model, none)
   }
 }
@@ -839,13 +796,8 @@ fn update_with_io(
         io,
       )
   }
-  let (model, route) = settle_route(
-    model,
-    emit,
-    editor,
-    io,
-    remember_hint,
-    ids~,
+  let (model, opening_command) = settle_opening(
+    model, emit, editor, io, remember_hint,
   )
   let model = release_anchor_on_text_change(previous, model)
   let (model, sign_in_command) = update_sign_in(
@@ -867,5 +819,9 @@ fn update_with_io(
       @browser.focus_after_render("loomark-more-actions", prevent_scroll=true)
     _ => none
   }
-  (model, batch([command, route, sign_in_command, screen_command, focus]), io)
+  (
+    model,
+    batch([command, opening_command, sign_in_command, screen_command, focus]),
+    io,
+  )
 }

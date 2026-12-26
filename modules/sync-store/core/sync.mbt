@@ -28,7 +28,7 @@ pub fn Workspace::retry_account(self : Self) -> Transition {
 
 ///|
 fn Workspace::check_account(self : Workspace) -> Transition {
-  self.cancel_open().ask_account(check => Checking(check))
+  self.ask_account(check => Checking(check))
 }
 
 ///|
@@ -45,14 +45,8 @@ fn Workspace::ask_account(
 /// Look again who is signed in, while the documents stay on the screen.
 pub fn Workspace::recheck_account(self : Self) -> Transition {
   match self.session {
-    SignedIn(account, name, ..) => {
-      let state = if self.opening() is Opening(_) {
-        self.cancel_open()
-      } else {
-        self
-      }
-      state.ask_account(check => SignedIn(account, name, check=Some(check)))
-    }
+    SignedIn(account, name, ..) =>
+      self.ask_account(check => SignedIn(account, name, check=Some(check)))
     SessionUnavailable | SignedOut => self.check_account()
     Checking(_) | SigningOut(_, _) | SignOutFailed(_, _) =>
       Transition::pure(self)
@@ -74,7 +68,7 @@ fn Workspace::account_resolved(
     SignedOut => Transition::pure(self.signed_out())
     AccountUnavailable =>
       Transition::pure({
-        ..self.cancel_open(),
+        ..self,
         session: SessionUnavailable,
         catalog_status: Idle,
       })
@@ -87,14 +81,7 @@ fn Workspace::account_resolved(
       let transition = {
         ..state,
         session: SignedIn(account, name, check=None),
-        docs: state.docs.map((id, doc) => {
-          // The person decides when to try again to open it.
-          if state.opening == Some(id) {
-            doc
-          } else {
-            doc.retried()
-          }
-        }),
+        docs: state.docs.map((_, doc) => doc.retried()),
       }.advance_all(ids~)
       { ..transition, io: [Discover(account), ..transition.io], }
     }
@@ -104,21 +91,19 @@ fn Workspace::account_resolved(
 ///|
 /// Forget what only the cloud has of the account that was signed in.
 fn Workspace::without_list(self : Workspace) -> Workspace {
-  let state = self.cancel_open()
-  state.docs
+  self.docs
   .values()
   .filter(doc => doc.wanted is None)
-  .fold(init=state, (state, doc) => state.with_doc({ ..doc, cloud: Unknown, }))
+  .fold(init=self, (state, doc) => state.with_doc({ ..doc, cloud: Unknown, }))
 }
 
 ///|
 pub fn Workspace::begin_logout(self : Self) -> Transition {
   match self.session {
     SignedIn(account, name, ..) | SignOutFailed(account, name) =>
-      Transition::of(
-        { ..self.cancel_open(), session: SigningOut(account, name), },
-        io=[SignOut],
-      )
+      Transition::of({ ..self, session: SigningOut(account, name), }, io=[
+        SignOut,
+      ])
     _ => Transition::pure(self)
   }
 }
@@ -175,29 +160,13 @@ fn Workspace::discovery_completed(
 }
 
 ///|
-/// Read a document that only the cloud has, or try again.
-pub fn Workspace::open_remote(
-  self : Self,
-  id : DocumentId,
-  ids~ : IdGen,
-) -> Transition {
-  guard self.current_account() is Some(_) && self.opening() != Opening(id) else {
+/// Get the text of a document that only the cloud has, or try again.
+pub fn Workspace::download(self : Self, id : DocumentId) -> Transition {
+  guard self.current_account() is Some(account) &&
+    self.download_state(id) is Some(NotStarted | DownloadFailed) else {
     return Transition::pure(self)
   }
-  let state = self.cancel_open()
-  if state.find(id) is Some(_) {
-    return Transition::pure(state)
-  }
-  { ..state, opening: Some(id), }
-  .with_doc(state.doc(id).unread())
-  .advance(id, ids~)
-}
-
-///|
-/// What is already on its way to the device is removed again.
-pub fn Workspace::cancel_open(self : Self) -> Workspace {
-  guard self.opening is Some(id) else { return self }
-  { ..self, opening: None, }.with_doc(self.doc(id).unread())
+  self.request(id, number => Read(account, id, number))
 }
 
 ///|
@@ -221,11 +190,7 @@ fn Workspace::read_completed(
   }
   self
   .with_doc(next)
-  .answered(
-    id,
-    ids~,
-    account_changed=result is AccountChanged && self.account_for(doc) is Some(_),
-  )
+  .answered(id, ids~, account_changed=result is AccountChanged)
 }
 
 ///|
@@ -277,10 +242,9 @@ fn Workspace::send_completed(
     (AccountChanged, _) => { ..doc, asking: Idle, }
     (Unavailable | DocumentTooLarge, _) => { ..doc, asking: Failed(request), }
   }
-  // An answer to an account that was left earlier says nothing about this one.
-  let account_changed = result is AccountChanged &&
-    self.account_for(doc) is Some(_)
-  self.with_doc(next).answered(id, ids~, account_changed~)
+  self
+  .with_doc(next)
+  .answered(id, ids~, account_changed=result is AccountChanged)
 }
 
 ///|
@@ -290,7 +254,11 @@ fn Workspace::answered(
   account_changed~ : Bool,
   ids~ : IdGen,
 ) -> Transition {
-  if account_changed {
+  // An answer to an account that was left earlier says nothing about this one.
+  let doc = self.doc(id)
+  if account_changed &&
+    self.current_account() is Some(account) &&
+    (doc.wanted is None || doc.account() == Some(account)) {
     self.check_account().and_then(state => state.advance(id, ids~))
   } else {
     self.advance(id, ids~)

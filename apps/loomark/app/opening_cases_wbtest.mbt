@@ -6,7 +6,18 @@ test "opening: earlyCancelTest" {
     (Start, Local, false, 1, false, Quiet),
     (ChooseA, Local, false, 1, false, Get),
     (ChooseB, B, false, 1, false, Quiet),
-    (Body1, B, false, 1, false, Quiet),
+    (Body1, B, true, 1, false, Store),
+  ])
+}
+
+///|
+test "opening: keptTest" {
+  replay_opening([
+    (Start, Local, false, 1, false, Quiet),
+    (ChooseA, Local, false, 1, false, Get),
+    (ChooseB, B, false, 1, false, Quiet),
+    (Body1, B, true, 1, false, Store),
+    (ChooseA, A, true, 1, false, Quiet),
   ])
 }
 
@@ -36,8 +47,7 @@ test "opening: reopenTest" {
     (Start, Local, false, 1, false, Quiet),
     (ChooseA, Local, false, 1, false, Get),
     (ChooseB, B, false, 1, false, Quiet),
-    (Body1, B, false, 1, false, Quiet),
-    (ChooseA, B, false, 1, false, Get),
+    (ChooseA, B, false, 1, false, Quiet),
     (Body1, A, true, 1, false, Store),
   ])
 }
@@ -65,18 +75,15 @@ test "opening: supersedeTest" {
 }
 
 ///|
-test "opening: sample100" {
+test "opening: sample102" {
   replay_opening([
     (Start, Local, false, 1, false, Quiet),
     (ChooseA, Local, false, 1, false, Get),
     (ChooseB, B, false, 1, false, Quiet),
     (Unavailable, B, false, 1, false, Quiet),
-    (StaleRetry, B, false, 1, false, Quiet),
     (ChooseA, B, false, 1, false, Get),
-    (Unavailable, B, false, 1, true, Quiet),
-    (SignOut, B, false, 0, false, Quiet),
-    (StaleRetry, B, false, 0, false, Quiet),
-    (StaleRetry, B, false, 0, false, Quiet),
-    (StaleRetry, B, false, 0, false, Quiet),
+    (ChooseB, B, false, 1, false, Quiet),
+    (ChooseA, B, false, 1, false, Quiet),
+    (Body1, A, true, 1, false, Store),
   ])
 }
