@@ -46,14 +46,17 @@ fn apply_ws(
   let mut next = { ..model, workspace, }
   let hints : Array[Cmd] = []
   for event in events {
-    if event is Forked(original_id, recovery_id) &&
-      next.page is Editing(editing) &&
-      editing.target == Registered(original_id) {
-      hints.push(remember_hint(recovery_id))
-      next = {
-        ..next,
-        page: Editing({ ..editing, target: Registered(recovery_id), }),
+    match event {
+      Forked(original_id, recovery_id) if next.page is Editing(editing) &&
+        editing.target == Registered(original_id) => {
+        hints.push(remember_hint(recovery_id))
+        next = {
+          ..next,
+          page: Editing({ ..editing, target: Registered(recovery_id), }),
+        }
       }
+      Deleted(id) => next = next.with_deleted_card(id)
+      _ => ()
     }
   }
   (next, batch(hints))

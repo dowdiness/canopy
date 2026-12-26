@@ -67,31 +67,23 @@ fn settle_index(
       if previous.place is Editor(_) && waiting is None {
         return model.index.returned_from(seeds[:], key=editing.id())
       }
-      let index = model.index.shown()
-      match deleted_here(previous, model) {
-        Some(id) =>
-          index.removed(seeds[:], key=id, announcement="Document deleted")
-        None => index.listing(seeds[:])
-      }
+      model.index.shown().listing(seeds[:])
     }
     (Index(_), _) => model.index.shown()
   }
 }
 
 ///|
-/// The document whose deletion the person asked for here, once it is not listed
-/// any more. The documents of an account that was left are not deleted.
-fn deleted_here(previous : Model, model : Model) -> DocumentId? {
-  for item in previous.workspace.visible_docs() {
-    let was_asked_for = item.deleting ||
-      previous.confirming.map_or(false, asked => asked.id == item.id)
-    let is_deleted = !model.workspace.is_listed(item.id) &&
-      model.workspace
-      .find(item.id)
-      .map_or(true, doc => model.workspace.is_visible(doc))
-    if was_asked_for && is_deleted {
-      return Some(item.id)
-    }
+/// Tell the person that a document of the index is deleted, and leave the focus
+/// where its card was.
+fn Model::with_deleted_card(self : Self, id : DocumentId) -> Self {
+  guard self.place is Index(_) && self.page is Editing(editing) else {
+    return self
   }
-  None
+  let index = self.index.removed(
+    index_seeds(self, editing)[:],
+    key=id,
+    announcement="Document deleted",
+  )
+  { ..self, index, }
 }

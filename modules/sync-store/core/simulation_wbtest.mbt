@@ -88,7 +88,7 @@ priv enum Request {
 priv enum News {
   Forked(original~ : DocumentId, recovery~ : DocumentId)
   Opened(DocumentId)
-  Removed(DocumentId)
+  Deleted(DocumentId)
   /// It could not be deleted.
   NotRemoved(DocumentId)
 }
@@ -145,6 +145,8 @@ priv struct Browser {
   mut opened : Int32
   /// The last write but one.
   mut write_failed : Bool
+  /// The documents that are shown while they are deleted, for this account.
+  mut leaving : (AccountId?, Array[DocumentId])
 }
 
 ///|
@@ -196,6 +198,7 @@ fn Simulation::start(seed : Int32, browsers~ : Int32) -> Simulation raise {
       forks: 0,
       opened: 0,
       write_failed: false,
+      leaving: (None, []),
     }
     simulation.browsers.push(browser)
     simulation.look(browser)
@@ -233,6 +236,7 @@ fn Simulation::restart(self : Simulation, browser : Browser) -> Unit raise {
   browser.answers.clear()
   browser.opening = None
   browser.listed.clear()
+  browser.leaving = (None, [])
   browser.device = Device::start(browser.disk, self.ids, browser.outbox)
   // Without the recovery document, its text is still in the original.
   for recovery, original in browser.originals {
@@ -264,6 +268,29 @@ fn Simulation::restart(self : Simulation, browser : Browser) -> Unit raise {
 ///|
 /// After everything that happens in a browser.
 fn Simulation::look(self : Simulation, browser : Browser) -> Unit raise {
+  // A deletion is told when its document disappears, and only then.
+  let told = browser.outbox.news.filter_map(news => {
+    if news is Deleted(id) {
+      Some(id)
+    } else {
+      None
+    }
+  })
+  let workspace = browser.device.workspace
+  let (account, leaving) = browser.leaving
+  if account == browser.device.account() {
+    for id in leaving {
+      assert_eq(
+        told.contains(id),
+        !workspace.is_listed(id),
+        msg="a deletion is told wrongly",
+      )
+    }
+  }
+  browser.leaving = (
+    browser.device.account(),
+    workspace.visible_docs().filter(item => item.deleting).map(item => item.id),
+  )
   while !browser.outbox.news.is_empty() {
     match browser.outbox.news.remove(0) {
       Forked(original~, recovery~) => {
@@ -316,10 +343,11 @@ fn Simulation::look(self : Simulation, browser : Browser) -> Unit raise {
           browser.typed[id] = [text]
         }
       }
-      Removed(id) =>
+      Deleted(id) =>
         assert_false(
-          self.reloaded(browser).documents().any(doc => doc.id == id),
-          msg="a deleted document is still stored",
+          browser.device.workspace.is_listed(id) ||
+          self.reloaded(browser).workspace.is_listed(id),
+          msg="a deleted document is still shown",
         )
     }
   }

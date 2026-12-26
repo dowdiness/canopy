@@ -146,9 +146,24 @@ fn Workspace::written(
   let doc = self.doc(id)
   guard doc.writing is Running(record) else { return Transition::pure(self) }
   if ok {
-    let state = self.with_doc({ ..doc, stored: record, writing: Idle, })
-    let waiting = if doc.stored is None { state.waiting_for(id) } else { [] }
-    return state.advance_each([id, ..waiting], ids~)
+    let written = { ..doc, stored: record, writing: Idle, }
+    let is_removed = record is None && written.is_gone()
+    let state = self.with_doc(
+      if is_removed {
+        { ..written, wanted: None, }
+      } else {
+        written
+      },
+    )
+    let transition = state.advance_each([id, ..state.waiting_for(id)], ids~)
+    // It may have come back at once, because somebody edited it.
+    let is_deleted = !doc.is_tombstone() &&
+      (is_removed || transition.workspace.doc(id).is_tombstone())
+    return if is_deleted {
+      { ..transition, events: [..transition.events, Deleted(id)], }
+    } else {
+      transition
+    }
   }
   let (failed, events) = doc.with_failed_write(record)
   Transition::of(self.with_doc(failed), events~).and_then(state => {

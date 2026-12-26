@@ -80,7 +80,7 @@ fn Device::apply(self : Device, transition : Transition) -> Unit {
       Forked(original, recovery) =>
         self.outbox.news.push(Forked(original~, recovery~))
       NotRemoved(id) => self.outbox.news.push(NotRemoved(id))
-      Removed(id) => self.outbox.news.push(Removed(id))
+      Deleted(id) => self.outbox.news.push(Deleted(id))
       _ => ()
     }
   }

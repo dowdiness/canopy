@@ -65,7 +65,7 @@ pub enum DownloadState {
 pub enum Event {
   Opened(Result[Unit, OpenFailure])
   Forked(@protocol.DocumentId, @protocol.DocumentId)
-  Removed(@protocol.DocumentId)
+  Deleted(@protocol.DocumentId)
   NotRemoved(@protocol.DocumentId)
   LogoutCompleted(Bool)
 }

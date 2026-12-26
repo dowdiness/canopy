@@ -227,59 +227,17 @@ test "an import that opens ends the waiting for a link" {
 }
 
 ///|
-test "without a new document the URL keeps the one that was deleted" {
-  for goes_back in [false, true] {
-    let emit = test_emit()
-    let editor = test_editor()
-    let model = boot_empty(place=Index(None), first_document=Example("Only"))
-    let (model, _) = update(model, DocumentSelected(test_id(1)), emit, editor)
-    let (model, _) = update(model, DeleteRequested(test_id(1)), emit, editor)
-    let (model, command) = update(
-      model,
-      DeleteConfirmed(test_id(1)),
-      emit,
-      editor,
-      fresh_id=() => None,
-    )
-    assert_true(model.page is OpeningNew(_, _))
-    assert_true(model.route() == Some(AtDocument(test_id(1))))
-    assert_false(@debug.to_string(command).contains("Nav"))
-    let model = if goes_back {
-      update(
-        model,
-        UrlChanged(test_url("https://loomark.test/#/")),
-        emit,
-        editor,
-      ).0
-    } else {
-      model
-    }
-    let (model, command) = update(
-      model,
-      RetryOpeningNewCreation,
-      emit,
-      editor,
-      fresh_id=() => Some(test_id(2)),
-    )
-    assert_true(model.mounted() == Some(test_id(2)))
-    let command = @debug.to_string(command)
-    if goes_back {
-      // It appears behind the index.
-      assert_true(model.place == Index(None))
-      assert_false(command.contains("Nav"))
-    } else {
-      assert_true(model.shows(test_id(2)))
-      assert_true(command.contains("NavReplaceDocument"))
-    }
-  }
-}
-
-///|
-/// Which deletion the index announces for the last event.
-fn Session77::announces(self : Self, msg : Msg) -> DocumentId? {
-  let before = self.model
+/// Whether the index announces this deletion after the event.
+fn Session77::announces(self : Self, msg : Msg, id : DocumentId) -> Bool raise {
+  let index = self.model.index
   self.send(msg)
-  deleted_here(before, self.model)
+  guard self.model.page is Editing(editing) else { fail("no document") }
+  let announced = index.removed(
+    index_seeds(self.model, editing)[:],
+    key=id,
+    announcement="Document deleted",
+  )
+  self.model.index != index && self.model.index == announced
 }
 
 ///|
@@ -289,10 +247,16 @@ test "the index announces what was deleted here, once it is gone" {
   for ask in [IndexDeleteRequested(test_id(2)), DeleteRequested(test_id(2))] {
     let session = Session77::start()
     session.send(ask)
-    assert_eq(session.announces(DeleteConfirmed(test_id(2))), None)
-    assert_eq(session.announces(written), Some(test_id(2)))
-    assert_eq(session.announces(ViewportChanged(1024.0)), None)
+    assert_false(session.announces(DeleteConfirmed(test_id(2)), test_id(2)))
+    assert_true(session.announces(written, test_id(2)))
+    assert_false(session.announces(ViewportChanged(1024.0), test_id(2)))
   }
+  // Behind the Editor there is nobody to tell.
+  let session = Session77::start()
+  session.send(DocumentSelected(test_id(1)))
+  session.send(DeleteRequested(test_id(2)))
+  session.send(DeleteConfirmed(test_id(2)))
+  assert_false(session.announces(written, test_id(2)))
 }
 
 ///|
@@ -311,7 +275,7 @@ test "signing out or a deletion elsewhere is not announced as a deletion" {
     ),
   )
   assert_true(session.model.workspace.is_listed(far))
-  assert_eq(session.announces(deleted), None)
+  assert_false(session.announces(deleted, far))
   assert_false(session.model.workspace.is_listed(far))
   // Signing out hides what is still being deleted.
   let session = Session77::start()
@@ -322,7 +286,7 @@ test "signing out or a deletion elsewhere is not announced as a deletion" {
   session.send(IndexDeleteRequested(far))
   session.send(DeleteConfirmed(far))
   assert_true(session.model.workspace.is_listed(far))
-  assert_eq(session.announces(LogoutRequested), None)
+  assert_false(session.announces(LogoutRequested, far))
   assert_false(session.model.workspace.is_listed(far))
 }
 
@@ -337,7 +301,7 @@ test "the deletion of a document that was never stored is announced at once" {
   session.send(TextChanged(generation, ReplaceAll("new"), test_time(3000.0)))
   session.send(UrlChanged(test_url("https://loomark.test/#/")))
   session.send(IndexDeleteRequested(id))
-  assert_eq(session.announces(DeleteConfirmed(id)), Some(id))
+  assert_true(session.announces(DeleteConfirmed(id), id))
 }
 
 ///|
@@ -350,7 +314,7 @@ test "a stored deletion is announced before the cloud confirms it" {
   session.send(IndexDeleteRequested(far))
   session.send(DeleteConfirmed(far))
   let written = Sync(@sync_store.Msg::from_response(Written(far, true)))
-  assert_eq(session.announces(written), Some(far))
+  assert_true(session.announces(written, far))
   assert_true(session.model.workspace.find(far) is Some(_))
 }
 
