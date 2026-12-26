@@ -271,6 +271,22 @@ fn Workspace::delivery_completed(
     op.id == op_id else {
     return Transition::pure(self)
   }
+  // A second local write could fail after the first had stored the deletion. So
+  // this only takes note; storing the deletion ends with what is left to send.
+  if doc.lifecycle is DeletingLocal {
+    let next_rep : Replica = match (result, op.content) {
+      (Acknowledged(rev), Save(text, time) | Create(text, time, _)) =>
+        { ..rep, baseline: Present(rev, text, time), phase: Ready, }
+      (Unavailable, _) => { ..rep, phase: RetryWait(Some(op)), }
+      _ => { ..rep, phase: RetryWait(None), }
+    }
+    let next = self.with_doc({ ..doc, replica: Some(next_rep), })
+    return if result is AccountChanged {
+      Transition::of({ ..next, session: Checking, }, io=[ResolveAccount])
+    } else {
+      Transition::pure(next)
+    }
+  }
   match result {
     Acknowledged(rev) =>
       match op.content {

@@ -93,9 +93,11 @@ fn Workspace::remote_fetched(
         Some(doc) => {
           guard doc.replica is Some(rep) else { return Transition::pure(state) }
           // What the cloud has can only be judged once every change sent from
-          // here is answered, and a deletion is stored before it is sent. If
-          // this revision matters then, the server refuses the next change.
+          // here is answered and an earlier conflict is stored, and a deletion
+          // is stored before it is sent. If this revision matters then, the
+          // server refuses the next change.
           guard rep.phase.unanswered() is None &&
+            state.pending_fork_for(id) is None &&
             !(doc.lifecycle is DeletingLocal) else {
             return Transition::pure(state)
           }

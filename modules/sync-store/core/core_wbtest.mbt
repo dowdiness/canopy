@@ -1462,3 +1462,31 @@ test "undoing while the edit is being stored stores the undone text again" {
   let { io, .. } = ws.save_completed(request, id, true, ids~)
   assert_true(io is [SaveDoc(_, { text: "v1", .. })])
 }
+
+///|
+test "a text counts as saved only if the last write that finished had it" {
+  let ids = test_ids()
+  let id = test_id("9")
+  let start = setup_synced_doc(id, test_account("user-1"), "v1", 1.0)
+  let { workspace: ws, .. } = start.edit(id, "v2", test_time(200.0))
+  let { workspace: storing, io, .. } = ws.autosave_elapsed(id, ids~)
+  guard io is [SaveDoc(first, _)] else { fail("expected a local write") }
+  let { workspace: typing, .. } = storing.edit(id, "v3", test_time(300.0))
+  // The next write starts before or after the first one ends.
+  let { workspace: before, io, .. } = typing.autosave_elapsed(id, ids~)
+  guard io is [SaveDoc(second_before, _)] else { fail("expected a write") }
+  let { workspace: before, .. } = before.save_completed(first, id, true, ids~)
+  let { workspace: after, io, .. } = typing.save_completed(
+    first,
+    id,
+    true,
+    ids~,
+  )
+  guard io is [SaveDoc(second_after, _)] else { fail("expected a write") }
+  for pair in [(before, second_before), (after, second_after)] {
+    let (ws, second) = pair
+    let { workspace: ws, .. } = ws.save_completed(second, id, false, ids~)
+    let { workspace: ws, .. } = ws.edit(id, "v1", test_time(400.0))
+    assert_true(ws.find(id).unwrap().save is Dirty)
+  }
+}

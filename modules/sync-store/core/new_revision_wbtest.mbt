@@ -217,7 +217,13 @@ test "a deletion waits for the answer to an earlier change" {
       let deleting = ws.delete(same_text_id, ids~)
       let answer = Acknowledged(test_rev(2.0))
       let transition = if answered_first {
-        deleting.workspace.delivered(change, answer, ids~)
+        let { workspace, io, .. } = deleting.workspace.delivered(
+          change,
+          answer,
+          ids~,
+        )
+        assert_eq(io, [])
+        { ..deleting, workspace, }
       } else {
         guard deleting.io is [SaveDoc(request, stored)] else {
           fail("expected a local write")
@@ -410,4 +416,58 @@ test "a deletion reaches the cloud although the document moved meanwhile" {
     let { io, .. } = ws.delivered(deletion, Acknowledged(test_rev(3.0)), ids~)
     assert_true(io is [DeleteDoc(_, _, _)])
   }
+}
+
+///|
+test "a refused deletion that could not be stored again is not forgotten" {
+  let ids = test_ids()
+  let { workspace: ws, io, .. } = refused_deletion(ids~).fetched(
+    2.0,
+    "v1",
+    ids~,
+  )
+  guard io is [SaveDoc(request, _)] else { fail("expected a local write") }
+  let { workspace: ws, .. } = ws.save_completed(
+    request,
+    same_text_id,
+    false,
+    ids~,
+  )
+  let (_, deletion) = saved_and_sent(ws.flush_all(ids~), ids~)
+  assert_eq(deletion.content, Delete)
+}
+
+///|
+test "undoing to a stored text that the cloud does not have sends it" {
+  let ids = test_ids()
+  let (ws, operation) = sending_an_edit(ids~)
+  let { workspace: ws, .. } = ws.delivered(operation, RevisionConflict, ids~)
+  let { workspace: ws, .. } = ws.edit(same_text_id, "v3", test_time(300.0))
+  let { workspace: ws, .. } = ws.fetched(2.0, "v1", ids~)
+  let { workspace: ws, io, .. } = ws.edit(same_text_id, "v2", test_time(400.0))
+  assert_true(io is [ScheduleAutosave(_, _)])
+  let (_, again) = saved_and_sent(ws.autosave_elapsed(same_text_id, ids~), ids~)
+  assert_eq(again.content, Save("v2", test_time(400.0)))
+}
+
+///|
+test "a second conflict waits until the first is stored" {
+  let ids = test_ids()
+  let ws = setup_synced_doc(same_text_id, same_text_account, "v1", 1.0)
+  let { workspace: ws, .. } = ws.edit(same_text_id, "v2", test_time(200.0))
+  let { workspace: ws, io, .. } = ws.fetched(2.0, "theirs", ids~)
+  guard io is [CommitFork(request, recovery, _)] else {
+    fail("expected a recovery document")
+  }
+  let { workspace: ws, .. } = ws.edit(same_text_id, "v3", test_time(300.0))
+  let { workspace: ws, io, .. } = ws.fetched(3.0, "theirs again", ids~)
+  assert_eq(io, [])
+  let { workspace: ws, .. } = ws.fork_committed(
+    request,
+    same_text_id,
+    recovery.id,
+    true,
+    ids~,
+  )
+  assert_true(ws.find(recovery.id).unwrap().save is Saved)
 }

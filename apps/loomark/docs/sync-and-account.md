@@ -103,7 +103,7 @@ When both the local device and the server receive independent edits, Loomark nev
 Deleting a synced document enters a durable `Deleting` state:
 - An open target remains visible with editing disabled, while a non-open target shows progress in Recent documents, until deletion commits to local IndexedDB.
 - A newer revision that arrives before the deletion is stored on the device is not applied. It would cancel sending the deletion, and the document would stay in the cloud.
-- If the server refuses the deletion because the document has a newer revision, it is sent again when the text is still the one that was deleted here. A document that somebody edited comes back with their text.
+- If the server refuses the deletion because the document has a newer revision, it is sent again when the text is still the one that was deleted here. A document that somebody edited comes back with their text, and edits that were never sent are kept in a recovery document.
 - An outstanding save can still succeed or be rejected while the deletion is pending. If the local deletion fails, Loomark keeps that outcome with the last admitted edit. Autosave resumes once the edit is eligible and IME composition has ended, whichever event came first.
 - The background sync engine resolves any outstanding save before delivering an HTTP `DELETE` to the server.
 - Once acknowledged, the client replaces the record with a lightweight, text-free `Tombstone` to prevent stale peer devices from resurrecting the document.
