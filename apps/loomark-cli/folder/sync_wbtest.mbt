@@ -383,7 +383,7 @@ async test "every answer that is not the server's own is a failure" {
 }
 
 ///|
-async test "a change without an answer is sent again as it was" {
+async test "a change without an answer does not conflict with the next one" {
   at_desk(desk => {
     desk.write("a.md", "# A")
     desk.begin()
@@ -395,10 +395,16 @@ async test "a change without an answer is sent again as it was" {
         let id = desk.cloud.live()[0]
         let records = desk.folders.all()[0].1
         let folder = LocalFolder::{ path: desk.folder, records, }
-        guard (folder : &Folder).documents() is [{ sending: Some(change), .. }] else {
+        guard (folder : &Folder).documents() is [{ sending: Some(content), .. }] else {
           fail("the change was not remembered before it was sent")
         }
-        ignore((desk.cloud : &Cloud).send(id, change))
+        ignore(
+          (desk.cloud : &Cloud).send(id, {
+            id: @protocol.OperationId::parse(new_id()),
+            base_revision: @protocol.BaseRevision::parse(1.0),
+            content,
+          }),
+        )
         @async.sleep(5_000)
       }
       None
@@ -520,6 +526,27 @@ async test "a document that the server refuses stops only until it is changed" {
     desk.write("a.md", "# A\n\nmended")
     assert_eq(desk.attention(), [])
     assert_eq(desk.texts(), ["# B", "# A\n\nmended"])
+    // Somebody else may change the document in the meantime.
+    desk.write("a.md", "# A\n\nrefused again")
+    assert_eq(refuse(), "a.md")
+    for id in desk.cloud.live() {
+      if desk.cloud.documents[id] is (revision, Some("# A\n\nmended")) {
+        desk.cloud.documents[id] = (after(revision), Some("# A\n\ntheirs"))
+      }
+    }
+    desk.write("a.md", "# A\n\nmended")
+    desk.answer_instead = (verb, _) => {
+      if verb is Get {
+        None
+      } else {
+        Some((500, ""))
+      }
+    }
+    assert_eq(desk.attention(), [])
+    desk.answer_instead = (_, _) => None
+    assert_eq(desk.text_of("a.md"), "# A\n\ntheirs")
+    desk.write("a.md", "# A\n\nmended")
+    assert_eq(desk.attention(), [])
     // What is ignored is not sent, even if it was tried before.
     desk.write("a.md", "# A\n\nprivate")
     assert_eq(refuse(), "a.md")
@@ -528,10 +555,12 @@ async test "a document that the server refuses stops only until it is changed" {
     desk.write(".loomarkignore", "a.md")
     desk.write("new.md", "# New, private")
     assert_eq(refuse(), "new.md")
+    assert_true(desk.states().contains("new.md new"))
     desk.write(".loomarkignore", "a.md\nnew.md")
     assert_eq(desk.attention(), [])
     assert_eq(desk.texts(), ["# B", "# A\n\nmended"])
-    assert_eq(desk.cloud.answers.length(), 3)
+    assert_eq(desk.states(), ["a.md ignored", "b.md synced"])
+    assert_eq(desk.cloud.answers.length(), 4)
   })
 }
 
@@ -557,9 +586,11 @@ async test "a folder whose name ends like a note is a folder" {
     desk.write("bundle.md/child.md", "# Child")
     desk.write("note.md", "# Note")
     desk.begin()
-    @fs.remove("\{desk.folder}/bundle.md/child.md")
-    assert_eq(desk.attention(), [])
+    @fs.rmdir("\{desk.folder}/bundle.md", recursive=true)
+    @fs.write_file("\{desk.folder}/bundle.md", b"\xff", create_mode=CreateNew)
+    assert_eq(desk.attention(), ["not_utf8 bundle.md"])
     assert_eq(desk.texts(), ["# Note"])
+    @fs.remove("\{desk.folder}/bundle.md")
     @fs.remove("\{desk.folder}/note.md")
     @fs.mkdir("\{desk.folder}/note.md")
     assert_eq(desk.attention(), ["a_folder note.md"])

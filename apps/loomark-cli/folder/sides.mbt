@@ -8,8 +8,8 @@ priv struct Document {
   /// Missing only while the cloud has not answered whether it took a new
   /// document.
   agreed : Agreed?
-  /// A change whose answer has not arrived. It is sent again unchanged.
-  sending : @protocol.PendingOp?
+  /// A change whose answer has not arrived.
+  sending : @protocol.PendingContent?
   recoveries : Array[Recovery]
 }
 
@@ -62,8 +62,8 @@ priv struct Contents {
 }
 
 ///|
-/// A path is missing only when nothing on the way to it hides it. A folder
-/// hides nothing: what is in it was read.
+/// A path is missing only when nothing on the way to it hides it, as a link
+/// does.
 fn Contents::state_of(self : Contents, path : String) -> FileState {
   if self.texts.get(path) is Some(text) {
     return Text(text)
@@ -72,7 +72,7 @@ fn Contents::state_of(self : Contents, path : String) -> FileState {
   for depth in 1..<=names.length() {
     let around = names[:depth].iter().map(name => name.to_owned()).join("/")
     if self.unusable.get(around) is Some(reason) &&
-      (around == path || !(reason is AFolder)) {
+      (around == path || reason is NotAFile) {
       return Unusable(reason)
     }
   }

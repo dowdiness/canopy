@@ -205,6 +205,8 @@ fn FileReport::describe(self : FileReport) -> Json {
 async fn states(folder : LocalFolder) -> Array[FileReport] {
   let contents = (folder : &Folder).contents()
   let documents = (folder : &Folder).documents()
+  // Nobody knows yet whether the cloud has these.
+  documents.retain(document => document.agreed is Some(_))
   for pair in contents.renamed(documents) {
     let (at, path) = pair
     documents[at] = { ..documents[at], path, }
@@ -236,7 +238,8 @@ async fn states(folder : LocalFolder) -> Array[FileReport] {
         Missing => (Deleted, None)
         Unusable(obstacle) => (Blocked(obstacle), None)
         Text(text) =>
-          if document.agreed is Some(agreed) && agreed.text == text {
+          if document is { agreed: Some(agreed), sending: None, .. } &&
+            agreed.text == text {
             (Synced, Some(text))
           } else {
             (state_of_text(text, Changed), Some(text))

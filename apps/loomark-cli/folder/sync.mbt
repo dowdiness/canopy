@@ -58,15 +58,9 @@ async fn synchronize(
 
 ///|
 async fn Pass::run(self : Pass) -> Unit {
-  if self.can_send {
-    for document in self.documents.values().collect() {
-      if document.sending is Some(change) {
-        if self.may_have_arrived(document.id, change) {
-          self.deliver(document, change, copy=None)
-        } else {
-          self.withdraw(document)
-        }
-      }
+  for document in self.documents.values().collect() {
+    if document.sending is Some(change) {
+      self.settle(document, change)
     }
   }
   let listed = Map::from_iter(
@@ -113,69 +107,49 @@ async fn Pass::forget(self : Pass, document : Document) -> Unit {
 }
 
 ///|
-/// Whether the cloud may have taken a change whose answer never came. If the
-/// document is as it was before, the cloud has not. The change must not be sent
-/// again then, because the file may be another by now.
-async fn Pass::may_have_arrived(
-  self : Pass,
-  id : @protocol.DocumentId,
-  change : @protocol.PendingOp,
-) -> Bool {
-  let base = change.base_revision.value()
-  match self.cloud.open(id) {
-    Missing => if base == 0.0 { false } else { raise document_lost(id) }
-    Present(revision, _, _) | Deleted(revision) => revision.value() != base
-  }
-}
-
-///|
-/// Forget a change that the cloud did not take.
-async fn Pass::withdraw(self : Pass, document : Document) -> Unit {
-  if document.agreed is None {
-    self.forget(document)
-  } else {
-    self.remember({ ..document, sending: None, })
-  }
-}
-
-///|
-/// Send a change that is already remembered, and remember the answer.
-async fn Pass::deliver(
+/// Find out what became of a change whose answer never came. It is not sent
+/// again: the file may be another by now, or the server may refuse the change
+/// every time.
+async fn Pass::settle(
   self : Pass,
   document : Document,
-  change : @protocol.PendingOp,
-  copy~ : String?,
+  change : @protocol.PendingContent,
 ) -> Unit {
-  let answer = self.cloud.send(document.id, change) catch {
-    @account.Failed(problem) => {
-      // The server may refuse just this document.
-      let error = problem.explain()
-      error["path"] = Json(document.path)
-      raise Failed(error)
-    }
-    error => raise error
-  }
-  guard answer is Some(revision) else {
-    self.outdated = true
-    return self.withdraw(document)
-  }
-  match change.content {
-    Save(text, _) => {
-      self.remember({
-        ..document,
-        agreed: Some({ revision, text, }),
-        sending: None,
+  match (self.cloud.open(document.id), document.agreed, change) {
+    (Missing, None, _) => self.forget(document)
+    (Missing, Some(_), _) => raise document_lost(document.id)
+    // Only this device knew the document, so its first text is the one sent.
+    (_, None, Save(text, _)) =>
+      self.sent(document, {
+        revision: @protocol.SavedRevision::parse(1.0),
+        text,
       })
-      self.report.sent.push(document.path)
-    }
-    Delete => {
-      self.forget(document)
-      self.report_deletion(document.path, "cloud", copy)
-    }
+    (Present(revision, current, _), _, Save(text, _)) if current == text =>
+      self.sent(document, { revision, text, })
+    (Deleted(_), _, Delete) => self.deleted_in_cloud(document, None)
+    // Either it did not arrive, or somebody changed the document after it.
+    _ => self.remember({ ..document, sending: None, })
   }
 }
 
 ///|
+async fn Pass::sent(self : Pass, document : Document, agreed : Agreed) -> Unit {
+  self.remember({ ..document, agreed: Some(agreed), sending: None, })
+  self.report.sent.push(document.path)
+}
+
+///|
+async fn Pass::deleted_in_cloud(
+  self : Pass,
+  document : Document,
+  copy : String?,
+) -> Unit {
+  self.forget(document)
+  self.report_deletion(document.path, "cloud", copy)
+}
+
+///|
+/// The change is remembered first, in case its answer never comes.
 async fn Pass::send(
   self : Pass,
   document : Document,
@@ -187,14 +161,26 @@ async fn Pass::send(
     Some({ revision, .. }) =>
       @protocol.BaseRevision::from_saved(revision).unwrap()
   }
-  let change : @protocol.PendingOp = {
+  self.remember({ ..document, sending: Some(content), })
+  let answer = self.cloud.send(document.id, {
     id: @protocol.OperationId::parse(new_id()),
     base_revision,
     content,
+  }) catch {
+    @account.Failed(problem) => {
+      // The server may refuse just this document.
+      let error = problem.explain()
+      error["path"] = Json(document.path)
+      raise Failed(error)
+    }
+    error => raise error
   }
-  let document = { ..document, sending: Some(change), }
-  self.remember(document)
-  self.deliver(document, change, copy~)
+  match (answer, content) {
+    (Some(revision), Save(text, _)) => self.sent(document, { revision, text, })
+    (Some(_), Delete) => self.deleted_in_cloud(document, copy)
+    // The next pass finds out what is there instead.
+    (None, _) => self.outdated = true
+  }
 }
 
 ///|
@@ -232,9 +218,8 @@ async fn Pass::sync_linked(
     Text(text) => Some(text)
     Unusable(reason) => return self.ask_about(path, reason)
   }
-  // Only a token that may not send leaves a change waiting.
-  guard document is { agreed: Some(agreed), sending: None, .. } else {
-    return self.ask_about(path, ReadOnlyToken)
+  guard document.agreed is Some(agreed) else {
+    fail("a change without an answer was not settled")
   }
   let cloud = self.look_up(document.id, agreed, listed)
   let text = cloud.map(cloud => cloud.text)
