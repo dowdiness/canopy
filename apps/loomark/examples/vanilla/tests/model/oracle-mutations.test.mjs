@@ -1,7 +1,7 @@
 /**
  * Browser-free end-to-end probe + oracle mutation tests.
  *
- * Feeds real `sync_codec.mbt`-encoded IndexedDB replica payloads, D1 snapshots,
+ * Feeds real `Record::encode`-shaped IndexedDB replica payloads, D1 snapshots,
  * and full wire PUT requests (`ObservedPut[]`) through the exact shared
  * `decodeStoredReplica` -> `projectSyncState` -> `evaluatePlanOracle` pipeline
  * used by Playwright.
@@ -12,7 +12,7 @@ import { dirname, join } from "node:path"
 import { describe, it } from "node:test"
 import { fileURLToPath } from "node:url"
 import { evaluatePlanOracle, validatePlan } from "chaosbringer"
-import { expectedReplicaKey, projectSyncState } from "./sync-probe.mjs"
+import { projectSyncState } from "./sync-probe.mjs"
 
 const plansDir = join(dirname(fileURLToPath(import.meta.url)), "plans")
 const ACCOUNT_ID = "11111111-1111-4111-8111-111111111111"
@@ -38,7 +38,7 @@ function makePut(overrides = {}) {
   }
 }
 
-/** Encodes a replica record in the exact MoonBit `#derive(ToJson, FromJson)` `StoredDoc::Synced` format. */
+/** Encodes a record of an account as `Record::encode` does. */
 function encodeReplicaRecord({
   storageKey,
   accountId = ACCOUNT_ID,
@@ -48,19 +48,15 @@ function encodeReplicaRecord({
   phase = { kind: "ready" },
   misplacedStateOperation,
 }) {
-  const encodeContent = (op) => {
-    if (op.kind === "delete") return "Delete"
-    if (op.kind === "save") {
-      const changedAt = "changed_at" in op ? op.changed_at : CHANGED_AT
-      return ["Save", op.text, changedAt]
+  const encodeOp = (op) => {
+    const changedAt = "changed_at" in op ? op.changed_at : CHANGED_AT
+    return {
+      ...(op.operation_id !== undefined ? { id: op.operation_id } : {}),
+      change: op.base_revision === 0
+        ? ["Create", op.text, changedAt, {}]
+        : ["Save", op.base_revision, op.text, changedAt],
     }
-    return op.kind
   }
-  const encodeOp = (op) => ({
-    ...(op.operation_id !== undefined ? { id: op.operation_id } : {}),
-    ...(op.base_revision !== undefined ? { base_revision: op.base_revision } : {}),
-    ...(op.kind !== undefined ? { content: encodeContent(op) } : {}),
-  })
 
   let encodedBaseline = undefined
   if (baseline !== null) {
@@ -87,8 +83,8 @@ function encodeReplicaRecord({
     replica,
     ...(misplacedStateOperation !== undefined ? { operation: encodeOp(misplacedStateOperation) } : {}),
   }
-  const key = storageKey ?? expectedReplicaKey(accountId, documentId)
-  return { key, value: JSON.stringify(["Synced", body]) }
+  const key = storageKey ?? documentId
+  return { key, value: JSON.stringify(body) }
 }
 
 function evaluateScenario(planName, { ui, observedPuts, d1, records, matchedPut }) {
@@ -376,13 +372,13 @@ describe("End-to-end sync-probe + FaultPlan oracle mutation guards", () => {
       d1: cleanSyncedD1,
       records: [
         encodeReplicaRecord({
-          storageKey: expectedReplicaKey(ACCOUNT_ID, "doc-wrong-key"),
+          storageKey: "doc-wrong-key",
           baseline: { kind: "present", revision: 1, text: TYPED_TEXT },
           phase: { kind: "ready" },
         }),
       ],
     })
-    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("does not match header identity")))
+    assert.ok(mismatches.some((m) => m.field === "probeError" && m.detail.includes("does not match document ID")))
   })
 
   it("rejects Ready replica whose baseline text is stale despite revision=1 (P2)", () => {

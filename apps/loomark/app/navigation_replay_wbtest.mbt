@@ -48,29 +48,14 @@ priv enum NavigationUrl {
 }
 
 ///|
-fn stored_source_doc(
-  id : DocumentId,
-  text : String,
-  changed_at : Double,
-) -> Doc {
-  @sync_core.Doc::stored_local(
-    id,
-    text,
-    @sync_core.ChangeTime::parse(changed_at) catch {
-      _ => abort("invalid test changed_at")
-    },
-  )
-}
-
-///|
 fn navigation_stored(
   one : DocumentId,
   two : DocumentId,
-) -> (Array[Doc], DocumentId?) {
+) -> (Array[@sync_core.Record], DocumentId?) {
   (
     [
-      stored_source_doc(one, "one", 2000.0),
-      stored_source_doc(two, "two", 1000.0),
+      device_record(one, "one", test_time(2000.0)),
+      device_record(two, "two", test_time(1000.0)),
     ],
     Some(one),
   )
@@ -123,7 +108,9 @@ fn replay_navigation(
   let (booted, _) = update(
     booted,
     Sync(
-      @sync_store.Msg::from_response(AccountResolved(Resolved(acct, "Writer"))),
+      @sync_store.Msg::from_response(
+        AccountResolved(1, Resolved(acct, "Writer")),
+      ),
     ),
     emit,
     editor,
@@ -142,7 +129,8 @@ fn replay_navigation(
   let slots = [false]
   let mut position = 0
   let mut drafts = 0
-  let mut last_open_gen : Int32 = 0
+  let mut last_request : Int32 = 0
+  let mut last_check : Int32 = 0
   fn url(href : String) -> @url.Url raise {
     @url.parse("https://loomark.test/" + href)
   }
@@ -176,8 +164,10 @@ fn replay_navigation(
         now=() => test_time(5000.0 + drafts.to_double()),
       )
       for eff in emitted_io {
-        if eff is FetchRemote(_, _, Some(g)) {
-          last_open_gen = g
+        match eff {
+          Read(_, _, request) => last_request = request
+          ResolveAccount(check) => last_check = check
+          _ => ()
         }
       }
       log.append(emitted_io)
@@ -199,11 +189,11 @@ fn replay_navigation(
         send(
           Sync(
             @sync_store.Msg::from_response(
-              AccountResolved(Resolved(acct, "Writer")),
+              AccountResolved(1, Resolved(acct, "Writer")),
             ),
           ),
         )
-        assert_false(log.iter().any(e => e is FetchRemote(_, _, _)))
+        assert_false(log.iter().any(e => e is Read(_, _, _)))
         send(
           Sync(
             @sync_store.Msg::from_response(
@@ -211,33 +201,33 @@ fn replay_navigation(
             ),
           ),
         )
-        assert_eq(log.filter(e => e is FetchRemote(_, _, _)).length(), 1)
+        assert_eq(log.filter(e => e is Read(_, _, _)).length(), 1)
       }
       Recheck => {
-        let stale_gen = last_open_gen
+        let stale_request = last_request
         send(VisibilityChanged(false))
         send(
           Sync(
             @sync_store.Msg::from_response(
-              AccountResolved(Resolved(acct, "Writer")),
+              AccountResolved(last_check, Resolved(acct, "Writer")),
             ),
           ),
         )
         assert_eq(
-          log.filter(e => e is FetchRemote(_, _, _)).length(),
+          log.filter(e => e is Read(_, _, _)).length(),
           if view is Loading {
             1
           } else {
             0
           },
         )
-        assert_false(log.iter().any(e => e is SaveDoc(_, _)))
+        assert_false(log.iter().any(e => e is Write(_, _)))
         if view is Loading {
           let resumed = model
           send(
             Sync(
               @sync_store.Msg::from_response(
-                RemoteFetched(acct, a, Found(remote_doc), Some(stale_gen)),
+                ReadCompleted(a, stale_request, Found(remote_doc)),
               ),
             ),
           )
@@ -249,7 +239,7 @@ fn replay_navigation(
         send(
           Sync(
             @sync_store.Msg::from_response(
-              AccountResolved(Resolved(other_acct, "Writer")),
+              AccountResolved(last_check, Resolved(other_acct, "Writer")),
             ),
           ),
         )
@@ -265,7 +255,7 @@ fn replay_navigation(
         send(
           Sync(
             @sync_store.Msg::from_response(
-              RemoteFetched(acct, a, Found(Deleted(test_rev(2.0))), None),
+              ReadCompleted(a, last_request, Found(Deleted(test_rev(2.0)))),
             ),
           ),
         )
@@ -285,7 +275,7 @@ fn replay_navigation(
         send(
           Sync(
             @sync_store.Msg::from_response(
-              RemoteFetched(acct, a, Unavailable, None),
+              ReadCompleted(a, last_request, Unavailable),
             ),
           ),
         )
@@ -295,12 +285,12 @@ fn replay_navigation(
         send(
           Sync(
             @sync_store.Msg::from_response(
-              RemoteFetched(acct, a, Found(remote_doc), None),
+              ReadCompleted(a, last_request, Found(remote_doc)),
             ),
           ),
         )
-        if model.workspace.remote_open() is Committing(cid, rid) {
-          send(Sync(@sync_store.Msg::from_response(DocSaved(rid, cid, true))))
+        if model.workspace.opening() is Opening(id) {
+          send(Sync(@sync_store.Msg::from_response(Written(id, true))))
         }
       }
       Delete => {
@@ -308,7 +298,7 @@ fn replay_navigation(
         let mounted = editing.id()
         send(IndexDeleteRequested(mounted))
         send(DeleteConfirmed(mounted))
-        send(Sync(@sync_store.Msg::from_response(DocDeleted(1, mounted, true))))
+        send(Sync(@sync_store.Msg::from_response(Written(mounted, true))))
         assert_true(
           model.page is Editing(page) &&
           page.id() != mounted &&
@@ -354,7 +344,7 @@ fn replay_navigation(
       Index =>
         assert_true(
           model.screen is Browsing({ position: AtIndex, .. }) &&
-          model.workspace.remote_open() is Idle,
+          model.workspace.opening() is NotOpening,
         )
       Loading | Failed => {
         assert_true(
@@ -362,13 +352,9 @@ fn replay_navigation(
           pos == a,
         )
         if view is Loading {
-          assert_true(
-            model.workspace.remote_open()
-            is (Fetching(oid) | Committing(oid, _)) &&
-            oid == a,
-          )
+          assert_true(model.workspace.opening() == Opening(a))
         } else {
-          assert_true(model.workspace.remote_open() is Failed(id) && id == a)
+          assert_true(model.workspace.opening() == OpenFailed(a))
         }
       }
       Editor => {

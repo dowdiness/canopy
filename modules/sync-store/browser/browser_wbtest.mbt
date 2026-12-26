@@ -71,14 +71,14 @@ async test "FetchTransport completes pagination and rejects interrupted bodies" 
   ) catch {
     _ => abort("valid op id")
   }
-  let pending : @protocol.PendingOp = {
+  let operation : @protocol.Operation = {
     id: op_id,
-    base_revision: @protocol.BaseRevision::zero(),
-    content: Save(
+    change: Create(
       "exact text",
       @protocol.ChangeTime::parse(0.0) catch {
         _ => abort("valid time")
       },
+      path=None,
     ),
   }
   let discovery_transport = FetchTransport(
@@ -98,7 +98,9 @@ async test "FetchTransport completes pagination and rejects interrupted bodies" 
     account_header="X-Test-Account",
   )
   assert_eq(
-    @core.TransportDriver::deliver(delivery_transport, account, doc_id, pending),
+    @core.TransportDriver::deliver(
+      delivery_transport, account, doc_id, operation,
+    ),
     @core.DeliveryResult::Unavailable,
   )
 
@@ -113,130 +115,99 @@ async test "FetchTransport completes pagination and rejects interrupted bodies" 
 }
 
 ///|
-extern "js" fn install_test_idb(fail_key : String) -> Unit =
-  #| failKey => {
-  #|   globalThis.__syncStoreTestIdb = globalThis.indexedDB;
-  #|   const stores = new Map();
-  #|   let currentVersion = 0;
-  #|   globalThis.indexedDB = {
-  #|     open(_name, version) {
-  #|       const req = {};
-  #|       queueMicrotask(() => {
-  #|         const db = {
-  #|           objectStoreNames: { contains: s => stores.has(s) },
-  #|           createObjectStore: s => { stores.set(s, new Map()); },
-  #|           deleteObjectStore: s => { stores.delete(s); },
-  #|           close: () => {},
-  #|           transaction(storeName, _mode) {
-  #|             const live = stores.get(storeName);
-  #|             const staged = new Map(live);
-  #|             let aborted = false;
-  #|             const tx = {
-  #|               abort() { aborted = true; queueMicrotask(() => tx.onabort?.()); },
-  #|               objectStore() {
-  #|                 return {
-  #|                   put(val, key) {
-  #|                     if (failKey && key === failKey) throw new Error("QuotaExceededError");
-  #|                     staged.set(key, val);
-  #|                   },
-  #|                   delete(key) { staged.delete(key); },
-  #|                   get(key) {
-  #|                     const getReq = {};
-  #|                     queueMicrotask(() => {
-  #|                       getReq.result = live.get(key);
-  #|                       getReq.onsuccess?.();
-  #|                     });
-  #|                     return getReq;
-  #|                   },
-  #|                   openCursor() {
-  #|                     const entries = Array.from(live.entries());
-  #|                     let idx = 0;
-  #|                     const cur = {};
-  #|                     const step = () => {
-  #|                       if (idx >= entries.length) { cur.result = null; cur.onsuccess?.(); return; }
-  #|                       const [key, value] = entries[idx++];
-  #|                       cur.result = { key, value, continue: () => queueMicrotask(step) };
-  #|                       cur.onsuccess?.();
-  #|                     };
-  #|                     queueMicrotask(step);
-  #|                     return cur;
-  #|                   },
-  #|                 };
-  #|               },
-  #|             };
-  #|             queueMicrotask(() => queueMicrotask(() => {
-  #|               if (aborted) return;
-  #|               live.clear();
-  #|               for (const [k, v] of staged.entries()) live.set(k, v);
-  #|               tx.oncomplete?.();
-  #|             }));
-  #|             return tx;
-  #|           },
-  #|         };
-  #|         req.result = db;
-  #|         if (version > currentVersion) {
-  #|           const oldVersion = currentVersion;
-  #|           currentVersion = version;
-  #|           req.onupgradeneeded?.({ oldVersion });
-  #|         }
-  #|         req.onsuccess?.();
-  #|       });
-  #|       return req;
-  #|     },
-  #|   };
-  #| }
-
-///|
-extern "js" fn restore_idb() -> Unit =
-  #| () => {
-  #|   globalThis.indexedDB = globalThis.__syncStoreTestIdb;
-  #|   delete globalThis.__syncStoreTestIdb;
-  #| }
-
-///|
-async test "IndexedDbStorage mutates atomically, rolls back failed commit_fork, and preserves data on default upgrade" {
-  let id1 = @protocol.DocumentId::parse("10000000-0000-4000-8000-000000000011") catch {
-    _ => abort("valid id1")
-  }
-  let id2 = @protocol.DocumentId::parse("10000000-0000-4000-8000-000000000012") catch {
-    _ => abort("valid id2")
-  }
-  let acc = @protocol.AccountId::parse("acct-1") catch {
-    _ => abort("valid acc")
-  }
-  let t1 = @protocol.ChangeTime::parse(100.0) catch { _ => abort("valid t1") }
-  let rev1 = @protocol.SavedRevision::parse(1.0) catch {
-    _ => abort("valid rev1")
-  }
-  let orig_local = @core.Doc::stored_replica(
-    id1,
-    acc,
-    "local edit",
-    t1,
-    baseline=Present(rev1, "v1", t1),
+/// The texts here are what an earlier release wrote. One that is not taken over is
+/// a document that disappears from the screen.
+test "the records of database version 3 are taken over" {
+  let id = @protocol.DocumentId::parse("11111111-1111-4111-8111-111111111111")
+  let account = @protocol.AccountId::parse("user-1")
+  let time = @protocol.ChangeTime::parse(1700000000000.0)
+  let later = @protocol.ChangeTime::parse(1700000005000.0)
+  let base = @protocol.BaseRevision::parse(3.0)
+  let baseline : @protocol.Baseline = Present(
+    @protocol.SavedRevision::parse(3.0),
+    "a\n\"界\"",
+    time,
   )
-  let recovery = @core.Doc::stored_local(id2, "local edit", t1)
-  let adopted = @core.Doc::stored_replica(
-    id1,
-    acc,
-    "server v2",
-    t1,
-    baseline=Present(rev1, "server v2", t1),
-  )
-
-  // Fail writes to recovery key to verify commit_fork rolls back adopted write too
-  install_test_idb(@core.doc_storage_key(recovery))
-  defer restore_idb()
-  let storage_v1 = IndexedDbStorage(db_name="test-db")
-  assert_true(@core.StorageDriver::save_doc(storage_v1, orig_local))
-  assert_false(@core.StorageDriver::commit_fork(storage_v1, recovery, adopted))
-
-  // Upgrading from v1 -> v2 preserves existing records intact
-  let storage_v2 = IndexedDbStorage(db_name="test-db", db_version=2)
-  guard @core.StorageDriver::open(storage_v2) is Ok(docs) else {
-    fail("expected open ok")
+  let operation = (change : @protocol.Change) => {
+    let id = @protocol.OperationId::parse(
+      "20000000-0000-4000-8000-000000000001",
+    )
+    Some(({ id, change, } : @protocol.Operation))
   }
-  assert_eq(docs.length(), 1)
-  assert_eq(docs[0].id, id1)
-  assert_eq(docs[0].text, "local edit")
+  let unlinked : @core.Record = {
+    id,
+    text: "local",
+    changed_at: time,
+    deleting: false,
+    replica: None,
+  }
+  let synced : @core.Record = {
+    ..unlinked,
+    text: "a\n\"界\"",
+    replica: Some({ account, baseline, pending: None, }),
+  }
+  let edited = { ..synced, text: "edited", changed_at: later, }
+  let records : Array[(String, @core.Record)] = [
+    (
+      (
+        #|["Local",{"id":"11111111-1111-4111-8111-111111111111","text":"local","changed_at":1700000000000}]
+      ),
+      unlinked,
+    ),
+    (
+      (
+        #|["Synced",{"id":"11111111-1111-4111-8111-111111111111","text":"a\n\"界\"","changed_at":1700000000000,"deleting":false,"replica":{"account":"user-1","baseline":["Present",3,"a\n\"界\"",1700000000000]}}]
+      ),
+      synced,
+    ),
+    (
+      (
+        #|["Synced",{"id":"11111111-1111-4111-8111-111111111111","text":"edited","changed_at":1700000005000,"deleting":false,"replica":{"account":"user-1","baseline":["Present",3,"a\n\"界\"",1700000000000],"pending":{"id":"20000000-0000-4000-8000-000000000001","base_revision":3,"content":["Save","edited",1700000005000]}}}]
+      ),
+      {
+        ..edited,
+        replica: Some({
+          account,
+          baseline,
+          pending: operation(Save(base, "edited", later)),
+        }),
+      },
+    ),
+    (
+      (
+        #|["Synced",{"id":"11111111-1111-4111-8111-111111111111","text":"edited","changed_at":1700000005000,"deleting":false,"replica":{"account":"user-1","baseline":"Missing","pending":{"id":"20000000-0000-4000-8000-000000000001","base_revision":0,"content":["Save","edited",1700000005000]}}}]
+      ),
+      {
+        ..edited,
+        replica: Some({
+          account,
+          baseline: Missing,
+          pending: operation(Create("edited", later, path=None)),
+        }),
+      },
+    ),
+    (
+      (
+        #|["Synced",{"id":"11111111-1111-4111-8111-111111111111","text":"a\n\"界\"","changed_at":1700000000000,"deleting":true,"replica":{"account":"user-1","baseline":["Present",3,"a\n\"界\"",1700000000000],"pending":{"id":"20000000-0000-4000-8000-000000000001","base_revision":3,"content":"Delete"}}}]
+      ),
+      {
+        ..synced,
+        deleting: true,
+        replica: Some({ account, baseline, pending: operation(Delete(base)), }),
+      },
+    ),
+  ]
+  for case in records {
+    let (stored, record) = case
+    assert_eq(@core.Record::decode(upgraded(stored)), Some(record))
+  }
+  let unreadable = [
+    "{}",
+    "not JSON",
+    "[\"Local\",{\"id\":{}}]",
+    "[\"Local\",{\"id\":\"\{id.value()}\",\"changed_at\":1}]",
+  ]
+  for stored in unreadable {
+    assert_eq(upgraded(stored), "")
+  }
 }

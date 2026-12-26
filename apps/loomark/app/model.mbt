@@ -145,7 +145,7 @@ fn Model::active_doc(self : Self) -> Doc? {
 
 ///|
 fn Model::active_text(self : Self) -> String {
-  self.active_doc().map_or("", doc => doc.text)
+  self.active_doc().map_or("", Doc::text)
 }
 
 ///|
@@ -221,8 +221,7 @@ priv enum Msg {
   RecheckAccount
   StartSync(DocumentId)
   AcceptRemote(DocumentId)
-  RetrySync(DocumentId)
-  RetrySave(DocumentId)
+  RetryDocument(DocumentId)
   RetryOpen(DocumentId)
   DocumentSelected(DocumentId)
   CreateRequested

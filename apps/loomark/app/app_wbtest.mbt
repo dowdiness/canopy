@@ -106,6 +106,15 @@ test "startup with empty storage seeds welcome example when not embedded" {
 }
 
 ///|
+fn device_record(
+  id : DocumentId,
+  text : String,
+  changed_at : ChangeTime,
+) -> @sync_core.Record {
+  { id, text, changed_at, deleting: false, replica: None, }
+}
+
+///|
 test "startup with storage unavailable enters recovery screen" {
   let editor = test_editor()
   let emit = test_emit()
@@ -134,19 +143,16 @@ test "editing, autosave, and save completion update durability" {
   )
   assert_eq(model.active_text(), "# Hello")
   assert_true(document_durability(model) == Some(Saving))
-  let (model, _) = update(
+  let (model, _, io) = update_with_io(
     model,
-    Sync(@sync_store.Msg::from_response(AutosaveElapsed(test_id(1), 1))),
+    Sync(@sync_store.Msg::from_response(AutosaveElapsed(test_id(1), 2))),
     emit,
     editor,
   )
-  let req_id = match model.active_doc() {
-    Some({ save: Saving(id), .. }) => id
-    _ => abort("expected Saving state")
-  }
+  guard io is [Write(_, Some(_))] else { abort("expected a local write") }
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(DocSaved(req_id, test_id(1), true))),
+    Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
     emit,
     editor,
   )
@@ -221,7 +227,9 @@ test "duplicate ID is rejected at Draft creation and on DiscoveryCompleted race"
   let (signed_in, _) = update(
     model,
     Sync(
-      @sync_store.Msg::from_response(AccountResolved(Resolved(acct, "Alice"))),
+      @sync_store.Msg::from_response(
+        AccountResolved(1, Resolved(acct, "Alice")),
+      ),
     ),
     emit,
     editor,
@@ -355,7 +363,9 @@ test "account resolution, discovery, and opening a remote-only document" {
   let (model, _) = update(
     model,
     Sync(
-      @sync_store.Msg::from_response(AccountResolved(Resolved(acct, "Alice"))),
+      @sync_store.Msg::from_response(
+        AccountResolved(1, Resolved(acct, "Alice")),
+      ),
     ),
     emit,
     editor,
@@ -384,20 +394,21 @@ test "account resolution, discovery, and opening a remote-only document" {
   )
   assert_true(model.workspace.is_listed(remote_id))
   assert_true(model.workspace.is_remote_only(remote_id))
-  let (model, _) = update(
+  let (model, _, io) = update_with_io(
     model,
     UrlChanged(test_url("https://loomark.test/#/d/\{remote_id}")),
     emit,
     editor,
   )
-  assert_true(model.workspace.remote_open() is Fetching(id) && id == remote_id)
+  guard io is [Read(_, _, request)] else { abort("expected a read") }
+  assert_true(model.workspace.opening() == Opening(remote_id))
   let (model, _) = update(
     model,
     Sync(
       @sync_store.Msg::from_response(
-        RemoteFetched(
-          acct,
+        ReadCompleted(
           remote_id,
+          request,
           Found(
             Present(
               test_rev(1.0),
@@ -406,25 +417,21 @@ test "account resolution, discovery, and opening a remote-only document" {
               path=None,
             ),
           ),
-          None,
         ),
       ),
     ),
     emit,
     editor,
   )
-  // Editor waits for IndexedDB commit (DocSaved) before opening
-  guard model.workspace.remote_open() is Committing(cid, req_id) &&
-    cid == remote_id else {
-    abort("expected Committing")
-  }
+  // The editor waits until the text is stored.
+  assert_eq(model.workspace.opening(), Opening(remote_id))
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(DocSaved(req_id, remote_id, true))),
+    Sync(@sync_store.Msg::from_response(Written(remote_id, true))),
     emit,
     editor,
   )
-  assert_true(model.workspace.remote_open() is Idle)
+  assert_true(model.workspace.opening() is NotOpening)
   guard model.page is Editing(editing) else { abort("expected Editing") }
   assert_eq(editing.id(), remote_id)
   assert_eq(model.active_text(), "# Remote Doc\nFull body")
@@ -454,7 +461,7 @@ test "routing to missing document redirects to index once signed out" {
   // Once SignedOut, Missing resolves to AtIndex
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(AccountResolved(SignedOut))),
+    Sync(@sync_store.Msg::from_response(AccountResolved(1, SignedOut))),
     emit,
     editor,
   )
@@ -477,7 +484,7 @@ test "routing stays on OpeningLink when account session is unavailable" {
   )
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(AccountResolved(AccountUnavailable))),
+    Sync(@sync_store.Msg::from_response(AccountResolved(1, AccountUnavailable))),
     emit,
     editor,
   )
@@ -502,7 +509,9 @@ test "remote open failure sets open_failed and RetryOpen retries fetch" {
   let (model, _) = update(
     model,
     Sync(
-      @sync_store.Msg::from_response(AccountResolved(Resolved(acct, "Alice"))),
+      @sync_store.Msg::from_response(
+        AccountResolved(1, Resolved(acct, "Alice")),
+      ),
     ),
     emit,
     editor,
@@ -528,26 +537,27 @@ test "remote open failure sets open_failed and RetryOpen retries fetch" {
     emit,
     editor,
   )
-  let (model, _) = update(
+  let (model, _, io) = update_with_io(
     model,
     UrlChanged(test_url("https://loomark.test/#/d/\{remote_id}")),
     emit,
     editor,
   )
+  guard io is [Read(_, _, request)] else { abort("expected a read") }
   let (model, _) = update(
     model,
     Sync(
       @sync_store.Msg::from_response(
-        RemoteFetched(acct, remote_id, Unavailable, None),
+        ReadCompleted(remote_id, request, Unavailable),
       ),
     ),
     emit,
     editor,
   )
-  assert_true(model.workspace.remote_open() is Failed(id) && id == remote_id)
+  assert_true(model.workspace.opening() == OpenFailed(remote_id))
   // Clicking the failed card again triggers RetryOpen
   let (model, _) = update(model, DocumentSelected(remote_id), emit, editor)
-  assert_true(model.workspace.remote_open() is Fetching(id) && id == remote_id)
+  assert_true(model.workspace.opening() == Opening(remote_id))
 }
 
 ///|
@@ -567,7 +577,19 @@ test "card deletion from index keeps user on Browsing screen and clears card_del
   assert_true(
     model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
   )
-  // Now confirm deletion from card
+  // Now confirm deletion from card, once the document is stored
+  let (model, _) = update(
+    model,
+    Sync(@sync_store.Msg::from_response(AutosaveElapsed(test_id(1), 2))),
+    emit,
+    editor,
+  )
+  let (model, _) = update(
+    model,
+    Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
+    emit,
+    editor,
+  )
   let (model, _) = update(model, IndexDeleteRequested(test_id(1)), emit, editor)
   let (model, _) = update(
     model,
@@ -577,15 +599,14 @@ test "card deletion from index keeps user on Browsing screen and clears card_del
     fresh_id=() => Some(test_id(2)),
     now=() => test_time(3000.0),
   )
-  // While DeleteDoc is in flight, card_deletion stays set on Browsing
+  // While the removal is under way, card_deletion stays set on Browsing
   assert_true(
     model.screen ==
     Browsing({ position: AtIndex, card_deletion: Some(test_id(1)), }),
   )
-  // Once DocDeleted completes, settle_screen clears card_deletion while staying on Browsing
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(DocDeleted(1, test_id(1), true))),
+    Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
     emit,
     editor,
   )
@@ -629,54 +650,78 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
   let (model, _) = update(
     model,
     Sync(
-      @sync_store.Msg::from_response(AccountResolved(Resolved(acct, "Alice"))),
-    ),
-    emit,
-    editor,
-  )
-  let ids = app_test_ids()
-  let (model, _) = update(model, StartSync(test_id(1)), emit, editor, ids~)
-  let req_id = match model.active_doc() {
-    Some({ save: Saving(r), replica: Some(_), .. }) => r
-    _ => abort("expected Saving + linked account")
-  }
-  let (model, _) = update(
-    model,
-    Sync(@sync_store.Msg::from_response(DocSaved(req_id, test_id(1), true))),
-    emit,
-    editor,
-    ids~,
-  )
-  let op_id = match model.active_doc() {
-    Some({ replica: Some({ phase: Sending(op), .. }), .. }) => op.id
-    _ => abort("expected Pending delivery after durable save")
-  }
-  let (model, _) = update(
-    model,
-    Sync(
       @sync_store.Msg::from_response(
-        DeliveryCompleted(acct, test_id(1), op_id, Acknowledged(test_rev(1.0))),
+        AccountResolved(1, Resolved(acct, "Alice")),
       ),
     ),
     emit,
     editor,
   )
-  assert_true(
-    model.active_doc()
-    is Some(
-      {
-        replica: Some({ baseline: Present(_, "Initial", _), phase: Ready, .. }),
-        ..
-      },
-    ),
+  let ids = app_test_ids()
+  let (model, _, io) = update_with_io(
+    model,
+    StartSync(test_id(1)),
+    emit,
+    editor,
+    ids~,
   )
+  assert_eq(model.active_doc().bind(doc => doc.account()), Some(acct))
+  guard io is [Write(_, Some(_))] else { abort("expected a local write") }
+  let (model, _, io) = update_with_io(
+    model,
+    Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
+    emit,
+    editor,
+    ids~,
+  )
+  guard io is [Send(_, _, _, request)] else {
+    abort("expected delivery after durable save")
+  }
+  let (model, _, io) = update_with_io(
+    model,
+    Sync(
+      @sync_store.Msg::from_response(
+        SendCompleted(test_id(1), request, Acknowledged(test_rev(1.0))),
+      ),
+    ),
+    emit,
+    editor,
+  )
+  guard io is [Write(_, Some(_))] else { abort("expected a local write") }
+  let (model, _) = update(
+    model,
+    Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
+    emit,
+    editor,
+  )
+  assert_true(
+    model.active_doc() is Some(doc) && doc.sync_phase() is Some(Ready),
+  )
+  let entry : @sync_core.RemoteEntry = Present(
+    test_id(1),
+    test_rev(2.0),
+    "Updated remotely",
+    test_time(9000.0),
+    path=None,
+  )
+  let (model, _, io) = update_with_io(
+    model,
+    Sync(
+      @sync_store.Msg::from_response(
+        DiscoveryCompleted(acct, Discovered([entry])),
+      ),
+    ),
+    emit,
+    editor,
+  )
+  guard io is [Read(_, _, request)] else { abort("expected a read") }
   let (model, _) = update(
     model,
     Sync(
       @sync_store.Msg::from_response(
-        RemoteFetched(
-          acct,
+        ReadCompleted(
           test_id(1),
+          request,
           Found(
             Present(
               test_rev(2.0),
@@ -685,7 +730,6 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
               path=None,
             ),
           ),
-          None,
         ),
       ),
     ),
@@ -693,13 +737,7 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     editor,
   )
   assert_true(
-    model.active_doc()
-    is Some(
-      {
-        replica: Some({ phase: UpdateAvailable(Present(_, _, _, ..)), .. }),
-        ..
-      },
-    ),
+    model.active_doc() is Some(doc) && doc.sync_phase() is Some(UpdateAvailable),
   )
   let (model, _) = update(model, AcceptRemote(test_id(1)), emit, editor)
   assert_eq(model.active_text(), "Updated remotely")
@@ -781,38 +819,11 @@ test "index_route parses source, replica, and bare document URLs" {
 }
 
 ///|
-test "Opened preserves SignedIn when AccountResolved arrives first" {
-  let emit = test_emit()
-  let editor = test_editor()
-  let acct = test_account(1)
-  let (model, _) = initial_state(emit, false, NewDocument, Embedded)
-  let (model, _) = update(
-    model,
-    Sync(
-      @sync_store.Msg::from_response(AccountResolved(Resolved(acct, "Writer"))),
-    ),
-    emit,
-    editor,
-  )
-  assert_true(model.workspace.session() is SignedIn(a, "Writer") && a == acct)
-  let (model, _) = update(
-    model,
-    Sync(@sync_store.Msg::from_response(Opened(Ok([])))),
-    emit,
-    editor,
-    fresh_id=() => Some(test_id(1)),
-    now=() => test_time(1000.0),
-  )
-  assert_true(model.workspace.session() is SignedIn(a, "Writer") && a == acct)
-  assert_true(model.page is Editing(_))
-}
-
-///|
 test "allocation failure enters OpeningNew on final deletion and RetryOpeningNewCreation recovers" {
   let emit = test_emit()
   let editor = test_editor()
   let (model, _) = initial_state(emit, false, NewDocument, Embedded)
-  let existing = Doc::stored_local(test_id(1), "Note 1", test_time(1000.0))
+  let existing = device_record(test_id(1), "Note 1", test_time(1000.0))
   let (model, _) = update(
     model,
     Sync(@sync_store.Msg::from_response(Opened(Ok([existing])))),
@@ -860,7 +871,9 @@ test "replica URL with different account redirects to index when signed in" {
   let (model, _) = update(
     model,
     Sync(
-      @sync_store.Msg::from_response(AccountResolved(Resolved(acct_b, "Bob"))),
+      @sync_store.Msg::from_response(
+        AccountResolved(1, Resolved(acct_b, "Bob")),
+      ),
     ),
     emit,
     editor,
@@ -898,28 +911,33 @@ test "LogoutCompleted keeps active replica mounted" {
   let acct = test_account(1)
   let replica_id = test_id(55)
   let replica_text = "# Synced replica"
-  let replica = @sync_core.Doc::stored_replica(
-    replica_id,
-    acct,
-    replica_text,
-    test_time(1000.0),
-    baseline=Present(test_rev(1.0), replica_text, test_time(1000.0)),
-  )
+  let replica = {
+    ..device_record(replica_id, replica_text, test_time(1000.0)),
+    replica: Some({
+      account: acct,
+      baseline: Present(test_rev(1.0), replica_text, test_time(1000.0)),
+      pending: None,
+    }),
+  }
   let (model, _) = initial_state(emit, false, NewDocument, Embedded)
-  let (model, _) = update(
-    model,
-    Sync(
-      @sync_store.Msg::from_response(AccountResolved(Resolved(acct, "Alice"))),
-    ),
-    emit,
-    editor,
-  )
   let (model, _) = update(
     model,
     Sync(@sync_store.Msg::from_response(Opened(Ok([replica])))),
     emit,
     editor,
+    fresh_id=() => Some(test_id(2)),
   )
+  let (model, _) = update(
+    model,
+    Sync(
+      @sync_store.Msg::from_response(
+        AccountResolved(1, Resolved(acct, "Alice")),
+      ),
+    ),
+    emit,
+    editor,
+  )
+  let (model, _) = update(model, DocumentSelected(replica_id), emit, editor)
   guard model.page is Editing(before) else { abort("expected Editing") }
   assert_true(before.target == Registered(replica_id))
   assert_eq(model.active_text(), replica_text)
@@ -1004,12 +1022,10 @@ test "missing source link settles immediately on Opened without waiting for acco
   let replica_id = test_id(1)
   let acct = test_account(1)
   let rep_text = "# Synced\n"
-  let replica = @sync_core.Doc::stored_replica(
-    replica_id,
-    acct,
-    rep_text,
-    test_time(1000.0),
-  )
+  let replica = {
+    ..device_record(replica_id, rep_text, test_time(1000.0)),
+    replica: Some({ account: acct, baseline: Missing, pending: None, }),
+  }
   let screen = Screen::Browsing({
     position: OpeningLink(missing_id, None),
     card_deletion: None,
@@ -1030,7 +1046,7 @@ test "missing source link settles immediately on Opened without waiting for acco
     model,
     Sync(
       @sync_store.Msg::from_response(
-        AccountResolved(Resolved(acct, "Account A")),
+        AccountResolved(1, Resolved(acct, "Account A")),
       ),
     ),
     emit,

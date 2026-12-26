@@ -1,139 +1,18 @@
 ///|
-/// Prepare a replica's WAL operation if this document is eligible to start
-/// a new delivery as part of the upcoming IndexedDB write.
-fn Workspace::stage_replica(self : Self, doc : Doc, ids~ : IdGen) -> Replica? {
-  match doc.replica {
-    None => None
-    Some(rep) => {
-      guard self.current_account() == Some(rep.account) else {
-        return Some(rep)
-      }
-      match doc.lifecycle {
-        DeletingLocal | Tombstone =>
-          match (rep.baseline, rep.phase) {
-            (Present(_, _, _), Ready | RetryWait(None)) =>
-              match rep.baseline.next_base_revision() {
-                Some(base_revision) => {
-                  let op : PendingOp = {
-                    id: (ids.operation_id)(),
-                    base_revision,
-                    content: Delete,
-                  }
-                  Some({ ..rep, phase: Staging(op), })
-                }
-                None => Some(rep)
-              }
-            _ => Some(rep)
-          }
-        Live =>
-          match rep.phase {
-            Ready if rep.baseline.text() != Some(doc.text) =>
-              match rep.baseline.next_base_revision() {
-                Some(base_revision) => {
-                  let op : PendingOp = {
-                    id: (ids.operation_id)(),
-                    base_revision,
-                    content: Save(doc.text, doc.changed_at),
-                  }
-                  Some({ ..rep, phase: Staging(op), })
-                }
-                None => Some({ ..rep, phase: Paused(RevisionLimitReached), })
-              }
-            _ => Some(rep)
-          }
-      }
-    }
-  }
-}
-
-///|
-/// Cancel an uncommitted Staging operation back to Ready.
-fn cancel_staging(replica : Replica?) -> Replica? {
-  match replica {
-    Some({ phase: Staging(_), .. } as rep) => Some({ ..rep, phase: Ready, })
-    other => other
-  }
-}
-
-///|
-/// Persist an uncommitted conflict-fork pair atomically as a single CommitFork
-/// I/O effect so the server version can never overwrite the original local copy
-/// without durably saving the recovery document in the same transaction.
-fn Workspace::commit_fork_pair(
-  self : Self,
-  original_id : DocumentId,
-  recovery_id : DocumentId,
-  ids? : IdGen,
+fn Workspace::load(
+  self : Workspace,
+  records : Array[Record],
+  ids~ : IdGen,
 ) -> Transition {
-  guard self.docs.get(recovery_id) is Some(recovery_doc) &&
-    self.docs.get(original_id) is Some(original_doc) else {
-    return Transition::pure(self)
-  }
-  let req_id = self.next_req_id
-  let next_recovery : Doc = { ..recovery_doc, save: Saving(req_id), }
-  let orig_replica = match ids {
-    Some(id_gen) => self.stage_replica(original_doc, ids=id_gen)
-    None => original_doc.replica
-  }
-  let next_original : Doc = {
-    ..original_doc,
-    replica: orig_replica,
-    save: Saving(req_id),
-  }
-  let next = {
-    ..self
-    .with_doc(next_recovery)
-    .with_doc(next_original)
-    .with_pending_fork({ original_id, recovery_id, in_flight: Some(req_id), }),
-    next_req_id: req_id + 1,
-  }
-  Transition::of(next, io=[CommitFork(req_id, next_recovery, next_original)])
+  let state = records
+    .iter()
+    .fold(init=self, (state, record) => state.with_doc(Doc::from_stored(record)))
+  state.advance_all(ids~)
 }
 
 ///|
-/// Persist a document to local storage immediately, staging any ready sync
-/// operation into the same write (Write-Ahead Log).
-/// If the document belongs to an uncommitted conflict fork, both documents in
-/// the pair are persisted atomically via CommitFork.
-fn Workspace::persist_doc(self : Self, doc : Doc, ids~ : IdGen) -> Transition {
-  if self.pending_fork_for(doc.id) is Some(fork) {
-    return self
-      .with_doc(doc)
-      .commit_fork_pair(fork.original_id, fork.recovery_id, ids~)
-  }
-  let req_id = self.next_req_id
-  let replica = self.stage_replica(doc, ids~)
-  let next_doc = { ..doc, replica, save: Saving(req_id), }
-  let next = { ..self.with_doc(next_doc), next_req_id: req_id + 1, }
-  Transition::of(next, io=[SaveDoc(req_id, next_doc)])
-}
-
-///|
-/// Persist a document to local storage without staging a new sync operation
-/// (used for remote-open commits and explicit state resets).
-/// Preserves atomic pairing if the document belongs to an uncommitted fork.
-fn Workspace::persist_raw(self : Self, doc : Doc) -> Transition {
-  if self.pending_fork_for(doc.id) is Some(fork) {
-    return self
-      .with_doc(doc)
-      .commit_fork_pair(fork.original_id, fork.recovery_id)
-  }
-  let req_id = self.next_req_id
-  let next_doc = { ..doc, save: Saving(req_id), }
-  let next = { ..self.with_doc(next_doc), next_req_id: req_id + 1, }
-  Transition::of(next, io=[SaveDoc(req_id, next_doc)])
-}
-
-///|
-/// Whether `id` is already occupied in local docs (including tombstones) or the
-/// remote catalog.
-pub fn Workspace::contains_id(self : Self, id : DocumentId) -> Bool {
-  self.docs.contains(id) || self.remote_catalog.contains(id)
-}
-
-///|
-/// Create a new live local document with initial text and schedule an autosave.
-/// Returns `None` if `id` is already present in local docs or the remote catalog.
+/// Create a new document of this device and schedule an autosave. `None` if `id`
+/// is taken.
 pub fn Workspace::create_doc(
   self : Self,
   id : DocumentId,
@@ -143,22 +22,12 @@ pub fn Workspace::create_doc(
   if self.contains_id(id) {
     return None
   }
-  let doc : Doc = {
-    id,
-    text,
-    saved_text: None,
-    changed_at: now,
-    replica: None,
-    save: Dirty,
-    lifecycle: Live,
-    edit_seq: 1,
-  }
-  Some(Transition::of(self.with_doc(doc), io=[ScheduleAutosave(id, 1)]))
+  Some(self.type_into(Doc::unsaved(id, text, now)))
 }
 
 ///|
-/// Create a new live local document and persist it to local storage immediately.
-/// Returns `None` if `id` is already present in local docs or the remote catalog.
+/// Create a new document of this device and store it at once. `None` if `id` is
+/// taken.
 pub fn Workspace::import_doc(
   self : Self,
   id : DocumentId,
@@ -169,17 +38,7 @@ pub fn Workspace::import_doc(
   if self.contains_id(id) {
     return None
   }
-  let doc : Doc = {
-    id,
-    text,
-    saved_text: None,
-    changed_at: now,
-    replica: None,
-    save: Dirty,
-    lifecycle: Live,
-    edit_seq: 0,
-  }
-  Some(self.persist_doc(doc, ids~))
+  Some(self.with_doc(Doc::unsaved(id, text, now)).advance(id, ids~))
 }
 
 ///|
@@ -189,248 +48,77 @@ pub fn Workspace::edit(
   text : String,
   now : ChangeTime,
 ) -> Transition {
-  guard self.docs.get(id) is Some(doc) && doc.lifecycle is Live else {
+  guard self.find(id) is Some(doc) &&
+    doc.wanted is Some(record) &&
+    !record.deleting &&
+    record.text != text else {
     return Transition::pure(self)
   }
-  if doc.text == text {
-    return Transition::pure(self)
+  // Going back to the stored text leaves nothing to store.
+  let changed_at = match doc.stored {
+    Some(stored) if stored.text == text => stored.changed_at
+    _ => now
   }
-  let replica = match doc.replica {
-    None => None
-    Some(rep) => {
-      let phase : SyncPhase = match rep.phase {
-        UpdateAvailable(remote) => Diverged(remote)
-        Staging(_) => Ready
-        RetryWait(None) if rep.baseline.text() == Some(text) => Ready
-        Paused(DocumentTooLarge) => Ready
-        Paused(RevisionLimitReached) => Paused(RevisionLimitReached)
-        other => other
-      }
-      Some({ ..rep, phase, })
-    }
-  }
-  // Storing it is also what sends it.
-  let unsent = replica is Some({ phase: Ready | RetryWait(None), baseline, .. }) &&
-    baseline.text() != Some(text)
-  if doc.saved_text == Some(text) &&
-    (doc.save is Dirty || doc.save is SaveFailed) &&
-    !unsent {
-    let next_doc = {
-      ..doc,
-      text,
-      changed_at: now,
-      replica,
-      save: Saved,
-      edit_seq: doc.edit_seq + 1,
-    }
-    return Transition::pure(self.with_doc(next_doc))
-  }
-  let next_seq = doc.edit_seq + 1
-  let next_doc = {
-    ..doc,
-    text,
-    changed_at: now,
-    replica,
-    save: Dirty,
-    edit_seq: next_seq,
-  }
-  Transition::of(self.with_doc(next_doc), io=[ScheduleAutosave(id, next_seq)])
+  let wanted = Some({ ..record, text, changed_at, })
+  self.type_into({ ..doc, wanted, })
+}
+
+///|
+/// Take over what was typed. The rest follows once the person pauses.
+fn Workspace::type_into(self : Workspace, doc : Doc) -> Transition {
+  let timer = self.next_number
+  let state = self.with_doc({ ..doc, typing: Some(timer), })
+  Transition::of({ ..state, next_number: timer + 1, }, io=[
+    ScheduleAutosave(doc.id, timer),
+  ])
 }
 
 ///|
 fn Workspace::autosave_elapsed(
-  self : Self,
+  self : Workspace,
   id : DocumentId,
-  seq? : Int32,
+  timer : Int32,
   ids~ : IdGen,
 ) -> Transition {
-  guard self.docs.get(id) is Some(doc) &&
-    doc.lifecycle is Live &&
-    doc.save is Dirty else {
-    return Transition::pure(self)
+  if self.doc(id).typing == Some(timer) {
+    self.retry(id, ids~)
+  } else {
+    Transition::pure(self)
   }
-  if seq is Some(expected) && doc.edit_seq != expected {
-    return Transition::pure(self)
-  }
-  self.persist_doc(doc, ids~)
 }
 
 ///|
+/// Continue with a document now, and try again what failed about it.
+pub fn Workspace::retry(
+  self : Self,
+  id : DocumentId,
+  ids~ : IdGen,
+) -> Transition {
+  let documents = match self.unsaved_recovery(id) {
+    Some(recovery) => [recovery, id]
+    None => [id]
+  }
+  documents
+  .iter()
+  .fold(init=self, (state, id) => {
+    state.with_doc({ ..state.doc(id).retried(), typing: None, })
+  })
+  .advance_each(documents, ids~)
+}
+
+///|
+/// Store everything that is not stored yet.
 pub fn Workspace::flush_all(self : Self, ids~ : IdGen) -> Transition {
-  let mut state = self
-  let io : Array[IoEffect] = []
-  let events : Array[Event] = []
-  for id, _ in self.docs {
-    guard state.docs.get(id) is Some(doc) else { continue }
-    if doc.lifecycle is (Live | Tombstone) &&
-      (doc.save is Dirty || doc.save is SaveFailed) {
-      let tr = state.persist_doc(doc, ids~)
-      state = tr.workspace
-      io.append(tr.io)
-      events.append(tr.events)
-    }
-  }
-  { workspace: state, io, events, }
-}
-
-///|
-pub fn Workspace::retry_save(
-  self : Self,
-  id : DocumentId,
-  ids~ : IdGen,
-) -> Transition {
-  guard self.docs.get(id) is Some(doc) &&
-    doc.lifecycle is Live &&
-    doc.save is SaveFailed else {
-    return Transition::pure(self)
-  }
-  self.persist_doc(doc, ids~)
-}
-
-///|
-/// Promote a WAL-committed Staging operation to Sending (and emit Deliver)
-/// when its account is active, or hold it in RetryWait otherwise.
-fn Workspace::promote_staged(
-  self : Self,
-  doc : Doc,
-  rep : Replica,
-  op : PendingOp,
-) -> Transition {
-  if self.current_account() == Some(rep.account) {
-    let sending = { ..doc, replica: Some({ ..rep, phase: Sending(op), }), }
-    Transition::of(self.with_doc(sending), io=[Deliver(rep.account, doc.id, op)])
-  } else {
-    let waiting = {
-      ..doc,
-      replica: Some({ ..rep, phase: RetryWait(Some(op)), }),
-    }
-    Transition::pure(self.with_doc(waiting))
-  }
-}
-
-///|
-fn Workspace::save_completed(
-  self : Self,
-  req_id : Int32,
-  id : DocumentId,
-  ok : Bool,
-  ids~ : IdGen,
-) -> Transition {
-  guard self.docs.get(id) is Some(doc) else { return Transition::pure(self) }
-  if self.remote_open is Committing(cid, creq) && cid == id && creq == req_id {
-    if ok {
-      let saved_doc = { ..doc, save: Saved, saved_text: Some(doc.text), }
-      let next = { ..self.with_doc(saved_doc), remote_open: Idle, }
-      let tr = next.maybe_deliver(saved_doc, ids~)
-      let events = tr.events.copy()
-      events.push(RemoteOpened(id))
-      return { workspace: tr.workspace, io: tr.io, events, }
-    } else {
-      return Transition::pure({
-        ..self.without_doc(id),
-        remote_open: Failed(id),
-      })
-    }
-  }
-  match doc.save {
-    Saving(active) if active == req_id =>
-      if ok {
-        let saved_doc = { ..doc, save: Saved, saved_text: Some(doc.text), }
-        match (saved_doc.lifecycle, saved_doc.replica) {
-          (
-            DeletingLocal,
-            Some({ phase: Staging({ content: Delete, .. } as op), .. } as rep),
-          ) =>
-            self.promote_staged({ ..saved_doc, lifecycle: Tombstone, }, rep, op)
-          (DeletingLocal, Some(_)) => {
-            let deleted = { ..saved_doc, lifecycle: Tombstone, }
-            self.with_doc(deleted).maybe_deliver(deleted, ids~)
-          }
-          (DeletingLocal, None) => {
-            let del_req = self.next_req_id
-            let next = { ..self.with_doc(saved_doc), next_req_id: del_req + 1, }
-            Transition::of(next, io=[
-              DeleteDoc(del_req, id, saved_doc.account()),
-            ])
-          }
-          (
-            Tombstone,
-            Some({ phase: Staging({ content: Delete, .. } as op), .. } as rep),
-          )
-          | (
-            Live,
-            Some(
-              { phase: Staging({ content: Save(_, _), .. } as op), .. } as rep,
-            ),
-          ) => self.promote_staged(saved_doc, rep, op)
-          _ => self.with_doc(saved_doc).maybe_deliver(saved_doc, ids~)
-        }
-      } else if doc.lifecycle is DeletingLocal {
-        let restored_save : SaveState = if doc.saved_text == Some(doc.text) {
-          Saved
-        } else {
-          SaveFailed
-        }
-        let restored = {
-          ..doc,
-          lifecycle: Live,
-          replica: cancel_staging(doc.replica),
-          save: restored_save,
-        }
-        let tr = self.with_doc(restored).maybe_deliver(restored, ids~)
-        { ..tr, events: [DeleteSaveFailed(id), ..tr.events], }
-      } else {
-        let failed = {
-          ..doc,
-          replica: cancel_staging(doc.replica),
-          save: SaveFailed,
-        }
-        Transition::pure(self.with_doc(failed))
-      }
-    // An earlier write finished after the text changed again, possibly back to
-    // what was stored before that write.
-    Dirty | Saved if ok && doc.lifecycle is Live => {
-      let cleaned = {
-        ..doc,
-        replica: cancel_staging(doc.replica),
-        saved_text: None,
-      }
-      self.with_doc(cleaned).persist_doc(cleaned, ids~)
-    }
-    // The device has the text of an earlier write now, whatever that was.
-    Saving(_) if ok =>
-      Transition::pure(self.with_doc({ ..doc, saved_text: None, }))
-    _ => Transition::pure(self)
-  }
-}
-
-///|
-fn Workspace::fork_committed(
-  self : Self,
-  req_id : Int32,
-  original_id : DocumentId,
-  recovery_id : DocumentId,
-  ok : Bool,
-  ids~ : IdGen,
-) -> Transition {
-  guard self.find_pending_fork(original_id, recovery_id) is Some(fork) &&
-    fork.in_flight == Some(req_id) else {
-    return Transition::pure(self)
-  }
-  let base = if ok {
-    self.without_pending_fork(original_id, recovery_id)
-  } else {
-    self.with_pending_fork({ ..fork, in_flight: None, })
-  }
-  let tr1 = base.save_completed(req_id, recovery_id, ok, ids~)
-  let tr2 = tr1.workspace.save_completed(req_id, original_id, ok, ids~)
-  let io : Array[IoEffect] = []
-  io.append(tr1.io)
-  io.append(tr2.io)
-  let events : Array[Event] = []
-  events.append(tr1.events)
-  events.append(tr2.events)
-  { workspace: tr2.workspace, io, events, }
+  let unsaved = self
+    .docs()
+    .filter(doc => !(self.save_state(doc) is Saved))
+    .map(doc => doc.id)
+    .collect()
+  unsaved
+  .iter()
+  .fold(init=Transition::pure(self), (transition, id) => {
+    transition.and_then(state => state.retry(id, ids~))
+  })
 }
 
 ///|
@@ -439,49 +127,67 @@ pub fn Workspace::delete(
   id : DocumentId,
   ids~ : IdGen,
 ) -> Transition {
-  guard self.docs.get(id) is Some(doc) && doc.lifecycle is Live else {
+  guard self.find(id) is Some(doc) &&
+    doc.wanted is Some(record) &&
+    !record.deleting else {
     return Transition::pure(self)
   }
-  match doc.replica {
-    Some(rep) => {
-      let phase : SyncPhase = match rep.phase {
-        Sending(_) | RetryWait(_) => rep.phase
-        _ => Ready
-      }
-      let deleting_doc = {
-        ..doc,
-        lifecycle: DeletingLocal,
-        replica: Some({ ..rep, phase, }),
-      }
-      self.persist_doc(deleting_doc, ids~)
-    }
-    None => {
-      let deleting_doc = { ..doc, lifecycle: DeletingLocal, }
-      let req_id = self.next_req_id
-      let next = { ..self.with_doc(deleting_doc), next_req_id: req_id + 1, }
-      Transition::of(next, io=[DeleteDoc(req_id, id, None)])
-    }
-  }
+  let wanted = Some({ ..record, deleting: true, })
+  self.with_doc({ ..doc, wanted, }).retry(id, ids~)
 }
 
 ///|
-fn Workspace::delete_completed(
-  self : Self,
-  _req_id : Int32,
+fn Workspace::written(
+  self : Workspace,
   id : DocumentId,
   ok : Bool,
-) -> Workspace {
-  guard self.docs.get(id) is Some(doc) && doc.is_deleting() else { return self }
+  ids~ : IdGen,
+) -> Transition {
+  let doc = self.doc(id)
+  guard doc.writing is Running(record) else { return Transition::pure(self) }
   if ok {
-    self.without_doc(id)
-  } else if doc.lifecycle is DeletingLocal {
-    let restored_save : SaveState = if doc.saved_text == Some(doc.text) {
-      Saved
-    } else {
-      doc.save
-    }
-    self.with_doc({ ..doc, lifecycle: Live, save: restored_save, })
-  } else {
-    self
+    let state = self.with_doc({ ..doc, stored: record, writing: Idle, })
+    let waiting = if doc.stored is None { state.waiting_for(id) } else { [] }
+    return state.advance_each([id, ..waiting], ids~)
   }
+  let (failed, events) = doc.with_failed_write(record)
+  Transition::of(self.with_doc(failed), events~).and_then(state => {
+    state.advance(id, ids~)
+  })
+}
+
+///|
+/// What was decided together with this write was not decided, as nothing stores
+/// it: an operation, and a deletion.
+fn Doc::with_failed_write(self : Doc, record : Record?) -> (Doc, Array[Event]) {
+  guard self.wanted is Some(wanted) else {
+    return ({ ..self, writing: Failed(record), }, [])
+  }
+  let pending = if wanted.pending() == self.stored.bind(Record::pending) {
+    wanted.pending()
+  } else {
+    None
+  }
+  let wanted = wanted.with_pending(pending)
+  let is_kept = record.map_or(true, record => record.deleting) &&
+    wanted.deleting &&
+    self.stored is Some({ deleting: false, .. })
+  (
+    {
+      ..self,
+      wanted: Some(
+        if is_kept {
+          { ..wanted, deleting: false, }
+        } else {
+          wanted
+        },
+      ),
+      writing: Failed(record.map(record => record.with_pending(pending))),
+    },
+    if is_kept {
+      [NotRemoved(self.id)]
+    } else {
+      []
+    },
+  )
 }

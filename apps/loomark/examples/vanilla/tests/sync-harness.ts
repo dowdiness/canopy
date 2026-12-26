@@ -6,9 +6,8 @@ import {
   watchUnhandledRejections,
   type Invariant,
 } from "chaosbringer"
-import { SOURCE_KEY_PREFIX, decodeLocalDocumentText, scanStoreRecords } from "./document-store"
+import { decodeDocumentRecord, scanStoreRecords } from "./document-store"
 import {
-  REPLICA_KEY_PREFIX,
   decodeStoredReplica,
   selectLocalDocument,
   type LocalDocumentStorage,
@@ -90,21 +89,10 @@ export async function readLocalDocument(
 }
 
 export async function readStoredDocumentTexts(page: Page): Promise<string[]> {
-  const records = await scanStoreRecords(page)
-  const texts: string[] = []
-  for (const record of records) {
-    if (typeof record.key !== "string" || typeof record.value !== "string") continue
-    if (record.key.startsWith(SOURCE_KEY_PREFIX)) {
-      const text = decodeLocalDocumentText(record.value)
-      if (text !== null) texts.push(text)
-    } else if (record.key.startsWith(REPLICA_KEY_PREFIX)) {
-      const replica = decodeStoredReplica(record.key, record.value)
-      if (replica?.currentText !== null && replica?.currentText !== undefined) {
-        texts.push(replica.currentText)
-      }
-    }
-  }
-  return texts
+  return (await scanStoreRecords(page))
+    .map(record => decodeDocumentRecord(record.value))
+    .filter(record => record !== null && !record.deleting)
+    .map(record => record!.text)
 }
 
 export async function openActions(page: Page): Promise<void> {

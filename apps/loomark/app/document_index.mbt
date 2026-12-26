@@ -91,15 +91,7 @@ fn index_seeds(
   model : Model,
   editing : EditingDocument,
 ) -> Array[@document_index.Seed[DocumentId]] {
-  let remote_open = model.workspace.remote_open()
-  let opening = match remote_open {
-    Fetching(id) | Committing(id, _) => Some(id)
-    Idle | Failed(_) => None
-  }
-  let failed = match remote_open {
-    Failed(id) => Some(id)
-    Idle | Fetching(_) | Committing(_, _) => None
-  }
+  let opening = model.workspace.opening()
   listed_rows(model, editing).map(row => {
     let (changed_at, seed) = row
     let id = seed.docid()
@@ -110,9 +102,9 @@ fn index_seeds(
       changed_at: changed_at.value(),
       status: seed.status(),
       deletion: seed.deletion(),
-      opening: if failed == Some(id) {
+      opening: if opening == OpenFailed(id) {
         Retryable
-      } else if opening == Some(id) {
+      } else if opening == Opening(id) {
         Loading
       } else {
         Idle
@@ -298,8 +290,7 @@ fn open_from_index(
 ) -> Browse {
   if model.workspace.find(id) is Some(doc) &&
     model.workspace.is_visible(doc) &&
-    !doc.is_deleting() &&
-    !(model.workspace.remote_open() is Committing(cid, _) && cid == id) {
+    !doc.is_deleting() {
     return Forward(model.navigated().cancel_selection(), DocumentSelected(id))
   }
   request_card(model, browsing, id)
@@ -307,9 +298,9 @@ fn open_from_index(
 
 ///|
 fn request_card(model : Model, browsing : Browsing, id : DocumentId) -> Browse {
-  match model.workspace.remote_open() {
-    Failed(fid) if fid == id => Forward(model, RetryOpen(id))
-    Fetching(oid) | Committing(oid, _) if oid == id => Handled(model, none)
+  match model.workspace.opening() {
+    OpenFailed(failed) if failed == id => Forward(model, RetryOpen(id))
+    Opening(opened) if opened == id => Handled(model, none)
     _ =>
       Handled(
         model.navigated().cancel_selection(),
@@ -348,6 +339,7 @@ fn settle_route(
   editor : MarkdownEditor,
   io : Array[@sync_core.IoEffect],
   remember_hint : (DocumentId) -> Cmd,
+  ids~ : @sync_core.IdGen,
 ) -> (Model, Cmd) {
   let (id, url_account) = match model.screen {
     Browsing({ position: OpeningLink(id, acc), .. })
@@ -376,12 +368,12 @@ fn settle_route(
         }),
         @nav.replace_url("#/"),
       )
-    Found if !(model.workspace.remote_open() is Idle) => (model, none)
+    Found if !(model.workspace.opening() is NotOpening) => (model, none)
     Found =>
       if id == editing.id() {
         enter_editor(model, none)
       } else {
-        select_document(model, id, emit, editor, io, remember_hint)
+        select_document(model, id, emit, editor, io, remember_hint, ids~)
       }
   }
 }
@@ -412,7 +404,7 @@ fn settle_screen(model : Model) -> (Model, Cmd) {
     (Writing(AtIndex), Editing(editing)) if !editing.composing =>
       (return_to_index(model, editing), none)
     (Writing(AtDocument(writing)), Editing(editing)) if writing != editing.id() &&
-      !(model.workspace.remote_open() is (Fetching(_) | Committing(_, _))) => {
+      !(model.workspace.opening() is Opening(_)) => {
       let named = editing.id()
       (
         { ..model, screen: Writing(AtDocument(named)), },

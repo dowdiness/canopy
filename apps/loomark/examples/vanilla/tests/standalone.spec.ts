@@ -3,14 +3,11 @@ import {
   DOCUMENT_DATABASE_NAME,
   DOCUMENT_DATABASE_VERSION,
   DOCUMENT_STORE_NAME,
-  SOURCE_KEY_PREFIX,
-  decodeLocalDocumentRecord,
-  decodeLocalDocumentText,
+  decodeDocumentRecord,
   encodeStoredDocument,
   readStoredDocumentRaw,
   replaceStoreRecords,
   scanStoreRecords,
-  sourceKey,
   type StoreRecord,
   type StoredDocument,
 } from "./document-store.ts"
@@ -91,7 +88,6 @@ async function readEditingHint(page: Page): Promise<string | null> {
 async function writeEditingHint(page: Page, value: string): Promise<void> {
   await page.evaluate(([key, v]) => localStorage.setItem(key, v), [EDITING_DOCUMENT_KEY, value])
 }
-const REPLICA_KEY_PREFIX = "replica/"
 const CATALOG_KEY = "catalog/v1"
 const WELCOME_PATTERN = /^# Welcome to Loomark\n/
 
@@ -129,8 +125,8 @@ async function openIndexWithAB(page: Page): Promise<{ a: string, b: string }> {
   await waitForRepositoryOpen(page)
   const a = fixtureDocumentId("index-a"), b = fixtureDocumentId("index-b")
   await replaceStoreRecords(page, [
-    { key: sourceKey(a), value: encodeStoredDocument({ document_id: a, text: "# A\n" }) },
-    { key: sourceKey(b), value: encodeStoredDocument({ document_id: b, text: "# B\n" }) },
+    { key: a, value: encodeStoredDocument({ document_id: a, text: "# A\n" }) },
+    { key: b, value: encodeStoredDocument({ document_id: b, text: "# B\n" }) },
   ])
   await page.reload()
   await expect(page.locator("#loomark-index")).toBeVisible()
@@ -171,8 +167,8 @@ test("a document URL opens that document at startup, and an unknown one the Docu
   // the Editor opens with. Storage is written while Loomark is not running.
   await page.goto("/about/index.html")
   await replaceStoreRecords(page, [
-    { key: sourceKey(a), value: encodeStoredDocument({ document_id: a, text: "# A\n" }) },
-    { key: sourceKey(b), value: encodeStoredDocument({ document_id: b, text: "# B\n" }) },
+    { key: a, value: encodeStoredDocument({ document_id: a, text: "# A\n" }) },
+    { key: b, value: encodeStoredDocument({ document_id: b, text: "# B\n" }) },
   ])
   await writeEditingHint(page, a)
   await page.goto("/" + href)
@@ -664,7 +660,7 @@ test("save failure and recovery preserve native typing Undo and Redo", async ({ 
   const status = page.locator(".loomark-save-status")
   await text.fill("First")
   await expect(status).toHaveText("Saved on this device")
-  await page.evaluate(installDocumentPutFailure, { prefix: SOURCE_KEY_PREFIX })
+  await page.evaluate(installDocumentPutFailure, undefined)
   const undone = await editAcrossSaving(text, async () => {
     await expect(page.getByRole("button", { name: "Retry saving", exact: true })).toHaveCount(0)
     await expect(status).toHaveText("Not saved")
@@ -691,14 +687,14 @@ test("replica save retries preserve native typing history and persist the curren
 
   const accountId = "account-a"
   const document = { document_id: fixtureDocumentId("undo-retry"), text: "First" }
-  const key = replicaKey(accountId, document.document_id)
+  const key = document.document_id
   await page.route("**/api/account", route => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({ id: accountId, name: "Account A" }),
   }))
   await page.route("**/api/documents**", route => route.fulfill({ status: 503 }))
   await openApp(page)
-  await replaceStoreRecords(page, [{ key, value: encodeReadyReplica(accountId, document) }])
+  await replaceStoreRecords(page, [{ key, value: encodeStoredDocument(document, { account: accountId }) }])
   const finishRemoteRequests: Array<() => Promise<void>> = []
   await page.unroute("**/api/documents**")
   await page.route("**/api/documents**", route => {
@@ -787,7 +783,7 @@ test("visible save caption waits for durable acknowledgement without moving the 
   await expect(status).toHaveText("Saved on this device")
   const storedDocument = await readStoredDocument(page)
   if (!storedDocument) throw new Error("saved document missing")
-  await page.evaluate(installDelayedDocumentCommit, sourceKey(storedDocument.document_id))
+  await page.evaluate(installDelayedDocumentCommit, storedDocument.document_id)
   await page.evaluate(() => {
     ;(globalThis as typeof globalThis & { __loomarkDelayedCommitHeld?: boolean })
       .__loomarkDelayedCommitHeld = true
@@ -829,10 +825,6 @@ async function openDeleteConfirmation(page: Page, label: string): Promise<void> 
   await row.getByRole("button", { name: `Delete "${label}"`, exact: true }).click()
 }
 
-function replicaKey(accountId: string, documentId: string): string {
-  return `${REPLICA_KEY_PREFIX}${accountId.length}/${accountId}/${documentId}`
-}
-
 function fixtureDocumentId(value: string): string {
   const bytes = new TextEncoder().encode(value)
   let hash = 0
@@ -850,27 +842,15 @@ function fixtureDocumentId(value: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
-/** A local doc record derived by MoonBit `#derive(ToJson, FromJson)`: `["Local", { id, text, changed_at }]`. */
-function isSourceSchema(record: unknown): boolean {
-  if (!Array.isArray(record) || record.length !== 2 || record[0] !== "Local") return false
-  const body: unknown = record[1]
-  if (body === null || typeof body !== "object" || Array.isArray(body)) return false
-  return JSON.stringify(Object.keys(body).sort())
-      === JSON.stringify(["changed_at", "id", "text"])
-    && "changed_at" in body
-    && Number.isSafeInteger(body.changed_at)
-}
-
-function decodeStoredDocument(key: IDBValidKey, value: unknown): StoredDocument | null {
-  if (typeof key !== "string" || !key.startsWith(SOURCE_KEY_PREFIX)) return null
-  const record = decodeLocalDocumentRecord(value)
-  if (!record || record.id !== key.slice(SOURCE_KEY_PREFIX.length)) return null
-  return { document_id: record.id, text: record.text }
+/** A document that is only on this device. */
+function decodeStoredDocument(value: unknown): StoredDocument | null {
+  const record = decodeDocumentRecord(value)
+  return record && !record.replica ? { document_id: record.id, text: record.text } : null
 }
 
 async function readStoredDocuments(page: Page): Promise<StoredDocument[]> {
   return (await scanStoreRecords(page))
-    .map(record => decodeStoredDocument(record.key, record.value))
+    .map(record => decodeStoredDocument(record.value))
     .filter((document): document is StoredDocument => document !== null)
     .sort((left, right) => left.document_id < right.document_id ? -1 : left.document_id > right.document_id ? 1 : 0)
 }
@@ -918,47 +898,10 @@ async function writeStoredDocumentRaw(
   })
 }
 
-function encodeReadyReplica(
-  accountId: string,
-  document: StoredDocument,
-): string {
-  return JSON.stringify([
-    "Synced",
-    {
-      id: document.document_id,
-      text: document.text,
-      changed_at: 0,
-      deleting: false,
-      replica: {
-        account: accountId,
-        baseline: "Missing",
-      },
-    },
-  ])
-}
-
-function replicaCurrentText(value: unknown): string | null {
-  if (typeof value !== "string") return null
-  try {
-    const parsed: unknown = JSON.parse(value)
-    if (!Array.isArray(parsed) || parsed.length !== 2 || parsed[0] !== "Synced") return null
-    const body = parsed[1] as {
-      text?: unknown
-      deleting?: unknown
-      replica?: unknown
-    }
-    if (
-      body === null
-      || typeof body !== "object"
-      || body.deleting !== false
-      || typeof body.text !== "string"
-      || body.replica === null
-      || typeof body.replica !== "object"
-    ) return null
-    return body.text
-  } catch (_) {
-    return null
-  }
+/** The text of a document of an account. */
+function syncedText(value: unknown): string | null {
+  const record = decodeDocumentRecord(value)
+  return record?.replica && !record.deleting ? record.text : null
 }
 
 async function openStoredDocuments(page: Page, documents: StoredDocument[]): Promise<void> {
@@ -968,7 +911,7 @@ async function openStoredDocuments(page: Page, documents: StoredDocument[]): Pro
   // so the app cannot write its current document back before it reloads.
   await page.goto("/about/index.html")
   await replaceStoreRecords(page, documents.map(document => ({
-    key: sourceKey(document.document_id),
+    key: document.document_id,
     value: encodeStoredDocument(document),
   })))
   await page.goto("/")
@@ -979,22 +922,9 @@ async function expectStoredDocument(
   page: Page,
   document: StoredDocument,
 ): Promise<void> {
-  await expect.poll(async () => {
-    const raw = await readStoredDocumentRaw(page, sourceKey(document.document_id))
-    if (typeof raw !== "string") return null
-    const parsed: unknown = JSON.parse(raw)
-    if (!isSourceSchema(parsed) || !Array.isArray(parsed)) return null
-    const body = parsed[1] as Record<string, unknown>
-    return body.id === document.document_id && body.text === document.text
-      ? parsed
-      : null
-  }).not.toBeNull()
-  const raw = await readStoredDocumentRaw(page, sourceKey(document.document_id))
-  if (typeof raw !== "string") throw new Error("stored Source missing")
-  const parsed: unknown = JSON.parse(raw)
-  expect(isSourceSchema(parsed)).toBe(true)
-  const body = (parsed as [string, Record<string, unknown>])[1]
-  expect({ document_id: body.id, text: body.text }).toEqual(document)
+  await expect.poll(async () => (
+    decodeStoredDocument(await readStoredDocumentRaw(page, document.document_id))
+  )).toEqual(document)
 }
 
 declare global {
@@ -1018,7 +948,8 @@ function installScrollFractions(): void {
   window.scrollToFraction = (element, fraction) => { element.scrollTop = textRange(element) * fraction }
 }
 
-function installDocumentPutFailure(target: string | { prefix: string }): void {
+/** Fails every write, or only those of one document. */
+function installDocumentPutFailure(target?: string): void {
   const state = globalThis as typeof globalThis & {
     __loomarkDocumentPutFailure?: boolean
     __loomarkDocumentPutFailureCalls?: number
@@ -1030,10 +961,7 @@ function installDocumentPutFailure(target: string | { prefix: string }): void {
   state.__loomarkDocumentPutOriginal = originalPut
   state.__loomarkDocumentPutFailureCalls = 0
   prototype.put = function(this: IDBObjectStore, value: unknown, recordKey?: IDBValidKey) {
-    const matches = typeof target === "string"
-      ? recordKey === target
-      : typeof recordKey === "string" && recordKey.startsWith(target.prefix)
-    if (matches) {
+    if (target === undefined || recordKey === target) {
       state.__loomarkDocumentPutFailureCalls = (state.__loomarkDocumentPutFailureCalls ?? 0) + 1
       throw new DOMException("full", "QuotaExceededError")
     }
@@ -1347,9 +1275,9 @@ for (const persistence of ["failed", "held"] as const) {
     const stored = await readStoredDocument(page)
     if (!stored) throw new Error("saved baseline missing")
     if (persistence === "failed") {
-      await page.evaluate(installDocumentPutFailure, sourceKey(stored.document_id))
+      await page.evaluate(installDocumentPutFailure, stored.document_id)
     } else {
-      await page.evaluate(installDelayedDocumentCommit, sourceKey(stored.document_id))
+      await page.evaluate(installDelayedDocumentCommit, stored.document_id)
       await page.evaluate(() => {
         ;(globalThis as typeof globalThis & { __loomarkDelayedCommitHeld?: boolean })
           .__loomarkDelayedCommitHeld = true
@@ -1422,7 +1350,9 @@ test("Import creates a new Document without changing the existing Document", asy
   const existingText = "# Existing document\n\nKeep this text.\n"
   const normalized = "Imported\ntext\n"
   await text.fill(existingText)
-  await expect.poll(() => readStoredDocuments(page)).toHaveLength(1)
+  // The welcome text is stored first.
+  await expect.poll(() => readStoredDocuments(page))
+    .toEqual([{ document_id: expect.any(String), text: existingText }])
   const [existing] = await readStoredDocuments(page)
 
   await page.getByLabel("Import Markdown")
@@ -1991,7 +1921,7 @@ for (const mode of ["Text", "Split"] as const) {
     })).toEqual(selection)
 
     // Save failure does not add a floating notification over the writing surface.
-    await page.evaluate(installDocumentPutFailure, { prefix: SOURCE_KEY_PREFIX })
+    await page.evaluate(installDocumentPutFailure, undefined)
     await editor.press("Control+End")
     await editor.pressSequentially(" unsaved")
     await expect(page.locator(".loomark-save-status")).toHaveAttribute("title", "Not saved")
@@ -2185,7 +2115,7 @@ for (const mode of ["Text", "Split"] as const) {
       if (mode === "Split" && minimumSplit) {
         await page.getByRole("slider", { name: "Resize editor and preview" }).fill("25")
       }
-      if (failure) await page.evaluate(installDocumentPutFailure, { prefix: SOURCE_KEY_PREFIX })
+      if (failure) await page.evaluate(installDocumentPutFailure, undefined)
       // Returning to the preceding scenario's saved text clears its save error.
       // Keep each fixture distinct so typing still leaves an unsaved document.
       await editor.fill(`# Writing ${scenario}\n\n` + "Short line.\n".repeat(80))
@@ -2266,7 +2196,7 @@ test("scrollable text extends behind both bars without a separate blank frame", 
 })
 
 test("first edit with full storage stays unsaved without a duplicate toast", async ({ page }) => {
-  await page.addInitScript(installDocumentPutFailure, { prefix: SOURCE_KEY_PREFIX })
+  await page.addInitScript(installDocumentPutFailure, undefined)
   await openApp(page)
   const text = page.getByRole("textbox", { name: "Text" })
   await expect(text).toHaveValue(WELCOME_PATTERN)
@@ -2296,15 +2226,13 @@ test("opening and saving persist only authoritative Source records", async ({ pa
   })
   await page.reload()
   await expect(text).toHaveValue("# Source only\n")
-  const savedRaw = await readStoredDocumentRaw(page, sourceKey(baseline.document_id))
-  expect(JSON.parse(savedRaw as string)).toEqual([
-    "Local",
-    {
-      id: baseline.document_id,
-      text: "# Source only\n",
-      changed_at: expect.any(Number),
-    },
-  ])
+  const savedRaw = await readStoredDocumentRaw(page, baseline.document_id)
+  expect(JSON.parse(savedRaw as string)).toEqual({
+    id: baseline.document_id,
+    text: "# Source only\n",
+    changed_at: expect.any(Number),
+    deleting: false,
+  })
 })
 
 test("Sync transfers the current document while preserving native selection and Undo", async ({ page }) => {
@@ -2323,7 +2251,7 @@ test("Sync transfers the current document while preserving native selection and 
   await expect.poll(() => readStoredDocument(page).then(document => document?.text)).toBe("# Local\nx")
   const document = await readStoredDocument(page)
   if (!document) throw new Error("baseline Source missing")
-  const key = replicaKey(accountId, document.document_id)
+  const key = document.document_id
   await text.evaluate(element => {
     const area = element as HTMLTextAreaElement
     area.setSelectionRange(1, 3)
@@ -2331,9 +2259,7 @@ test("Sync transfers the current document while preserving native selection and 
 
   await page.getByRole("button", { name: "More actions" }).click()
   await page.getByRole("button", { name: "Sync", exact: true }).click()
-  await expect.poll(() => readStoredDocumentRaw(page, sourceKey(document.document_id)))
-    .toBeUndefined()
-  await expect.poll(async () => replicaCurrentText(
+  await expect.poll(async () => syncedText(
     await readStoredDocumentRaw(page, key),
   )).toBe("# Local\nx")
   expect(await text.evaluate(element => ({
@@ -2343,7 +2269,7 @@ test("Sync transfers the current document while preserving native selection and 
   await text.focus()
   await text.press("Control+Z")
   await expect(text).toHaveValue("# Local\n")
-  await expect.poll(async () => replicaCurrentText(await readStoredDocumentRaw(page, key))).toBe("# Local\n")
+  await expect.poll(async () => syncedText(await readStoredDocumentRaw(page, key))).toBe("# Local\n")
 })
 
 test("account retry remains available in the narrow layout", async ({ page }) => {
@@ -2446,7 +2372,7 @@ test("reload opens the saved Replica before discovery and preserves Back to Note
   await card.click()
   const text = page.getByRole("textbox", { name: "Text", exact: true })
   await expect(text).toHaveValue("Remote A")
-  await expect.poll(async () => replicaCurrentText(await readStoredDocumentRaw(page, replicaKey("account-a", id)))).toBe("Remote A")
+  await expect.poll(async () => syncedText(await readStoredDocumentRaw(page, id))).toBe("Remote A")
   const remote = page.url()
   const length = await page.evaluate(() => history.length)
   const discovery = await holdRequest(page, "**/api/documents")
@@ -2670,7 +2596,7 @@ test("a failed refresh retries from the same card and opens only the newer text"
   // Restore the same account: the old catalog remains usable during discovery.
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
   await expect.poll(() => discoveries).toBe(2)
-  await page.evaluate(installDelayedDocumentCommit, replicaKey(account, id))
+  await page.evaluate(installDelayedDocumentCommit, id)
   await page.evaluate(() => { Object.assign(globalThis, { __loomarkDelayedCommitHeld: true }) })
   try {
     await card.click()
@@ -2724,7 +2650,7 @@ test("Google sign-in waits for committed local text before preparing the redirec
   await waitForRepositoryOpen(page)
   const document = await readStoredDocument(page)
   if (!document) throw new Error("baseline Source missing")
-  await page.evaluate(installDelayedDocumentCommit, sourceKey(document.document_id))
+  await page.evaluate(installDelayedDocumentCommit, document.document_id)
   await page.getByRole("textbox", { name: "Text" }).fill("# Depart with this text\n")
   await page.getByRole("button", { name: "More actions" }).click()
   await page.getByRole("button", { name: "Login with Google" }).click()
@@ -2836,7 +2762,7 @@ test("failed departure save unlocks editing and retries persistence before OAuth
   await waitForRepositoryOpen(page)
   const document = await readStoredDocument(page)
   if (!document) throw new Error("baseline Source missing")
-  await page.evaluate(installDocumentPutFailure, sourceKey(document.document_id))
+  await page.evaluate(installDocumentPutFailure, document.document_id)
   const editor = page.getByRole("textbox", { name: "Text" })
   await editor.fill("# Keep this despite failure\n")
   await page.getByRole("button", { name: "More actions" }).click()
@@ -2863,7 +2789,7 @@ test("failed departure save unlocks editing and retries persistence before OAuth
 test("returning a failed Replica edit to saved text cannot replay obsolete text at sign-in", async ({ page }) => {
   const accountId = "account-a"
   const document = { document_id: fixtureDocumentId("departure-aba"), text: "A" }
-  const key = replicaKey(accountId, document.document_id)
+  const key = document.document_id
   await page.route("**/api/account", route => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({ id: accountId, name: "Account A" }),
@@ -2875,12 +2801,12 @@ test("returning a failed Replica edit to saved text cannot replay obsolete text 
   }))
   let textAtPreparation: string | null = null
   await page.route("**/api/auth/sign-in/social", async route => {
-    textAtPreparation = replicaCurrentText(await readStoredDocumentRaw(page, key))
+    textAtPreparation = syncedText(await readStoredDocumentRaw(page, key))
     await route.fulfill({ status: 503 })
   })
   await openApp(page)
   await replaceStoreRecords(page, [
-    { key, value: encodeReadyReplica(accountId, document) },
+    { key, value: encodeStoredDocument(document, { account: accountId }) },
   ])
   await page.reload()
   await openDocuments(page)
@@ -2901,7 +2827,7 @@ test("returning a failed Replica edit to saved text cannot replay obsolete text 
   await page.getByRole("button", { name: "Login with Google" }).click()
   await expect(page.getByRole("button", { name: "Retry sign-in" })).toBeVisible()
   expect(textAtPreparation).toBe("A")
-  expect(replicaCurrentText(await readStoredDocumentRaw(page, key))).toBe("A")
+  expect(syncedText(await readStoredDocumentRaw(page, key))).toBe("A")
   await expect(editor).toHaveValue("A")
   await expect(editor).toBeEnabled()
 })
@@ -3019,7 +2945,7 @@ test("an old successful OAuth response cannot bypass a newer pending save", asyn
   await waitForRepositoryOpen(page)
   const baseline = await readStoredDocument(page)
   if (!baseline) throw new Error("baseline Source missing")
-  await page.evaluate(installDelayedDocumentCommit, sourceKey(baseline.document_id))
+  await page.evaluate(installDelayedDocumentCommit, baseline.document_id)
   await page.evaluate(() => {
     const state = globalThis as typeof globalThis & { __loomarkDelayedCommitHeld?: boolean }
     state.__loomarkDelayedCommitHeld = true
@@ -3141,7 +3067,7 @@ test("canceling sign-in during saving does not cancel persistence or start OAuth
   await waitForRepositoryOpen(page)
   const baseline = await readStoredDocument(page)
   if (!baseline) throw new Error("baseline Source missing")
-  await page.evaluate(installDelayedDocumentCommit, sourceKey(baseline.document_id))
+  await page.evaluate(installDelayedDocumentCommit, baseline.document_id)
   await page.evaluate(() => {
     const state = globalThis as typeof globalThis & { __loomarkDelayedCommitHeld?: boolean }
     state.__loomarkDelayedCommitHeld = true
@@ -3211,10 +3137,59 @@ test("canceling a prepared sign-in during account lookup restores editor focus",
   expect(redirects).toBe(0)
 })
 
+test("documents that an earlier release stored are taken over with their edits", async ({ page }) => {
+  const accountId = "account-a"
+  const local = fixtureDocumentId("old-local"), synced = fixtureDocumentId("old-synced")
+  const operationId = "20000000-0000-4000-8000-000000000001"
+  const sent: unknown[] = []
+  await page.route("**/api/account", route => route.fulfill({
+    contentType: "application/json",
+    body: JSON.stringify({ id: accountId, name: "Account A" }),
+  }))
+  await page.route("**/api/documents**", route => {
+    if (route.request().method() === "PUT") sent.push(route.request().postDataJSON())
+    return route.fulfill({ status: 503 })
+  })
+  await page.goto("/about/index.html")
+  await page.evaluate(records => new Promise<void>((resolve, reject) => {
+    const opening = indexedDB.open("loomark", 3)
+    opening.onupgradeneeded = () => opening.result.createObjectStore("documents")
+    opening.onerror = () => reject(opening.error)
+    opening.onsuccess = () => {
+      const database = opening.result
+      const writing = database.transaction("documents", "readwrite")
+      for (const [key, value] of records) writing.objectStore("documents").put(value, key)
+      writing.oncomplete = () => { database.close(); resolve() }
+      writing.onabort = () => reject(writing.error)
+    }
+  }), [
+    [`doc/${local}`, JSON.stringify(["Local", { id: local, text: "# Local\n", changed_at: 1 }])],
+    [`replica/9/${accountId}/${synced}`, JSON.stringify(["Synced", {
+      id: synced, text: "# Edited\n", changed_at: 2, deleting: false,
+      replica: {
+        account: accountId,
+        baseline: ["Present", 3, "# Before\n", 1],
+        pending: { id: operationId, base_revision: 3, content: ["Save", "# Edited\n", 2] },
+      },
+    }])],
+    ["catalog/v1", "not a document"],
+  ])
+  await page.goto("/")
+  await openDocuments(page)
+  const documents = page.getByRole("complementary", { name: "Documents" })
+  await expect(documents.getByRole("button", { name: "Local", exact: true })).toBeVisible()
+  await expect(documents.getByRole("button", { name: "Edited", exact: true })).toBeVisible()
+  // The change that was under way is sent again as the same operation.
+  await expect.poll(() => sent).toMatchObject([{ operationId, baseRevision: 3, text: "# Edited\n" }])
+  const records = await scanStoreRecords(page)
+  expect(records.map(record => record.key).sort()).toEqual([local, synced, "catalog/v1"].sort())
+  expect(records.find(record => record.key === "catalog/v1")?.value).toBe("not a document")
+})
+
 test("account replica edits persist without creating a Source copy", async ({ page }) => {
   const accountId = "account-a"
   const document = { document_id: fixtureDocumentId("synced"), text: "# Synced\n" }
-  const key = replicaKey(accountId, document.document_id)
+  const key = document.document_id
   await page.route("**/api/account", route => route.fulfill({
     status: 200,
     contentType: "application/json",
@@ -3224,7 +3199,7 @@ test("account replica edits persist without creating a Source copy", async ({ pa
   await expect(page.getByRole("textbox", { name: "Text" })).toBeVisible()
   await replaceStoreRecords(page, [{
     key,
-    value: encodeReadyReplica(accountId, document),
+    value: encodeStoredDocument(document, { account: accountId }),
   }])
 
   await page.reload()
@@ -3239,23 +3214,22 @@ test("account replica edits persist without creating a Source copy", async ({ pa
   await text.fill("# Changed\n")
   await expect.poll(async () => {
     const value = await readStoredDocumentRaw(page, key)
-    return replicaCurrentText(value)
+    return syncedText(value)
   }).toBe("# Changed\n")
-  expect(await readStoredDocumentRaw(page, sourceKey(document.document_id)))
-    .toBeUndefined()
+  expect(await scanStoreRecords(page)).toHaveLength(1)
 })
 
 test("Replica write failure clears when a later edit saves without a retry button", async ({ page }) => {
   const accountId = "account-a"
   const document = { document_id: fixtureDocumentId("failed-replica"), text: "# Synced\n" }
-  const key = replicaKey(accountId, document.document_id)
+  const key = document.document_id
   await page.route("**/api/account", route => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({ id: accountId, name: "Account A" }),
   }))
   await page.route("**/api/documents**", route => route.fulfill({ status: 503 }))
   await openApp(page)
-  await replaceStoreRecords(page, [{ key, value: encodeReadyReplica(accountId, document) }])
+  await replaceStoreRecords(page, [{ key, value: encodeStoredDocument(document, { account: accountId }) }])
   await page.reload()
   await openDocuments(page)
   await page.getByRole("complementary", { name: "Documents" })
@@ -3281,7 +3255,7 @@ test("Replica write failure clears when a later edit saves without a retry butto
   }
   await page.evaluate(removeDocumentPutFailure)
   await text.fill("# Edited again\n")
-  await expect.poll(async () => replicaCurrentText(await readStoredDocumentRaw(page, key)))
+  await expect.poll(async () => syncedText(await readStoredDocumentRaw(page, key)))
     .toBe("# Edited again\n")
   await expect(indicator).toHaveAttribute("title", "Saved on this device")
 })
@@ -3294,7 +3268,7 @@ for (const lookup of ["signed-out", "unavailable"] as const) {
       document_id: fixtureDocumentId(`menu-retry-${lookup}`),
       text: "# Recovery document\n",
     }
-    const key = replicaKey(accountId, document.document_id)
+    const key = document.document_id
     let signedIn = true
     await page.route("**/api/account", route => signedIn
       ? route.fulfill({
@@ -3308,7 +3282,7 @@ for (const lookup of ["signed-out", "unavailable"] as const) {
     })
     await page.route("**/api/documents**", route => route.fulfill({ status: 503 }))
     await openApp(page)
-    await replaceStoreRecords(page, [{ key, value: encodeReadyReplica(accountId, document) }])
+    await replaceStoreRecords(page, [{ key, value: encodeStoredDocument(document, { account: accountId }) }])
     await page.reload()
     await openDocuments(page)
     await page.getByRole("complementary", { name: "Documents" })
@@ -3331,7 +3305,7 @@ for (const lookup of ["signed-out", "unavailable"] as const) {
     await expect(menu.getByRole("button", { name: "Retry saving" })).toHaveCount(0)
     await page.getByRole("button", { name: "More actions" }).click()
     await editor.fill("# Kept after sign-out\n")
-    await expect.poll(async () => replicaCurrentText(await readStoredDocumentRaw(page, key)))
+    await expect.poll(async () => syncedText(await readStoredDocumentRaw(page, key)))
       .toBe("# Kept after sign-out\n")
     await expect(editor).toHaveValue("# Kept after sign-out\n")
     await expect(menu.getByRole("button", { name: "Retry saving" })).toHaveCount(0)
@@ -3365,9 +3339,9 @@ test("edits reorder documents at once, and reload keeps their Change time order"
   const documentB = { document_id: fixtureDocumentId("document-b"), text: "# B\n" }
   const documentC = { document_id: fixtureDocumentId("document-c"), text: "# C\n" }
   await replaceStoreRecords(page, [
-    { key: sourceKey(documentA.document_id), value: encodeStoredDocument(documentA) },
-    { key: sourceKey(documentB.document_id), value: encodeStoredDocument(documentB) },
-    { key: sourceKey(documentC.document_id), value: encodeStoredDocument(documentC) },
+    { key: documentA.document_id, value: encodeStoredDocument(documentA) },
+    { key: documentB.document_id, value: encodeStoredDocument(documentB) },
+    { key: documentC.document_id, value: encodeStoredDocument(documentC) },
   ])
   await page.reload()
   await openDocuments(page)
@@ -3422,8 +3396,8 @@ test("startup is read-only and restores an accepted Editing Document", async ({ 
   const documentA = { document_id: fixtureDocumentId("document-a"), text: "# A\n" }
   const documentB = { document_id: fixtureDocumentId("document-b"), text: "# B\n" }
   await replaceStoreRecords(page, [
-    { key: sourceKey(documentA.document_id), value: encodeStoredDocument(documentA) },
-    { key: sourceKey(documentB.document_id), value: encodeStoredDocument(documentB) },
+    { key: documentA.document_id, value: encodeStoredDocument(documentA) },
+    { key: documentB.document_id, value: encodeStoredDocument(documentB) },
   ])
   await writeEditingHint(page, documentB.document_id)
 
@@ -3464,7 +3438,7 @@ test("an invalid Editing Document hint is equivalent to no Editing Document", as
   await waitForRepositoryOpen(page)
   const documentA = { document_id: fixtureDocumentId("document-a"), text: "# A\n" }
   await replaceStoreRecords(page, [
-    { key: sourceKey(documentA.document_id), value: encodeStoredDocument(documentA) },
+    { key: documentA.document_id, value: encodeStoredDocument(documentA) },
   ])
   await writeEditingHint(page, "not-a-document-id")
 
@@ -3479,8 +3453,8 @@ test("Document Sidebar switches saved Sources A to B to A without cross-document
   const documentA = { document_id: fixtureDocumentId("document-a"), text: "# A\n" }
   const documentB = { document_id: fixtureDocumentId("document-b"), text: "# B\n" }
   await replaceStoreRecords(page, [
-    { key: sourceKey(documentA.document_id), value: encodeStoredDocument(documentA) },
-    { key: sourceKey(documentB.document_id), value: encodeStoredDocument(documentB) },
+    { key: documentA.document_id, value: encodeStoredDocument(documentA) },
+    { key: documentB.document_id, value: encodeStoredDocument(documentB) },
   ])
 
   await reloadIntoFirstCard(page)
@@ -3517,7 +3491,7 @@ test("Document Sidebar switches saved Sources A to B to A without cross-document
   await expect.poll(() => readEditingHint(page))
     .toBe(documentA.document_id)
   await expect(page.getByRole("heading", { name: "A edited" })).toBeVisible()
-  expect(await readStoredDocumentRaw(page, sourceKey(documentB.document_id)))
+  expect(await readStoredDocumentRaw(page, documentB.document_id))
     .toBe(encodeStoredDocument(documentB))
   await page.reload()
   await expect(text).toHaveValue("# A edited\n")
@@ -3529,8 +3503,8 @@ test("Editing Document writes are last-invocation-wins", async ({ page }) => {
   const documentA = { document_id: fixtureDocumentId("document-a"), text: "# A\n" }
   const documentB = { document_id: fixtureDocumentId("document-b"), text: "# B\n" }
   await replaceStoreRecords(page, [
-    { key: sourceKey(documentA.document_id), value: encodeStoredDocument(documentA) },
-    { key: sourceKey(documentB.document_id), value: encodeStoredDocument(documentB) },
+    { key: documentA.document_id, value: encodeStoredDocument(documentA) },
+    { key: documentB.document_id, value: encodeStoredDocument(documentB) },
   ])
 
   await page.reload()
@@ -3560,8 +3534,8 @@ test("remember failure cannot affect editing or Source recovery", async ({ page 
   const documentA = { document_id: fixtureDocumentId("document-a"), text: "# A\n" }
   const documentB = { document_id: fixtureDocumentId("document-b"), text: "# B\n" }
   await replaceStoreRecords(page, [
-    { key: sourceKey(documentA.document_id), value: encodeStoredDocument(documentA) },
-    { key: sourceKey(documentB.document_id), value: encodeStoredDocument(documentB) },
+    { key: documentA.document_id, value: encodeStoredDocument(documentA) },
+    { key: documentB.document_id, value: encodeStoredDocument(documentB) },
   ])
 
   await reloadIntoFirstCard(page)
@@ -3606,7 +3580,7 @@ test("New stays ephemeral and its first Source save is not remembered", async ({
   await expectStoredDocument(page, { ...created, text: "# Project notes\n" })
   await expect(documents.locator('[data-state="active"]')).toContainText("Project notes")
   const mutations = await readStoreMutationLog(page)
-  expect(mutations.some(mutation => mutation.key === sourceKey(created.document_id)))
+  expect(mutations.some(mutation => mutation.key === created.document_id))
     .toBe(true)
   expect(await readEditingHint(page)).toBeNull()
   const renamed = await readStoredDocuments(page)
@@ -3652,10 +3626,10 @@ for (const storage of ["Source", "Replica"] as const) {
     await page.route("**/api/documents**", route => route.fulfill({ status: 503 }))
     await openApp(page)
     await expect(page.getByRole("textbox", { name: "Text" })).toBeVisible()
-    const key = storage === "Source" ? sourceKey(b.document_id) : replicaKey(accountId, b.document_id)
+    const key = b.document_id
     await replaceStoreRecords(page, [
-      { key: sourceKey(a.document_id), value: encodeStoredDocument(a) },
-      { key, value: storage === "Source" ? encodeStoredDocument(b) : encodeReadyReplica(accountId, b) },
+      { key: a.document_id, value: encodeStoredDocument(a) },
+      { key, value: storage === "Source" ? encodeStoredDocument(b) : encodeStoredDocument(b, { account: accountId }) },
     ])
     await page.reload()
     await openDocuments(page)
@@ -3677,7 +3651,7 @@ for (const storage of ["Source", "Replica"] as const) {
       const toast = page.getByRole("alert")
       await expect(toast).toBeVisible()
       await expect(toast).toHaveAttribute("data-variant", "destructive")
-      await expect(toast).toContainText(storage === "Source" ? "The document was not deleted." : "The deletion was not saved.")
+      await expect(toast).toContainText("The document was not deleted.")
       await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(a.text)
       await toast.getByRole("button", { name: "Close notification" }).click()
       await expect(toast).toBeHidden()
@@ -3695,15 +3669,15 @@ test("Delete icon is disabled while deletion is pending", async ({ page }) => {
   const documentA = { document_id: fixtureDocumentId("document-a"), text: "# A\n" }
   const documentB = { document_id: fixtureDocumentId("document-b"), text: "# B\n" }
   await replaceStoreRecords(page, [
-    { key: sourceKey(documentA.document_id), value: encodeStoredDocument(documentA) },
-    { key: sourceKey(documentB.document_id), value: encodeStoredDocument(documentB) },
+    { key: documentA.document_id, value: encodeStoredDocument(documentA) },
+    { key: documentB.document_id, value: encodeStoredDocument(documentB) },
   ])
   await page.addInitScript(() => {
     const prototype = IDBObjectStore.prototype as any
     const originalDelete = prototype.delete
     prototype.delete = function(this: IDBObjectStore, key: IDBValidKey) {
       const request = originalDelete.call(this, key)
-      if (typeof key === "string" && key.startsWith("doc/")) {
+      if (typeof key === "string") {
         const store = this
         let released = false
         ;(window as any).releasePendingDelete = () => { released = true }
@@ -3729,7 +3703,7 @@ test("Delete icon is disabled while deletion is pending", async ({ page }) => {
   await expect(documents.getByRole("button", { name: 'Delete "B"', exact: true }))
     .toBeDisabled()
   await page.evaluate(() => (window as any).releasePendingDelete())
-  await expect.poll(() => readStoredDocumentRaw(page, sourceKey(documentB.document_id)))
+  await expect.poll(() => readStoredDocumentRaw(page, documentB.document_id))
     .toBeUndefined()
   await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue("# A\n")
 })
@@ -3741,9 +3715,9 @@ test("Delete document activates and remembers the newest fallback", async ({ pag
   const documentB = { document_id: fixtureDocumentId("document-b"), text: "# B\n" }
   const documentC = { document_id: fixtureDocumentId("document-c"), text: "# C\n" }
   await replaceStoreRecords(page, [
-    { key: sourceKey(documentA.document_id), value: encodeStoredDocument(documentA) },
-    { key: sourceKey(documentB.document_id), value: encodeStoredDocument(documentB) },
-    { key: sourceKey(documentC.document_id), value: encodeStoredDocument(documentC) },
+    { key: documentA.document_id, value: encodeStoredDocument(documentA) },
+    { key: documentB.document_id, value: encodeStoredDocument(documentB) },
+    { key: documentC.document_id, value: encodeStoredDocument(documentC) },
   ])
   await writeEditingHint(page, documentA.document_id)
   await page.reload()
@@ -3764,7 +3738,7 @@ test("Delete document activates and remembers the newest fallback", async ({ pag
   await expect(text).toHaveValue(newestC.text)
   await expect.poll(() => readEditingHint(page))
     .toBe(documentC.document_id)
-  await expect.poll(() => readStoredDocumentRaw(page, sourceKey(documentA.document_id)))
+  await expect.poll(() => readStoredDocumentRaw(page, documentA.document_id))
     .toBeUndefined()
   await page.reload()
   await expect(text).toHaveValue(newestC.text)
@@ -3795,7 +3769,7 @@ test("queued full-value input cannot commit a rejected range edit to Documents",
   const preview = page.getByRole("region", { name: "Markdown preview" })
   await expect(text).toHaveValue(documentA.text)
   await expect(preview.getByRole("heading", { name: "A" })).toBeVisible()
-  await page.evaluate(installDocumentPutLog, sourceKey(documentA.document_id))
+  await page.evaluate(installDocumentPutLog, documentA.document_id)
 
   // A divergent native value gives valid before/after range facts whose start
   // is past the accepted Document text. Loomark rejects that ReplaceRange and
@@ -4011,8 +3985,8 @@ test("Document switch does not wait for the active Source to save", async ({ pag
   const documentA = { document_id: fixtureDocumentId("document-a"), text: "# A\n" }
   const documentB = { document_id: fixtureDocumentId("document-b"), text: "# B\n" }
   await replaceStoreRecords(page, [
-    { key: sourceKey(documentA.document_id), value: encodeStoredDocument(documentA) },
-    { key: sourceKey(documentB.document_id), value: encodeStoredDocument(documentB) },
+    { key: documentA.document_id, value: encodeStoredDocument(documentA) },
+    { key: documentB.document_id, value: encodeStoredDocument(documentB) },
   ])
 
   await reloadIntoFirstCard(page)
@@ -4036,7 +4010,7 @@ test("active remains unknown and does not hide valid Documents", async ({ page }
   const legacy = JSON.stringify({ document_id: "legacy-document", text: "# Legacy\n", change_order: 1 })
   await replaceStoreRecords(page, [
     { key: LEGACY_ACTIVE_KEY, value: legacy },
-    { key: sourceKey(valid.document_id), value: encodeStoredDocument(valid) },
+    { key: valid.document_id, value: encodeStoredDocument(valid) },
   ])
 
   await page.reload()
@@ -4048,11 +4022,11 @@ test("old three-field Source records remain preserved and unreadable", async ({ 
   await openApp(page)
   await waitForRepositoryOpen(page)
   const valid = { document_id: fixtureDocumentId("valid-document"), text: "# Valid\n" }
-  const legacyKey = sourceKey("legacy-document")
+  const legacyKey = "legacy-document"
   const legacy = JSON.stringify({ document_id: "legacy-document", text: "# Legacy\n", change_order: 7 })
   await replaceStoreRecords(page, [
     { key: legacyKey, value: legacy },
-    { key: sourceKey(valid.document_id), value: encodeStoredDocument(valid) },
+    { key: valid.document_id, value: encodeStoredDocument(valid) },
   ])
 
   await page.reload()
@@ -4070,7 +4044,7 @@ test("unknown metadata is preserved and cannot override a Source", async ({ page
     entries: [{ document_id: document.document_id, name: "Stale" }],
   })
   await replaceStoreRecords(page, [
-    { key: sourceKey(document.document_id), value: encodeStoredDocument(document) },
+    { key: document.document_id, value: encodeStoredDocument(document) },
     { key: CATALOG_KEY, value: metadata },
   ])
 
@@ -4129,9 +4103,23 @@ test("Preview prepares after its status paints and refreshes typed Markdown", as
   await expect(page.getByRole("region", { name: "Markdown preview" }).getByText('<div id="unsafe-preview">raw HTML</div>')).toBeVisible()
   await expect(page.locator("#unsafe-preview")).toHaveCount(0)
 
+  // An edit keeps the previous Preview on screen until the next one replaces it.
   await page.getByRole("tab", { name: "Split" }).click()
-  await text.fill("# Updated heading\n")
   await expect(page.getByRole("heading", { name: "Preview heading" })).toBeVisible()
+  await page.evaluate(() => {
+    const state = globalThis as typeof globalThis & { __loomarkPreviewGaps?: number }
+    state.__loomarkPreviewGaps = 0
+    new MutationObserver(() => {
+      if (!document.querySelector('[aria-label="Markdown preview"] h1')) {
+        state.__loomarkPreviewGaps! += 1
+      }
+    }).observe(document.body, { childList: true, subtree: true })
+  })
+  await text.fill("# Updated heading\n")
+  await expect(page.getByRole("heading", { name: "Updated heading" })).toBeVisible()
+  expect(await page.evaluate(() => (
+    (globalThis as typeof globalThis & { __loomarkPreviewGaps?: number }).__loomarkPreviewGaps
+  ))).toBe(0)
   await page.getByRole("tab", { name: "Text" }).click()
   await page.getByRole("tab", { name: "Preview" }).click()
   await expect(page.getByRole("heading", { name: "Updated heading" })).toBeVisible()
@@ -4194,7 +4182,7 @@ test("Preview links preserve unsaved writing when activated by keyboard", async 
   await page.getByRole("tab", { name: "Preview", exact: true }).click()
   await expect(page.getByRole("link", { name: "HTTPS", exact: true })).toBeVisible()
   await page.getByRole("tab", { name: "Split", exact: true }).click()
-  await page.evaluate(installDocumentPutFailure, { prefix: SOURCE_KEY_PREFIX })
+  await page.evaluate(installDocumentPutFailure, undefined)
   await editor.press("Control+End")
   await editor.pressSequentially("Unsaved latest writing")
   await expect(page.locator(".loomark-save-status")).toHaveAttribute("title", "Not saved")
@@ -4616,8 +4604,8 @@ test("Split preserves reading-position synchronization across document and mode 
   const documentA = { document_id: fixtureDocumentId("scroll-a"), text: source.replaceAll("Section", "Alpha") }
   const documentB = { document_id: fixtureDocumentId("scroll-b"), text: source.replaceAll("Section", "Beta") }
   await replaceStoreRecords(page, [
-    { key: sourceKey(documentA.document_id), value: encodeStoredDocument(documentA) },
-    { key: sourceKey(documentB.document_id), value: encodeStoredDocument(documentB) },
+    { key: documentA.document_id, value: encodeStoredDocument(documentA) },
+    { key: documentB.document_id, value: encodeStoredDocument(documentB) },
   ])
   await reloadIntoFirstCard(page)
   const text = page.getByRole("textbox", { name: "Text" })
@@ -5011,7 +4999,7 @@ test("exact acknowledged revert avoids a redundant Source write", async ({ page 
     .toBe("# Untitled\n")
   const baseline = await readStoredDocument(page)
   if (!baseline) throw new Error("baseline Source missing")
-  await page.evaluate(installDocumentPutLog, sourceKey(baseline.document_id))
+  await page.evaluate(installDocumentPutLog, baseline.document_id)
 
   const text = page.getByRole("textbox", { name: "Text" })
   await text.evaluate(element => {
@@ -5041,7 +5029,7 @@ test("equal-text ABA still saves the latest exact text", async ({ page }) => {
     .toBe("# Untitled\n")
   const baseline = await readStoredDocument(page)
   if (!baseline) throw new Error("baseline Source missing")
-  await page.evaluate(installDocumentPutLog, sourceKey(baseline.document_id))
+  await page.evaluate(installDocumentPutLog, baseline.document_id)
 
   const text = page.getByRole("textbox", { name: "Text" })
   const finalInputAt = await text.evaluate(async element => {
@@ -5079,7 +5067,7 @@ test("large input during an active save coalesces to the latest text", async ({ 
   const largeText = `# Large\n${"x".repeat(1024 * 1024)}`
   await replaceStoreRecords(page, [
     {
-      key: sourceKey(baseline.document_id),
+      key: baseline.document_id,
       value: encodeStoredDocument({ ...baseline, text: largeText }),
     },
   ])
@@ -5088,7 +5076,7 @@ test("large input during an active save coalesces to the latest text", async ({ 
   await expect(text).toHaveValue(largeText)
   await page.evaluate(
     installDelayedDocumentCommit,
-    sourceKey(baseline.document_id),
+    baseline.document_id,
   )
 
   const finalText = await text.evaluate(async element => {
@@ -5129,7 +5117,7 @@ test("large input during an active save coalesces to the latest text", async ({ 
     }
   })
   expect(overlap.inputs).toBe(1)
-  expect(overlap.puts.map(put => decodeLocalDocumentText(put.value)))
+  expect(overlap.puts.map(put => decodeDocumentRecord(put.value)?.text))
     .toEqual([`${largeText}a`, finalText])
 })
 
@@ -5167,7 +5155,7 @@ test("hidden visibility makes pending text eligible before quiet", async ({ page
     .toBe("# Untitled\n")
   const baseline = await readStoredDocument(page)
   if (!baseline) throw new Error("baseline Source missing")
-  await page.evaluate(installDocumentPutLog, sourceKey(baseline.document_id))
+  await page.evaluate(installDocumentPutLog, baseline.document_id)
   const text = page.getByRole("textbox", { name: "Text" })
   const changedAt = await text.evaluate(async element => {
     const textarea = element as HTMLTextAreaElement
@@ -5219,7 +5207,7 @@ test("rapid Text input writes only the latest text", async ({ page }) => {
       }
       return originalPut.call(this, value, recordKey)
     }
-  }, sourceKey(initial.document_id))
+  }, initial.document_id)
 
   const text = page.getByRole("textbox", { name: "Text" })
   await text.fill("A")
@@ -5229,7 +5217,7 @@ test("rapid Text input writes only the latest text", async ({ page }) => {
   const writtenTexts = await page.evaluate(() => (
     (globalThis as typeof globalThis & { __loomarkStoredValues?: string[] })
       .__loomarkStoredValues ?? []
-  )).then(values => values.map(value => decodeLocalDocumentText(value)))
+  )).then(values => values.map(value => decodeDocumentRecord(value)?.text ?? null))
   expect(writtenTexts).toEqual(["A"])
 })
 
@@ -5277,7 +5265,7 @@ test("no-op IME composition keeps Saved text without redundant writes", async ({
   await waitForRepositoryOpen(page)
   const baseline = await readStoredDocument(page)
   if (!baseline) throw new Error("baseline Source missing")
-  await page.evaluate(installDocumentPutLog, sourceKey(baseline.document_id))
+  await page.evaluate(installDocumentPutLog, baseline.document_id)
 
   const text = page.getByRole("textbox", { name: "Text" })
   await text.evaluate(element => {
@@ -5347,7 +5335,7 @@ test("save failure keeps Text editable and the next edit saves without a retry b
   })
   const baseline = await readStoredDocument(page)
   if (!baseline) throw new Error("baseline Source missing")
-  await page.evaluate(installDocumentPutFailure, sourceKey(baseline.document_id))
+  await page.evaluate(installDocumentPutFailure, baseline.document_id)
   await page.getByRole("button", { name: "Focus Mode", exact: true }).click()
 
   const text = page.getByRole("textbox", { name: "Text" })
@@ -5389,7 +5377,7 @@ test("failed attempt exact acknowledged revert restores truthful Saved", async (
     .toBe("# Untitled\n")
   const baseline = await readStoredDocument(page)
   if (!baseline) throw new Error("baseline Source missing")
-  await page.evaluate(installDocumentPutFailure, sourceKey(baseline.document_id))
+  await page.evaluate(installDocumentPutFailure, baseline.document_id)
 
   const text = page.getByRole("textbox", { name: "Text" })
   await text.fill("# Not saved\n")
@@ -5421,7 +5409,7 @@ test("active failure after acknowledged revert restores truthful Saved", async (
     .toBe("# Untitled\n")
   const baseline = await readStoredDocument(page)
   if (!baseline) throw new Error("baseline Source missing")
-  await page.evaluate(installDelayedDocumentAbort, sourceKey(baseline.document_id))
+  await page.evaluate(installDelayedDocumentAbort, baseline.document_id)
 
   const text = page.getByRole("textbox", { name: "Text" })
   await text.fill("# In flight\n")
@@ -5452,8 +5440,8 @@ test("saving one Source preserves unrelated Sources and unknown metadata", async
   const catalogMetadata = "opaque-catalog"
   const futureMetadata = "opaque-future"
   await replaceStoreRecords(page, [
-    { key: sourceKey(documentA.document_id), value: encodeStoredDocument(documentA) },
-    { key: sourceKey(documentB.document_id), value: encodedB },
+    { key: documentA.document_id, value: encodeStoredDocument(documentA) },
+    { key: documentB.document_id, value: encodedB },
     { key: CATALOG_KEY, value: catalogMetadata },
     { key: "metadata/v2/future", value: futureMetadata },
   ])
@@ -5465,20 +5453,20 @@ test("saving one Source preserves unrelated Sources and unknown metadata", async
   await expectStoredDocument(page, { ...documentA, text: "# Updated A\n" })
   await page.reload()
   await expect(text).toHaveValue("# Updated A\n")
-  expect(await readStoredDocumentRaw(page, sourceKey(documentB.document_id))).toBe(encodedB)
+  expect(await readStoredDocumentRaw(page, documentB.document_id)).toBe(encodedB)
   expect(await readStoredDocumentRaw(page, CATALOG_KEY)).toBe(catalogMetadata)
   expect(await readStoredDocumentRaw(page, "metadata/v2/future")).toBe(futureMetadata)
   expect((await scanStoreRecords(page)).map(record => record.key)).toEqual([
     CATALOG_KEY,
-    sourceKey(documentA.document_id),
-    sourceKey(documentB.document_id),
+    documentA.document_id,
+    documentB.document_id,
     "metadata/v2/future",
   ].sort())
 })
 
 test("valid and corrupt Source records coexist without overwriting corruption", async ({ page }) => {
   const invalidDocument = "not-json"
-  const corruptKey = sourceKey("corrupt-document")
+  const corruptKey = "corrupt-document"
   await openApp(page)
   await waitForRepositoryOpen(page)
   const baseline = await readStoredDocument(page)
@@ -5619,14 +5607,14 @@ test("reverting a 1 MiB document before saving preserves exact text without redu
   const largeText = `# Equality fixture\n${"x".repeat(1024 * 1024)}`
   await replaceStoreRecords(page, [
     {
-      key: sourceKey(baseline.document_id),
+      key: baseline.document_id,
       value: encodeStoredDocument({ ...baseline, text: largeText }),
     },
   ])
   await page.reload()
   const text = page.getByRole("textbox", { name: "Text" })
   await expect(text).toHaveValue(largeText)
-  await page.evaluate(installDocumentPutLog, sourceKey(baseline.document_id))
+  await page.evaluate(installDocumentPutLog, baseline.document_id)
 
   await text.evaluate(element => {
     const textarea = element as HTMLTextAreaElement

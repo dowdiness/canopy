@@ -13,7 +13,6 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { scanStoreRecords } from "./document-store"
 import {
-  REPLICA_KEY_PREFIX,
   projectSyncState,
   type ObservedPut,
   type WorkerStateSnapshot,
@@ -53,13 +52,13 @@ interface PersistFaultStatus {
 
 /**
  * Installs a deterministic, occurrence-indexed fault schedule on IndexedDB
- * receipt-acknowledgement writes (`replica/` records transitioning to
+ * receipt-acknowledgement writes (records of an account transitioning to
  * `live` + `ready` + `baseline: present`), leaving initial `source` and
  * `Sending` replica writes untouched.
  */
 async function installAckPersistSchedule(page: Page, faults: readonly PersistFault[]): Promise<void> {
   await page.evaluate(
-    ({ scheduledFaults, keyPrefix }) => {
+    scheduledFaults => {
       const state = globalThis as typeof globalThis & {
         __loomarkPersistFault?: {
           scheduled: number
@@ -84,13 +83,10 @@ async function installAckPersistSchedule(page: Page, faults: readonly PersistFau
       }
       state.__loomarkPersistFault = status
 
-      const isAckReplicaWrite = (recordKey: IDBValidKey | undefined, value: unknown): boolean => {
-        if (typeof recordKey !== "string" || !recordKey.startsWith(keyPrefix)) return false
+      const isAckReplicaWrite = (value: unknown): boolean => {
         if (typeof value !== "string") return false
         try {
-          const envelope: unknown = JSON.parse(value)
-          if (!Array.isArray(envelope) || envelope.length !== 2 || envelope[0] !== "Synced") return false
-          const body = envelope[1] as {
+          const body = JSON.parse(value) as {
             deleting?: unknown
             replica?: { baseline?: unknown; pending?: unknown }
           }
@@ -106,7 +102,7 @@ async function installAckPersistSchedule(page: Page, faults: readonly PersistFau
       }
 
       prototype.put = function(this: IDBObjectStore, value: unknown, recordKey?: IDBValidKey) {
-        if (isAckReplicaWrite(recordKey, value)) {
+        if (isAckReplicaWrite(value)) {
           const next = queue.shift() ?? "pass"
           status.consumed += 1
           status.remaining = queue.length
@@ -119,10 +115,7 @@ async function installAckPersistSchedule(page: Page, faults: readonly PersistFau
         return originalPut.call(this, value, recordKey)
       }
     },
-    {
-      scheduledFaults: faults,
-      keyPrefix: REPLICA_KEY_PREFIX,
-    },
+    faults,
   )
 }
 

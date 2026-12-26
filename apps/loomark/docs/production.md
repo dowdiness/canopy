@@ -100,6 +100,18 @@ their local text. The formats stored in browsers and folders do not change.
 Do not go back to the previous Worker once clients send paths: it leaves the
 path on a document it deletes, and that place then stays taken.
 
+### Record release (IndexedDB version 4)
+
+The browser keeps each document under its ID in one form. The upgrade from
+version 3 converts every stored document once, in the upgrade transaction. What
+it cannot read stays under its old key.
+
+- Tabs still running the previous client can no longer open the database, so
+  their saves report "Not saved" until they are reloaded. Reloading loads the new
+  client; text typed in such a tab since then has to be copied first.
+- **Do not go back to the previous Worker.** Its client cannot open version 4, so
+  nobody could reach the documents on their device. Fix forward instead.
+
 ### Running a Manual Release
 
 Outside Workers Builds, the script requires a clean checkout, including submodules, but does not check the branch. Verify the intended release commit before running an authorized manual release:

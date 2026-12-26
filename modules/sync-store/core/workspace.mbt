@@ -1,37 +1,28 @@
 ///|
 #derive(Eq, Debug)
-priv struct PendingFork {
-  original_id : DocumentId
-  recovery_id : DocumentId
-  in_flight : Int32?
-}
-
-///|
-#derive(Eq, Debug)
 pub struct Workspace {
   priv session : Session
-  priv rechecking : Bool
-  priv docs : Map[DocumentId, Doc]
-  priv remote_catalog : Map[DocumentId, RemoteEntry]
+  /// The number of the question who is signed in, until its answer.
+  priv checking : Int32?
+  /// Every document that is known, also those that only the cloud has and those
+  /// that were deleted there.
+  priv docs : @hashmap.HashMap[DocumentId, Doc]
   priv catalog_status : CatalogStatus
-  priv remote_open : RemoteOpen
-  priv pending_forks : Array[PendingFork]
-  priv next_req_id : Int32
-  priv open_seq : Int32
+  /// The document that the person waits for. It is not theirs until it is stored.
+  priv opening : DocumentId?
+  /// For the next request, timer or account check.
+  priv next_number : Int32
 }
 
 ///|
 pub fn Workspace::empty() -> Workspace {
   {
     session: Checking,
-    rechecking: false,
-    docs: Map([]),
-    remote_catalog: Map([]),
+    checking: None,
+    docs: @hashmap.HashMap([]),
     catalog_status: Idle,
-    remote_open: Idle,
-    pending_forks: [],
-    next_req_id: 1,
-    open_seq: 0,
+    opening: None,
+    next_number: 1,
   }
 }
 
@@ -42,74 +33,12 @@ pub fn Workspace::session(self : Self) -> Session {
 
 ///|
 pub fn Workspace::is_rechecking(self : Self) -> Bool {
-  self.rechecking
+  self.checking is Some(_) && self.session is SignedIn(_, _)
 }
 
 ///|
 pub fn Workspace::catalog_status(self : Self) -> CatalogStatus {
   self.catalog_status
-}
-
-///|
-pub fn Workspace::remote_open(self : Self) -> RemoteOpen {
-  self.remote_open
-}
-
-///|
-fn Workspace::load_storage(
-  self : Self,
-  stored_docs : Array[Doc],
-  ids~ : IdGen,
-) -> Transition {
-  let docs = self.docs.copy()
-  for doc in stored_docs {
-    docs[doc.id] = doc
-  }
-  let mut state = { ..self, docs, }
-  let io : Array[IoEffect] = []
-  let events : Array[Event] = []
-  if state.current_account() is Some(acc) {
-    for doc in stored_docs {
-      if doc.replica is Some(rep) && rep.account == acc {
-        let tr = state.maybe_deliver(doc, ids~)
-        state = tr.workspace
-        io.append(tr.io)
-        events.append(tr.events)
-        if doc.lifecycle is Live &&
-          state.remote_catalog.get(doc.id) is Some(entry) &&
-          rep.phase.unanswered() is None {
-          let local_rev = rep.baseline.revision().map_or(0.0, r => r.value())
-          if entry.revision().value() > local_rev {
-            let open_gen = if state.is_opening(doc.id) {
-              Some(state.open_seq)
-            } else {
-              None
-            }
-            io.push(FetchRemote(acc, doc.id, open_gen))
-          }
-        }
-      }
-    }
-  }
-  { workspace: state, io, events, }
-}
-
-///|
-fn Workspace::opening_id(self : Self) -> DocumentId? {
-  match self.remote_open {
-    Fetching(id) | Committing(id, _) => Some(id)
-    Idle | Failed(_) => None
-  }
-}
-
-///|
-fn Workspace::is_opening(self : Self, id : DocumentId) -> Bool {
-  self.opening_id() == Some(id)
-}
-
-///|
-fn Workspace::is_committing(self : Self, id : DocumentId) -> Bool {
-  self.remote_open is Committing(cid, _) && cid == id
 }
 
 ///|
@@ -121,201 +50,142 @@ pub fn Workspace::current_account(self : Self) -> AccountId? {
 }
 
 ///|
+pub fn Workspace::opening(self : Self) -> OpeningState {
+  guard self.opening is Some(id) else { return NotOpening }
+  let { writing, asking, .. } = self.doc(id)
+  if writing is Failed(_) || asking is Failed(_) {
+    OpenFailed(id)
+  } else {
+    Opening(id)
+  }
+}
+
+///|
+fn Workspace::doc(self : Workspace, id : DocumentId) -> Doc {
+  self.docs.get(id).unwrap_or_else(() => Doc::unknown(id))
+}
+
+///|
+fn Workspace::with_doc(self : Workspace, doc : Doc) -> Workspace {
+  let is_known = doc
+    is ({ wanted: Some(_), .. }
+    | { stored: Some(_), .. }
+    | { writing: Running(_), .. }
+    | { cloud: Listed(_, _, _) | Read(Present(_, _, _, ..) | Deleted(_)), .. })
+  {
+    ..self,
+    docs: if is_known || self.opening == Some(doc.id) {
+      self.docs.insert(doc.id, doc)
+    } else {
+      self.docs.remove(doc.id)
+    },
+  }
+}
+
+///|
+/// Whether the person has the document here, not only in the list.
+fn Workspace::is_here(self : Workspace, doc : Doc) -> Bool {
+  doc.wanted is Some(_) && self.opening != Some(doc.id)
+}
+
+///|
 pub fn Workspace::find(self : Self, id : DocumentId) -> Doc? {
-  self.docs.get(id)
+  self.docs.get(id).filter(doc => self.is_here(doc))
 }
 
 ///|
-/// Iterate over all local documents in the workspace, including tombstones
-/// and documents belonging to non-active accounts.
+/// All documents that the person has here, including tombstones and documents of
+/// accounts that are not signed in.
 pub fn Workspace::docs(self : Self) -> Iter[Doc] {
-  self.docs.values()
+  self.docs.values().filter(doc => self.is_here(doc))
 }
 
 ///|
-/// Look up the latest discovered remote catalog entry for `id`, if any.
-pub fn Workspace::remote_entry(self : Self, id : DocumentId) -> RemoteEntry? {
-  self.remote_catalog.get(id)
+/// Whether the ID is taken, here or in the cloud.
+pub fn Workspace::contains_id(self : Self, id : DocumentId) -> Bool {
+  self.docs.contains(id)
 }
 
 ///|
 pub fn Workspace::is_visible(self : Self, doc : Doc) -> Bool {
-  match doc.replica {
-    None => true
-    Some(rep) => self.current_account() == Some(rep.account)
-  }
+  doc.account() is None || doc.account() == self.current_account()
 }
 
 ///|
-pub fn Workspace::is_listed(self : Self, id : DocumentId) -> Bool {
-  match self.docs.get(id) {
-    Some(doc) => self.is_visible(doc) && doc.lifecycle is (Live | DeletingLocal)
-    None =>
-      match self.remote_catalog.get(id) {
-        Some(Present(_, _, _, _, ..)) => self.current_account() is Some(_)
-        _ => false
-      }
-  }
-}
-
-///|
-pub fn Workspace::has_any_docs(self : Self) -> Bool {
-  !self.docs.is_empty()
+fn Workspace::is_remote_only_doc(self : Workspace, doc : Doc) -> Bool {
+  !self.is_here(doc) &&
+  self.current_account() is Some(_) &&
+  doc.cloud is (Listed(_, _, _) | Read(Present(_, _, _, ..)))
 }
 
 ///|
 pub fn Workspace::is_remote_only(self : Self, id : DocumentId) -> Bool {
-  self.docs.get(id) is None &&
-  self.current_account() is Some(_) &&
-  self.remote_catalog.get(id) is Some(Present(_, _, _, _, ..))
+  self.docs.get(id) is Some(doc) && self.is_remote_only_doc(doc)
 }
 
 ///|
-pub fn Workspace::local_durability(self : Self) -> LocalDurability {
-  let mut saving = false
-  for _, doc in self.docs {
-    match doc.save {
-      SaveFailed => return Failed
-      Dirty | Saving(_) => saving = true
-      Saved => ()
-    }
-  }
-  if saving {
-    Saving
-  } else {
-    Durable
-  }
+fn Workspace::shows(self : Workspace, doc : Doc) -> Bool {
+  self.is_remote_only_doc(doc) ||
+  (self.is_here(doc) && self.is_visible(doc) && !doc.is_tombstone())
+}
+
+///|
+pub fn Workspace::is_listed(self : Self, id : DocumentId) -> Bool {
+  self.docs.get(id) is Some(doc) && self.shows(doc)
 }
 
 ///|
 pub fn Workspace::visible_docs(self : Self) -> Array[ListedDoc] {
   let rows : Array[(IndexKey, ListedDoc)] = []
-  let seen : Map[DocumentId, Bool] = Map([])
-  for id, doc in self.docs {
-    if !self.is_visible(doc) || self.is_committing(id) {
+  for doc in self.docs.values() {
+    guard self.shows(doc) && doc.content() is Some((text, changed_at)) else {
       continue
     }
-    seen[id] = true
-    if doc.lifecycle is Tombstone {
-      continue
-    }
+    let remote_only = !self.is_here(doc)
     rows.push(
       (
-        IndexKey(doc.changed_at, id),
+        IndexKey(changed_at, doc.id),
         {
-          id,
-          text: doc.text,
-          changed_at: doc.changed_at,
-          remote_only: false,
-          deleting: doc.lifecycle is DeletingLocal,
-          save_failed: doc.save is SaveFailed,
-          sync_failed: doc.sync_phase() is Some(RetryWait(_) | Paused(_)),
-          update_available: doc.sync_phase() is Some(UpdateAvailable(_)),
-          diverged: doc.sync_phase() is Some(Diverged(_)),
+          id: doc.id,
+          text,
+          changed_at,
+          remote_only,
+          deleting: doc.is_deleting(),
+          saved: remote_only || self.save_state(doc) is Saved,
         },
       ),
     )
   }
-  if self.current_account() is Some(_) {
-    for id, entry in self.remote_catalog {
-      if seen.contains(id) {
-        continue
-      }
-      if entry is Present(_, _, preview, changed_at, ..) {
-        rows.push(
-          (
-            IndexKey(changed_at, id),
-            {
-              id,
-              text: preview,
-              changed_at,
-              remote_only: true,
-              deleting: false,
-              save_failed: false,
-              sync_failed: false,
-              update_available: false,
-              diverged: false,
-            },
-          ),
-        )
-      }
-    }
-  }
   rows.sort_by((a, b) => Compare::compare(a.0, b.0))
-  rows.map(r => r.1)
+  rows.map(row => row.1)
 }
 
 ///|
-fn Workspace::with_doc(self : Self, doc : Doc) -> Workspace {
-  let docs = self.docs.copy()
-  docs[doc.id] = doc
-  { ..self, docs, }
-}
-
-///|
-fn Workspace::without_doc(self : Self, id : DocumentId) -> Workspace {
-  let docs = self.docs.copy()
-  docs.remove(id)
-  let pending_forks = self.pending_forks.filter(f => {
-    f.original_id != id && f.recovery_id != id
-  })
-  { ..self, docs, pending_forks, }
-}
-
-///|
-fn Workspace::pending_fork_for(self : Self, id : DocumentId) -> PendingFork? {
-  for fork in self.pending_forks {
-    if fork.original_id == id || fork.recovery_id == id {
-      return Some(fork)
-    }
+/// A document that waits for its recovery document is stored as far as that one.
+pub fn Workspace::save_state(self : Self, doc : Doc) -> SaveState {
+  if self.unsaved_recovery(doc.id) is Some(recovery) {
+    return self.save_state(self.doc(recovery))
   }
-  None
-}
-
-///|
-fn Workspace::find_pending_fork(
-  self : Self,
-  original_id : DocumentId,
-  recovery_id : DocumentId,
-) -> PendingFork? {
-  for fork in self.pending_forks {
-    if fork.original_id == original_id && fork.recovery_id == recovery_id {
-      return Some(fork)
-    }
+  let record = doc.to_store()
+  if doc.writing is Running(_) {
+    Saving
+  } else if doc.stored == record {
+    Saved
+  } else if doc.writing == Failed(record) {
+    SaveFailed
+  } else {
+    Dirty
   }
-  None
 }
 
 ///|
-fn Workspace::with_pending_fork(self : Self, fork : PendingFork) -> Workspace {
-  let pending_forks = self.pending_forks.filter(f => {
-    f.original_id != fork.original_id &&
-    f.recovery_id != fork.recovery_id &&
-    f.original_id != fork.recovery_id &&
-    f.recovery_id != fork.original_id
-  })
-  pending_forks.push(fork)
-  { ..self, pending_forks, }
-}
-
-///|
-fn Workspace::without_pending_fork(
-  self : Self,
-  original_id : DocumentId,
-  recovery_id : DocumentId,
-) -> Workspace {
-  let pending_forks = self.pending_forks.filter(f => {
-    !(f.original_id == original_id && f.recovery_id == recovery_id)
-  })
-  { ..self, pending_forks, }
-}
-
-///|
-fn Workspace::without_remote_entry(self : Self, id : DocumentId) -> Workspace {
-  if !self.remote_catalog.contains(id) {
-    return self
+pub fn Workspace::local_durability(self : Self) -> LocalDurability {
+  let states = self.docs().map(doc => self.save_state(doc)).collect()
+  if states.contains(SaveFailed) {
+    Failed
+  } else if states.all(state => state is Saved) {
+    Durable
+  } else {
+    Saving
   }
-  let catalog = self.remote_catalog.copy()
-  catalog.remove(id)
-  { ..self, remote_catalog: catalog, }
 }

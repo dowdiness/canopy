@@ -1,10 +1,9 @@
 import { expect, test, type Page } from "@playwright/test"
 import {
-  decodeLocalDocumentText,
+  decodeDocumentRecord,
   encodeStoredDocument,
   readStoredDocumentRaw,
   replaceStoreRecords,
-  sourceKey,
 } from "./document-store.ts"
 
 // The production index packs heights measured by the browser. Seed storage
@@ -38,8 +37,8 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/about/index.html")
   // Most recently changed first, so cards list in this order.
   await replaceStoreRecords(page, documents.map((document, index) => ({
-    key: sourceKey(document.document_id),
-    value: encodeStoredDocument(document, documents.length - index),
+    key: document.document_id,
+    value: encodeStoredDocument(document, { changedAt: documents.length - index }),
   })))
   await page.goto("/#/")
   await expect(page.locator(".grid.cards > .slot:not([hidden])")).toHaveCount(documents.length)
@@ -121,8 +120,8 @@ function focusedId(page: Page) {
 
 /** Text the repository committed for the `index`th seeded document. */
 async function savedText(page: Page, index: number) {
-  const value = await readStoredDocumentRaw(page, sourceKey(documents[index].document_id))
-  return decodeLocalDocumentText(value)
+  const value = await readStoredDocumentRaw(page, documents[index].document_id)
+  return decodeDocumentRecord(value)?.text ?? null
 }
 
 /** Press `key` and return the card focus moves to after the next render. */
@@ -165,7 +164,7 @@ test("a frequent character paints more matches than a JS argument list can hold"
   const text = `# Notes\n\n${"あ".repeat(100)}`
   const records = Array.from({ length: 1500 }, (_, i) => {
     const document_id = `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`
-    return { key: sourceKey(document_id), value: encodeStoredDocument({ document_id, text }) }
+    return { key: document_id, value: encodeStoredDocument({ document_id, text }) }
   })
   await replaceStoreRecords(page, records)
   await page.reload()
@@ -258,7 +257,7 @@ test("offscreen cards keep their link names and delete buttons in Chromium's acc
   const records = Array.from({ length: 80 }, (_, i) => {
     const document_id = `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`
     const text = `# Note ${i}\n\nPreview ${i}`
-    return { key: sourceKey(document_id), value: encodeStoredDocument({ document_id, text }) }
+    return { key: document_id, value: encodeStoredDocument({ document_id, text }) }
   })
   await replaceStoreRecords(page, records)
   await page.reload()

@@ -113,7 +113,7 @@ async fn Pass::forget(self : Pass, document : Document) -> Unit {
 async fn Pass::settle(
   self : Pass,
   document : Document,
-  change : @protocol.PendingContent,
+  change : Sending,
 ) -> Unit {
   match (self.cloud.open(document.id), document.agreed, change) {
     (Missing, None, _) => self.forget(document)
@@ -153,21 +153,14 @@ async fn Pass::deleted_in_cloud(
 async fn Pass::send(
   self : Pass,
   document : Document,
-  content : @protocol.PendingContent,
+  sending : Sending,
   copy? : String,
 ) -> Unit {
-  let base_revision = match document.agreed {
-    None => @protocol.BaseRevision::zero()
-    Some({ revision, .. }) =>
-      @protocol.BaseRevision::from_saved(revision).unwrap()
-  }
-  self.remember({ ..document, sending: Some(content), })
-  let change : @protocol.PendingOp = {
+  self.remember({ ..document, sending: Some(sending), })
+  let answer = self.cloud.send(document.id, {
     id: @protocol.OperationId::parse(new_id()),
-    base_revision,
-    content,
-  }
-  let answer = self.cloud.send(document.id, change.operation()) catch {
+    change: sending.change(document.agreed),
+  }) catch {
     @account.Failed(problem) => {
       // The server may refuse just this document.
       let error = problem.explain()
@@ -176,7 +169,7 @@ async fn Pass::send(
     }
     error => raise error
   }
-  match (answer, content) {
+  match (answer, sending) {
     (Some(revision), Save(text, _)) => self.sent(document, { revision, text, })
     (Some(_), Delete) => self.deleted_in_cloud(document, copy)
     // The next pass finds out what is there instead.

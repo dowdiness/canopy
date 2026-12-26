@@ -40,26 +40,12 @@ pub fn Baseline::text(self : Self) -> String? {
 }
 
 ///|
-/// A change to a text that a device stores until the server answers. Its JSON is
-/// what devices have stored, so the form of a case cannot change.
-#derive(Eq, Debug, ToJson, FromJson)
-pub(all) enum PendingContent {
-  Save(String, ChangeTime)
-  Delete
-}
-
-///|
-#derive(Eq, Debug, ToJson, FromJson)
-pub(all) struct PendingOp {
-  id : OperationId
-  base_revision : BaseRevision
-  content : PendingContent
-}
-
-///|
 /// What the server is asked to do with a document. Only what changed is sent;
 /// the server keeps the rest.
-#derive(Eq, Debug)
+///
+/// A device stores the operation that it sends, so the JSON of the cases that it
+/// sends cannot change. What goes over the wire is `encode_operation`.
+#derive(Eq, Debug, ToJson, FromJson)
 pub(all) enum Change {
   Create(String, ChangeTime, path~ : DocumentPath?)
   Save(BaseRevision, String, ChangeTime)
@@ -78,21 +64,10 @@ pub fn Change::base_revision(self : Self) -> BaseRevision {
 
 ///|
 /// A change with the ID under which it is sent, and sent again.
-#derive(Eq, Debug)
+#derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct Operation {
   id : OperationId
   change : Change
-}
-
-///|
-pub fn PendingOp::operation(self : Self) -> Operation {
-  let change : Change = match self.content {
-    Save(text, changed_at) if self.base_revision == BaseRevision::zero() =>
-      Create(text, changed_at, path=None)
-    Save(text, changed_at) => Save(self.base_revision, text, changed_at)
-    Delete => Delete(self.base_revision)
-  }
-  { id: self.id, change, }
 }
 
 ///|

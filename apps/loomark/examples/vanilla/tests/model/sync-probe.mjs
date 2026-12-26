@@ -4,13 +4,6 @@
  * mutation test suite (`oracle-mutations.test.mjs`).
  */
 
-export const REPLICA_KEY_PREFIX = "replica/"
-export const SOURCE_KEY_PREFIX = "doc/"
-
-export function expectedReplicaKey(accountId, documentId) {
-  return `${REPLICA_KEY_PREFIX}${accountId.length}/${accountId}/${documentId}`
-}
-
 function isValidChangeTime(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
 }
@@ -20,23 +13,30 @@ function resolveInternedText(index, texts) {
   return texts[index]
 }
 
+/** The JSON of a stored change: the text, if it has one, and what it is based on. */
+function decodeChange(change) {
+  if (!Array.isArray(change)) return null
+  const [name, ...rest] = change
+  const [baseRevision, text, changedAt] = name === "Create" ? [0, rest[0], rest[1]] : rest
+  if (!Number.isSafeInteger(baseRevision) || baseRevision < 0) return null
+  if (name === "Delete") return { kind: "delete", baseRevision, text: null, changedAt: null }
+  if (name !== "Create" && name !== "Save") return null
+  if (typeof text !== "string" || !isValidChangeTime(changedAt)) return null
+  return { kind: "save", baseRevision, text, changedAt }
+}
+
 /**
- * Decodes the MoonBit `#derive(ToJson, FromJson)` `StoredDoc::Synced` record:
- * `["Synced", { id, text, changed_at, deleting, replica: { account, baseline, pending? } }]`
- *
- * Enforces key-to-record identity parity (`replica/<len>/<account>/<id>`)
- * and rejects legacy or malformed structures.
+ * Decodes a stored document of an account, which is kept under its ID:
+ * `{ id, text, changed_at, deleting, replica: { account, baseline, pending? } }`
  */
 export function decodeStoredReplica(key, value) {
   if (typeof value !== "string") return null
-  let envelope
+  let parsed
   try {
-    envelope = JSON.parse(value)
+    parsed = JSON.parse(value)
   } catch {
     return null
   }
-  if (!Array.isArray(envelope) || envelope.length !== 2 || envelope[0] !== "Synced") return null
-  const parsed = envelope[1]
   if (
     !parsed
     || typeof parsed !== "object"
@@ -53,9 +53,6 @@ export function decodeStoredReplica(key, value) {
     || parsed.replica.account.length === 0
   ) return null
   if ("operation" in parsed || "operation" in parsed.replica) return null
-
-  const expectedKey = expectedReplicaKey(parsed.replica.account, parsed.id)
-  const keyMatchesHeader = key === expectedKey
 
   let baselineKind = null
   let baselineRevision = 0
@@ -97,36 +94,21 @@ export function decodeStoredReplica(key, value) {
     && !Array.isArray(pending)
     && typeof pending.id === "string"
     && pending.id.length > 0
-    && typeof pending.base_revision === "number"
-    && Number.isSafeInteger(pending.base_revision)
-    && pending.base_revision >= 0
   ) {
+    const change = decodeChange(pending.change)
+    if (!change) return null
     phaseKind = "pending"
     pendingOperationId = pending.id
-    pendingBaseRevision = pending.base_revision
-    if (pending.content === "Delete") {
-      pendingOperationKind = "delete"
-    } else if (
-      Array.isArray(pending.content)
-      && pending.content.length === 3
-      && pending.content[0] === "Save"
-      && typeof pending.content[1] === "string"
-      && isValidChangeTime(pending.content[2])
-    ) {
-      pendingOperationKind = "save"
-      pendingOperationText = pending.content[1]
-      pendingChangedAt = pending.content[2]
-    } else {
-      return null
-    }
+    pendingBaseRevision = change.baseRevision
+    pendingOperationKind = change.kind
+    pendingOperationText = change.text
+    pendingChangedAt = change.changedAt
   } else {
     return null
   }
 
   return {
     key,
-    expectedKey,
-    keyMatchesHeader,
     accountId: parsed.replica.account,
     documentId: parsed.id,
     stateKind: parsed.deleting ? "deleting" : "live",
@@ -150,25 +132,23 @@ export function selectLocalDocument(records, accountId, documentId) {
 
   for (const record of records) {
     if (typeof record.key !== "string" || typeof record.value !== "string") continue
-    if (record.key.startsWith(REPLICA_KEY_PREFIX)) {
-      const replica = decodeStoredReplica(record.key, record.value)
-      if (!replica) {
-        throw new Error(`Malformed replica record at key "${record.key}"`)
-      }
-      if (!replica.keyMatchesHeader) {
-        throw new Error(
-          `IndexedDB replica key "${replica.key}" does not match header identity "${replica.expectedKey}"`,
-        )
-      }
-      if (replica.accountId !== accountId) continue
-      if (documentId && replica.documentId !== documentId) continue
-      replicas.push(replica)
-    } else if (record.key.startsWith(SOURCE_KEY_PREFIX)) {
-      const parsed = JSON.parse(record.value)
-      if (Array.isArray(parsed) && parsed[0] === "Local" && typeof parsed[1]?.text === "string") {
-        sourceTexts.push(parsed[1].text)
-      }
+    const stored = JSON.parse(record.value)
+    if (!("replica" in stored)) {
+      sourceTexts.push(stored.text)
+      continue
     }
+    const replica = decodeStoredReplica(record.key, record.value)
+    if (!replica) {
+      throw new Error(`Malformed replica record at key "${record.key}"`)
+    }
+    if (replica.documentId !== replica.key) {
+      throw new Error(
+        `IndexedDB key "${replica.key}" does not match document ID "${replica.documentId}"`,
+      )
+    }
+    if (replica.accountId !== accountId) continue
+    if (documentId && replica.documentId !== documentId) continue
+    replicas.push(replica)
   }
 
   if (replicas.length > 1) {

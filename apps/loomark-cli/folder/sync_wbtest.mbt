@@ -395,19 +395,15 @@ async test "a change without an answer does not conflict with the next one" {
         let id = desk.cloud.live()[0]
         let records = desk.folders.all()[0].1
         let folder = LocalFolder::{ path: desk.folder, records, }
-        guard (folder : &Folder).documents() is [{ sending: Some(content), .. }] else {
+        guard (folder : &Folder).documents()
+          is [{ sending: Some(sending), agreed, .. }] else {
           fail("the change was not remembered before it was sent")
         }
         ignore(
-          (desk.cloud : &Cloud).send(
-            id,
-            (
-              {
-                id: @protocol.OperationId::parse(new_id()),
-                base_revision: @protocol.BaseRevision::parse(1.0),
-                content,
-              } : @protocol.PendingOp).operation(),
-          ),
+          (desk.cloud : &Cloud).send(id, {
+            id: @protocol.OperationId::parse(new_id()),
+            change: sending.change(agreed),
+          }),
         )
         @async.sleep(5_000)
       }

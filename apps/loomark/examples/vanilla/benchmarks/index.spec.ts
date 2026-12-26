@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { encodeStoredDocument, replaceStoreRecords, sourceKey } from "../tests/document-store.ts"
+import { encodeStoredDocument, replaceStoreRecords } from "../tests/document-store.ts"
 
 type Timing = { dom: number, frame: number }
 declare global {
@@ -17,7 +17,7 @@ for (const size of [10, 1000, 5000]) {
         [i % 4].repeat(i % 20 === 0 ? 60 : 4))
     await replaceStoreRecords(page, texts.map((text, i) => {
       const document_id = `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`
-      return { key: sourceKey(document_id), value: encodeStoredDocument({ document_id, text }, size - i) }
+      return { key: document_id, value: encodeStoredDocument({ document_id, text }, { changedAt: size - i }) }
     }))
     await page.goto("/#/")
     const cards = page.locator(".grid.cards .card")

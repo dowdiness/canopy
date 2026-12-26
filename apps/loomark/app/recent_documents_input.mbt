@@ -32,11 +32,10 @@ fn listed_rows(
         _ => Blocked
       }
     }
-    let status : @recent_documents.RowStatus = if item.save_failed ||
-      (doc is Some(doc) && doc.save is (Dirty | Saving(_))) {
-      Unsaved
-    } else {
+    let status : @recent_documents.RowStatus = if item.saved {
       Saved
+    } else {
+      Unsaved
     }
     (
       item.changed_at,

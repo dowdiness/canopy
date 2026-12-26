@@ -15,7 +15,7 @@ This guide details how Loomark coordinates authentication, background replicatio
 
 1. [System Boundary and Responsibilities](#1-system-boundary-and-responsibilities)
 2. [Google Sign-In and Page Departure Lifecycle](#2-google-sign-in-and-page-departure-lifecycle)
-3. [Replica Persistence and State Machine](#3-replica-persistence-and-state-machine)
+3. [Document State and the Next Step](#3-document-state-and-the-next-step)
 4. [Conflict Handling and Divergence Recovery](#4-conflict-handling-and-divergence-recovery)
 5. [Network Protocol and Invariants](#5-network-protocol-and-invariants)
 6. [API Access and CLI Tokens](#6-api-access-and-cli-tokens)
@@ -61,7 +61,7 @@ logout failures retain the account name and **Retry sign-out**.
 
 When a user clicks **Login with Google**, Loomark guarantees that local work is safely committed before navigating away:
 
-1. **Local Saving:** Pending edits are flushed to IndexedDB across both Source and Replica lanes, without waiting for remote sync. If saving fails, navigation aborts, the editor stays interactive, and a retry button appears. If the user continues typing while departure is pending, the new edits immediately cancel departure to avoid losing keystrokes.
+1. **Local Saving:** Pending edits are flushed to IndexedDB without waiting for remote sync. If saving fails, navigation aborts, the editor stays interactive, and a retry button appears. If the user continues typing while departure is pending, the new edits immediately cancel departure to avoid losing keystrokes.
 2. **Cancellation:** Until browser navigation physically starts, clicking **Cancel sign-in** abandons the OAuth flow and returns focus to the editor (or preview tab). Any background save already in flight continues quietly.
 3. **Dispatch:** Once the browser initiates the redirect to Google, subsequent edits or delayed account checks cannot cancel navigation.
 4. **BFCache & Restoration:** If the user returns from Google via the browser's Back/Forward cache (`pageshow.persisted`), Loomark releases the departure lock and refreshes the user session without reloading or resetting the active editor.
@@ -76,17 +76,22 @@ still be consumed, but cannot navigate without a current sign-in waiting for it.
 
 ---
 
-## 3. Replica Persistence and State Machine
+## 3. Document State and the Next Step
 
-In addition to standard local `source/v1` records, the client repository manages account-scoped `replica/` records in IndexedDB:
+[`modules/sync-store/core`](../../../modules/sync-store/core) decides everything about storing and synchronizing. It knows up to three copies of each document (`Doc` in `types.mbt`), also of those that only the cloud has:
 
-- **Record Layout:** Replicas use a length-prefixed string format containing a compact JSON header (revision, IDs, state flags) followed by raw, unescaped text. This avoids the CPU and memory cost of JSON-encoding large documents on every autosave.
-- **Causal State Machine:** Replicas follow an explicit lifecycle:
-  $$\text{Live} \ (\text{Ready} \mid \text{Sending} \mid \text{Available} \mid \text{Diverged}) \longrightarrow \text{Deleting} \longrightarrow \text{Tombstone}$$
-- **Atomic Promotion:** Starting sync converts a local-only `source/v1` document into a `replica/` record in a single IndexedDB transaction.
-- **Save Admission:** Typing never triggers immediate serialization. Edits accumulate until Loomark's autosave heuristics (250 ms quiet time, a non-restarting 2,000 ms maximum-wait timer when it can be processed, or tab hide) declare the window eligible. At most one IndexedDB replica write runs at any time; newer edits coalesce behind it.
+- **What the person wants** (`wanted`): the text, its Change time, whether they deleted it, and for a document of an account the baseline and the change that is being sent. The baseline is the last revision and text that the device and the cloud agreed on.
+- **What the device has** (`stored`): the record that is stored for certain.
+- **What the cloud has** (`cloud`): the newest that is known of it. The list tells only the revision and the first lines, so the text is read when it is needed.
 
-Returning text back to its acknowledged baseline cancels an obsolete failed save and restores the clean state without making unnecessary writes.
+Beside them it keeps what is under way or failed: at most one write and one request per document.
+
+An event, such as an edit or an answer, only changes these facts. `advance` in [`next_step.mbt`](../../../modules/sync-store/core/next_step.mbt) then compares the copies and starts what makes them equal; nothing else starts a write, a read or a change. What the screen shows (`Saved`, `Sending`, `UpdateAvailable` and so on) is computed from the facts and never stored.
+
+- **Stored record:** `Record` is what storage keeps, as JSON under the document's ID. Its form cannot change without a new database version, whose upgrade converts what is stored (`indexed_db.mbt`).
+- **Store before sending:** A change becomes part of the record before it is sent, so a restart sends the same operation again. If that write fails, the change is not sent.
+- **Autosave:** Edits are stored 300 ms after the last one, or when the page is hidden. Until then nothing of the document is written, no new change is sent, and no recovery document is made. Returning to the stored text also restores its Change time, so nothing is written.
+- **Retries:** A failed write or a missing answer is tried again at the autosave after the next edit, when the person asks for it, or when the account is checked again, and never in a loop.
 
 ---
 
@@ -94,33 +99,32 @@ Returning text back to its acknowledged baseline cancels an obsolete failed save
 
 When both the local device and the server receive independent edits, Loomark never silently overwrites either side. Instead, it branches:
 
-1. **Divergence Detection:** After an HTTP 409, or when the list shows a newer revision, the client reads the document. It is a conflict if the cloud text differs both from the local text and from the last text both sides agreed on. If the cloud still has the agreed text, as after a move, only the revision is new: the client takes it over and sends the edit. While a sent change has no answer, nothing that was read is judged: the text in the cloud may be that change, or somebody may have taken it back. The change is sent again first, and its answer tells.
-2. **Atomic Fork:** The client generates a fresh UUID, forks the local edits into a new local-only recovery document, and advances the original identity to track the server's branch.
-3. **Zero Interruption:** While the fork transaction runs in IndexedDB, the active editor enters a private `Forking` state. Selection, text composition, and native undo history stay fully mounted and uninterrupted. Subsequent edits flow into ordinary persistence once the fork commits.
+1. **Divergence Detection:** After an HTTP 409, or when the list shows a newer revision, the client reads the document. It is a conflict if the cloud text differs both from the local text and from the last text both sides agreed on. If the cloud still has the agreed text, as after a move, only the revision is new: the client takes it over and sends the edit. While a change has no answer, the document is not read: the text in the cloud may be that change, or somebody may have taken it back. The change is sent again first, and its answer tells.
+2. **Recovery document:** The local text becomes a new document that is only on this device, and the original takes the cloud's text. The original is not stored, read or sent before the recovery document is stored, because its record on the device is all that keeps the text. A crash between the two writes leaves the old record, so the conflict is found again; there can then be two recovery documents with the same text, but never none.
+3. **Zero Interruption:** The editor continues in the recovery document at once. Selection, text composition, and native undo history stay mounted.
 
 ### Synchronized Deletions
 
-Deleting a synced document enters a durable `Deleting` state:
-- An open target remains visible with editing disabled, while a non-open target shows progress in Recent documents, until deletion commits to local IndexedDB.
-- A newer revision that arrives before the deletion is stored on the device is not applied. It would cancel sending the deletion, and the document would stay in the cloud.
-- If the server refuses the deletion because the document has a newer revision, it is sent again when the text is still the one that was deleted here. A document that somebody edited comes back with their text, and edits that were never sent are kept in a recovery document.
-- An outstanding save can still succeed or be rejected while the deletion is pending. If the local deletion fails, Loomark keeps that outcome with the last admitted edit. Autosave resumes once the edit is eligible and IME composition has ended, whichever event came first.
-- The background sync engine resolves any outstanding save before delivering an HTTP `DELETE` to the server.
-- Once acknowledged, the client replaces the record with a lightweight, text-free `Tombstone` to prevent stale peer devices from resurrecting the document.
+Deleting a synced document only changes what the person wants. The same steps then store it and send it:
+
+- The editor moves on to another document at once. Recent documents show the deletion until it is stored on this device. Until then a newer version is not taken over either. If the deletion cannot be stored, the document stays as it was, and the person is told.
+- A change that has no answer yet is resolved before the deletion is sent.
+- If the server refuses the deletion because the document has a newer revision, the document is read. The deletion is sent again when the text is still the one that was deleted here. A document that somebody edited comes back with their text, and edits that were never sent are kept in a recovery document.
+- Once the cloud does not have the document any more, the client removes the record from the device.
 
 ---
 
 ## 5. Network Protocol and Invariants
 
-- **Idempotent Operations:** Every mutation, delivery, and remote fetch carries an opaque typed attempt ID. Rabbita commands round-trip this ID unchanged, ensuring late or out-of-order HTTP responses cannot corrupt state.
+- **Idempotent Operations:** Every change carries an operation ID, which the server answers in the same way however often it is sent. A document has at most one request on its way, and an answer nobody waits for is ignored. A `401` or `account_changed` says nothing about an earlier attempt, so the operation keeps its ID.
 - **Decoupled Catalog:** The remote catalog (document listing) is transient and stored in memory, not in IndexedDB. It stores a lightweight 80-character Markdown lead rather than full document bodies.
-- **Lazy Remote Reads:** Clicking a remote-only document fetches its body on demand. The editor only activates the document after its initial replica successfully writes to IndexedDB. Syncing another document does not cancel the selection.
-- **Late reads:** A read of an older revision than the known one is ignored.
-- **Oversized text (HTTP 413):** Sync of the document pauses until its text changes. If the text changed while the refused one was on its way, the new text is sent at once. A deletion can always proceed.
+- **Lazy Remote Reads:** Clicking a remote-only document fetches its body on demand. The document joins the workspace, and the editor opens it, once that text is stored on this device. If the list then shows a newer revision, that one is read first. A cancelled opening is removed from the device again (if that fails, at the next account check), and a failed one is tried again only by the person. Syncing another document does not cancel the selection.
+- **Late answers:** Every read, change and account check has a number, and only the answer to the current one counts. So an account check from before signing out does not sign in again. An answer that arrives after signing out still tells whether a change was accepted.
+- **Contradictions:** A read that is older than the list, or that shows nothing new after a 409, counts as no answer. So a server that contradicts itself is not asked in a loop.
+- **Oversized text (HTTP 413):** Sync of the document pauses while it has the refused text. A different text is sent. A deletion can always proceed.
 - **Reused operation ID (HTTP 422):** Loomark retires the rejected ID and sends the change under a new one. A pending deletion remains a deletion.
 - **Interrupted delivery:** When the outcome is uncertain, Loomark retries the same operation ID with the same text on reconnection. Text typed since then follows once the answer is known.
 - **Paths:** A document can have a path, such as `notes/plan.md`: where its file is in the synced folders. The list and the document carry it, as `null` when there is none. A `PUT` sends the text, the path, or, for a new document only, both; the server keeps what is not sent. A move raises the revision but not the Change time. Two documents of an account cannot have the same path, ignoring the case of ASCII letters. The server answers 409 `revision_conflict` to a taken path, and a deleted document gives its path up. [`DocumentPath`](../../../modules/sync-store/protocol/ids.mbt) is the only place that decides which paths are valid. The browser ignores paths, and nothing sends one yet.
-- **Stored changes:** A device stores the change it is about to send as a `PendingOp`: a text or a deletion. Its JSON cannot change, or stored documents no longer decode and disappear. `Operation` is what the server is asked, and is free to change with the server.
 
 ---
 

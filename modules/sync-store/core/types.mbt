@@ -7,9 +7,9 @@ pub using @protocol {
   type ChangeTime,
   type DiscoveryPage,
   type DocumentId,
+  type Change,
+  type Operation,
   type OperationId,
-  type PendingContent,
-  type PendingOp,
   type Receipt,
   type RemoteDocument,
   type RemoteEntry,
@@ -87,11 +87,78 @@ pub enum CatalogStatus {
 }
 
 ///|
+/// Account-scoped part of a document. Absent for local-only documents.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct Replica {
+  account : AccountId
+  /// What this device and the cloud last agreed on.
+  baseline : Baseline
+  /// A change that this device decided to send and that has no answer yet.
+  pending : Operation?
+}
+
+///|
+/// A document as the person or the device has it, and what storage keeps of it.
+/// Its JSON cannot change, or documents that are already stored no longer decode.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct Record {
+  id : DocumentId
+  text : String
+  changed_at : ChangeTime
+  deleting : Bool
+  replica : Replica?
+}
+
+///|
+/// The newest that is known of a document in the cloud.
+#derive(Eq, Debug)
+priv enum Cloud {
+  /// Not known, but for a document that is here not the baseline.
+  Unknown
+  /// The list shows only the beginning of the text.
+  Listed(SavedRevision, String, ChangeTime)
+  Read(RemoteDocument)
+}
+
+///|
+#derive(Eq, Debug)
+priv enum Progress[T] {
+  Idle
+  Running(T)
+  Failed(T)
+}
+
+///|
+/// A document that is known, also if only the cloud has it: three copies, and what
+/// is being done to make them equal. Everything else is computed by comparing
+/// them, see `document.mbt` and `next_step.mbt`.
+#derive(Eq, Debug)
+pub struct Doc {
+  id : DocumentId
+  /// As the person has it. `None` if only the cloud has it, or while it is not
+  /// read yet to be opened.
+  priv wanted : Record?
+  /// What is on this device for certain.
+  priv stored : Record?
+  priv cloud : Cloud
+  /// The one write under way, or the one that failed; `None` in it removes.
+  priv writing : Progress[Record?]
+  /// The one request under way, or the one that failed, by its number.
+  priv asking : Progress[Int32]
+  priv refused_text : String?
+  /// The timer of the last edit, by its number, until it elapses.
+  priv typing : Int32?
+  /// The document that got the text which was here. As long as it was never
+  /// stored, the record of this one is all that keeps that text.
+  priv waits_for : DocumentId?
+}
+
+///|
 #derive(Eq, Debug)
 pub enum SaveState {
   Saved
   Dirty
-  Saving(Int32)
+  Saving
   SaveFailed
 }
 
@@ -104,87 +171,20 @@ pub enum PauseReason {
 }
 
 ///|
-/// Current synchronization phase for an account-linked replica.
+/// How far a document of an account is synchronized.
 #derive(Eq, Debug)
 pub enum SyncPhase {
   Ready
-  /// Operation being persisted to local storage (WAL) before network delivery starts.
-  Staging(PendingOp)
-  /// Durable operation written to local storage and currently in flight over the network.
-  Sending(PendingOp)
-  /// A change to send again. The operation is kept while its answer is missing,
-  /// also across a restart, and dropped once the server refused it.
-  RetryWait(PendingOp?)
-  /// Non-retryable pause (e.g. HTTP 413 DocumentTooLarge or max revision reached).
+  /// The cloud does not have the latest change yet.
+  Sending
+  /// The last attempt to reach the cloud got no answer.
+  RetryWait
+  /// The change cannot be sent (HTTP 413 or the highest revision).
   Paused(PauseReason)
-  /// Remote has a newer version while local text matches baseline.
-  UpdateAvailable(RemoteDocument)
-  /// Both local text and remote revision changed independently.
-  Diverged(RemoteDocument)
-}
-
-///|
-/// Account-scoped synchronization state. Absent for local-only Source documents.
-#derive(Eq, Debug)
-pub struct Replica {
-  account : AccountId
-  baseline : Baseline
-  phase : SyncPhase
-}
-
-///|
-/// Exclusive lifecycle state of a document in the local workspace.
-#derive(Eq, Debug)
-pub enum DocLifecycle {
-  /// Normal persisted (or dirty) document visible to the user.
-  Live
-  /// Local deletion or replica tombstone write in flight; shown disabled until storage confirms.
-  DeletingLocal
-  /// Durable synchronized deletion; hidden from lists. An earlier change that is
-  /// still unanswered is resolved first, then the server is asked to DELETE.
-  Tombstone
-}
-
-///|
-/// Unified document record with illegal state combinations unrepresentable.
-#derive(Eq, Debug)
-pub struct Doc {
-  id : DocumentId
-  text : String
-  saved_text : String?
-  changed_at : ChangeTime
-  replica : Replica?
-  save : SaveState
-  lifecycle : DocLifecycle
-  edit_seq : Int32
-}
-
-///|
-pub fn Doc::account(self : Self) -> AccountId? {
-  self.replica.map(r => r.account)
-}
-
-///|
-pub fn Doc::sync_phase(self : Self) -> SyncPhase? {
-  self.replica.map(r => r.phase)
-}
-
-///|
-pub fn Doc::baseline(self : Self) -> Baseline {
-  match self.replica {
-    Some(r) => r.baseline
-    None => Missing
-  }
-}
-
-///|
-pub fn Doc::is_deleting(self : Self) -> Bool {
-  self.lifecycle is (DeletingLocal | Tombstone)
-}
-
-///|
-pub fn Doc::is_tombstone(self : Self) -> Bool {
-  self.lifecycle is Tombstone
+  /// The cloud has a newer text, and nothing changed here.
+  UpdateAvailable
+  /// The cloud does not have the document any more.
+  DeletedInCloud(edited~ : Bool)
 }
 
 ///|
@@ -206,14 +206,13 @@ pub(all) enum OpenFailure {
 /// Drivers can execute every variant without inspecting `Workspace`.
 #derive(Eq, Debug)
 pub(all) enum IoEffect {
-  SaveDoc(Int32, Doc)
-  CommitFork(Int32, Doc, Doc)
-  DeleteDoc(Int32, DocumentId, AccountId?)
-  ResolveAccount
+  /// Without a record, what is stored of the document is removed.
+  Write(DocumentId, Record?)
+  ResolveAccount(Int32)
   SignOut
   Discover(AccountId)
-  FetchRemote(AccountId, DocumentId, Int32?)
-  Deliver(AccountId, DocumentId, PendingOp)
+  Read(AccountId, DocumentId, Int32)
+  Send(AccountId, DocumentId, Operation, Int32)
   ScheduleAutosave(DocumentId, Int32)
 }
 
@@ -221,11 +220,12 @@ pub(all) enum IoEffect {
 /// UI-facing domain event emitted by the pure state machine.
 #derive(Eq, Debug)
 pub enum Event {
-  Opened(Result[Array[Doc], OpenFailure])
+  Opened(Result[Unit, OpenFailure])
   Forked(DocumentId, DocumentId)
   RemoteOpened(DocumentId)
-  DeleteSaveFailed(DocumentId)
-  DeleteCompleted(DocumentId, Bool)
+  Removed(DocumentId)
+  /// The deletion could not be stored, so the document stays.
+  NotRemoved(DocumentId)
   LogoutCompleted(Bool)
 }
 
@@ -233,16 +233,14 @@ pub enum Event {
 /// Completed I/O or timer result fed back into the pure state machine.
 #derive(Eq, Debug)
 pub(all) enum Response {
-  Opened(Result[Array[Doc], OpenFailure])
-  DocSaved(Int32, DocumentId, Bool)
-  ForkCommitted(Int32, DocumentId, DocumentId, Bool)
-  DocDeleted(Int32, DocumentId, Bool)
+  Opened(Result[Array[Record], OpenFailure])
+  Written(DocumentId, Bool)
   AutosaveElapsed(DocumentId, Int32)
-  AccountResolved(AccountResult)
+  AccountResolved(Int32, AccountResult)
   LogoutCompleted(Bool)
   DiscoveryCompleted(AccountId, DiscoveryResult)
-  RemoteFetched(AccountId, DocumentId, RemoteResult, Int32?)
-  DeliveryCompleted(AccountId, DocumentId, OperationId, DeliveryResult)
+  ReadCompleted(DocumentId, Int32, RemoteResult)
+  SendCompleted(DocumentId, Int32, DeliveryResult)
 }
 
 ///|
@@ -255,12 +253,22 @@ pub(all) struct Transition {
 }
 
 ///|
-pub fn Transition::pure(workspace : Workspace) -> Transition {
+/// Do both, one after the other.
+fn Transition::and_then(
+  self : Transition,
+  next : (Workspace) -> Transition,
+) -> Transition {
+  let { workspace, io, events, } = next(self.workspace)
+  { workspace, io: [..self.io, ..io], events: [..self.events, ..events], }
+}
+
+///|
+fn Transition::pure(workspace : Workspace) -> Transition {
   { workspace, io: [], events: [], }
 }
 
 ///|
-pub fn Transition::of(
+fn Transition::of(
   workspace : Workspace,
   io~ : Array[IoEffect] = [],
   events~ : Array[Event] = [],
@@ -276,21 +284,16 @@ pub struct ListedDoc {
   changed_at : ChangeTime
   remote_only : Bool
   deleting : Bool
-  save_failed : Bool
-  sync_failed : Bool
-  update_available : Bool
-  diverged : Bool
+  saved : Bool
 }
 
 ///|
-/// Lifecycle state for opening a remote-only document.
-/// Makes illegal combinations of fetching, committing to local storage, and failure unrepresentable.
+/// How far the document is that the person waits for.
 #derive(Eq, Debug)
-pub enum RemoteOpen {
-  Idle
-  Fetching(DocumentId)
-  Committing(DocumentId, Int32)
-  Failed(DocumentId)
+pub(all) enum OpeningState {
+  NotOpening
+  Opening(DocumentId)
+  OpenFailed(DocumentId)
 }
 
 ///|
@@ -299,43 +302,4 @@ pub enum RemoteOpen {
 pub(all) struct IdGen {
   document_id : () -> DocumentId
   operation_id : () -> OperationId
-}
-
-///|
-pub fn Doc::stored_local(
-  id : DocumentId,
-  text : String,
-  changed_at : ChangeTime,
-) -> Doc {
-  {
-    id,
-    text,
-    saved_text: Some(text),
-    changed_at,
-    replica: None,
-    save: Saved,
-    lifecycle: Live,
-    edit_seq: 0,
-  }
-}
-
-///|
-pub fn Doc::stored_replica(
-  id : DocumentId,
-  account : AccountId,
-  text : String,
-  changed_at : ChangeTime,
-  baseline~ : Baseline = Missing,
-  phase~ : SyncPhase = Ready,
-) -> Doc {
-  {
-    id,
-    text,
-    saved_text: Some(text),
-    changed_at,
-    replica: Some({ account, baseline, phase, }),
-    save: Saved,
-    lifecycle: Live,
-    edit_seq: 0,
-  }
 }
