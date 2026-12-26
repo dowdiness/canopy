@@ -13,3 +13,5 @@ license = "Apache-2.0"
 keywords = [ "sync", "offline-first", "wal", "store", "moonbit" ]
 
 description = "Offline-first WAL document sync engine, shared wire protocol, and canonical storage codec"
+
+preferred_target = "js"
