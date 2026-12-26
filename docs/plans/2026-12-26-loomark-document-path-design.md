@@ -1,6 +1,6 @@
 # クラウドの文書にパスを持たせる
 
-**Status:** Draft（承認待ち。実装は承認の後）
+**Status:** Approved（2026-12-26 承認。未着手）
 
 ## GitHub Issue
 
