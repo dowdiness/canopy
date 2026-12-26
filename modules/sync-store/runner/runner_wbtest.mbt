@@ -86,7 +86,10 @@ fn FakeStorage::FakeStorage(open_failure? : @core.OpenFailure) -> FakeStorage {
 }
 
 ///|
-fn FakeStorage::decoded_doc(self : FakeStorage, key : String) -> @core.Doc? {
+fn FakeStorage::decoded_doc(
+  self : FakeStorage,
+  key : String,
+) -> @core.StoredDoc? {
   match self.records.get(key) {
     Some(raw) => @core.decode_storage_entry(key, raw)
     None => None
@@ -98,7 +101,7 @@ impl @core.StorageDriver for FakeStorage with fn open(self) {
   match self.open_failure {
     Some(failure) => Err(failure)
     None => {
-      let docs : Array[@core.Doc] = []
+      let docs : Array[@core.StoredDoc] = []
       for key, raw in self.records {
         if @core.decode_storage_entry(key, raw) is Some(doc) {
           docs.push(doc)
@@ -305,7 +308,7 @@ async test "apply edit skips ScheduleAutosave timer and auto-flushes to Synced" 
   @debug.assert_eq(transport.deliver_calls, 1)
   guard runner.workspace().find(id) is Some(doc) else { fail("missing doc") }
   @debug.assert_eq(doc.text, "hello world")
-  assert_true(doc.save is Saved)
+  assert_true(doc.save_state() is Saved)
   @debug.assert_eq(doc.baseline().revision(), Some(test_rev(2.0)))
 
   // Editing with identical text is a zero-step no-op.
@@ -341,7 +344,7 @@ async test "remote newer revision surfaces UpdateAvailable and accept_remote res
   @debug.assert_eq(report.outcome, NeedsAttention)
   @debug.assert_eq(report.attention, [UpdateAvailable(id~, remote~)])
 
-  let accepted = runner.apply((ws, _ids) => ws.accept_remote(id))
+  let accepted = runner.apply((ws, ids) => ws.accept_remote(id, ids~))
   @debug.assert_eq(accepted.outcome, Synced)
   @debug.assert_eq(accepted.attention, [])
   guard runner.workspace().find(id) is Some(doc) else { fail("missing doc") }
@@ -497,7 +500,7 @@ async test "AccountChanged halts transport without re-resolving while flushing l
   @debug.assert_eq(r2.outcome, AccountChanged(acc))
   @debug.assert_eq(transport2.resolve_calls, 1)
 
-  // 3. AccountChanged on Deliver: must still commit local SaveDoc clearing Sending -> RetryWait(None)
+  // 3. AccountChanged on Deliver: must still store that the change was dropped
   let storage3 = FakeStorage()
   seed_synced_doc(storage3, acc, id, "base")
   let transport3 = FakeTransport(account=Resolved(acc, "Alice"))
@@ -510,11 +513,11 @@ async test "AccountChanged halts transport without re-resolving while flushing l
   @debug.assert_eq(r3.outcome, AccountChanged(acc))
   @debug.assert_eq(transport3.resolve_calls, 1)
   guard runner3.workspace().find(id) is Some(doc3) else { fail("missing doc3") }
-  assert_true(doc3.save is Saved)
-  assert_true(doc3.sync_phase() is Some(RetryWait(None)))
+  assert_true(doc3.save_state() is Saved)
   let persisted = storage3.decoded_doc(@core.replica_storage_key(acc, id))
   assert_true(
-    persisted is Some(d) && d.text == "edited" && d.sync_phase() is Some(Ready),
+    persisted
+    is Some({ text: "edited", replica: Some({ pending: None, .. }), .. }),
   )
 }
 
@@ -751,7 +754,10 @@ async test "create_doc auto-flushes and link_to_account syncs to remote" {
     fail("missing promoted replica")
   }
   @debug.assert_eq(doc.text, "fresh note")
-  @debug.assert_eq(doc.baseline().revision(), Some(test_rev(1.0)))
+  @debug.assert_eq(
+    doc.replica.unwrap().baseline.revision(),
+    Some(test_rev(1.0)),
+  )
 }
 
 ///|
@@ -911,6 +917,6 @@ async test "Runner::open flush_all retries a transient save failure during start
   @debug.assert_eq(report.attention, [])
   @debug.assert_eq(storage.saved_ids.length(), 2)
   guard runner.workspace().find(id) is Some(doc) else { fail("missing doc") }
-  assert_true(doc.save is Saved)
+  assert_true(doc.save_state() is Saved)
   @debug.assert_eq(doc.baseline().revision(), Some(test_rev(2.0)))
 }

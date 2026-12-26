@@ -52,8 +52,8 @@ fn stored_source_doc(
   id : DocumentId,
   text : String,
   changed_at : Double,
-) -> Doc {
-  @sync_core.Doc::stored_local(
+) -> @sync_core.StoredDoc {
+  @sync_core.StoredDoc::on_device(
     id,
     text,
     @sync_core.ChangeTime::parse(changed_at) catch {
@@ -66,7 +66,7 @@ fn stored_source_doc(
 fn navigation_stored(
   one : DocumentId,
   two : DocumentId,
-) -> (Array[Doc], DocumentId?) {
+) -> (Array[@sync_core.StoredDoc], DocumentId?) {
   (
     [
       stored_source_doc(one, "one", 2000.0),
@@ -265,7 +265,12 @@ fn replay_navigation(
         send(
           Sync(
             @sync_store.Msg::from_response(
-              RemoteFetched(acct, a, Found(Deleted(test_rev(2.0))), None),
+              RemoteFetched(
+                acct,
+                a,
+                Found(Deleted(test_rev(2.0))),
+                Some(last_open_gen),
+              ),
             ),
           ),
         )
@@ -285,7 +290,7 @@ fn replay_navigation(
         send(
           Sync(
             @sync_store.Msg::from_response(
-              RemoteFetched(acct, a, Unavailable, None),
+              RemoteFetched(acct, a, Unavailable, Some(last_open_gen)),
             ),
           ),
         )
@@ -295,11 +300,11 @@ fn replay_navigation(
         send(
           Sync(
             @sync_store.Msg::from_response(
-              RemoteFetched(acct, a, Found(remote_doc), None),
+              RemoteFetched(acct, a, Found(remote_doc), Some(last_open_gen)),
             ),
           ),
         )
-        if model.workspace.remote_open() is Committing(cid, rid) {
+        if model.workspace.remote_open() is Committing({ id: cid, .. }, rid) {
           send(Sync(@sync_store.Msg::from_response(DocSaved(rid, cid, true))))
         }
       }
@@ -364,7 +369,7 @@ fn replay_navigation(
         if view is Loading {
           assert_true(
             model.workspace.remote_open()
-            is (Fetching(oid) | Committing(oid, _)) &&
+            is (Fetching(oid) | Committing({ id: oid, .. }, _)) &&
             oid == a,
           )
         } else {

@@ -33,7 +33,7 @@ fn listed_rows(
       }
     }
     let status : @recent_documents.RowStatus = if item.save_failed ||
-      (doc is Some(doc) && doc.save is (Dirty | Saving(_))) {
+      (doc is Some(doc) && doc.save_state() is (Dirty | Saving)) {
       Unsaved
     } else {
       Saved

@@ -20,9 +20,9 @@ priv struct SyncStatusInput {
 
 ///|
 fn doc_durability(doc : Doc) -> LocalDurability {
-  match doc.save {
+  match doc.save_state() {
     Saved => Stored
-    Dirty | Saving(_) => Saving
+    Dirty | Saving => Saving
     SaveFailed => NotStored
   }
 }
@@ -41,7 +41,7 @@ fn document_durability(model : Model) -> LocalDurability? {
 fn sync_status_input(model : Model) -> SyncStatusInput {
   let doc = model.active_doc()
   let can_link = match (doc, model.workspace.current_account()) {
-    (Some(d), Some(_)) => d.replica is None && !d.is_deleting()
+    (Some(d), Some(_)) => d.account() is None && !d.is_deleting()
     _ => false
   }
   {
@@ -159,7 +159,7 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
         AcceptRemote(id),
         emit,
       )
-    (Some(RetryWait(_)), Some(id)) =>
+    (Some(RetryWait), Some(id)) =>
       sync_status_block(
         if input.durability is Some(Stored) {
           "Saved on this device. Sync failed."
@@ -197,7 +197,7 @@ fn render_sync_attention(
       ("", Some(("Remove deleted document", AcceptRemote(id))))
     (Some(Diverged(Present(_, _, _, ..))), _) => ("Conflicting changes", None)
     (Some(Diverged(Deleted(_) | Missing)), _) => ("Deletion pending", None)
-    (Some(RetryWait(_)), Some(id)) => ("", Some(("Retry sync", RetrySync(id))))
+    (Some(RetryWait), Some(id)) => ("", Some(("Retry sync", RetrySync(id))))
     _ => ("", None)
   }
   let (action_label, message) = match action {

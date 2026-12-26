@@ -7,20 +7,13 @@ pub fn Workspace::apply_response(
   ids~ : IdGen,
 ) -> Transition {
   match response {
-    Opened(Ok(docs)) => {
-      let tr = self.load_storage(docs, ids~)
-      let events = tr.events.copy()
-      events.insert(0, Opened(Ok(docs)))
-      { workspace: tr.workspace, io: tr.io, events, }
-    }
+    Opened(Ok(docs)) =>
+      { ..self.load_storage(docs, ids~), events: [Opened(Ok(()))], }
     Opened(Err(failure)) => Transition::of(self, events=[Opened(Err(failure))])
     DocSaved(req_id, id, ok) => self.save_completed(req_id, id, ok, ids~)
     ForkCommitted(req_id, original_id, recovery_id, ok) =>
       self.fork_committed(req_id, original_id, recovery_id, ok, ids~)
-    DocDeleted(req_id, id, ok) => {
-      let next = self.delete_completed(req_id, id, ok)
-      Transition::of(next, events=[DeleteCompleted(id, ok)])
-    }
+    DocDeleted(req_id, id, ok) => self.delete_completed(req_id, id, ok, ids~)
     AutosaveElapsed(id, seq) => self.autosave_elapsed(id, seq~, ids~)
     AccountResolved(result) => self.account_resolved(result, ids~)
     LogoutCompleted(confirmed) => {
@@ -28,13 +21,15 @@ pub fn Workspace::apply_response(
       Transition::of(next, events=[LogoutCompleted(confirmed)])
     }
     DiscoveryCompleted(account, result) =>
-      self.discovery_completed(account, result)
-    RemoteFetched(account, id, result, open_gen) => {
-      if open_gen is Some(gen) && gen != self.open_seq {
-        return Transition::pure(self)
+      self.discovery_completed(account, result, ids~)
+    RemoteFetched(account, id, result, Some(open_gen)) =>
+      if open_gen == self.open_seq {
+        self.opening_fetched(account, id, result)
+      } else {
+        Transition::pure(self)
       }
-      self.remote_fetched(account, id, result, ids~)
-    }
+    RemoteFetched(account, id, result, None) =>
+      self.document_fetched(account, id, result, ids~)
     DeliveryCompleted(account, id, op_id, result) =>
       self.delivery_completed(account, id, op_id, result, ids~)
   }

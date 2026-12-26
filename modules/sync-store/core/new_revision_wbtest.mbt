@@ -56,19 +56,11 @@ fn saved_and_sent(
   transition : Transition,
   ids~ : IdGen,
 ) -> (Workspace, PendingOp) raise {
-  for current = transition {
-    match current.io {
-      [SaveDoc(request, _)] =>
-        continue current.workspace.save_completed(
-            request,
-            same_text_id,
-            true,
-            ids~,
-          )
-      [Deliver(_, _, operation)] => break (current.workspace, operation)
-      _ => fail("expected a local write or one change to be sent")
-    }
+  let { workspace, io, .. } = transition.stored(ids~)
+  guard io is [Deliver(_, _, operation)] else {
+    fail("expected one change to be sent")
   }
+  (workspace, operation)
 }
 
 ///|
@@ -83,7 +75,9 @@ fn sending_an_edit(ids~ : IdGen) -> (Workspace, PendingOp) raise {
 test "an edit refused for a new revision of the same text is sent again" {
   let ids = test_ids()
   let (ws, operation) = sending_an_edit(ids~)
-  let { workspace: ws, .. } = ws.delivered(operation, RevisionConflict, ids~)
+  let { workspace: ws, .. } = ws
+    .delivered(operation, RevisionConflict, ids~)
+    .stored(ids~)
   let transition = ws.fetched(2.0, "v1", ids~)
   assert_eq(transition.events, [])
   let (ws, again) = saved_and_sent(transition, ids~)
@@ -109,6 +103,7 @@ test "a new revision of the same text leaves unsaved typing alone" {
   let after = ws.find(same_text_id).unwrap()
   assert_eq(after.baseline().revision(), Some(test_rev(2.0)))
   assert_eq({ ..after, replica: before.replica, }, before)
+  assert_true(after.typing)
   let (_, operation) = saved_and_sent(
     ws.autosave_elapsed(same_text_id, ids~),
     ids~,
@@ -120,14 +115,7 @@ test "a new revision of the same text leaves unsaved typing alone" {
 test "a conflict ends when the cloud has the text from before it again" {
   let ids = test_ids()
   let ws = setup_synced_doc(same_text_id, same_text_account, "v1", 1.0)
-  let { workspace: ws, io, .. } = ws.fetched(2.0, "theirs", ids~)
-  guard io is [SaveDoc(request, _)] else { fail("expected a local write") }
-  let { workspace: ws, .. } = ws.save_completed(
-    request,
-    same_text_id,
-    true,
-    ids~,
-  )
+  let { workspace: ws, .. } = ws.fetched(2.0, "theirs", ids~)
   let { workspace: ws, .. } = ws.edit(same_text_id, "v2", test_time(200.0))
   assert_true(ws.find(same_text_id).unwrap().sync_phase() is Some(Diverged(_)))
   let { workspace: ws, .. } = ws.fetched(3.0, "v1", ids~)
@@ -153,13 +141,17 @@ test "a change that was taken back is a conflict with newer typing" {
     "v3",
     test_time(300.0),
   )
-  // Only the answer tells what the text in the cloud means.
+  // Only the answer tells what the text in the cloud means, so it is not read.
   for ws in [sending, waiting, typing] {
-    for text in ["v1", "v2"] {
-      let transition = ws.fetched(3.0, text, ids~)
-      assert_eq(transition.workspace, ws)
-      assert_eq((transition.io, transition.events), ([], []))
-    }
+    let { workspace: ws, io, .. } = ws.discovery_completed(
+      same_text_account,
+      Discovered([
+        Present(same_text_id, test_rev(3.0), "v1", test_time(100.0), path=None),
+      ]),
+      ids~,
+    )
+    assert_eq(io, [])
+    assert_true(ws.find(same_text_id).unwrap().must_read)
   }
   let (ws, again) = saved_and_sent(
     typing.autosave_elapsed(same_text_id, ids~),
@@ -169,7 +161,9 @@ test "a change that was taken back is a conflict with newer typing" {
     ws.delivered(again, Acknowledged(test_rev(2.0)), ids~),
     ids~,
   )
-  let { workspace: ws, .. } = ws.delivered(newer, RevisionConflict, ids~)
+  let { workspace: ws, .. } = ws
+    .delivered(newer, RevisionConflict, ids~)
+    .stored(ids~)
   assert_true(ws.fetched(3.0, "v1", ids~).events is [Forked(_, _)])
 }
 
@@ -195,9 +189,23 @@ test "going back to the old text after a lost answer reaches the cloud" {
 test "an old read does not take a newer revision back" {
   let ids = test_ids()
   let ws = setup_synced_doc(same_text_id, same_text_account, "v2", 3.0)
-  let transition = ws.fetched(2.0, "v1", ids~)
-  assert_eq(transition.workspace, ws)
-  assert_eq(transition.io, [])
+  let { workspace, io, .. } = ws.fetched(2.0, "v1", ids~)
+  assert_eq(workspace, ws)
+  assert_eq(io, [])
+}
+
+///|
+test "an answer that nobody waits for is ignored" {
+  let ids = test_ids()
+  let ws = setup_synced_doc(same_text_id, same_text_account, "v1", 1.0)
+  let { workspace, io, .. } = ws.document_fetched(
+    same_text_account,
+    same_text_id,
+    Found(Deleted(test_rev(2.0))),
+    ids~,
+  )
+  assert_eq(workspace, ws)
+  assert_eq(io, [])
 }
 
 ///|
@@ -225,16 +233,22 @@ test "a deletion waits for the answer to an earlier change" {
         assert_eq(io, [])
         { ..deleting, workspace, }
       } else {
-        guard deleting.io is [SaveDoc(request, stored)] else {
+        guard deleting.io is [SaveDoc(request, stored), .. sent] else {
           fail("expected a local write")
         }
+        let again : Array[IoEffect] = if lost {
+          [Deliver(same_text_account, same_text_id, change)]
+        } else {
+          []
+        }
+        assert_eq(sent.to_owned(), again)
         // A restart in between still knows both.
         guard decode_storage_entry(doc_storage_key(stored), encode_doc(stored))
           is Some(reloaded) else {
           fail("expected a stored document")
         }
-        assert_true(reloaded.is_tombstone())
-        assert_eq(reloaded.sync_phase(), Some(RetryWait(Some(change))))
+        assert_true(reloaded.deleting)
+        assert_eq(reloaded.pending(), Some(change))
         let { workspace: ws, io, .. } = deleting.workspace.save_completed(
           request,
           same_text_id,
@@ -242,11 +256,7 @@ test "a deletion waits for the answer to an earlier change" {
           ids~,
         )
         assert_true(ws.find(same_text_id).unwrap().is_tombstone())
-        if lost {
-          assert_eq(io, [Deliver(same_text_account, same_text_id, change)])
-        } else {
-          assert_eq(io, [])
-        }
+        assert_eq(io, [])
         ws.delivered(change, answer, ids~)
       }
       let (_, deletion) = saved_and_sent(transition, ids~)
@@ -257,15 +267,13 @@ test "a deletion waits for the answer to an earlier change" {
 }
 
 ///|
-test "a read during the storing of a deletion does not cancel it" {
+test "a deletion whose earlier change was refused is still sent" {
   let ids = test_ids()
   let (ws, change) = sending_an_edit(ids~)
   let deleting = ws.delete(same_text_id, ids~)
-  let { workspace: ws, .. } = deleting.workspace.delivered(
-    change,
-    RevisionConflict,
-    ids~,
-  )
+  let { workspace: ws, .. } = deleting.workspace
+    .delivered(change, RevisionConflict, ids~)
+    .stored(ids~)
   let { workspace: ws, .. } = ws.fetched(2.0, "v2", ids~)
   let (_, deletion) = saved_and_sent({ ..deleting, workspace: ws, }, ids~)
   assert_eq(deletion.content, Delete)
@@ -304,16 +312,7 @@ test "a new document that is deleted before its answer leaves the cloud too" {
     let answered = ws.delivered(create, result, ids~)
     if result is DocumentTooLarge {
       // It never reached the cloud, so only this device has to forget it.
-      guard answered.io is [SaveDoc(request, _)] else {
-        fail("expected a local write")
-      }
-      let { io, .. } = answered.workspace.save_completed(
-        request,
-        same_text_id,
-        true,
-        ids~,
-      )
-      assert_true(io is [DeleteDoc(_, _, _)])
+      assert_true(answered.io is [DeleteDoc(_, _, _)])
     } else {
       let (_, deletion) = saved_and_sent(answered, ids~)
       assert_eq(deletion.content, Delete)
@@ -326,7 +325,7 @@ test "a new document that is deleted before its answer leaves the cloud too" {
 fn refused_deletion(ids~ : IdGen) -> Workspace raise {
   let ws = setup_synced_doc(same_text_id, same_text_account, "v1", 1.0)
   let (ws, deletion) = saved_and_sent(ws.delete(same_text_id, ids~), ids~)
-  ws.delivered(deletion, RevisionConflict, ids~).workspace
+  ws.delivered(deletion, RevisionConflict, ids~).stored(ids~).workspace
 }
 
 ///|
@@ -340,7 +339,7 @@ test "a document somebody edited comes back instead of being deleted" {
   assert_true(io is [SaveDoc(_, _)])
   let doc = ws.find(same_text_id).unwrap()
   assert_eq(doc.text, "theirs")
-  assert_eq(doc.lifecycle, Live)
+  assert_false(doc.is_deleting())
   assert_eq(doc.sync_phase(), Some(Ready))
 }
 
@@ -381,7 +380,10 @@ test "a text that is too large does not hold back a newer one" {
   let (ws, large) = sending_an_edit(ids~)
   let { workspace: ws, .. } = ws.edit(same_text_id, "small", test_time(300.0))
   let (_, next) = saved_and_sent(
-    ws.delivered(large, DocumentTooLarge, ids~),
+    ws.delivered(large, DocumentTooLarge, ids~).workspace.autosave_elapsed(
+      same_text_id,
+      ids~,
+    ),
     ids~,
   )
   assert_eq(next.content, Save("small", test_time(300.0)))
@@ -398,18 +400,11 @@ test "a deletion reaches the cloud although the document moved meanwhile" {
       ws
     }
     let deleting = ws.delete(same_text_id, ids~)
-    // The new revision arrives before the deletion is stored on this device.
-    let { workspace: ws, io, events, } = deleting.workspace.fetched(
-      2.0,
-      "v1",
-      ids~,
-    )
-    assert_eq(ws, deleting.workspace)
-    assert_eq(io, [])
-    assert_eq(events, [])
-    let (ws, refused) = saved_and_sent({ ..deleting, workspace: ws, }, ids~)
+    let (ws, refused) = saved_and_sent(deleting, ids~)
     assert_eq(refused.content, Delete)
-    let { workspace: ws, .. } = ws.delivered(refused, RevisionConflict, ids~)
+    let { workspace: ws, .. } = ws
+      .delivered(refused, RevisionConflict, ids~)
+      .stored(ids~)
     let (ws, deletion) = saved_and_sent(ws.fetched(2.0, "v1", ids~), ids~)
     assert_eq(deletion.content, Delete)
     assert_eq(deletion.base_revision.value(), 2.0)
@@ -441,13 +436,15 @@ test "a refused deletion that could not be stored again is not forgotten" {
 test "undoing to a stored text that the cloud does not have sends it" {
   let ids = test_ids()
   let (ws, operation) = sending_an_edit(ids~)
-  let { workspace: ws, .. } = ws.delivered(operation, RevisionConflict, ids~)
+  let { workspace: ws, .. } = ws
+    .delivered(operation, RevisionConflict, ids~)
+    .stored(ids~)
   let { workspace: ws, .. } = ws.edit(same_text_id, "v3", test_time(300.0))
   let { workspace: ws, .. } = ws.fetched(2.0, "v1", ids~)
   let { workspace: ws, io, .. } = ws.edit(same_text_id, "v2", test_time(400.0))
   assert_true(io is [ScheduleAutosave(_, _)])
   let (_, again) = saved_and_sent(ws.autosave_elapsed(same_text_id, ids~), ids~)
-  assert_eq(again.content, Save("v2", test_time(400.0)))
+  assert_eq(again.content, Save("v2", test_time(200.0)))
 }
 
 ///|
@@ -460,14 +457,26 @@ test "a second conflict waits until the first is stored" {
     fail("expected a recovery document")
   }
   let { workspace: ws, .. } = ws.edit(same_text_id, "v3", test_time(300.0))
-  let { workspace: ws, io, .. } = ws.fetched(3.0, "theirs again", ids~)
+  let entry : RemoteEntry = Present(
+    same_text_id,
+    test_rev(3.0),
+    "theirs again",
+    test_time(100.0),
+    path=None,
+  )
+  let { workspace: ws, io, .. } = ws.discovery_completed(
+    same_text_account,
+    Discovered([entry]),
+    ids~,
+  )
   assert_eq(io, [])
-  let { workspace: ws, .. } = ws.fork_committed(
+  let { workspace: ws, io, .. } = ws.fork_committed(
     request,
     same_text_id,
     recovery.id,
     true,
     ids~,
   )
-  assert_true(ws.find(recovery.id).unwrap().save is Saved)
+  assert_true(ws.find(recovery.id).unwrap().save_state() is Saved)
+  assert_eq(io, [FetchRemote(same_text_account, same_text_id, None)])
 }

@@ -88,6 +88,7 @@ fn replay_opening(
   let emit = test_emit()
   let (initial, acct, one, two, remote) = opening_base_model()
   let mut model = initial
+  let mut opening : Int32? = None
   let checked = trace.mapi((i, row) => {
     let (event, expected_editor, stored, rows, retryable, expected_effect) = row
     let msg : Msg? = match event {
@@ -104,7 +105,7 @@ fn replay_opening(
                 Found(
                   Present(test_rev(1.0), "first", test_time(0.0), path=None),
                 ),
-                None,
+                opening,
               ),
             ),
           ),
@@ -113,7 +114,7 @@ fn replay_opening(
         Some(
           Sync(
             @sync_store.Msg::from_response(
-              RemoteFetched(acct, remote, Unavailable, None),
+              RemoteFetched(acct, remote, Unavailable, opening),
             ),
           ),
         )
@@ -124,6 +125,11 @@ fn replay_opening(
     assert_eq(msg is None, event is Start)
     if msg is Some(message) {
       let (next, _cmd, log) = update_with_io(model, message, emit, editor)
+      for effect in log {
+        if effect is FetchRemote(_, _, generation) {
+          opening = generation
+        }
+      }
       let get_count = log.filter(e => e is FetchRemote(_, _, _)).length()
       let put_count = log.filter(e => e is SaveDoc(_, _)).length()
       assert_eq(
@@ -138,7 +144,7 @@ fn replay_opening(
         assert_eq(next.workspace, model.workspace)
       }
       let next = if event is Body1 &&
-        next.workspace.remote_open() is Committing(cid, rid) {
+        next.workspace.remote_open() is Committing({ id: cid, .. }, rid) {
         let (committed, _) = update(
           next,
           Sync(@sync_store.Msg::from_response(DocSaved(rid, cid, true))),

@@ -20,7 +20,7 @@ pub fn replica_storage_key(account : AccountId, id : DocumentId) -> String {
 }
 
 ///|
-pub fn doc_storage_key(doc : Doc) -> String {
+pub fn doc_storage_key(doc : StoredDoc) -> String {
   match doc.replica {
     None => local_storage_key(doc.id)
     Some(rep) => replica_storage_key(rep.account, doc.id)
@@ -31,7 +31,7 @@ pub fn doc_storage_key(doc : Doc) -> String {
 /// Previous storage key superseded when a local-only document is promoted
 /// to an account-scoped replica, so storage drivers can delete it in the
 /// same atomic write transaction.
-pub fn superseded_storage_key(doc : Doc) -> String? {
+pub fn superseded_storage_key(doc : StoredDoc) -> String? {
   match doc.replica {
     Some(_) => Some(local_storage_key(doc.id))
     None => None
@@ -39,108 +39,43 @@ pub fn superseded_storage_key(doc : Doc) -> String? {
 }
 
 ///|
+/// The JSON of `StoredDoc`. It cannot change, or documents that are already
+/// stored no longer decode.
 #derive(ToJson, FromJson)
-priv struct StoredReplica {
-  account : AccountId
-  baseline : Baseline
-  pending : PendingOp?
-}
-
-///|
-#derive(ToJson, FromJson)
-priv enum StoredDoc {
+priv enum StoredJson {
   Local(id~ : DocumentId, text~ : String, changed_at~ : ChangeTime)
   Synced(
     id~ : DocumentId,
     text~ : String,
     changed_at~ : ChangeTime,
     deleting~ : Bool,
-    replica~ : StoredReplica,
+    replica~ : Replica,
   )
 }
 
 ///|
-/// A change that this device decided on and that has no answer yet. It is stored
-/// with the document. Until the answer, neither side's text can be judged.
-fn SyncPhase::unanswered(self : SyncPhase) -> PendingOp? {
-  match self {
-    Staging(op) | Sending(op) | RetryWait(Some(op)) => Some(op)
-    Ready | RetryWait(None) | Paused(_) | UpdateAvailable(_) | Diverged(_) =>
-      None
-  }
-}
-
-///|
-pub fn encode_doc(doc : Doc) -> String {
-  let stored : StoredDoc = match doc.replica {
-    None => Local(id=doc.id, text=doc.text, changed_at=doc.changed_at)
-    Some(rep) =>
-      Synced(
-        id=doc.id,
-        text=doc.text,
-        changed_at=doc.changed_at,
-        deleting=doc.is_deleting(),
-        replica={
-          account: rep.account,
-          baseline: rep.baseline,
-          pending: rep.phase.unanswered(),
-        },
-      )
+pub fn encode_doc(doc : StoredDoc) -> String {
+  let { id, text, changed_at, deleting, replica, } = doc
+  let stored : StoredJson = match replica {
+    None => Local(id~, text~, changed_at~)
+    Some(replica) => Synced(id~, text~, changed_at~, deleting~, replica~)
   }
   @json.ToJson::to_json(stored).stringify()
 }
 
 ///|
-pub fn decode_storage_entry(key : String, raw : String) -> Doc? {
-  try {
-    let stored : StoredDoc = @json.from_json(@json.parse(raw))
-    let doc : Doc = match stored {
-      Local(id~, text~, changed_at~) =>
-        {
-          id,
-          text,
-          saved_text: Some(text),
-          changed_at,
-          replica: None,
-          save: Saved,
-          lifecycle: Live,
-          edit_seq: 0,
-        }
-      Synced(id~, text~, changed_at~, deleting~, replica~) => {
-        let phase : SyncPhase = match replica.pending {
-          Some(op) => RetryWait(Some(op))
-          None =>
-            if !deleting &&
-              replica.baseline.next_base_revision() is None &&
-              replica.baseline.text() != Some(text) {
-              Paused(RevisionLimitReached)
-            } else {
-              Ready
-            }
-        }
-        let lifecycle : DocLifecycle = if deleting { Tombstone } else { Live }
-        {
-          id,
-          text,
-          saved_text: Some(text),
-          changed_at,
-          replica: Some({
-            account: replica.account,
-            baseline: replica.baseline,
-            phase,
-          }),
-          save: Saved,
-          lifecycle,
-          edit_seq: 0,
-        }
-      }
-    }
-    if key == doc_storage_key(doc) {
-      Some(doc)
-    } else {
-      None
-    }
-  } catch {
-    _ => None
+pub fn decode_storage_entry(key : String, raw : String) -> StoredDoc? {
+  let stored : StoredJson = @json.from_json(@json.parse(raw)) catch {
+    _ => return None
+  }
+  let doc : StoredDoc = match stored {
+    Local(id~, text~, changed_at~) => StoredDoc::on_device(id, text, changed_at)
+    Synced(id~, text~, changed_at~, deleting~, replica~) =>
+      { id, text, changed_at, deleting, replica: Some(replica), }
+  }
+  if key == doc_storage_key(doc) {
+    Some(doc)
+  } else {
+    None
   }
 }

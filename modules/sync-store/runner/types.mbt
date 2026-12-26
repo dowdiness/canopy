@@ -6,7 +6,7 @@
 /// document reverted to `Live` (e.g. local `delete_doc` or tombstone save
 /// failed) and a post-ack local cleanup failure where the remote delete
 /// succeeded and the document remains a `Tombstone`. Callers choosing user
-/// guidance should inspect `doc.lifecycle` in `Runner::workspace()`.
+/// guidance should inspect `doc.is_tombstone()` in `Runner::workspace()`.
 #derive(Eq, Debug)
 pub enum DocAttention {
   Diverged(id~ : @protocol.DocumentId, remote~ : @protocol.RemoteDocument)
@@ -93,7 +93,7 @@ fn collect_attention(
     items.push(DeleteFailed(id~))
   }
   for doc in ws.docs() {
-    if doc.save is SaveFailed {
+    if doc.save_state() is SaveFailed {
       items.push(SaveFailed(id=doc.id))
     }
     guard ws.is_visible(doc) else { continue }
@@ -102,15 +102,18 @@ fn collect_attention(
       Some(UpdateAvailable(remote)) =>
         items.push(UpdateAvailable(id=doc.id, remote~))
       Some(Paused(reason)) => items.push(Paused(id=doc.id, reason~))
-      Some(RetryWait(_)) => items.push(RetryWait(id=doc.id))
-      Some(Ready) =>
-        if doc.lifecycle is Live && ws.remote_entry(doc.id) is Some(entry) {
-          let local_rev = doc.baseline().revision().map_or(0.0, r => r.value())
-          if entry.revision().value() > local_rev {
-            items.push(FetchFailed(id=doc.id, remote_revision=entry.revision()))
-          }
-        }
-      Some(Staging(_) | Sending(_)) | None => ()
+      Some(RetryWait) =>
+        items.push(
+          match ws.remote_entry(doc.id) {
+            Some(entry) if doc
+              .baseline()
+              .revision()
+              .map_or(true, known => known < entry.revision()) =>
+              FetchFailed(id=doc.id, remote_revision=entry.revision())
+            _ => RetryWait(id=doc.id)
+          },
+        )
+      Some(Ready | Sending) | None => ()
     }
   }
   if ws.remote_open() is Failed(id) {

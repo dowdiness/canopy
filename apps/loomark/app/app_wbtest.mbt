@@ -134,16 +134,13 @@ test "editing, autosave, and save completion update durability" {
   )
   assert_eq(model.active_text(), "# Hello")
   assert_true(document_durability(model) == Some(Saving))
-  let (model, _) = update(
+  let (model, _, io) = update_with_io(
     model,
     Sync(@sync_store.Msg::from_response(AutosaveElapsed(test_id(1), 1))),
     emit,
     editor,
   )
-  let req_id = match model.active_doc() {
-    Some({ save: Saving(id), .. }) => id
-    _ => abort("expected Saving state")
-  }
+  guard io is [SaveDoc(req_id, _)] else { abort("expected a local write") }
   let (model, _) = update(
     model,
     Sync(@sync_store.Msg::from_response(DocSaved(req_id, test_id(1), true))),
@@ -384,12 +381,13 @@ test "account resolution, discovery, and opening a remote-only document" {
   )
   assert_true(model.workspace.is_listed(remote_id))
   assert_true(model.workspace.is_remote_only(remote_id))
-  let (model, _) = update(
+  let (model, _, io) = update_with_io(
     model,
     UrlChanged(test_url("https://loomark.test/#/d/\{remote_id}")),
     emit,
     editor,
   )
+  guard io is [FetchRemote(_, _, opening)] else { abort("expected a read") }
   assert_true(model.workspace.remote_open() is Fetching(id) && id == remote_id)
   let (model, _) = update(
     model,
@@ -406,7 +404,7 @@ test "account resolution, discovery, and opening a remote-only document" {
               path=None,
             ),
           ),
-          None,
+          opening,
         ),
       ),
     ),
@@ -414,7 +412,7 @@ test "account resolution, discovery, and opening a remote-only document" {
     editor,
   )
   // Editor waits for IndexedDB commit (DocSaved) before opening
-  guard model.workspace.remote_open() is Committing(cid, req_id) &&
+  guard model.workspace.remote_open() is Committing({ id: cid, .. }, req_id) &&
     cid == remote_id else {
     abort("expected Committing")
   }
@@ -528,17 +526,18 @@ test "remote open failure sets open_failed and RetryOpen retries fetch" {
     emit,
     editor,
   )
-  let (model, _) = update(
+  let (model, _, io) = update_with_io(
     model,
     UrlChanged(test_url("https://loomark.test/#/d/\{remote_id}")),
     emit,
     editor,
   )
+  guard io is [FetchRemote(_, _, opening)] else { abort("expected a read") }
   let (model, _) = update(
     model,
     Sync(
       @sync_store.Msg::from_response(
-        RemoteFetched(acct, remote_id, Unavailable, None),
+        RemoteFetched(acct, remote_id, Unavailable, opening),
       ),
     ),
     emit,
@@ -635,23 +634,26 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     editor,
   )
   let ids = app_test_ids()
-  let (model, _) = update(model, StartSync(test_id(1)), emit, editor, ids~)
-  let req_id = match model.active_doc() {
-    Some({ save: Saving(r), replica: Some(_), .. }) => r
-    _ => abort("expected Saving + linked account")
-  }
-  let (model, _) = update(
+  let (model, _, io) = update_with_io(
+    model,
+    StartSync(test_id(1)),
+    emit,
+    editor,
+    ids~,
+  )
+  assert_eq(model.active_doc().bind(doc => doc.account()), Some(acct))
+  guard io is [SaveDoc(req_id, _)] else { abort("expected a local write") }
+  let (model, _, io) = update_with_io(
     model,
     Sync(@sync_store.Msg::from_response(DocSaved(req_id, test_id(1), true))),
     emit,
     editor,
     ids~,
   )
-  let op_id = match model.active_doc() {
-    Some({ replica: Some({ phase: Sending(op), .. }), .. }) => op.id
-    _ => abort("expected Pending delivery after durable save")
+  guard io is [Deliver(_, _, { id: op_id, .. })] else {
+    abort("expected delivery after durable save")
   }
-  let (model, _) = update(
+  let (model, _, io) = update_with_io(
     model,
     Sync(
       @sync_store.Msg::from_response(
@@ -661,15 +663,36 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     emit,
     editor,
   )
-  assert_true(
-    model.active_doc()
-    is Some(
-      {
-        replica: Some({ baseline: Present(_, "Initial", _), phase: Ready, .. }),
-        ..
-      },
-    ),
+  guard io is [SaveDoc(req_id, _)] else { abort("expected a local write") }
+  let (model, _) = update(
+    model,
+    Sync(@sync_store.Msg::from_response(DocSaved(req_id, test_id(1), true))),
+    emit,
+    editor,
   )
+  assert_true(
+    model.active_doc() is Some(doc) &&
+    doc.baseline() is Present(_, "Initial", _) &&
+    doc.sync_phase() is Some(Ready),
+  )
+  let entry : @sync_core.RemoteEntry = Present(
+    test_id(1),
+    test_rev(2.0),
+    "Updated remotely",
+    test_time(9000.0),
+    path=None,
+  )
+  let (model, _, io) = update_with_io(
+    model,
+    Sync(
+      @sync_store.Msg::from_response(
+        DiscoveryCompleted(acct, Discovered([entry])),
+      ),
+    ),
+    emit,
+    editor,
+  )
+  assert_eq(io, [FetchRemote(acct, test_id(1), None)])
   let (model, _) = update(
     model,
     Sync(
@@ -693,13 +716,8 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     editor,
   )
   assert_true(
-    model.active_doc()
-    is Some(
-      {
-        replica: Some({ phase: UpdateAvailable(Present(_, _, _, ..)), .. }),
-        ..
-      },
-    ),
+    model.active_doc() is Some(doc) &&
+    doc.sync_phase() is Some(UpdateAvailable(Present(_, _, _, ..))),
   )
   let (model, _) = update(model, AcceptRemote(test_id(1)), emit, editor)
   assert_eq(model.active_text(), "Updated remotely")
@@ -812,7 +830,11 @@ test "allocation failure enters OpeningNew on final deletion and RetryOpeningNew
   let emit = test_emit()
   let editor = test_editor()
   let (model, _) = initial_state(emit, false, NewDocument, Embedded)
-  let existing = Doc::stored_local(test_id(1), "Note 1", test_time(1000.0))
+  let existing = @sync_core.StoredDoc::on_device(
+    test_id(1),
+    "Note 1",
+    test_time(1000.0),
+  )
   let (model, _) = update(
     model,
     Sync(@sync_store.Msg::from_response(Opened(Ok([existing])))),
@@ -898,7 +920,7 @@ test "LogoutCompleted keeps active replica mounted" {
   let acct = test_account(1)
   let replica_id = test_id(55)
   let replica_text = "# Synced replica"
-  let replica = @sync_core.Doc::stored_replica(
+  let replica = @sync_core.StoredDoc::of_account(
     replica_id,
     acct,
     replica_text,
@@ -1004,7 +1026,7 @@ test "missing source link settles immediately on Opened without waiting for acco
   let replica_id = test_id(1)
   let acct = test_account(1)
   let rep_text = "# Synced\n"
-  let replica = @sync_core.Doc::stored_replica(
+  let replica = @sync_core.StoredDoc::of_account(
     replica_id,
     acct,
     rep_text,

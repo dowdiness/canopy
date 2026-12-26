@@ -4,20 +4,21 @@ package "dowdiness/sync_store/core"
 import {
   "dowdiness/sync_store/protocol",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 // Values
-pub fn decode_storage_entry(String, String) -> Doc?
+pub fn decode_storage_entry(String, String) -> StoredDoc?
 
-pub fn doc_storage_key(Doc) -> String
+pub fn doc_storage_key(StoredDoc) -> String
 
-pub fn encode_doc(Doc) -> String
+pub fn encode_doc(StoredDoc) -> String
 
 pub fn local_storage_key(@protocol.DocumentId) -> String
 
 pub fn replica_storage_key(@protocol.AccountId, @protocol.DocumentId) -> String
 
-pub fn superseded_storage_key(Doc) -> String?
+pub fn superseded_storage_key(StoredDoc) -> String?
 
 // Errors
 
@@ -58,31 +59,19 @@ pub(all) enum DiscoveryResult {
 pub struct Doc {
   id : @protocol.DocumentId
   text : String
-  saved_text : String?
   changed_at : @protocol.ChangeTime
-  replica : Replica?
-  save : SaveState
-  lifecycle : DocLifecycle
-  edit_seq : Int32
+  // private fields
 }
 pub fn Doc::account(Self) -> @protocol.AccountId?
 pub fn Doc::baseline(Self) -> @protocol.Baseline
 pub fn Doc::is_deleting(Self) -> Bool
 pub fn Doc::is_tombstone(Self) -> Bool
-pub fn Doc::stored_local(@protocol.DocumentId, String, @protocol.ChangeTime) -> Self
-pub fn Doc::stored_replica(@protocol.DocumentId, @protocol.AccountId, String, @protocol.ChangeTime, baseline? : @protocol.Baseline, phase? : SyncPhase) -> Self
+pub fn Doc::save_state(Self) -> SaveState
 pub fn Doc::sync_phase(Self) -> SyncPhase?
 
 #derive(Eq, @debug.Debug)
-pub enum DocLifecycle {
-  Live
-  DeletingLocal
-  Tombstone
-}
-
-#derive(Eq, @debug.Debug)
 pub enum Event {
-  Opened(Result[Array[Doc], OpenFailure])
+  Opened(Result[Unit, OpenFailure])
   Forked(@protocol.DocumentId, @protocol.DocumentId)
   RemoteOpened(@protocol.DocumentId)
   DeleteSaveFailed(@protocol.DocumentId)
@@ -101,8 +90,8 @@ pub impl Compare for IndexKey
 
 #derive(Eq, @debug.Debug)
 pub(all) enum IoEffect {
-  SaveDoc(Int32, Doc)
-  CommitFork(Int32, Doc, Doc)
+  SaveDoc(Int32, StoredDoc)
+  CommitFork(Int32, StoredDoc, StoredDoc)
   DeleteDoc(Int32, @protocol.DocumentId, @protocol.AccountId?)
   ResolveAccount
   SignOut
@@ -147,7 +136,7 @@ pub enum PauseReason {
 pub enum RemoteOpen {
   Idle
   Fetching(@protocol.DocumentId)
-  Committing(@protocol.DocumentId, Int32)
+  Committing(StoredDoc, Int32)
   Failed(@protocol.DocumentId)
 }
 
@@ -158,16 +147,16 @@ pub(all) enum RemoteResult {
   Unavailable
 }
 
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub struct Replica {
   account : @protocol.AccountId
   baseline : @protocol.Baseline
-  phase : SyncPhase
+  pending : @protocol.PendingOp?
 }
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Response {
-  Opened(Result[Array[Doc], OpenFailure])
+  Opened(Result[Array[StoredDoc], OpenFailure])
   DocSaved(Int32, @protocol.DocumentId, Bool)
   ForkCommitted(Int32, @protocol.DocumentId, @protocol.DocumentId, Bool)
   DocDeleted(Int32, @protocol.DocumentId, Bool)
@@ -183,7 +172,7 @@ pub(all) enum Response {
 pub enum SaveState {
   Saved
   Dirty
-  Saving(Int32)
+  Saving
   SaveFailed
 }
 
@@ -198,11 +187,21 @@ pub enum Session {
 }
 
 #derive(Eq, @debug.Debug)
+pub struct StoredDoc {
+  id : @protocol.DocumentId
+  text : String
+  changed_at : @protocol.ChangeTime
+  deleting : Bool
+  replica : Replica?
+}
+pub fn StoredDoc::of_account(@protocol.DocumentId, @protocol.AccountId, String, @protocol.ChangeTime, baseline? : @protocol.Baseline, pending? : @protocol.PendingOp, deleting? : Bool) -> Self
+pub fn StoredDoc::on_device(@protocol.DocumentId, String, @protocol.ChangeTime) -> Self
+
+#derive(Eq, @debug.Debug)
 pub enum SyncPhase {
   Ready
-  Staging(@protocol.PendingOp)
-  Sending(@protocol.PendingOp)
-  RetryWait(@protocol.PendingOp?)
+  Sending
+  RetryWait
   Paused(PauseReason)
   UpdateAvailable(@protocol.RemoteDocument)
   Diverged(@protocol.RemoteDocument)
@@ -221,7 +220,7 @@ pub fn Transition::pure(Workspace) -> Self
 pub struct Workspace {
   // private fields
 }
-pub fn Workspace::accept_remote(Self, @protocol.DocumentId) -> Transition
+pub fn Workspace::accept_remote(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::apply_response(Self, Response, ids~ : IdGen) -> Transition
 pub fn Workspace::begin_logout(Self) -> Transition
 pub fn Workspace::cancel_open(Self) -> Self
@@ -284,9 +283,9 @@ pub using @protocol {type SavedRevision}
 
 // Traits
 pub(open) trait StorageDriver {
-  async fn open(Self) -> Result[Array[Doc], OpenFailure] noraise
-  async fn save_doc(Self, Doc) -> Bool noraise
-  async fn commit_fork(Self, Doc, Doc) -> Bool noraise
+  async fn open(Self) -> Result[Array[StoredDoc], OpenFailure] noraise
+  async fn save_doc(Self, StoredDoc) -> Bool noraise
+  async fn commit_fork(Self, StoredDoc, StoredDoc) -> Bool noraise
   async fn delete_doc(Self, @protocol.DocumentId, @protocol.AccountId?) -> Bool noraise
 }
 

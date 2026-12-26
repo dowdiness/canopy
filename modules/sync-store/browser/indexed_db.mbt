@@ -133,7 +133,7 @@ pub impl @core.StorageDriver for IndexedDbStorage with fn open(self) {
     _ => return Err(@core.OpenFailure::StorageUnavailable)
   }
   guard ok else { return Err(@core.OpenFailure::StorageUnavailable) }
-  let docs : Array[@core.Doc] = []
+  let docs : Array[@core.StoredDoc] = []
   for entry in entries {
     let (k, v) = entry
     if @core.decode_storage_entry(k, v) is Some(doc) {

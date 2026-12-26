@@ -1,8 +1,8 @@
 ///|
 pub(open) trait StorageDriver {
-  async fn open(Self) -> Result[Array[Doc], OpenFailure] noraise
-  async fn save_doc(Self, Doc) -> Bool noraise
-  async fn commit_fork(Self, Doc, Doc) -> Bool noraise
+  async fn open(Self) -> Result[Array[StoredDoc], OpenFailure] noraise
+  async fn save_doc(Self, StoredDoc) -> Bool noraise
+  async fn commit_fork(Self, StoredDoc, StoredDoc) -> Bool noraise
   async fn delete_doc(Self, DocumentId, AccountId?) -> Bool noraise
 }
 

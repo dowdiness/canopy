@@ -93,7 +93,7 @@ fn index_seeds(
 ) -> Array[@document_index.Seed[DocumentId]] {
   let remote_open = model.workspace.remote_open()
   let opening = match remote_open {
-    Fetching(id) | Committing(id, _) => Some(id)
+    Fetching(id) | Committing({ id, .. }, _) => Some(id)
     Idle | Failed(_) => None
   }
   let failed = match remote_open {
@@ -298,8 +298,7 @@ fn open_from_index(
 ) -> Browse {
   if model.workspace.find(id) is Some(doc) &&
     model.workspace.is_visible(doc) &&
-    !doc.is_deleting() &&
-    !(model.workspace.remote_open() is Committing(cid, _) && cid == id) {
+    !doc.is_deleting() {
     return Forward(model.navigated().cancel_selection(), DocumentSelected(id))
   }
   request_card(model, browsing, id)
@@ -309,7 +308,8 @@ fn open_from_index(
 fn request_card(model : Model, browsing : Browsing, id : DocumentId) -> Browse {
   match model.workspace.remote_open() {
     Failed(fid) if fid == id => Forward(model, RetryOpen(id))
-    Fetching(oid) | Committing(oid, _) if oid == id => Handled(model, none)
+    Fetching(oid) | Committing({ id: oid, .. }, _) if oid == id =>
+      Handled(model, none)
     _ =>
       Handled(
         model.navigated().cancel_selection(),

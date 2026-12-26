@@ -208,15 +208,15 @@ async test "IndexedDbStorage mutates atomically, rolls back failed commit_fork, 
   let rev1 = @protocol.SavedRevision::parse(1.0) catch {
     _ => abort("valid rev1")
   }
-  let orig_local = @core.Doc::stored_replica(
+  let orig_local = @core.StoredDoc::of_account(
     id1,
     acc,
     "local edit",
     t1,
     baseline=Present(rev1, "v1", t1),
   )
-  let recovery = @core.Doc::stored_local(id2, "local edit", t1)
-  let adopted = @core.Doc::stored_replica(
+  let recovery = @core.StoredDoc::on_device(id2, "local edit", t1)
+  let adopted = @core.StoredDoc::of_account(
     id1,
     acc,
     "server v2",

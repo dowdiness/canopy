@@ -759,7 +759,7 @@ fn reduce(
     AcceptRemote(id) => {
       let (model, ws_cmd) = apply_ws(
         model,
-        model.workspace.accept_remote(id),
+        model.workspace.accept_remote(id, ids~),
         io,
         remember_hint,
       )
