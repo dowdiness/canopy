@@ -49,6 +49,10 @@ fn Workspace::opening_fetched(
         changed_at,
         baseline=Present(revision, text, changed_at),
       )
+      // The list has already shown that this is not the latest.
+      if Doc::from_stored(record).is_behind(self.remote_catalog) {
+        return { ..self, remote_open: Idle, }.open_remote(id)
+      }
       Transition::of(
         {
           ..self,

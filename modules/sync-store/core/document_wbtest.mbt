@@ -454,7 +454,7 @@ test "a deletion that the cloud accepted is not read again" {
 }
 
 ///|
-test "an opened document that the list shows newer is read again" {
+test "a text older than the list shows is read again before it opens" {
   let ids = test_ids()
   let account = test_account("user-1")
   let { workspace: ws, .. } = Workspace::empty().account_resolved(
@@ -469,9 +469,11 @@ test "an opened document that the list shows newer is read again" {
     ]),
     ids~,
   )
-  let { io, events, .. } = ws
-    .opening_fetched(account, table_id, Found(cloud_text(3.0, "older")))
-    .stored(ids~)
-  assert_eq(events, [RemoteOpened(table_id)])
-  assert_eq(io, [FetchRemote(account, table_id, None)])
+  let { io, events, .. } = ws.opening_fetched(
+    account,
+    table_id,
+    Found(cloud_text(3.0, "older")),
+  )
+  assert_eq(events, [])
+  assert_true(io is [FetchRemote(_, _, _)])
 }
