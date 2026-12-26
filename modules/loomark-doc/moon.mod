@@ -5,7 +5,7 @@ version = "0.1.0"
 import {
   "dowdiness/diagnostic@0.1.0",
   "dowdiness/markdown@0.1.0",
-  "dowdiness/text_change@0.2.0",
+  "dowdiness/text_change@0.3.0",
   "moonbitlang/quickcheck@0.15.1",
   "moonbitlang/x@0.5.9",
 }
