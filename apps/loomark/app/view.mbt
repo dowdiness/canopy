@@ -18,7 +18,7 @@ fn view(
           generation: editing.generation,
           show_new_document_hint: m.page is Editing({ target: Draft(_), .. }),
           disabled: m.sign_in.blocks_editing(),
-          read_only: editing.deletion_blocks_document_changes(m.workspace),
+          read_only: m.confirming is Some(_),
           mode: editing.mode.kind(),
           preview: editing.preview,
           japanese,
@@ -39,22 +39,13 @@ fn view(
       Loading(_, _) | OpeningNew(_, _) | Recovery(_) => @vector.Vector([])
     }
   })
-  let delete_confirmation = page.map(p => {
-    match p {
-      Editing(editing) => editing.delete_target
-      Loading(_, _) | OpeningNew(_, _) | Recovery(_) => None
-    }
-  })
+  let delete_confirmation = model.map(m => m.confirming.map(asked => asked.id))
   let sidebar_state = @sidebar.SidebarProviderState::SidebarProviderState(true)
   let recent_documents_view = @recent_documents.build(
     input=recent_seeds,
     visible=sidebar_state.visible(),
     can_create=model.map(m => {
-      match m.page {
-        Editing(editing) =>
-          editing.can_activate(m.workspace) && !m.sign_in.blocks_editing()
-        _ => false
-      }
+      m.can_change_document() && !m.sign_in.blocks_editing()
     }),
     compact~,
     delete_target=delete_confirmation,
@@ -136,19 +127,13 @@ fn view(
     "Retry creating",
   )
   let focus_disabled = model.map(m => {
-    match m.page {
-      Editing(editing) =>
-        !editing.can_activate(m.workspace) ||
-        editing.delete_target is Some(_) ||
-        m.sign_in.blocks_editing()
-      _ => true
-    }
+    !m.can_change_document() || m.sign_in.blocks_editing()
   })
   let focus_controls = focus_mode.map2(focus_disabled, (focused, disabled) => {
     (focused, focus_mode_toggle(focused, disabled, emit(FocusModeToggled)))
   })
-  let browsing = model.map(m => m.screen is Browsing(_) && m.page is Editing(_))
-  let has_index = model.map(m => !(m.screen is Embedded))
+  let browsing = model.map(m => m.place is Index(_) && m.page is Editing(_))
+  let has_index = model.map(m => !(m.place is Embedded(_)))
   let index = has_index.switch_by(
     has_index => {
       if has_index {
@@ -228,10 +213,9 @@ fn document_tools_input(model : Model) -> DocumentToolsInput? {
 fn toolbar_input(model : Model) -> ToolbarInput? {
   guard model.page is Editing(editing) else { return None }
   Some({
-    can_create: editing.can_activate(model.workspace) &&
-    !model.sign_in.blocks_editing(),
+    can_create: model.can_change_document() && !model.sign_in.blocks_editing(),
     menu_open: editing.menu_open,
     import_disabled: model.sign_in.blocks_editing(),
-    has_notes: !(model.screen is Embedded),
+    has_notes: !(model.place is Embedded(_)),
   })
 }

@@ -30,6 +30,9 @@ fn app_test_ids() -> @sync_core.IdGen {
 }
 
 ///|
+let test_generator : @sync_core.IdGen = app_test_ids()
+
+///|
 fn test_id(n : Int32) -> DocumentId {
   let suffix = n.to_string().pad_start(12, '0')
   DocumentId::parse("11111111-1111-4111-8111-\{suffix}") catch {
@@ -81,18 +84,26 @@ fn test_editor() -> MarkdownEditor {
 }
 
 ///|
+/// The Editor is in front with this document, and the URL names it.
+fn Model::shows(self : Self, id : DocumentId) -> Bool {
+  self.place is Editor(_) &&
+  self.route() == Some(AtDocument(id)) &&
+  self.mounted() == Some(id)
+}
+
+///|
 fn test_emit() -> Emit[Msg] {
   @cmd.Emit(_ => none)
 }
 
 ///|
 fn boot_empty(
-  screen~ : Screen = Embedded,
+  place~ : Place = Embedded(None),
   first_document~ : CreationIntent = NewDocument,
 ) -> Model {
   let editor = test_editor()
   let emit = test_emit()
-  let (model, _) = initial_state(emit, false, first_document, screen)
+  let (model, _) = initial_state(emit, false, first_document, place)
   let (model, _) = update(
     model,
     Sync(@sync_store.Msg::from_response(Opened(Ok([])))),
@@ -106,10 +117,7 @@ fn boot_empty(
 
 ///|
 test "startup with empty storage seeds welcome example when not embedded" {
-  let model = boot_empty(
-    screen=Browsing({ position: AtIndex, card_deletion: None, }),
-    first_document=Example("# Welcome"),
-  )
+  let model = boot_empty(place=Index(None), first_document=Example("# Welcome"))
   assert_true(model.page is Editing(_))
   assert_eq(model.active_text(), "# Welcome")
   assert_true(active_save_state(model) is Some(Saving))
@@ -128,7 +136,7 @@ fn device_record(
 test "startup with storage unavailable enters recovery screen" {
   let editor = test_editor()
   let emit = test_emit()
-  let (model, _) = initial_state(emit, false, NewDocument, Embedded)
+  let (model, _) = initial_state(emit, false, NewDocument, Embedded(None))
   let (model, _) = update(
     model,
     Sync(@sync_store.Msg::from_response(Opened(Err(StorageUnavailable)))),
@@ -293,9 +301,9 @@ test "duplicate ID is rejected at Draft creation and on DiscoveryCompleted race"
   assert_true(blocked.workspace.is_remote_only(race_id))
   // 2b. When a fresh retry ID is available, Draft recovers with new ID, same generation, and updated URL
   let retry_id = test_id(3)
-  let raced_writing = { ..raced, screen: Writing(AtDocument(race_id)), }
+  let raced_editor = { ..raced, place: Editor(Stay), }
   let (recovered, cmd) = update(
-    raced_writing,
+    raced_editor,
     TextChanged(
       before_race.generation,
       @editor.TextEdit::ReplaceAll("Recovered text"),
@@ -312,7 +320,7 @@ test "duplicate ID is rejected at Draft creation and on DiscoveryCompleted race"
   assert_eq(ed_recovered.generation, before_race.generation)
   assert_eq(recovered.active_text(), "Recovered text")
   assert_true(recovered.workspace.is_remote_only(race_id))
-  assert_true(recovered.screen == Writing(AtDocument(retry_id)))
+  assert_true(recovered.shows(retry_id))
   assert_true(
     @debug.to_string(cmd).contains(
       @debug.to_string(@browser.replace_document(document_href(retry_id))),
@@ -326,8 +334,7 @@ test "deleting last document reconciles to a fresh empty document" {
   let emit = test_emit()
   let model = boot_empty(first_document=Example("Note 1"))
   let (model, _) = update(model, DeleteRequested(test_id(1)), emit, editor)
-  guard model.page is Editing(editing) else { abort("expected Editing") }
-  assert_true(editing.delete_target == Some(test_id(1)))
+  assert_true(model.confirming is Some(asked) && asked.id == test_id(1))
   let (model, _) = update(
     model,
     DeleteConfirmed(test_id(1)),
@@ -355,8 +362,7 @@ test "editing is blocked while delete confirmation is active" {
   )
   assert_eq(model.active_text(), "Original")
   let (model, _) = update(model, DeleteCancelled, emit, editor)
-  guard model.page is Editing(after) else { abort("expected Editing") }
-  assert_eq(after.delete_target, None)
+  assert_true(model.confirming is None)
 }
 
 ///|
@@ -365,9 +371,7 @@ test "account resolution, discovery, and opening a remote-only document" {
   let emit = test_emit()
   let acct = test_account(1)
   let remote_id = test_id(99)
-  let model = boot_empty(
-    screen=Browsing({ position: AtIndex, card_deletion: None, }),
-  )
+  let model = boot_empty(place=Index(None))
   let (model, _) = update(
     model,
     Sync(
@@ -411,7 +415,7 @@ test "account resolution, discovery, and opening a remote-only document" {
     editor,
   )
   guard io is [Read(_, _, request)] else { abort("expected a read") }
-  assert_eq(model.opening, Some(remote_id))
+  assert_eq(model.place.waits_for(), Some(remote_id))
   let (model, _) = update(
     model,
     Sync(
@@ -434,12 +438,12 @@ test "account resolution, discovery, and opening a remote-only document" {
     editor,
   )
   // It is a document of this device now, and is shown while it is saved.
-  assert_true(model.opening is None)
+  assert_true(model.place.waits_for() is None)
   assert_true(active_save_state(model) is Some(Saving))
   guard model.page is Editing(editing) else { abort("expected Editing") }
   assert_eq(editing.id(), remote_id)
   assert_eq(model.active_text(), "# Remote Doc\nFull body")
-  assert_true(model.screen == Writing(AtDocument(remote_id)))
+  assert_true(model.shows(remote_id))
 }
 
 ///|
@@ -447,14 +451,9 @@ test "routing to missing document redirects to index once signed out" {
   let editor = test_editor()
   let emit = test_emit()
   let missing_id = test_id(404)
-  let model = boot_empty(
-    screen=Browsing({ position: AtDocument(missing_id), card_deletion: None, }),
-  )
+  let model = boot_empty(place=Index(Some(missing_id)))
   // The account may have the document.
-  assert_true(
-    model.screen ==
-    Browsing({ position: AtDocument(missing_id), card_deletion: None, }),
-  )
+  assert_true(model.place == Index(Some(missing_id)))
   // Once SignedOut, Missing resolves to AtIndex
   let (model, _) = update(
     model,
@@ -462,9 +461,7 @@ test "routing to missing document redirects to index once signed out" {
     emit,
     editor,
   )
-  assert_true(
-    model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
-  )
+  assert_true(model.place == Index(None))
 }
 
 ///|
@@ -472,19 +469,14 @@ test "routing stays on the link when account session is unavailable" {
   let editor = test_editor()
   let emit = test_emit()
   let target_id = test_id(503)
-  let model = boot_empty(
-    screen=Browsing({ position: AtDocument(target_id), card_deletion: None, }),
-  )
+  let model = boot_empty(place=Index(Some(target_id)))
   let (model, _) = update(
     model,
     Sync(@sync_store.Msg::from_response(AccountResolved(1, AccountUnavailable))),
     emit,
     editor,
   )
-  assert_true(
-    model.screen ==
-    Browsing({ position: AtDocument(target_id), card_deletion: None, }),
-  )
+  assert_true(model.place == Index(Some(target_id)))
 }
 
 ///|
@@ -493,9 +485,7 @@ test "remote open failure is shown and can be tried again" {
   let emit = test_emit()
   let acct = test_account(1)
   let remote_id = test_id(77)
-  let model = boot_empty(
-    screen=Browsing({ position: AtIndex, card_deletion: None, }),
-  )
+  let model = boot_empty(place=Index(None))
   let (model, _) = update(
     model,
     Sync(
@@ -547,27 +537,19 @@ test "remote open failure is shown and can be tried again" {
   assert_eq(model.failed_download(), Some(remote_id))
   // Clicking the failed card again reads it again.
   let (model, _) = update(model, DocumentSelected(remote_id), emit, editor)
-  assert_eq(model.opening, Some(remote_id))
+  assert_eq(model.place.waits_for(), Some(remote_id))
   assert_true(model.failed_download() is None)
 }
 
 ///|
-test "card deletion from index keeps user on Browsing screen and clears card_deletion" {
+test "a deletion from a card stays on the index" {
   let editor = test_editor()
   let emit = test_emit()
-  let model = boot_empty(
-    screen=Browsing({ position: AtIndex, card_deletion: None, }),
-    first_document=Example("Card Note"),
-  )
+  let model = boot_empty(place=Index(None), first_document=Example("Card Note"))
   let (model, _) = update(model, IndexDeleteRequested(test_id(1)), emit, editor)
-  assert_true(
-    model.screen ==
-    Browsing({ position: AtIndex, card_deletion: Some(test_id(1)), }),
-  )
+  assert_true(model.confirming == Some({ id: test_id(1), from_card: true, }))
   let (model, _) = update(model, DeleteCancelled, emit, editor)
-  assert_true(
-    model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
-  )
+  assert_true(model.place == Index(None))
   // Now confirm deletion from card, once the document is stored
   let (model, _) = update(
     model,
@@ -590,46 +572,38 @@ test "card deletion from index keeps user on Browsing screen and clears card_del
     fresh_id=() => Some(test_id(2)),
     now=() => test_time(3000.0),
   )
-  // While the removal is under way, card_deletion stays set on Browsing
-  assert_true(
-    model.screen ==
-    Browsing({ position: AtIndex, card_deletion: Some(test_id(1)), }),
-  )
+  // The card stays while the removal is under way.
+  assert_true(model.place == Index(None))
+  assert_true(model.confirming is None)
+  assert_true(model.workspace.is_listed(test_id(1)))
   let (model, _) = update(
     model,
     Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
     emit,
     editor,
   )
-  assert_true(
-    model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
-  )
+  assert_true(model.place == Index(None))
 }
 
 ///|
-test "returning to index via UrlChanged transitions Writing to Browsing" {
+test "the URL of the index leads back to it" {
   let editor = test_editor()
   let emit = test_emit()
-  let model = boot_empty(
-    screen=Browsing({ position: AtIndex, card_deletion: None, }),
-    first_document=Example("Hello"),
-  )
+  let model = boot_empty(place=Index(None), first_document=Example("Hello"))
   let (model, _) = update(
     model,
     UrlChanged(test_url("https://loomark.test/#/d/\{test_id(1)}")),
     emit,
     editor,
   )
-  assert_true(model.screen == Writing(AtDocument(test_id(1))))
+  assert_true(model.shows(test_id(1)))
   let (model, _) = update(
     model,
     UrlChanged(test_url("https://loomark.test/#/")),
     emit,
     editor,
   )
-  assert_true(
-    model.screen == Browsing({ position: AtIndex, card_deletion: None, }),
-  )
+  assert_true(model.place == Index(None))
 }
 
 ///|
@@ -738,7 +712,7 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
 test "ViewportChanged updates compact flag across page states" {
   let editor = test_editor()
   let emit = test_emit()
-  let (model, _) = initial_state(emit, false, NewDocument, Embedded)
+  let (model, _) = initial_state(emit, false, NewDocument, Embedded(None))
   let (model, _) = update(model, ViewportChanged(500.0), emit, editor)
   assert_eq(model.compact, true)
   let (model, _) = update(model, ViewportChanged(1024.0), emit, editor)
@@ -763,11 +737,9 @@ test "composition blocks document switching until ended" {
   let emit = test_emit()
   let model = boot_empty(first_document=Example("First"))
   let (model, _) = update(model, CompositionStarted(0), emit, editor)
-  guard model.page is Editing(editing) else { abort("expected Editing") }
-  assert_eq(editing.can_activate(model.workspace), false)
+  assert_eq(model.can_change_document(), false)
   let (model, _) = update(model, CompositionEnded(0), emit, editor)
-  guard model.page is Editing(after) else { abort("expected Editing") }
-  assert_eq(after.can_activate(model.workspace), true)
+  assert_eq(model.can_change_document(), true)
 }
 
 ///|
@@ -777,14 +749,14 @@ test "import markdown creates and activates new document" {
   let model = boot_empty()
   let bytes = @utf8.encode("# Imported\r\nLine 2")
   let (model, _) = update(
-    { ..model, imports_pending: 1, },
+    { ..model, imports: [model.navigation_epoch], },
     ImportReadCompleted(model.navigation_epoch, Ok(bytes)),
     emit,
     editor,
     fresh_id=() => Some(test_id(7)),
     now=() => test_time(4000.0),
   )
-  assert_eq(model.imports_pending, 0)
+  assert_true(model.imports.is_empty())
   assert_eq(model.active_text(), "# Imported\nLine 2")
 }
 
@@ -803,7 +775,7 @@ test "index_route parses document URLs" {
 test "allocation failure enters OpeningNew on final deletion and RetryOpeningNewCreation recovers" {
   let emit = test_emit()
   let editor = test_editor()
-  let (model, _) = initial_state(emit, false, NewDocument, Embedded)
+  let (model, _) = initial_state(emit, false, NewDocument, Embedded(None))
   let existing = device_record(test_id(1), "Note 1", test_time(1000.0))
   let (model, _) = update(
     model,
@@ -848,7 +820,7 @@ test "a link to a document of another account goes to the index" {
   // The document of the other account is still on this device.
   assert_true(session.model.workspace.find(far) is Some(_))
   session.visit(far)
-  assert_true(session.model.screen is Browsing({ position: AtIndex, .. }))
+  assert_true(session.model.place is Index(None))
 }
 
 ///|
@@ -866,7 +838,7 @@ test "LogoutCompleted keeps active replica mounted" {
       pending: None,
     }),
   }
-  let (model, _) = initial_state(emit, false, NewDocument, Embedded)
+  let (model, _) = initial_state(emit, false, NewDocument, Embedded(None))
   let (model, _) = update(
     model,
     Sync(@sync_store.Msg::from_response(Opened(Ok([replica])))),
@@ -906,10 +878,7 @@ test "LogoutCompleted keeps active replica mounted" {
 test "sidebar item for active doc stays Editing while browsing and selecting it enters editor" {
   let editor = test_editor()
   let emit = test_emit()
-  let model = boot_empty(
-    screen=Browsing({ position: AtIndex, card_deletion: None, }),
-    first_document=Example("# First"),
-  )
+  let model = boot_empty(place=Index(None), first_document=Example("# First"))
   guard model.page is Editing(editing) else { abort("expected Editing") }
   let rows = listed_rows(model, editing)
   assert_true(rows.length() == 1)
@@ -928,23 +897,20 @@ test "sidebar item for active doc stays Editing while browsing and selecting it 
     emit,
     editor,
   )
-  assert_true(model.screen == Writing(AtDocument(editing.id())))
+  assert_true(model.shows(editing.id()))
 }
 
 ///|
-test "selecting local doc from Browsing enters Writing synchronously before UrlChanged" {
+test "a document on this device opens before its URL is confirmed" {
   let editor = test_editor()
   let emit = test_emit()
-  let model = boot_empty(
-    screen=Browsing({ position: AtIndex, card_deletion: None, }),
-    first_document=Example("# Synced"),
-  )
+  let model = boot_empty(place=Index(None), first_document=Example("# Synced"))
   guard model.page is Editing(editing) else { abort("expected Editing") }
   let id = editing.id()
   let href = document_href(id)
   let (model, cmd) = update(model, DocumentSelected(id), emit, editor)
-  // Screen must become Writing immediately (removing #loomark-editor inert) before UrlChanged arrives.
-  assert_true(model.screen == Writing(AtDocument(id)))
+  // The Editor is in front immediately (removing #loomark-editor inert) before UrlChanged arrives.
+  assert_true(model.shows(id))
   assert_true(
     @debug.to_string(cmd).contains(
       @debug.to_string(@browser.push_document(href)),
@@ -957,7 +923,7 @@ test "selecting local doc from Browsing enters Writing synchronously before UrlC
     emit,
     editor,
   )
-  assert_true(after_url.screen == Writing(AtDocument(id)))
+  assert_true(after_url.shows(id))
   assert_false(@debug.to_string(url_cmd).contains("Nav"))
 }
 
@@ -973,11 +939,8 @@ test "a link to a document that nobody has goes to the index once the list says 
     ..device_record(replica_id, rep_text, test_time(1000.0)),
     replica: Some({ account: acct, baseline: Missing, pending: None, }),
   }
-  let screen = Screen::Browsing({
-    position: AtDocument(missing_id),
-    card_deletion: None,
-  })
-  let (model, _) = initial_state(emit, false, NewDocument, screen)
+  let place = Place::Index(Some(missing_id))
+  let (model, _) = initial_state(emit, false, NewDocument, place)
   let (model, _) = update(
     model,
     Sync(@sync_store.Msg::from_response(Opened(Ok([replica])))),
@@ -986,7 +949,7 @@ test "a link to a document that nobody has goes to the index once the list says 
     fresh_id=() => Some(test_id(2)),
     now=() => test_time(2000.0),
   )
-  assert_true(model.screen is Browsing({ position: AtDocument(_), .. }))
+  assert_true(model.place is Index(Some(_)))
   let (model, _) = update(
     model,
     Sync(
@@ -998,7 +961,7 @@ test "a link to a document that nobody has goes to the index once the list says 
     editor,
     ids=app_test_ids(),
   )
-  assert_true(model.screen is Browsing({ position: AtDocument(_), .. }))
+  assert_true(model.place is Index(Some(_)))
   let (model, _) = update(
     model,
     Sync(
@@ -1009,9 +972,9 @@ test "a link to a document that nobody has goes to the index once the list says 
     emit,
     editor,
   )
-  assert_true(model.screen is Browsing({ position: AtIndex, .. }))
+  assert_true(model.place is Index(None))
   let (model, _) = update(model, DocumentSelected(replica_id), emit, editor)
-  assert_true(model.screen is Writing(AtDocument(id)) && id == replica_id)
+  assert_true(model.shows(replica_id))
   assert_eq(model.active_text(), "# Synced\n")
 }
 
@@ -1051,12 +1014,12 @@ priv struct Session77 {
 let far : DocumentId = test_id(77)
 
 ///|
-fn Session77::start() -> Session77 {
+fn Session77::start(place~ : Place = Index(None)) -> Session77 {
   let (model, _) = initial_state(
     test_emit(),
     false,
     NewDocument,
-    Browsing({ position: AtIndex, card_deletion: None, }),
+    place,
     initial_hint=Some(test_id(1)),
   )
   let session = { model, read: 0, reads: 0, check: 0, }
@@ -1073,6 +1036,8 @@ fn Session77::send(self : Self, msg : Msg) -> Unit {
     msg,
     test_emit(),
     test_editor(),
+    fresh_id=() => Some((test_generator.document_id)()),
+    ids=test_generator,
   )
   self.model = model
   for effect in io {
@@ -1126,9 +1091,7 @@ fn Session77::visit(self : Self, id : DocumentId) -> Unit {
 ///|
 /// The Editor is in front with this document, and the URL names it.
 fn Session77::shows(self : Self, id : DocumentId) -> Bool {
-  self.model.screen == Writing(AtDocument(id)) &&
-  self.model.page is Editing(editing) &&
-  editing.id() == id
+  self.model.shows(id)
 }
 
 ///|
@@ -1139,7 +1102,7 @@ test "a document chosen beside the editor opens although the account is checked 
   session.send(DocumentSelected(far))
   session.send(VisibilityChanged(false))
   session.answer(AccountResolved(session.check, AccountUnavailable))
-  assert_true(session.model.opening is None)
+  assert_true(session.model.place.waits_for() is None)
   session.send(VisibilityChanged(false))
   session.sign_in()
   assert_true(session.shows(test_id(1)))
@@ -1163,7 +1126,8 @@ test "a document that arrives during a delete confirmation opens after it" {
     session.send(IndexDeleteRequested(asked))
     session.downloaded()
     assert_true(
-      session.model.screen is Browsing({ card_deletion: Some(_), .. }),
+      session.model.place is Index(Some(_)) &&
+      session.model.confirming is Some({ from_card: true, .. }),
     )
     session.send(DeleteCancelled)
     assert_true(session.shows(far))
@@ -1179,7 +1143,7 @@ test "a link to a document that is being deleted waits for the end of it" {
     session.visit(test_id(2))
     session.answer(Written(test_id(2), ok))
     if ok {
-      assert_true(session.model.screen is Browsing({ position: AtIndex, .. }))
+      assert_true(session.model.place is Index(None))
     } else {
       assert_true(session.shows(test_id(2)))
     }
@@ -1192,10 +1156,7 @@ test "a link that cannot be read shows its card instead of another document" {
   session.send(DocumentSelected(test_id(1)))
   session.visit(far)
   session.answer(ReadCompleted(far, session.read, Unavailable))
-  assert_true(
-    session.model.screen is Browsing({ position: AtDocument(id), .. }) &&
-    id == far,
-  )
+  assert_true(session.model.place is Index(Some(id)) && id == far)
   assert_eq(session.model.failed_download(), Some(far))
 }
 
@@ -1260,5 +1221,5 @@ test "a link waits for a list that is being read again" {
   session.answer(
     AccountResolved(session.check, Resolved(test_account(1), "Alice")),
   )
-  assert_eq(session.model.opening, Some(new))
+  assert_eq(session.model.place.waits_for(), Some(new))
 }

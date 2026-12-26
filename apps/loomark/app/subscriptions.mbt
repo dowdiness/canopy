@@ -108,12 +108,12 @@ fn subscriptions(
 ) -> @sub.Sub {
   @sub.batch([
     viewport,
-    match (model.screen, model.page) {
-      (Embedded, _) => @sub.none
-      (screen, Editing(_)) =>
+    match (model.place, model.page) {
+      (Embedded(_), _) => @sub.none
+      (place, Editing(_)) =>
         @sub.batch([
           model.index.subscriptions(fonts, emit.map(msg => IndexMsg(msg))),
-          if screen is Browsing(_) {
+          if place is Index(_) {
             @sub.on_url_request(request => emit(UrlRequested(request)))
           } else {
             @sub.none

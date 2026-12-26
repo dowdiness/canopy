@@ -51,10 +51,10 @@ pub fn app() -> Val[Html] {
   }
   // Loomark opens on the Document index, or on the document its URL names; a
   // page that embeds it opens the Editor.
-  let screen = if embedded {
-    Embedded
+  let place = if embedded {
+    Embedded(None)
   } else {
-    startup_screen(
+    startup_place(
       try @url.parse(window.current_url()) catch {
         _ => None
       } noraise {
@@ -83,7 +83,7 @@ pub fn app() -> Val[Html] {
             emit,
             initial_compact,
             first_document,
-            screen,
+            place,
             initial_hint=read_editing_hint(),
           )
           let open_cmd = store.open(emit.map(m => Sync(m)))

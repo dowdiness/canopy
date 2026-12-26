@@ -3,7 +3,7 @@ fn listed_rows(
   model : Model,
   editing : EditingDocument,
 ) -> Array[(ChangeTime, @recent_documents.Seed[DocumentId])] {
-  let can_activate = editing.can_activate(model.workspace)
+  let can_activate = model.can_change_document()
   model.workspace
   .visible_docs()
   .map(item => {
