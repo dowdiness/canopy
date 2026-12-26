@@ -80,7 +80,6 @@ test "a document is described with or without the text of its scopes" {
       scope_to_json(snapshot.scope(@ops.ScopeId::doc()).unwrap()),
     ]),
     {
-      "status": "ok",
       "source_hash": Json(snapshot.source_hash().as_str()),
       "scopes": [{ "id": "doc", "kind": "document", "lines": [1, 3] }],
       "diagnostics": [],

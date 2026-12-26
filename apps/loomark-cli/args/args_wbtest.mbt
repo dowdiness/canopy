@@ -46,7 +46,26 @@ test "read takes one document, any scopes and a format" {
     ]),
   )
   assert_true(parse_err(["read", "doc.md", "--raw"]))
-  assert_true(parse_err(["read"]))
+  assert_eq(parse_args(["read"]), Read(input=File("."), scopes=[], format=Json))
+  assert_true(parse_err(["read", "--scope", "doc"]))
+}
+
+///|
+test "sync takes a folder, and names it to start" {
+  assert_eq(parse_args(["sync"]), Sync(place=".", start=false))
+  assert_eq(parse_args(["sync", "a b"]), Sync(place="a b", start=false))
+  for args in [["sync", "--start", "notes"], ["sync", "--start=notes"]] {
+    assert_eq(parse_args(args), Sync(place="notes", start=true))
+  }
+  for
+    args in [
+      ["sync", "--start"],
+      ["sync", "--start", "--help"],
+      ["sync", "a", "b"],
+      ["sync", "--dry-run"],
+    ] {
+    assert_true(parse_err(args))
+  }
 }
 
 ///|
@@ -72,20 +91,6 @@ test "parse_args parses edit command variants and rejects collisions" {
   assert_true(parse_err(["edit", "-", "--spec", "-"]))
   assert_true(parse_err(["edit", "doc.md", "--spec", "s.json", "-j", "{}"]))
   assert_true(parse_err(["edit", "doc.md"]))
-}
-
-///|
-test "extract_mod_version parses moon.mod version and ignores non-matching keys" {
-  assert_eq(
-    extract_mod_version("name = \"x\"\nversion = \"1.2.3\"\n"),
-    Some("1.2.3"),
-  )
-  assert_eq(
-    extract_mod_version("version_extra = \"9.9.9\"\nversion = \"0.4.0\"\r\n"),
-    Some("0.4.0"),
-  )
-  assert_eq(extract_mod_version("version = \"\"\n"), None)
-  assert_eq(extract_mod_version("name = \"x\"\n"), None)
 }
 
 ///|

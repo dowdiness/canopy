@@ -60,7 +60,7 @@ fn saved(server : ServerAddress) -> Credentials raise {
 
 ///|
 /// The code of the problem, after checking that its words keep the secret.
-async fn code_of(work : async () -> Json) -> String {
+async fn code_of(work : async () -> Map[String, Json]) -> String {
   try work() catch {
     Failed(problem) => {
       let json = Json::object(problem.explain())
@@ -126,7 +126,6 @@ async test "login keeps an accepted token and says what it may do" {
     with_file(file => {
       let answer = accept_token(Some("\u{1a}  \{secret}\u{a0}\r"), server, file)
       assert_eq(answer, {
-        "status": "ok",
         "server": Json(server.value()),
         "account": "Mia",
         "token": {
@@ -201,10 +200,10 @@ async test "logout ends the token on the server and forgets it" {
   with_server(200, "{\"id\":\"t1\"}", (server, asked) => {
     with_file(file => {
       file.save(saved(server))
-      assert_eq(logout(file), { "status": "ok" })
+      assert_eq(logout(file), {})
       assert_eq(asked, ["Delete /api/cli-tokens/t1 Bearer \{secret} u1"])
       assert_true(file.load() is None)
-      assert_eq(logout(file), { "status": "ok" })
+      assert_eq(logout(file), {})
       assert_eq(asked.length(), 1)
     })
   })
@@ -234,7 +233,7 @@ async test "logout keeps a token it could not end, unless it had ended already" 
 ///|
 async test "logout before any login creates nothing" {
   with_file(file => {
-    assert_eq(logout(file), { "status": "ok" })
+    assert_eq(logout(file), {})
     assert_false(@fs.exists(file.folder))
   })
 }
@@ -271,7 +270,7 @@ async test "credentials that cannot be saved are reported" {
   assert_eq(
     code_of(() => {
       blocked.save(saved(public_server))
-      Json::null()
+      {}
     }),
     "credentials_not_changed",
   )
@@ -281,7 +280,11 @@ async test "credentials that cannot be saved are reported" {
 async test "the next login or logout removes what an interrupted login left" {
   with_file(file => {
     let leave_unfinished = () => {
-      @fs.write_file(file.path() + ".ab.tmp", secret, create_mode=CreateNew)
+      @fs.write_file(
+        "\{file.folder}/.loomark-ab.tmp",
+        secret,
+        create_mode=CreateNew,
+      )
     }
     file.save(saved(public_server))
     leave_unfinished()
@@ -289,7 +292,7 @@ async test "the next login or logout removes what an interrupted login left" {
     assert_eq(@fs.readdir(file.folder), ["credentials.json"])
     @fs.remove(file.path())
     leave_unfinished()
-    assert_eq(logout(file), { "status": "ok" })
+    assert_eq(logout(file), {})
     assert_eq(@fs.readdir(file.folder), [])
   })
 }

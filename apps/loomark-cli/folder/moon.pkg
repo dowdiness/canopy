@@ -1,0 +1,21 @@
+import {
+  "dowdiness/loomark_cli/account",
+  "dowdiness/loomark_cli/files",
+  "dowdiness/sync_store/protocol",
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/http",
+  "moonbitlang/async/os_error",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/diff",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/set",
+  "moonbitlang/x/time",
+  "moonbitlang/x/uuid",
+}
+
+import {
+  "moonbitlang/async/socket",
+} for "wbtest"

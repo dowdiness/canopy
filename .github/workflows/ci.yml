@@ -63,6 +63,8 @@ jobs:
               - 'scripts/moon-update.sh'
             run_loomark_standalone_e2e:
               - 'apps/loomark/**'
+              - 'apps/loomark-cli/**'
+              - 'modules/sync-store/**'
               - 'modules/loomark-doc/**'
               - 'modules/rabbita-markdown/**'
               - 'modules/js-ffi/**'
@@ -989,6 +991,7 @@ jobs:
             apps/loomark/dist
             apps/loomark/dist-sidebar
             _build/js/release/build/dowdiness/loomark/server/api
+            _build/native/release/build/dowdiness/loomark_cli/main/main.exe
           if-no-files-found: error
           retention-days: 7
 

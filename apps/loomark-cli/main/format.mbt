@@ -29,9 +29,11 @@ fn diagnostic_to_json(diag : @ops.DiagnosticItem) -> Json {
 
 ///|
 /// The scopes of a document, each with its text when it was asked for by ID.
-fn document_to_json(snapshot : @ops.Snapshot, scopes : Array[Json]) -> Json {
+fn document_to_json(
+  snapshot : @ops.Snapshot,
+  scopes : Array[Json],
+) -> Map[String, Json] {
   {
-    "status": "ok",
     "source_hash": snapshot.source_hash().as_str(),
     "scopes": Json::array(scopes),
     "diagnostics": snapshot
@@ -47,9 +49,8 @@ fn outcome_to_json(
   outcome : @ops.EditOutcome,
   dry_run~ : Bool,
   include_content~ : Bool,
-) -> Json {
+) -> Map[String, Json] {
   let obj : Map[String, Json] = Map([])
-  obj["status"] = Json::string("ok")
   if dry_run {
     obj["dry_run"] = Json::boolean(true)
   }
@@ -63,7 +64,7 @@ fn outcome_to_json(
   obj["diagnostics"] = Json::array(
     outcome.diagnostics.iter().map(diagnostic_to_json).collect(),
   )
-  Json::object(obj)
+  obj
 }
 
 ///|
@@ -195,4 +196,27 @@ fn format_outline_text(snapshot : @ops.Snapshot) -> String {
     }
   }
   lines.join("\n") + "\n"
+}
+
+///|
+fn format_list_text(found : Map[String, Json]) -> String {
+  let lines = []
+  if found.get("documents") is Some(Array(documents)) {
+    for document in documents {
+      let field = name => {
+        if document is Object(fields) && fields.get(name) is Some(String(text)) {
+          text
+        } else {
+          ""
+        }
+      }
+      let line = [field("state"), field("path"), field("title")]
+        .iter()
+        .filter(text => text != "")
+        .collect()
+        .join("  ")
+      lines.push("\{line}\n")
+    }
+  }
+  lines.join("")
 }

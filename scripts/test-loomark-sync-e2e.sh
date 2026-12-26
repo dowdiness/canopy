@@ -4,6 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 LOOMARK_ROOT="$PROJECT_ROOT/apps/loomark"
+CLI="$PROJECT_ROOT/_build/native/release/build/dowdiness/loomark_cli/main/main.exe"
 WARREN_BIN_DIR="$PROJECT_ROOT/_build/tools/bin"
 
 if [ "${CANOPY_SKIP_LOOMARK_BUILD:-0}" != "1" ]; then
@@ -18,12 +19,19 @@ if [ "${CANOPY_SKIP_LOOMARK_BUILD:-0}" != "1" ]; then
     rm -rf dist
     "$WARREN_BIN_DIR/warren" build --public-dir "$LOOMARK_ROOT/public"
   )
+  (
+    cd "$PROJECT_ROOT"
+    NEW_MOON_MOD=0 moon build --release --target native apps/loomark-cli/main
+  )
 else
   npm ci --prefix "$LOOMARK_ROOT"
 fi
 
 test -s "$LOOMARK_ROOT/dist/index.html"
 test -s "$PROJECT_ROOT/_build/js/release/build/dowdiness/loomark/server/api/api.js"
+test -s "$CLI"
+# A downloaded CI artifact has lost this permission.
+chmod +x "$CLI"
 
 cd "$LOOMARK_ROOT/examples/vanilla"
 npm ci

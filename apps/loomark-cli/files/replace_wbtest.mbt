@@ -45,3 +45,17 @@ async test "a replacement that fails changes nothing" {
     assert_eq(@fs.readdir(folder), ["note.md"])
   })
 }
+
+///|
+async test "creating never takes the place of anything" {
+  with_folder(folder => {
+    let path = "\{folder}/note.md"
+    assert_true(create(path, "first", permission=0o600))
+    assert_false(create(path, "second", permission=0o600))
+    @fs.symlink(target="nowhere", "\{folder}/link.md")
+    assert_false(create("\{folder}/link.md", "second", permission=0o600))
+    assert_eq(@fs.read_file(path).text(), "first")
+    assert_eq(@fs.readdir(folder, sort=true), ["link.md", "note.md"])
+    settle(folder)
+  })
+}

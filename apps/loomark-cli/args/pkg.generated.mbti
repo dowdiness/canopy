@@ -27,6 +27,7 @@ pub enum Command {
   Version
   Read(input~ : InputSource, scopes~ : ReadOnlyArray[@ops.ScopeId], format~ : RenderFormat)
   Edit(input~ : InputSource, spec~ : SpecSource, dry_run~ : Bool, format~ : RenderFormat)
+  Sync(place~ : String, start~ : Bool)
   Login(server~ : @account.ServerAddress)
   Logout
   Whoami

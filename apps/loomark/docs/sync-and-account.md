@@ -19,7 +19,8 @@ This guide details how Loomark coordinates authentication, background replicatio
 4. [Conflict Handling and Divergence Recovery](#4-conflict-handling-and-divergence-recovery)
 5. [Network Protocol and Invariants](#5-network-protocol-and-invariants)
 6. [API Access and CLI Tokens](#6-api-access-and-cli-tokens)
-7. [Testing the Sync Stack](#7-testing-the-sync-stack)
+7. [Synced Folders](#7-synced-folders)
+8. [Testing the Sync Stack](#8-testing-the-sync-stack)
 
 ---
 
@@ -172,7 +173,38 @@ Invariants to keep:
 
 ---
 
-## 7. Testing the Sync Stack
+## 7. Synced Folders
+
+[`apps/loomark-cli`](../../loomark-cli/HELP.md) keeps a folder of Markdown files
+and an account the same. It uses the API above and
+[`sync-store/protocol`](../../../modules/sync-store/protocol), and nothing of the
+browser's replicas. The reasons for its rules are in the
+[design](../../../docs/plans/2026-12-25-loomark-cli-sync-design.md).
+
+- [`decide`](../../loomark-cli/folder/rules.mbt) compares three texts: the file,
+  the cloud, and what both last agreed on. It has no I/O.
+- [`synchronize`](../../loomark-cli/folder/sync.mbt) applies it to every document.
+  It knows the disk and the server only as the traits `Folder` and `Cloud`, so
+  the [simulation](../../loomark-cli/folder/simulation_wbtest.mbt) runs the same
+  code against made-up ones, cut off after any change.
+
+Invariants to keep:
+
+- A file counts as deleted only when it is known to be missing, and a document
+  only when the server answers `deleted: true`. What cannot be read is neither.
+- The order of writing is: copy or Recovery, then the file, then the record of
+  the document. A run can stop between any two.
+- A change is recorded before it is sent. If its answer is lost, the next run
+  sends it again unchanged, but only when the document has a newer revision.
+  Otherwise the server never took it, and the current file counts.
+- Only the folder itself holds `.loomark.json`; everything else that a device
+  remembers is under `${XDG_DATA_HOME:-~/.local/share}/loomark`. A folder whose
+  `.loomark.json` is missing or has another ctime is refused, because its missing
+  files would count as deleted.
+
+---
+
+## 8. Testing the Sync Stack
 
 From `apps/loomark`:
 
@@ -186,6 +218,13 @@ NEW_MOON_MOD=0 moon test --target js \
   -p dowdiness/loomark/server/internal/access \
   dowdiness/loomark_doc/cli_token \
   dowdiness/sync_store/protocol
+```
+
+The CLI has its own tests, and `./scripts/test-loomark-sync-e2e.sh` runs the
+built CLI with a browser and two folders:
+
+```bash
+NEW_MOON_MOD=0 moon test --target native apps/loomark-cli/folder
 ```
 
 Integration tests verify Worker lifecycle, request replay, conflict branching, and multi-account isolation against local D1 and Better Auth mock sessions without requiring live Google credentials.

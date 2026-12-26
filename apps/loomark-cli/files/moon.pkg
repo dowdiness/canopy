@@ -1,13 +1,11 @@
 import {
+  "moonbitlang/async",
   "moonbitlang/async/fs",
+  "moonbitlang/async/os_error",
   "moonbitlang/core/encoding/hex",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
 }
-
-import {
-  "moonbitlang/async",
-} for "wbtest"
 
 options(
   "native-stub": [ "permission.c" ],

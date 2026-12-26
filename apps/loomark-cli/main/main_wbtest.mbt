@@ -96,7 +96,7 @@ async test "every failure has the same shape" {
     for
       row in [
         (["bogus"], "invalid_arguments"),
-        (["read"], "invalid_arguments"),
+        (["read", "--scope", "doc"], "invalid_arguments"),
         (["read", path + "x"], "unreadable_input"),
         (["read", unreadable], "invalid_encoding"),
         (["read", path, "--scope", "x"], "unknown_scope"),
@@ -109,4 +109,28 @@ async test "every failure has the same shape" {
       assert_eq(fail_with(row.0), row.1)
     }
   })
+}
+
+///|
+test "the status, the exit status and what was found" {
+  let conflict : Map[String, Json] = { "sent": ["a.md"], "attention": ["b.md"] }
+  assert_eq(
+    Output::Found({ "sent": ["a.md"] }, error=None).print(),
+    ("{\"status\":\"ok\",\"sent\":[\"a.md\"]}\n", 0),
+  )
+  assert_eq(
+    Output::Found(conflict, error=None).print(),
+    (
+      "{\"status\":\"attention\",\"sent\":[\"a.md\"],\"attention\":[\"b.md\"]}\n",
+      2,
+    ),
+  )
+  // A failure hides nothing that was done before it.
+  assert_eq(
+    Output::Found(conflict, error=Some({ "code": "timed_out" })).print(),
+    (
+      "{\"status\":\"failed\",\"sent\":[\"a.md\"],\"attention\":[\"b.md\"],\"error\":{\"code\":\"timed_out\"}}\n",
+      1,
+    ),
+  )
 }

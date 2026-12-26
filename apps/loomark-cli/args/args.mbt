@@ -41,42 +41,15 @@ pub enum Command {
     dry_run~ : Bool,
     format~ : RenderFormat,
   )
+  Sync(place~ : String, start~ : Bool)
   Login(server~ : @account.ServerAddress)
   Logout
   Whoami
 }
 
 ///|
-fn extract_mod_version(mod_source : String) -> String? {
-  for line in mod_source.split("\n") {
-    match line.trim(chars=" \t\r"[:]) {
-      [.. "version", .. rest] =>
-        match rest.trim_start(chars=" \t"[:]) {
-          ['=', .. after_eq] =>
-            match after_eq.trim(chars=" \t"[:]) {
-              ['"', .. inner, '"'] =>
-                if !inner.is_empty() {
-                  return Some(inner.to_owned())
-                }
-              _ => ()
-            }
-          _ => ()
-        }
-      _ => ()
-    }
-  }
-  None
-}
-
-///|
-let cli_version : String = match extract_mod_version(embedded_moon_mod) {
-  Some(v) => v
-  None => abort("apps/loomark-cli/moon.mod is missing a valid version field")
-}
-
-///|
 pub fn version_text() -> String {
-  "loomark \{cli_version}"
+  "loomark \{embedded_version}"
 }
 
 ///|
@@ -111,6 +84,36 @@ fn parse_scope_id(value : StringView) -> @ops.ScopeId raise CliError {
     Some(id) => id
     None => raise CliError("--scope value must be non-empty")
   }
+}
+
+///|
+/// `--name=value` means the same as `--name value`.
+fn separate_values(args : ArrayView[String]) -> Array[String] {
+  let separated = []
+  for arg in args {
+    if arg.has_prefix("--") && arg.find("=") is Some(at) {
+      separated.push(arg[:at].to_owned())
+      separated.push(arg[at + 1:].to_owned())
+    } else {
+      separated.push(arg)
+    }
+  }
+  separated
+}
+
+///|
+fn set_input(
+  current : InputSource?,
+  arg : String,
+  command~ : String,
+) -> InputSource? raise CliError {
+  if arg.has_prefix("-") && arg != "-" {
+    raise CliError("unknown option for \{command}: \{arg}")
+  }
+  guard current is None else {
+    raise CliError("unexpected extra positional argument: \{arg}")
+  }
+  Some(parse_input_source(arg))
 }
 
 ///|
@@ -157,25 +160,15 @@ fn parse_read(args : ArrayView[String]) -> Command raise CliError {
       }
       ["--format"] => raise CliError("missing value for --format")
       [arg, .. next] => {
-        match arg[:] {
-          [.. "--scope=", .. val] => scopes.push(parse_scope_id(val))
-          [.. "--format=", .. val] =>
-            format = set_format(format, parse_format(val))
-          [.. "-", ..] if arg != "-" =>
-            raise CliError("unknown option for read: \{arg}")
-          _ =>
-            match input {
-              None => input = Some(parse_input_source(arg))
-              Some(_) =>
-                raise CliError("unexpected extra positional argument: \{arg}")
-            }
-        }
+        input = set_input(input, arg, command="read")
         continue next
       }
     }
   }
-  guard input is Some(source) else {
-    raise CliError("read requires a document path or '-' for stdin")
+  let source = match input {
+    Some(source) => source
+    None if scopes.is_empty() => File(".")
+    None => raise CliError("--scope requires a document path or '-' for stdin")
   }
   if format is Some(Text) && scopes.length() > 1 {
     raise CliError("--format text prints one scope: name one --scope only")
@@ -217,22 +210,7 @@ fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
       }
       ["--format"] => raise CliError("missing value for --format")
       [arg, .. next] => {
-        match arg[:] {
-          [.. "--spec=", .. val] =>
-            spec = set_spec(spec, From(parse_input_source(val.to_owned())))
-          [.. "--json=", .. val] =>
-            spec = set_spec(spec, SpecSource::Inline(val.to_owned()))
-          [.. "--format=", .. val] =>
-            format = set_format(format, parse_format(val))
-          [.. "-", ..] if arg != "-" =>
-            raise CliError("unknown option for edit: \{arg}")
-          _ =>
-            match input {
-              None => input = Some(parse_input_source(arg))
-              Some(_) =>
-                raise CliError("unexpected extra positional argument: \{arg}")
-            }
-        }
+        input = set_input(input, arg, command="edit")
         continue next
       }
     }
@@ -250,13 +228,24 @@ fn parse_edit(args : ArrayView[String]) -> Command raise CliError {
 }
 
 ///|
+fn parse_sync(args : ArrayView[String]) -> Command raise CliError {
+  match args {
+    [] => Sync(place=".", start=false)
+    ["-h" | "--help", ..] => Help
+    ["--start"] => raise CliError("--start requires the folder to sync")
+    ["--start", place] if !place.has_prefix("-") => Sync(place~, start=true)
+    [place] if !place.has_prefix("-") => Sync(place~, start=false)
+    _ => raise CliError("sync accepts one folder, or --start and a folder")
+  }
+}
+
+///|
 /// A mistyped `login` may carry a token, so no message repeats an argument.
 fn parse_login(args : ArrayView[String]) -> Command raise CliError {
   let address = match args {
     [] => return Login(server=@account.public_server)
     ["-h" | "--help", ..] => return Help
     ["--server", address] => address
-    [[.. "--server=", .. address]] => address.to_owned()
     ["--server"] => raise CliError("missing value for --server")
     _ =>
       raise CliError(
@@ -286,11 +275,12 @@ fn parse_alone(
 
 ///|
 pub fn parse_args(args : ArrayView[String]) -> Command raise CliError {
-  match args {
+  match separate_values(args) {
     [] | ["-h" | "--help" | "help", ..] => Help
     ["-V" | "--version", ..] => Version
     ["read", .. rest] => parse_read(rest)
     ["edit", .. rest] => parse_edit(rest)
+    ["sync", .. rest] => parse_sync(rest)
     ["login", .. rest] => parse_login(rest)
     ["logout", .. rest] => parse_alone("logout", rest, Logout)
     ["whoami", .. rest] => parse_alone("whoami", rest, Whoami)

@@ -1,0 +1,136 @@
+///|
+/// What this device remembers about one document. It is kept as one record, so
+/// that all of it changes, or goes, at once.
+#derive(ToJson, FromJson)
+priv struct Document {
+  id : @protocol.DocumentId
+  path : String
+  /// Missing only while the cloud has not answered whether it took a new
+  /// document.
+  agreed : Agreed?
+  /// A change whose answer has not arrived.
+  sending : @protocol.PendingContent?
+  recoveries : Array[Recovery]
+}
+
+///|
+/// What the file and the cloud last had in common.
+#derive(Eq, ToJson, FromJson)
+priv struct Agreed {
+  revision : @protocol.SavedRevision
+  text : String
+}
+
+///|
+/// A file that keeps the local text of a document changed on both sides, and
+/// the text from before the two parted.
+#derive(ToJson, FromJson)
+priv struct Recovery {
+  path : String
+  before : String
+}
+
+///|
+priv enum FileState {
+  Missing
+  Text(String)
+  /// There is something, but not a file whose text can be synced.
+  Unusable(Obstacle)
+}
+
+///|
+/// Why a document cannot be synced until somebody does something about it.
+priv enum Obstacle {
+  ReadOnlyToken
+  CarriageReturn
+  TooLarge
+  NotUtf8
+  NotAFile
+  AFolder
+  EveryNameIgnored
+}
+
+///|
+/// The Markdown files of a folder, by their path in it. What is ignored is not
+/// even looked at.
+priv struct Contents {
+  ignored : Ignored
+  /// In the order of their paths.
+  texts : Map[String, String]
+  /// Paths of files and folders that cannot be read as such, with the reason.
+  unusable : Map[String, Obstacle]
+}
+
+///|
+/// A path is missing only when nothing on the way to it hides it, as a link
+/// does.
+fn Contents::state_of(self : Contents, path : String) -> FileState {
+  if self.texts.get(path) is Some(text) {
+    return Text(text)
+  }
+  let names = path.split("/").to_array()
+  for depth in 1..<=names.length() {
+    let around = names[:depth].iter().map(name => name.to_owned()).join("/")
+    if self.unusable.get(around) is Some(reason) &&
+      (around == path || reason is NotAFile) {
+      return Unusable(reason)
+    }
+  }
+  Missing
+}
+
+///|
+/// Files that belong to none of the documents yet.
+fn Contents::unknown_files(
+  self : Contents,
+  documents : Array[Document],
+) -> Map[String, String] {
+  let known = @set.Set::from_iter(
+    documents.iter().map(document => document.path),
+  )
+  self.texts.filter((path, _) => !known.contains(path) && !is_recovery(path))
+}
+
+///|
+/// Which of the documents have a file of another name now, by their place in the
+/// array, and that name.
+fn Contents::renamed(
+  self : Contents,
+  documents : Array[Document],
+) -> Array[(Int32, String)] {
+  let missing = []
+  for at, document in documents {
+    if document.agreed is Some({ text, .. }) &&
+      !self.ignored.covers(document.path) &&
+      self.state_of(document.path) is Missing {
+      missing.push((at, document.path, text))
+    }
+  }
+  find_renamed(missing, self.unknown_files(documents).iter().collect())
+}
+
+///|
+/// The folder on this device, together with what the device remembers about it.
+/// No method leaves a file or a record half written.
+priv trait Folder {
+  async fn contents(Self) -> Contents
+  /// Whether the file has this text now. `None` stands for no file.
+  async fn holds(Self, String, String?) -> Bool
+  /// Write a file that must not exist yet. False when something has its name.
+  async fn create(Self, String, String) -> Bool
+  async fn replace(Self, String, String) -> Unit
+  async fn remove(Self, String) -> Unit
+  /// Copy a text that is about to be deleted, and say where the copy is.
+  async fn keep_copy(Self, String, String) -> String
+  async fn documents(Self) -> Array[Document]
+  async fn remember(Self, Document) -> Unit
+  async fn forget(Self, @protocol.DocumentId) -> Unit
+}
+
+///|
+priv trait Cloud {
+  async fn list(Self) -> Array[@protocol.RemoteEntry]
+  async fn open(Self, @protocol.DocumentId) -> @protocol.RemoteDocument
+  /// The new revision, or `None` when the document changed in the meantime.
+  async fn send(Self, @protocol.DocumentId, @protocol.PendingOp) -> @protocol.SavedRevision?
+}

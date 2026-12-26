@@ -101,6 +101,17 @@ npm run db:migrate:local
 npm run dev:worker
 ```
 
+### Command-Line Tool (Folders of Markdown Files)
+
+`loomark sync` keeps a folder of ordinary Markdown files the same as the
+documents of an account, so that any editor or agent can work on them. There is
+no packaged release yet. From the repository root, build it and read its help:
+
+```bash
+NEW_MOON_MOD=0 moon build --release --target native apps/loomark-cli/main
+./_build/native/release/build/dowdiness/loomark_cli/main/main.exe --help
+```
+
 ### Running Tests
 
 ```bash
