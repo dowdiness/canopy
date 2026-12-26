@@ -55,7 +55,7 @@ extern "js" fn open_database(
   #| })
 
 ///|
-/// A record of database version 3 as it is now, or nothing if it is none.
+/// A record of database version 3 in the form of today. It may still be invalid.
 extern "js" fn upgrade_record(value : String) -> String =
   #| value => {
   #|   try {
@@ -73,6 +73,11 @@ extern "js" fn upgrade_record(value : String) -> String =
   #|     return "";
   #|   }
   #| }
+
+///|
+fn upgraded(value : String) -> String {
+  @core.Record::decode(upgrade_record(value)).map_or("", @core.Record::encode)
+}
 
 ///|
 extern "js" fn Database::read_all(
@@ -102,10 +107,7 @@ extern "js" fn Database::write(
 
 ///|
 pub impl @core.StorageDriver for IndexedDbStorage with fn open(self) {
-  let stored = open_database(self.db_name, upgrade_record)
-    .wait()
-    .read_all()
-    .wait() catch {
+  let stored = open_database(self.db_name, upgraded).wait().read_all().wait() catch {
       _ => return Err(StorageUnavailable)
     }
   Ok(stored.iter().filter_map(@core.Record::decode).collect())
@@ -117,7 +119,7 @@ pub impl @core.StorageDriver for IndexedDbStorage with fn write(
   id,
   record,
 ) {
-  open_database(self.db_name, upgrade_record)
+  open_database(self.db_name, upgraded)
   .wait()
   .write(id.value(), record.map(@core.Record::encode))
   .wait() catch {

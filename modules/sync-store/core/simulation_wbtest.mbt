@@ -310,11 +310,17 @@ fn Simulation::look(self : Simulation, browser : Browser) -> Unit raise {
         browser.opened += 1
       }
       // The person is told that the document is still there.
-      NotRemoved(id) =>
-        if browser.seen(id) is Some({ deleting: false, text, .. }) {
+      NotRemoved(id) => {
+        // Its text may have gone to a recovery document at once.
+        let holder = match browser.outbox.news.get(0) {
+          Some(Forked(original~, recovery~)) if original == id => recovery
+          _ => id
+        }
+        if browser.seen(holder) is Some({ deleting: false, text, .. }) {
           browser.wanted[id] = text
           browser.typed[id] = [text]
         }
+      }
       Removed(id) =>
         assert_false(
           self.reloaded(browser).documents().any(doc => doc.id == id),

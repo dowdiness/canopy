@@ -6,6 +6,10 @@ fn Workspace::advance(
   id : DocumentId,
   ids~ : IdGen,
 ) -> Transition {
+  // The person decides when to try again to open it.
+  if self.opening() is OpenFailed(failed) && failed == id {
+    return Transition::pure(self)
+  }
   let compared = if self.opening == Some(id) {
     self.take_opened(id)
   } else {
@@ -90,6 +94,9 @@ fn Workspace::compare(
   let doc = self.doc(id)
   guard self.account_for(doc) is Some(_) &&
     doc.wanted is Some(record) &&
+    doc.typing is None &&
+    // A deletion that cannot be stored is undone.
+    doc.is_deleting() == doc.is_tombstone() &&
     doc.is_behind() &&
     doc.cloud is Read(cloud) else {
     return Transition::pure(self)

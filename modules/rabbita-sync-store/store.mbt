@@ -68,9 +68,9 @@ pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::run(
             storage.write(id, record)
           }),
         )
-      ResolveAccount =>
+      ResolveAccount(check) =>
         cmds.push(
-          @cmd.perform(r => emit({ response: AccountResolved(r), }), async fn() noraise {
+          @cmd.perform(r => emit({ response: AccountResolved(check, r), }), async fn() noraise {
             transport.resolve_account()
           }),
         )

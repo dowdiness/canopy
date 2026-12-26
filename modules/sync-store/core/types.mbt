@@ -113,7 +113,7 @@ pub(all) struct Record {
 /// The newest that is known of a document in the cloud.
 #derive(Eq, Debug)
 priv enum Cloud {
-  /// Something else than the baseline.
+  /// Not known, but for a document that is here not the baseline.
   Unknown
   /// The list shows only the beginning of the text.
   Listed(SavedRevision, String, ChangeTime)
@@ -208,7 +208,7 @@ pub(all) enum OpenFailure {
 pub(all) enum IoEffect {
   /// Without a record, what is stored of the document is removed.
   Write(DocumentId, Record?)
-  ResolveAccount
+  ResolveAccount(Int32)
   SignOut
   Discover(AccountId)
   Read(AccountId, DocumentId, Int32)
@@ -236,7 +236,7 @@ pub(all) enum Response {
   Opened(Result[Array[Record], OpenFailure])
   Written(DocumentId, Bool)
   AutosaveElapsed(DocumentId, Int32)
-  AccountResolved(AccountResult)
+  AccountResolved(Int32, AccountResult)
   LogoutCompleted(Bool)
   DiscoveryCompleted(AccountId, DiscoveryResult)
   ReadCompleted(DocumentId, Int32, RemoteResult)

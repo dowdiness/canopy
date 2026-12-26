@@ -108,7 +108,9 @@ fn replay_navigation(
   let (booted, _) = update(
     booted,
     Sync(
-      @sync_store.Msg::from_response(AccountResolved(Resolved(acct, "Writer"))),
+      @sync_store.Msg::from_response(
+        AccountResolved(1, Resolved(acct, "Writer")),
+      ),
     ),
     emit,
     editor,
@@ -128,6 +130,7 @@ fn replay_navigation(
   let mut position = 0
   let mut drafts = 0
   let mut last_request : Int32 = 0
+  let mut last_check : Int32 = 0
   fn url(href : String) -> @url.Url raise {
     @url.parse("https://loomark.test/" + href)
   }
@@ -161,8 +164,10 @@ fn replay_navigation(
         now=() => test_time(5000.0 + drafts.to_double()),
       )
       for eff in emitted_io {
-        if eff is Read(_, _, g) {
-          last_request = g
+        match eff {
+          Read(_, _, request) => last_request = request
+          ResolveAccount(check) => last_check = check
+          _ => ()
         }
       }
       log.append(emitted_io)
@@ -184,7 +189,7 @@ fn replay_navigation(
         send(
           Sync(
             @sync_store.Msg::from_response(
-              AccountResolved(Resolved(acct, "Writer")),
+              AccountResolved(1, Resolved(acct, "Writer")),
             ),
           ),
         )
@@ -204,7 +209,7 @@ fn replay_navigation(
         send(
           Sync(
             @sync_store.Msg::from_response(
-              AccountResolved(Resolved(acct, "Writer")),
+              AccountResolved(last_check, Resolved(acct, "Writer")),
             ),
           ),
         )
@@ -234,7 +239,7 @@ fn replay_navigation(
         send(
           Sync(
             @sync_store.Msg::from_response(
-              AccountResolved(Resolved(other_acct, "Writer")),
+              AccountResolved(last_check, Resolved(other_acct, "Writer")),
             ),
           ),
         )

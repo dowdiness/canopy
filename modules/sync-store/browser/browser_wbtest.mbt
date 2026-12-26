@@ -199,8 +199,15 @@ test "the records of database version 3 are taken over" {
   ]
   for case in records {
     let (stored, record) = case
-    assert_eq(@core.Record::decode(upgrade_record(stored)), Some(record))
+    assert_eq(@core.Record::decode(upgraded(stored)), Some(record))
   }
-  assert_eq(upgrade_record("{}"), "")
-  assert_eq(upgrade_record("not JSON"), "")
+  let unreadable = [
+    "{}",
+    "not JSON",
+    "[\"Local\",{\"id\":{}}]",
+    "[\"Local\",{\"id\":\"\{id.value()}\",\"changed_at\":1}]",
+  ]
+  for stored in unreadable {
+    assert_eq(upgraded(stored), "")
+  }
 }

@@ -133,8 +133,7 @@ pub fn Workspace::delete(
     return Transition::pure(self)
   }
   let wanted = Some({ ..record, deleting: true, })
-  // Whether somebody edited it is looked up again.
-  self.with_doc({ ..doc, wanted, cloud: doc.cloud.unread(), }).retry(id, ids~)
+  self.with_doc({ ..doc, wanted, }).retry(id, ids~)
 }
 
 ///|

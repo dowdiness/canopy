@@ -47,7 +47,6 @@ fn Device::start(
     docs.push(record)
   }
   device.respond(Opened(Ok(docs)))
-  device.perform(ResolveAccount)
   device
 }
 
@@ -109,8 +108,10 @@ fn Device::perform(self : Device, effect : IoEffect) -> Unit {
       })
     ScheduleAutosave(id, timer) =>
       timers.push(() => self.respond(AutosaveElapsed(id, timer)))
-    ResolveAccount =>
-      requests.push(WhoAmI(result => self.respond(AccountResolved(result))))
+    ResolveAccount(check) =>
+      requests.push(
+        WhoAmI(result => self.respond(AccountResolved(check, result))),
+      )
     SignOut => requests.push(SignOut(ok => self.respond(LogoutCompleted(ok))))
     Discover(account) =>
       requests.push(
@@ -237,6 +238,7 @@ fn Device::retry_save(self : Device, id : DocumentId) -> Unit {
 fn Device::open(self : Device, id : DocumentId) -> Unit {
   if self.workspace.opening() is OpenFailed(failed) && failed == id {
     self.apply(self.workspace.open_remote(id, ids=self.ids))
+    self.settle_asked()
   } else if self.asked != Some(id) {
     self.workspace = self.workspace.cancel_open()
     self.asked = Some(id)

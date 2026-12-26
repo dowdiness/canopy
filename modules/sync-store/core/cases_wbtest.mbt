@@ -335,6 +335,15 @@ test "an open that failed is tried again only by the person" {
   scene.list_again(1.0, 1.0)
   assert_false(scene.asks())
   assert_true(scene.device.opening() is Failed(id) && id == two)
+  // Also when there is a newer text now, and when the text could not be stored.
+  scene.list_again(1.0, 2.0)
+  assert_false(scene.asks())
+  scene.device.open(two)
+  scene.take_read()(found(2.0, "far"))
+  ignore(scene.store(ok=false))
+  scene.list_again(1.0, 3.0)
+  assert_false(scene.asks())
+  assert_true(scene.device.opening() is Failed(_))
   scene.device.open(two)
   assert_true(scene.asks())
 }
@@ -812,15 +821,60 @@ test "what a deletion meets in the cloud" {
 }
 
 ///|
-test "deleting looks up again what an offered update was" {
+test "a deletion that is not stored does not take an update" {
+  for ok in [false, true] {
+    let scene = Scene::start(2.0, 1.0)
+    let read = scene.take_read()
+    scene.device.delete(one)
+    read(found(2.0, "theirs"))
+    assert_eq(scene.doc(one).text, "v1")
+    assert_eq(scene.store(ok~), "save v1")
+    if ok {
+      // Somebody edited it, so it comes back.
+      assert_eq(scene.doc(one).text, "theirs")
+      assert_true(scene.news().is_empty())
+    } else {
+      assert_true(scene.news() is [NotRemoved(_)])
+      assert_eq(scene.doc(one).text, "v1")
+      assert_true(
+        scene.doc(one).sync is Some(Newer(deleted=false, typed=false)),
+      )
+    }
+    assert_false(scene.doc(one).deleting)
+  }
+}
+
+///|
+test "no recovery document is made while the person is typing" {
   let scene = Scene::start(2.0, 1.0)
-  scene.take_read()(found(2.0, "theirs"))
-  scene.device.delete(one)
-  assert_true(scene.doc(one).deleting)
-  scene.store_all()
-  scene.take_read()(Found(Deleted(test_rev(3.0))))
-  scene.store_all()
-  assert_true(scene.disk.is_empty())
+  let read = scene.take_read()
+  scene.type_text("m")
+  read(found(2.0, "theirs"))
+  scene.list_again(2.0, 1.0)
+  assert_true(scene.news().is_empty())
+  assert_true(scene.outbox.writes.is_empty())
+  scene.pause()
+  assert_true(scene.news() is [Forked(_, ..)])
+  assert_eq(scene.store(), "save m")
+}
+
+///|
+test "an account that was asked for before signing out does not sign in again" {
+  for late in [false, true] {
+    let scene = Scene::start(1.0, 1.0)
+    scene.device.recheck()
+    scene.device.sign_out()
+    guard! take(scene.outbox.requests, it => it is SignOut(_)) is SignOut(done)
+    if late {
+      done(true)
+      scene.account(Resolved(me, "Alice"))
+    } else {
+      scene.account(Resolved(me, "Alice"))
+      done(true)
+    }
+    assert_true(scene.device.account() is None)
+    assert_false(scene.asks())
+  }
 }
 
 ///|

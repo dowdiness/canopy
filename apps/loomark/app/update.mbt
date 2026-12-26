@@ -451,7 +451,6 @@ fn reduce(
                 )
               }
             }
-            io.push(ResolveAccount)
             return (model, batch([page_cmd, ws_cmd]))
           }
           Opened(Err(failure)) if model.page is Loading(_, _) =>

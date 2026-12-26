@@ -76,7 +76,7 @@ pub impl Compare for IndexKey
 #derive(Eq, @debug.Debug)
 pub(all) enum IoEffect {
   Write(@protocol.DocumentId, Record?)
-  ResolveAccount
+  ResolveAccount(Int32)
   SignOut
   Discover(@protocol.AccountId)
   Read(@protocol.AccountId, @protocol.DocumentId, Int32)
@@ -149,7 +149,7 @@ pub(all) enum Response {
   Opened(Result[Array[Record], OpenFailure])
   Written(@protocol.DocumentId, Bool)
   AutosaveElapsed(@protocol.DocumentId, Int32)
-  AccountResolved(AccountResult)
+  AccountResolved(Int32, AccountResult)
   LogoutCompleted(Bool)
   DiscoveryCompleted(@protocol.AccountId, DiscoveryResult)
   ReadCompleted(@protocol.DocumentId, Int32, RemoteResult)

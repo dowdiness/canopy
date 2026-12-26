@@ -28,10 +28,16 @@ pub fn Workspace::retry_account(self : Self) -> Transition {
 
 ///|
 fn Workspace::check_account(self : Workspace) -> Transition {
-  Transition::of(
-    { ..self.cancel_open(), session: Checking, rechecking: false, },
-    io=[ResolveAccount],
-  )
+  { ..self.cancel_open(), session: Checking, }.ask_account()
+}
+
+///|
+/// Only the answer to the latest question counts.
+fn Workspace::ask_account(self : Workspace) -> Transition {
+  let check = self.next_number
+  Transition::of({ ..self, checking: Some(check), next_number: check + 1, }, io=[
+    ResolveAccount(check),
+  ])
 }
 
 ///|
@@ -44,7 +50,7 @@ pub fn Workspace::recheck_account(self : Self) -> Transition {
       } else {
         self
       }
-      Transition::of({ ..state, rechecking: true, }, io=[ResolveAccount])
+      state.ask_account()
     }
     SessionUnavailable | SignedOut => self.check_account()
     Checking | SigningOut(_, _) | SignOutFailed(_, _) => Transition::pure(self)
@@ -54,16 +60,18 @@ pub fn Workspace::recheck_account(self : Self) -> Transition {
 ///|
 fn Workspace::account_resolved(
   self : Workspace,
+  check : Int32,
   result : AccountResult,
   ids~ : IdGen,
 ) -> Transition {
+  guard self.checking == Some(check) else { return Transition::pure(self) }
   match result {
     SignedOut => Transition::pure(self.signed_out())
     AccountUnavailable =>
       Transition::pure({
         ..self.cancel_open(),
         session: SessionUnavailable,
-        rechecking: false,
+        checking: None,
         catalog_status: Idle,
       })
     Resolved(account, name) => {
@@ -75,7 +83,7 @@ fn Workspace::account_resolved(
       let transition = {
         ..state,
         session: SignedIn(account, name),
-        rechecking: false,
+        checking: None,
         docs: state.docs.map((id, doc) => {
           // The person decides when to try again to open it.
           if state.opening == Some(id) {
@@ -105,7 +113,11 @@ pub fn Workspace::begin_logout(self : Self) -> Transition {
   match self.session {
     SignedIn(account, name) | SignOutFailed(account, name) =>
       Transition::of(
-        { ..self.cancel_open(), session: SigningOut(account, name), },
+        {
+          ..self.cancel_open(),
+          session: SigningOut(account, name),
+          checking: None,
+        },
         io=[SignOut],
       )
     _ => Transition::pure(self)
@@ -130,7 +142,7 @@ fn Workspace::signed_out(self : Workspace) -> Workspace {
   {
     ..self.without_list(),
     session: SignedOut,
-    rechecking: false,
+    checking: None,
     catalog_status: Idle,
   }
 }
@@ -266,11 +278,11 @@ fn Workspace::send_completed(
       }
     (DocumentTooLarge, Create(text, _, ..) | Save(_, text, _)) =>
       { ..settled, refused_text: Some(text), }
-    (DocumentTooLarge, Delete(_) | Move(_, _)) | (OperationRejected, _) =>
-      settled
+    (OperationRejected, _) => settled
     // It may have been accepted earlier, so it stays the same operation.
     (AccountChanged, _) => { ..doc, asking: Idle, }
-    (Unavailable, _) => { ..doc, asking: Failed(request), }
+    (Unavailable, _) | (DocumentTooLarge, Delete(_) | Move(_, _)) =>
+      { ..doc, asking: Failed(request), }
   }
   // An answer to an account that was left earlier says nothing about this one.
   let account_changed = result is AccountChanged &&

@@ -2,14 +2,15 @@
 #derive(Eq, Debug)
 pub struct Workspace {
   priv session : Session
-  priv rechecking : Bool
+  /// The number of the question who is signed in, until its answer.
+  priv checking : Int32?
   /// Every document that is known, also those that only the cloud has and those
   /// that were deleted there.
   priv docs : @hashmap.HashMap[DocumentId, Doc]
   priv catalog_status : CatalogStatus
   /// The document that the person waits for. It is not theirs until it is stored.
   priv opening : DocumentId?
-  /// For the next request or timer.
+  /// For the next request, timer or account check.
   priv next_number : Int32
 }
 
@@ -17,7 +18,7 @@ pub struct Workspace {
 pub fn Workspace::empty() -> Workspace {
   {
     session: Checking,
-    rechecking: false,
+    checking: None,
     docs: @hashmap.HashMap([]),
     catalog_status: Idle,
     opening: None,
@@ -32,7 +33,7 @@ pub fn Workspace::session(self : Self) -> Session {
 
 ///|
 pub fn Workspace::is_rechecking(self : Self) -> Bool {
-  self.rechecking
+  self.checking is Some(_) && self.session is SignedIn(_, _)
 }
 
 ///|

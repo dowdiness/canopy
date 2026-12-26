@@ -50,7 +50,9 @@ fn opening_base_model() -> (Model, DocumentId, DocumentId, DocumentId) {
   let (model, _) = update(
     model,
     Sync(
-      @sync_store.Msg::from_response(AccountResolved(Resolved(acct, "Writer"))),
+      @sync_store.Msg::from_response(
+        AccountResolved(1, Resolved(acct, "Writer")),
+      ),
     ),
     emit,
     editor,
@@ -113,10 +115,13 @@ fn replay_opening(
         )
       Retry | StaleRetry => Some(RetryOpen(remote))
       SignOut =>
-        Some(Sync(@sync_store.Msg::from_response(AccountResolved(SignedOut))))
+        Some(Sync(@sync_store.Msg::from_response(LogoutCompleted(true))))
     }
     assert_eq(msg is None, event is Start)
     if msg is Some(message) {
+      if event is SignOut {
+        model = update(model, LogoutRequested, emit, editor).0
+      }
       let (next, _cmd, log) = update_with_io(model, message, emit, editor)
       for effect in log {
         if effect is Read(_, _, asked) {

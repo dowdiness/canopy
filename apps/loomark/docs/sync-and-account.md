@@ -90,7 +90,7 @@ An event, such as an edit or an answer, only changes these facts. `advance` in [
 
 - **Stored record:** `Record` is what storage keeps, as JSON under the document's ID. Its form cannot change without a new database version, whose upgrade converts what is stored (`indexed_db.mbt`).
 - **Store before sending:** A change becomes part of the record before it is sent, so a restart sends the same operation again. If that write fails, the change is not sent.
-- **Autosave:** Edits are stored 300 ms after the last one, or when the page is hidden. Until then nothing of the document is written, and no new change is sent. Returning to the stored text also restores its Change time, so nothing is written.
+- **Autosave:** Edits are stored 300 ms after the last one, or when the page is hidden. Until then nothing of the document is written, no new change is sent, and no recovery document is made. Returning to the stored text also restores its Change time, so nothing is written.
 - **Retries:** A failed write or a missing answer is tried again at the autosave after the next edit, when the person asks for it, or when the account is checked again, and never in a loop.
 
 ---
@@ -107,7 +107,7 @@ When both the local device and the server receive independent edits, Loomark nev
 
 Deleting a synced document only changes what the person wants. The same steps then store it and send it:
 
-- The editor moves on to another document at once. Recent documents show the deletion until it is stored on this device. If that fails, the document stays, and the person is told.
+- The editor moves on to another document at once. Recent documents show the deletion until it is stored on this device. Until then a newer version is not taken over either. If the deletion cannot be stored, the document stays as it was, and the person is told.
 - A change that has no answer yet is resolved before the deletion is sent.
 - If the server refuses the deletion because the document has a newer revision, the document is read. The deletion is sent again when the text is still the one that was deleted here. A document that somebody edited comes back with their text, and edits that were never sent are kept in a recovery document.
 - Once the cloud does not have the document any more, the client removes the record from the device.
@@ -118,8 +118,8 @@ Deleting a synced document only changes what the person wants. The same steps th
 
 - **Idempotent Operations:** Every change carries an operation ID, which the server answers in the same way however often it is sent. A document has at most one request on its way, and an answer nobody waits for is ignored. A `401` or `account_changed` says nothing about an earlier attempt, so the operation keeps its ID.
 - **Decoupled Catalog:** The remote catalog (document listing) is transient and stored in memory, not in IndexedDB. It stores a lightweight 80-character Markdown lead rather than full document bodies.
-- **Lazy Remote Reads:** Clicking a remote-only document fetches its body on demand. The document joins the workspace, and the editor opens it, once that text is stored on this device. If the list then shows a newer revision, that one is read first. A cancelled opening leaves nothing on the device, and a failed one is tried again only by the person. Syncing another document does not cancel the selection.
-- **Late answers:** Every request has a number, and only the answer to the current one counts. An answer that arrives after signing out still tells whether a change was accepted.
+- **Lazy Remote Reads:** Clicking a remote-only document fetches its body on demand. The document joins the workspace, and the editor opens it, once that text is stored on this device. If the list then shows a newer revision, that one is read first. A cancelled opening is removed from the device again (if that fails, at the next account check), and a failed one is tried again only by the person. Syncing another document does not cancel the selection.
+- **Late answers:** Every read, change and account check has a number, and only the answer to the current one counts. So an account check from before signing out does not sign in again. An answer that arrives after signing out still tells whether a change was accepted.
 - **Contradictions:** A read that is older than the list, or that shows nothing new after a 409, counts as no answer. So a server that contradicts itself is not asked in a loop.
 - **Oversized text (HTTP 413):** Sync of the document pauses while it has the refused text. A different text is sent. A deletion can always proceed.
 - **Reused operation ID (HTTP 422):** Loomark retires the rejected ID and sends the change under a new one. A pending deletion remains a deletion.

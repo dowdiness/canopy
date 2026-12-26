@@ -282,7 +282,8 @@ fn Doc::learn(self : Doc, cloud : Cloud) -> Doc {
     return self
   }
   // The answer to a read that is under way may be older.
-  let reading = self.wanted.bind(Record::pending) is None
+  let reading = self.asking is Running(_) &&
+    self.wanted.bind(Record::pending) is None
   { ..self, cloud, asking: if reading { Idle } else { self.asking }, }
 }
 
