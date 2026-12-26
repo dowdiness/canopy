@@ -201,12 +201,7 @@ pub fn Workspace::edit(
       let phase : SyncPhase = match rep.phase {
         UpdateAvailable(remote) => Diverged(remote)
         Staging(_) => Ready
-        RetryWait(_) =>
-          if rep.baseline.text() == Some(text) {
-            Ready
-          } else {
-            RetryWait(None)
-          }
+        RetryWait(None) if rep.baseline.text() == Some(text) => Ready
         Paused(DocumentTooLarge) => Ready
         Paused(RevisionLimitReached) => Paused(RevisionLimitReached)
         other => other
@@ -214,8 +209,12 @@ pub fn Workspace::edit(
       Some({ ..rep, phase, })
     }
   }
+  // Storing it is also what sends it.
+  let unsent = replica is Some({ phase: Ready | RetryWait(None), baseline, .. }) &&
+    baseline.text() != Some(text)
   if doc.saved_text == Some(text) &&
-    (doc.save is Dirty || doc.save is SaveFailed) {
+    (doc.save is Dirty || doc.save is SaveFailed) &&
+    !unsent {
     let next_doc = {
       ..doc,
       text,
@@ -263,7 +262,8 @@ pub fn Workspace::flush_all(self : Self, ids~ : IdGen) -> Transition {
   let events : Array[Event] = []
   for id, _ in self.docs {
     guard state.docs.get(id) is Some(doc) else { continue }
-    if doc.lifecycle is Live && (doc.save is Dirty || doc.save is SaveFailed) {
+    if doc.lifecycle is (Live | Tombstone) &&
+      (doc.save is Dirty || doc.save is SaveFailed) {
       let tr = state.persist_doc(doc, ids~)
       state = tr.workspace
       io.append(tr.io)
@@ -342,7 +342,11 @@ fn Workspace::save_completed(
             Some({ phase: Staging({ content: Delete, .. } as op), .. } as rep),
           ) =>
             self.promote_staged({ ..saved_doc, lifecycle: Tombstone, }, rep, op)
-          (DeletingLocal, _) => {
+          (DeletingLocal, Some(_)) => {
+            let deleted = { ..saved_doc, lifecycle: Tombstone, }
+            self.with_doc(deleted).maybe_deliver(deleted, ids~)
+          }
+          (DeletingLocal, None) => {
             let del_req = self.next_req_id
             let next = { ..self.with_doc(saved_doc), next_req_id: del_req + 1, }
             Transition::of(next, io=[
@@ -373,7 +377,8 @@ fn Workspace::save_completed(
           replica: cancel_staging(doc.replica),
           save: restored_save,
         }
-        Transition::of(self.with_doc(restored), events=[DeleteSaveFailed(id)])
+        let tr = self.with_doc(restored).maybe_deliver(restored, ids~)
+        { ..tr, events: [DeleteSaveFailed(id), ..tr.events], }
       } else {
         let failed = {
           ..doc,
@@ -382,10 +387,19 @@ fn Workspace::save_completed(
         }
         Transition::pure(self.with_doc(failed))
       }
-    Dirty if ok => {
-      let cleaned = { ..doc, replica: cancel_staging(doc.replica), }
+    // An earlier write finished after the text changed again, possibly back to
+    // what was stored before that write.
+    Dirty | Saved if ok && doc.lifecycle is Live => {
+      let cleaned = {
+        ..doc,
+        replica: cancel_staging(doc.replica),
+        saved_text: None,
+      }
       self.with_doc(cleaned).persist_doc(cleaned, ids~)
     }
+    // The device has the text of an earlier write now, whatever that was.
+    Saving(_) if ok =>
+      Transition::pure(self.with_doc({ ..doc, saved_text: None, }))
     _ => Transition::pure(self)
   }
 }
@@ -430,10 +444,14 @@ pub fn Workspace::delete(
   }
   match doc.replica {
     Some(rep) => {
+      let phase : SyncPhase = match rep.phase {
+        Sending(_) | RetryWait(_) => rep.phase
+        _ => Ready
+      }
       let deleting_doc = {
         ..doc,
         lifecycle: DeletingLocal,
-        replica: Some({ ..rep, phase: Ready, }),
+        replica: Some({ ..rep, phase, }),
       }
       self.persist_doc(deleting_doc, ids~)
     }

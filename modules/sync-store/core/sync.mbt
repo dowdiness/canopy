@@ -8,18 +8,19 @@ fn Workspace::maybe_deliver(self : Self, doc : Doc, ids~ : IdGen) -> Transition 
   guard doc.lifecycle is (Live | Tombstone) && doc.save is Saved else {
     return Transition::pure(self)
   }
-  // Reuse an already-durable PendingOp (from RetryWait after network failure or reload)
-  // without touching storage or rotating its OperationId.
+  // A change whose answer is missing goes first, unaltered, even when the text
+  // has changed or been deleted since: only the server knows whether it arrived.
   if rep.phase is RetryWait(Some(op)) {
-    let matches_doc = match op.content {
-      Delete => doc.lifecycle is Tombstone
-      Save(text, _) => doc.lifecycle is Live && text == doc.text
-    }
-    if matches_doc {
-      let next_doc = { ..doc, replica: Some({ ..rep, phase: Sending(op), }), }
-      return Transition::of(self.with_doc(next_doc), io=[
-        Deliver(rep.account, doc.id, op),
-      ])
+    let next_doc = { ..doc, replica: Some({ ..rep, phase: Sending(op), }), }
+    return Transition::of(self.with_doc(next_doc), io=[
+      Deliver(rep.account, doc.id, op),
+    ])
+  }
+  if doc.lifecycle is Tombstone && rep.baseline is Missing {
+    return if rep.phase.unanswered() is None {
+      self.forget(doc.id, rep.account)
+    } else {
+      Transition::pure(self)
     }
   }
   // Otherwise, if a new operation is needed, persist it to storage first (WAL).
@@ -38,6 +39,18 @@ fn Workspace::maybe_deliver(self : Self, doc : Doc, ids~ : IdGen) -> Transition 
   }
   let reset = { ..doc, replica: Some({ ..rep, phase: Ready, }), }
   self.with_doc(reset).persist_doc(reset, ids~)
+}
+
+///|
+/// Remove a document from this device that the cloud does not have any more.
+fn Workspace::forget(
+  self : Self,
+  id : DocumentId,
+  account : AccountId,
+) -> Transition {
+  let req_id = self.next_req_id
+  let next = { ..self.without_remote_entry(id), next_req_id: req_id + 1, }
+  Transition::of(next, io=[DeleteDoc(req_id, id, Some(account))])
 }
 
 ///|
@@ -215,7 +228,7 @@ fn Workspace::discovery_completed(
         if catalog.get(id) is Some(entry) {
           let local_rev = rep.baseline.revision().map_or(0.0, r => r.value())
           if entry.revision().value() > local_rev &&
-            !(rep.phase is (Staging(_) | Sending(_))) {
+            rep.phase.unanswered() is None {
             let open_gen = if state.is_opening(id) {
               Some(state.open_seq)
             } else {
@@ -228,6 +241,18 @@ fn Workspace::discovery_completed(
       Transition::of(state, io~)
     }
   }
+}
+
+///|
+/// Store and send what the document is now, in place of a refused change.
+fn Workspace::replace_refused(
+  self : Self,
+  doc : Doc,
+  rep : Replica,
+  ids~ : IdGen,
+) -> Transition {
+  let next_doc = { ..doc, replica: Some({ ..rep, phase: Ready, }), }
+  self.with_doc(next_doc).persist_doc(next_doc, ids~)
 }
 
 ///|
@@ -246,17 +271,26 @@ fn Workspace::delivery_completed(
     op.id == op_id else {
     return Transition::pure(self)
   }
+  // A second local write could fail after the first had stored the deletion. So
+  // this only takes note; storing the deletion ends with what is left to send.
+  if doc.lifecycle is DeletingLocal {
+    let next_rep : Replica = match (result, op.content) {
+      (Acknowledged(rev), Save(text, time)) =>
+        { ..rep, baseline: Present(rev, text, time), phase: Ready, }
+      (Unavailable, _) => { ..rep, phase: RetryWait(Some(op)), }
+      _ => { ..rep, phase: RetryWait(None), }
+    }
+    let next = self.with_doc({ ..doc, replica: Some(next_rep), })
+    return if result is AccountChanged {
+      Transition::of({ ..next, session: Checking, }, io=[ResolveAccount])
+    } else {
+      Transition::pure(next)
+    }
+  }
   match result {
     Acknowledged(rev) =>
       match op.content {
-        Delete => {
-          let req_id = self.next_req_id
-          let next = {
-            ..self.without_remote_entry(id),
-            next_req_id: req_id + 1,
-          }
-          Transition::of(next, io=[DeleteDoc(req_id, id, Some(account))])
-        }
+        Delete => self.forget(id, account)
         Save(sent_text, sent_time) => {
           let next_rep : Replica = {
             ..rep,
@@ -295,10 +329,12 @@ fn Workspace::delivery_completed(
         events: tr.events,
       }
     }
-    OperationRejected => {
-      let reset_doc = { ..doc, replica: Some({ ..rep, phase: Ready, }), }
-      self.with_doc(reset_doc).persist_doc(reset_doc, ids~)
-    }
+    OperationRejected => self.replace_refused(doc, rep, ids~)
+    // Only the text that was sent is known to be too large, and a deletion does
+    // not depend on it.
+    DocumentTooLarge if op.content is Save(sent, _) &&
+      (sent != doc.text || doc.is_deleting()) =>
+      self.replace_refused(doc, rep, ids~)
     DocumentTooLarge => {
       let next_doc = {
         ..doc,
@@ -326,7 +362,7 @@ pub fn Workspace::accept_remote(self : Self, id : DocumentId) -> Transition {
     return Transition::pure(self)
   }
   match remote {
-    Present(rev, text, changed_at) => {
+    Present(rev, text, changed_at, ..) => {
       let next_doc = {
         ..doc,
         text,
@@ -341,13 +377,8 @@ pub fn Workspace::accept_remote(self : Self, id : DocumentId) -> Transition {
       self.persist_raw(next_doc)
     }
     Deleted(_) | Missing => {
-      let req_id = self.next_req_id
       let deleting_doc = { ..doc, lifecycle: DeletingLocal, }
-      let next = {
-        ..self.with_doc(deleting_doc).without_remote_entry(id),
-        next_req_id: req_id + 1,
-      }
-      Transition::of(next, io=[DeleteDoc(req_id, id, Some(rep.account))])
+      self.with_doc(deleting_doc).forget(id, rep.account)
     }
   }
 }

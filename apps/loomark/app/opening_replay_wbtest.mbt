@@ -67,7 +67,9 @@ fn opening_base_model() -> (
       @sync_store.Msg::from_response(
         DiscoveryCompleted(
           acct,
-          Discovered([Present(remote, test_rev(1.0), "first", test_time(0.0))]),
+          Discovered([
+            Present(remote, test_rev(1.0), "first", test_time(0.0), path=None),
+          ]),
         ),
       ),
     ),
@@ -99,7 +101,9 @@ fn replay_opening(
               RemoteFetched(
                 acct,
                 remote,
-                Found(Present(test_rev(1.0), "first", test_time(0.0))),
+                Found(
+                  Present(test_rev(1.0), "first", test_time(0.0), path=None),
+                ),
                 None,
               ),
             ),

@@ -132,5 +132,5 @@ priv trait Cloud {
   async fn list(Self) -> Array[@protocol.RemoteEntry]
   async fn open(Self, @protocol.DocumentId) -> @protocol.RemoteDocument
   /// The new revision, or `None` when the document changed in the meantime.
-  async fn send(Self, @protocol.DocumentId, @protocol.PendingOp) -> @protocol.SavedRevision?
+  async fn send(Self, @protocol.DocumentId, @protocol.Operation) -> @protocol.SavedRevision?
 }

@@ -32,7 +32,7 @@ pub async fn AccountDocuments::page(
   let rows = self.db
     .prepare(
       (
-        #|SELECT id, revision, deleted, preview, changed_at FROM loomark_document
+        #|SELECT id, revision, deleted, preview, changed_at, path FROM loomark_document
         #|WHERE owner = ?1 AND id > ?2 ORDER BY id LIMIT ?3
       ),
       [
@@ -61,7 +61,7 @@ pub async fn AccountDocuments::open(
 ) -> @protocol.RemoteDocument {
   let row = self.db
     .prepare(
-      "SELECT revision, text, deleted, changed_at FROM loomark_document WHERE owner = ?1 AND id = ?2",
+      "SELECT revision, text, deleted, changed_at, path FROM loomark_document WHERE owner = ?1 AND id = ?2",
       [self.owner, Text(id.value())],
     )
     .first()
@@ -69,13 +69,13 @@ pub async fn AccountDocuments::open(
 }
 
 ///|
-/// Apply a change if it was made against the current revision. D1, not a
-/// pre-read here, decides that. The receipt, the document and the answer are
+/// Apply a change if it was made against the current revision and no other
+/// document has its path. D1, not a pre-read here, decides that. The receipt, the document and the answer are
 /// one transaction, so a retry of the same operation gets the same answer.
 pub async fn AccountDocuments::commit(
   self : AccountDocuments,
   id : @protocol.DocumentId,
-  operation : @protocol.PendingOp,
+  operation : @protocol.Operation,
 ) -> ChangeOutcome {
   let request_hash = fingerprint(id, operation)
   let results = self.db.batch([
@@ -98,24 +98,30 @@ pub async fn AccountDocuments::commit(
 }
 
 ///|
+/// The place is checked here because a violation of the unique index would fail
+/// the whole transaction instead of refusing the change.
 fn AccountDocuments::accept_if_current(
   self : AccountDocuments,
   id : @protocol.DocumentId,
-  operation : @protocol.PendingOp,
+  operation : @protocol.Operation,
   request_hash~ : String,
 ) -> @d1.Statement raise {
-  let creates_a_document = operation.base_revision ==
-    @protocol.BaseRevision::zero() &&
-    operation.content is Save(_, _)
+  let path = match operation.change {
+    Create(_, _, path~) => path
+    Move(_, path) => Some(path)
+    Save(_, _, _) | Delete(_) => None
+  }
   self.db.prepare(
     (
       #|INSERT INTO loomark_receipt (owner, operation_id, document_id, request_hash, revision)
       #|SELECT ?1, ?2, ?3, ?4, ?5 + 1
-      #|WHERE (?6 AND NOT EXISTS (
+      #|WHERE CASE WHEN ?6 THEN NOT EXISTS (
       #|  SELECT 1 FROM loomark_document WHERE owner = ?1 AND id = ?3
-      #|)) OR EXISTS (
+      #|) ELSE EXISTS (
       #|  SELECT 1 FROM loomark_document
       #|  WHERE owner = ?1 AND id = ?3 AND revision = ?5 AND deleted = 0
+      #|) END AND NOT EXISTS (
+      #|  SELECT 1 FROM loomark_document WHERE owner = ?1 AND path = ?7 AND id <> ?3
       #|)
       #|ON CONFLICT (owner, operation_id) DO NOTHING
     ),
@@ -124,56 +130,90 @@ fn AccountDocuments::accept_if_current(
       Text(operation.id.value()),
       Text(id.value()),
       Text(request_hash),
-      Number(operation.base_revision.value()),
-      sql_bool(creates_a_document),
+      Number(operation.change.base_revision().value()),
+      sql_bool(operation.change is Create(_, _, ..)),
+      path_value(path),
     ],
   )
 }
 
 ///|
+/// Write a change whose receipt this request holds. A retry finds the document
+/// already there, or past the revision, and writes nothing.
 fn AccountDocuments::write_if_accepted(
   self : AccountDocuments,
   id : @protocol.DocumentId,
-  operation : @protocol.PendingOp,
+  operation : @protocol.Operation,
   request_hash~ : String,
 ) -> @d1.Statement raise {
-  let (text, preview, changed_at) : (@d1.Value, @d1.Value, @d1.Value) = match
-    operation.content {
-    Save(text, changed_at) =>
-      (
-        Text(text),
-        Text(@lead.extract(text).primary),
-        Number(changed_at.value()),
+  let common : Array[@d1.Value] = [
+    self.owner,
+    Text(id.value()),
+    Number(operation.change.base_revision().value()),
+    Text(operation.id.value()),
+    Text(request_hash),
+  ]
+  match operation.change {
+    Create(text, changed_at, path~) =>
+      self.db.prepare(
+        (
+          #|INSERT INTO loomark_document (owner, id, revision, text, preview, changed_at, path, deleted)
+          #|SELECT ?1, ?2, ?3 + 1, ?6, ?7, ?8, ?9, 0 FROM loomark_receipt
+          #|WHERE owner = ?1 AND operation_id = ?4 AND request_hash = ?5 AND NOT EXISTS (
+          #|  SELECT 1 FROM loomark_document WHERE owner = ?1 AND id = ?2
+          #|)
+        ),
+        [..common, ..text_columns(text, changed_at), path_value(path)],
       )
-    Delete => (Null, Null, Null)
+    Save(_, text, changed_at) =>
+      self.db.prepare(
+        update_if_accepted("text = ?6, preview = ?7, changed_at = ?8"),
+        [..common, ..text_columns(text, changed_at)],
+      )
+    Move(_, path) =>
+      self.db.prepare(
+        update_if_accepted("path = ?6"),
+        [..common, path_value(Some(path))],
+      )
+    // A deleted document gives its place up.
+    Delete(_) =>
+      self.db.prepare(
+        update_if_accepted(
+          "text = NULL, preview = NULL, changed_at = NULL, path = NULL, deleted = 1",
+        ),
+        common,
+      )
   }
-  self.db.prepare(
-    (
-      #|INSERT INTO loomark_document (owner, id, revision, text, preview, changed_at, deleted)
-      #|SELECT ?1, ?2, ?3 + 1, ?4, ?5, ?6, ?4 IS NULL FROM loomark_receipt
-      #|WHERE owner = ?1 AND operation_id = ?7 AND request_hash = ?8
-      #|ON CONFLICT (owner, id) DO UPDATE SET
-      #|  revision = excluded.revision, text = excluded.text, preview = excluded.preview,
-      #|  changed_at = excluded.changed_at, deleted = excluded.deleted
-      #|WHERE loomark_document.revision = ?3 AND loomark_document.deleted = 0
-    ),
-    [
-      self.owner,
-      Text(id.value()),
-      Number(operation.base_revision.value()),
-      text,
-      preview,
-      changed_at,
-      Text(operation.id.value()),
-      Text(request_hash),
-    ],
+}
+
+///|
+fn path_value(path : @protocol.DocumentPath?) -> @d1.Value {
+  path.map_or(Null, path => Text(path.value()))
+}
+
+///|
+fn text_columns(
+  text : String,
+  changed_at : @protocol.ChangeTime,
+) -> Array[@d1.Value] {
+  [Text(text), Text(@lead.extract(text).primary), Number(changed_at.value())]
+}
+
+///|
+fn update_if_accepted(columns : String) -> String {
+  (
+    $|UPDATE loomark_document SET revision = ?3 + 1, \{columns}
+    $|WHERE owner = ?1 AND id = ?2 AND revision = ?3 AND deleted = 0 AND EXISTS (
+    $|  SELECT 1 FROM loomark_receipt
+    $|  WHERE owner = ?1 AND operation_id = ?4 AND request_hash = ?5
+    $|)
   )
 }
 
 ///|
 fn AccountDocuments::receipt_for(
   self : AccountDocuments,
-  operation : @protocol.PendingOp,
+  operation : @protocol.Operation,
 ) -> @d1.Statement raise {
   self.db.prepare(
     "SELECT request_hash, revision FROM loomark_receipt WHERE owner = ?1 AND operation_id = ?2",
@@ -183,18 +223,28 @@ fn AccountDocuments::receipt_for(
 
 ///|
 /// Identifies the whole request, Change time included. Stored receipts depend
-/// on this exact form.
+/// on the exact form of each case.
 async fn fingerprint(
   id : @protocol.DocumentId,
-  operation : @protocol.PendingOp,
+  operation : @protocol.Operation,
 ) -> String {
-  let base_revision = Json(operation.base_revision.value())
-  let request : Json = match operation.content {
-    Save(text, changed_at) =>
-      [Json(id.value()), base_revision, Json(text), Json(changed_at.value())]
-    Delete => [Json(id.value()), base_revision, Json::null()]
+  let request = [
+    Json(id.value()),
+    Json(operation.change.base_revision().value()),
+  ]
+  match operation.change {
+    Create(text, changed_at, path~) => {
+      request.append([Json(text), Json(changed_at.value())])
+      if path is Some(path) {
+        request.push(Json(path.value()))
+      }
+    }
+    Save(_, text, changed_at) =>
+      request.append([Json(text), Json(changed_at.value())])
+    Move(_, path) => request.push(Json(path.value()))
+    Delete(_) => request.push(Json::null())
   }
-  @crypto.sha256(request.stringify())
+  @crypto.sha256(Json(request).stringify())
 }
 
 ///|

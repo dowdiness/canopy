@@ -17,6 +17,7 @@ import {
   openDocuments,
   openRemote,
   openWelcome,
+  readStoredDocumentTexts,
   type SyncAccount,
   type SyncHarness,
 } from "./sync-harness"
@@ -250,6 +251,34 @@ test("synchronized deletion survives a lost response and restart", async () => {
   await openDocuments(freshPage)
   await expect(freshPage.getByRole("button", { name: "Delete proof", exact: true }))
     .toHaveCount(0)
+})
+
+test("a file moved elsewhere disturbs neither typing nor deletion", async () => {
+  const context = await openProfile("moved")
+  const account = await signIn(context, "primary", { reset: true })
+  const page = context.pages()[0] ?? await context.newPage()
+  const id = await createSynced(page, "# Move proof\n")
+  const headers = { "X-Loomark-Account": account.id, Origin: ORIGIN }
+  const read = async () => (await page.request.get(`${ORIGIN}/api/documents/${id}`, { headers })).json()
+  const move = async (baseRevision: number, path: string) => {
+    const answer = await page.request.put(`${ORIGIN}/api/documents/${id}`, {
+      headers, data: { operationId: crypto.randomUUID(), baseRevision, path },
+    })
+    expect(answer.status()).toBe(200)
+  }
+
+  await move(1, "notes/plan.md")
+  const edited = "# Move proof\nedited after the move\n"
+  await page.getByRole("textbox", { name: "Text" }).fill(edited)
+  await expect.poll(read).toMatchObject({ revision: 3, text: edited, path: "notes/plan.md" })
+  // The welcome document became this one, so a recovery would be a second text.
+  expect(await readStoredDocumentTexts(page)).toEqual([edited])
+
+  await move(3, "archive/plan.md")
+  await openDocuments(page)
+  await page.getByRole("button", { name: 'Delete "Move proof"', exact: true }).click()
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete document" }).click()
+  await expect.poll(read).toEqual({ id, revision: 5, text: null, deleted: true })
 })
 
 test("divergent browser edits preserve the local branch and expose the remote branch", async () => {

@@ -96,7 +96,7 @@ async fn introduce(
   let documents = cloud
     .list()
     .iter()
-    .filter(entry => entry is Present(_, _, _, _))
+    .filter(entry => entry is Present(_, _, _, _, ..))
     .count()
   {
     "code": "new_folder",

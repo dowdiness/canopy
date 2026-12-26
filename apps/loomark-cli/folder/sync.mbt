@@ -74,7 +74,7 @@ async fn Pass::run(self : Pass) -> Unit {
   let unlinked = listed
     .values()
     .filter(entry => {
-      entry is Present(id, _, _, _) && !self.documents.contains(id)
+      entry is Present(id, _, _, _, ..) && !self.documents.contains(id)
     })
     .collect()
   for entries in unlinked.chunks(8) {
@@ -82,7 +82,7 @@ async fn Pass::run(self : Pass) -> Unit {
       entries.map(entry => () => self.cloud.open(entry.document_id())),
     )
     for i, entry in entries {
-      if texts[i] is Present(revision, text, _) {
+      if texts[i] is Present(revision, text, _, ..) {
         self.take(entry.document_id(), { revision, text, }, waiting)
       }
     }
@@ -124,7 +124,7 @@ async fn Pass::settle(
         revision: @protocol.SavedRevision::parse(1.0),
         text,
       })
-    (Present(revision, current, _), _, Save(text, _)) if current == text =>
+    (Present(revision, current, _, ..), _, Save(text, _)) if current == text =>
       self.sent(document, { revision, text, })
     (Deleted(_), _, Delete) => self.deleted_in_cloud(document, None)
     // Either it did not arrive, or somebody changed the document after it.
@@ -162,11 +162,12 @@ async fn Pass::send(
       @protocol.BaseRevision::from_saved(revision).unwrap()
   }
   self.remember({ ..document, sending: Some(content), })
-  let answer = self.cloud.send(document.id, {
+  let change : @protocol.PendingOp = {
     id: @protocol.OperationId::parse(new_id()),
     base_revision,
     content,
-  }) catch {
+  }
+  let answer = self.cloud.send(document.id, change.operation()) catch {
     @account.Failed(problem) => {
       // The server may refuse just this document.
       let error = problem.explain()
@@ -281,11 +282,11 @@ async fn Pass::look_up(
 ) -> Agreed? {
   match listed.get(id) {
     Some(Deleted(_, _)) => None
-    Some(Present(_, revision, _, _)) if revision == agreed.revision =>
+    Some(Present(_, revision, _, _, ..)) if revision == agreed.revision =>
       Some(agreed)
     _ =>
       match self.cloud.open(id) {
-        Present(revision, text, _) => Some({ revision, text, })
+        Present(revision, text, _, ..) => Some({ revision, text, })
         Deleted(_) => None
         Missing => raise document_lost(id)
       }

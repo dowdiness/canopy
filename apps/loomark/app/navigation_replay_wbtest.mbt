@@ -99,11 +99,13 @@ fn replay_navigation(
     test_rev(1.0),
     "remote",
     test_time(0.0),
+    path=None,
   )
   let remote_doc = @sync_core.RemoteDocument::Present(
     test_rev(1.0),
     "remote",
     test_time(0.0),
+    path=None,
   )
   let (booted, _) = initial_state(
     emit,

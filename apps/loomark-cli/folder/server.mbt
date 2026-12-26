@@ -40,18 +40,18 @@ impl Cloud for Server with fn open(self, id) {
 }
 
 ///|
-impl Cloud for Server with fn send(self, id, change) {
-  let verb : @http.RequestMethod = match change.content {
-    Save(_, _) => Put
-    Delete => Delete
+impl Cloud for Server with fn send(self, id, operation) {
+  let verb : @http.RequestMethod = match operation.change {
+    Delete(_) => Delete
+    Create(_, _, ..) | Save(_, _, _) | Move(_, _) => Put
   }
   let (status, body) = self.0.ask(
     verb,
     "/api/documents/\{id.value()}",
-    body=@protocol.encode_mutation(change),
+    body=@protocol.encode_operation(operation),
   )
   match (status, @protocol.decode_error_code(body)) {
-    (200, _) if @protocol.decode_receipt(body, id, change) is Some(revision) =>
+    (200, _) if @protocol.decode_receipt(body, id, operation) is Some(revision) =>
       Some(revision)
     (409, Some("revision_conflict")) | (422, Some("operation_id_reused")) =>
       None

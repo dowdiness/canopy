@@ -112,7 +112,8 @@ pub enum SyncPhase {
   Staging(PendingOp)
   /// Durable operation written to local storage and currently in flight over the network.
   Sending(PendingOp)
-  /// Retryable failure or recovered durable operation after restart.
+  /// A change to send again. The operation is kept while its answer is missing,
+  /// also across a restart, and dropped once the server refused it.
   RetryWait(PendingOp?)
   /// Non-retryable pause (e.g. HTTP 413 DocumentTooLarge or max revision reached).
   Paused(PauseReason)
@@ -139,7 +140,8 @@ pub enum DocLifecycle {
   Live
   /// Local deletion or replica tombstone write in flight; shown disabled until storage confirms.
   DeletingLocal
-  /// Durable synchronized deletion awaiting server DELETE acknowledgement; hidden from lists.
+  /// Durable synchronized deletion; hidden from lists. An earlier change that is
+  /// still unanswered is resolved first, then the server is asked to DELETE.
   Tombstone
 }
 

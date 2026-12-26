@@ -1,0 +1,33 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dowdiness/sync_store/browser"
+
+import {
+  "dowdiness/sync_store/core",
+  "dowdiness/sync_store/protocol",
+}
+
+// Values
+pub fn browser_ids() -> @core.IdGen
+
+pub fn fresh_document_id() -> @protocol.DocumentId?
+
+pub fn now_change_time() -> @protocol.ChangeTime
+
+// Errors
+
+// Types and methods
+pub struct FetchTransport {
+  // private fields
+}
+pub fn FetchTransport::FetchTransport(origin~ : String, account_header~ : String) -> Self
+pub impl @core.TransportDriver for FetchTransport
+
+pub struct IndexedDbStorage {
+  // private fields
+}
+pub fn IndexedDbStorage::IndexedDbStorage(db_name~ : String, db_version? : Int32, store_name? : String) -> Self
+pub impl @core.StorageDriver for IndexedDbStorage
+
+// Type aliases
+
+// Traits

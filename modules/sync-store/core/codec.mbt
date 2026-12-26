@@ -60,8 +60,10 @@ priv enum StoredDoc {
 }
 
 ///|
-fn durable_pending(phase : SyncPhase) -> PendingOp? {
-  match phase {
+/// A change that this device decided on and that has no answer yet. It is stored
+/// with the document. Until the answer, neither side's text can be judged.
+fn SyncPhase::unanswered(self : SyncPhase) -> PendingOp? {
+  match self {
     Staging(op) | Sending(op) | RetryWait(Some(op)) => Some(op)
     Ready | RetryWait(None) | Paused(_) | UpdateAvailable(_) | Diverged(_) =>
       None
@@ -81,7 +83,7 @@ pub fn encode_doc(doc : Doc) -> String {
         replica={
           account: rep.account,
           baseline: rep.baseline,
-          pending: durable_pending(rep.phase),
+          pending: rep.phase.unanswered(),
         },
       )
   }

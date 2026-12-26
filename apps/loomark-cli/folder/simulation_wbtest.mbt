@@ -77,7 +77,13 @@ impl Cloud for FakeCloud with fn list(self) {
       let (id, (revision, text)) = entry
       match text {
         Some(text) =>
-          @protocol.RemoteEntry::Present(id, revision, heading(text), time)
+          @protocol.RemoteEntry::Present(
+            id,
+            revision,
+            heading(text),
+            time,
+            path=None,
+          )
         None => Deleted(id, revision)
       }
     })
@@ -92,7 +98,7 @@ impl Cloud for FakeCloud with fn open(self, id) {
   let time = @protocol.ChangeTime::parse(0.0)
   let answer : @protocol.RemoteDocument = match self.documents.get(id) {
     None => Missing
-    Some((revision, Some(text))) => Present(revision, text, time)
+    Some((revision, Some(text))) => Present(revision, text, time, path=None)
     Some((revision, None)) => Deleted(revision)
   }
   (self.after_each_change)()
@@ -100,8 +106,8 @@ impl Cloud for FakeCloud with fn open(self, id) {
 }
 
 ///|
-impl Cloud for FakeCloud with fn send(self, id, change) {
-  let answer = if self.answers.get(change.id) is Some(revision) {
+impl Cloud for FakeCloud with fn send(self, id, operation) {
+  let answer = if self.answers.get(operation.id) is Some(revision) {
     Some(revision)
   } else {
     let current = match self.documents.get(id) {
@@ -109,19 +115,20 @@ impl Cloud for FakeCloud with fn send(self, id, change) {
       Some((revision, Some(_))) => revision.value()
       None => 0.0
     }
-    if current != change.base_revision.value() {
+    if current != operation.change.base_revision().value() {
       None
     } else {
       let revision = @protocol.SavedRevision::parse(current + 1.0)
-      let text = match change.content {
-        Save(text, _) => Some(text)
-        Delete => {
+      let text = match operation.change {
+        Create(text, _, ..) | Save(_, text, _) => Some(text)
+        Move(_, _) => self.documents[id].1
+        Delete(_) => {
           self.deleted.push(self.documents[id].1.unwrap())
           None
         }
       }
       self.documents[id] = (revision, text)
-      self.answers[change.id] = revision
+      self.answers[operation.id] = revision
       Some(revision)
     }
   }

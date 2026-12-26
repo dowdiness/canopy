@@ -94,7 +94,7 @@ Returning text back to its acknowledged baseline cancels an obsolete failed save
 
 When both the local device and the server receive independent edits, Loomark never silently overwrites either side. Instead, it branches:
 
-1. **Divergence Detection:** If the server returns HTTP 409 (or returns a newer revision with different text), the replica enters `Diverged`.
+1. **Divergence Detection:** After an HTTP 409, or when the list shows a newer revision, the client reads the document. It is a conflict if the cloud text differs both from the local text and from the last text both sides agreed on. If the cloud still has the agreed text, as after a move, only the revision is new: the client takes it over and sends the edit. While a sent change has no answer, nothing that was read is judged: the text in the cloud may be that change, or somebody may have taken it back. The change is sent again first, and its answer tells.
 2. **Atomic Fork:** The client generates a fresh UUID, forks the local edits into a new local-only recovery document, and advances the original identity to track the server's branch.
 3. **Zero Interruption:** While the fork transaction runs in IndexedDB, the active editor enters a private `Forking` state. Selection, text composition, and native undo history stay fully mounted and uninterrupted. Subsequent edits flow into ordinary persistence once the fork commits.
 
@@ -102,6 +102,8 @@ When both the local device and the server receive independent edits, Loomark nev
 
 Deleting a synced document enters a durable `Deleting` state:
 - An open target remains visible with editing disabled, while a non-open target shows progress in Recent documents, until deletion commits to local IndexedDB.
+- A newer revision that arrives before the deletion is stored on the device is not applied. It would cancel sending the deletion, and the document would stay in the cloud.
+- If the server refuses the deletion because the document has a newer revision, it is sent again when the text is still the one that was deleted here. A document that somebody edited comes back with their text, and edits that were never sent are kept in a recovery document.
 - An outstanding save can still succeed or be rejected while the deletion is pending. If the local deletion fails, Loomark keeps that outcome with the last admitted edit. Autosave resumes once the edit is eligible and IME composition has ended, whichever event came first.
 - The background sync engine resolves any outstanding save before delivering an HTTP `DELETE` to the server.
 - Once acknowledged, the client replaces the record with a lightweight, text-free `Tombstone` to prevent stale peer devices from resurrecting the document.
@@ -113,10 +115,12 @@ Deleting a synced document enters a durable `Deleting` state:
 - **Idempotent Operations:** Every mutation, delivery, and remote fetch carries an opaque typed attempt ID. Rabbita commands round-trip this ID unchanged, ensuring late or out-of-order HTTP responses cannot corrupt state.
 - **Decoupled Catalog:** The remote catalog (document listing) is transient and stored in memory, not in IndexedDB. It stores a lightweight 80-character Markdown lead rather than full document bodies.
 - **Lazy Remote Reads:** Clicking a remote-only document fetches its body on demand. The editor only activates the document after its initial replica successfully writes to IndexedDB. Syncing another document does not cancel the selection.
-- **Read retries:** A response below the requested revision, or a conflict read no newer than the baseline, leaves the read available for retry. Loomark ignores late responses from superseded attempts.
-- **Oversized text (HTTP 413):** Loomark remembers the last rejected text in memory per account and document. It skips uploads of that text, including after Undo or a failed deletion. Different text can sync, and remote reads, conflict recovery and deletion can still proceed. A successful delivery, removal or completed recovery fork clears the rejection. Reloading the page also clears it.
-- **Reused operation ID (HTTP 422):** Loomark retires the rejected ID. A pending deletion remains a deletion and gets a new ID even if the document had unsynced edits. An unexpected 413 on DELETE keeps the original operation available for retry without immediately resending it.
-- **Interrupted delivery:** When the outcome is uncertain, Loomark retries the same operation ID on reconnection.
+- **Late reads:** A read of an older revision than the known one is ignored.
+- **Oversized text (HTTP 413):** Sync of the document pauses until its text changes. If the text changed while the refused one was on its way, the new text is sent at once. A deletion can always proceed.
+- **Reused operation ID (HTTP 422):** Loomark retires the rejected ID and sends the change under a new one. A pending deletion remains a deletion.
+- **Interrupted delivery:** When the outcome is uncertain, Loomark retries the same operation ID with the same text on reconnection. Text typed since then follows once the answer is known.
+- **Paths:** A document can have a path, such as `notes/plan.md`: where its file is in the synced folders. The list and the document carry it, as `null` when there is none. A `PUT` sends the text, the path, or, for a new document only, both; the server keeps what is not sent. A move raises the revision but not the Change time. Two documents of an account cannot have the same path, ignoring the case of ASCII letters. The server answers 409 `revision_conflict` to a taken path, and a deleted document gives its path up. [`DocumentPath`](../../../modules/sync-store/protocol/ids.mbt) is the only place that decides which paths are valid. The browser ignores paths, and nothing sends one yet.
+- **Stored changes:** A device stores the change it is about to send as a `PendingOp`: a text or a deletion. Its JSON cannot change, or stored documents no longer decode and disappear. `Operation` is what the server is asked, and is free to change with the server.
 
 ---
 
@@ -179,7 +183,7 @@ Invariants to keep:
 and an account the same. It uses the API above and
 [`sync-store/protocol`](../../../modules/sync-store/protocol), and nothing of the
 browser's replicas. The reasons for its rules are in the
-[design](../../../docs/plans/2026-12-25-loomark-cli-sync-design.md).
+[design](../../../docs/archive/2026-12-25-loomark-cli-sync-design.md).
 
 - [`decide`](../../loomark-cli/folder/rules.mbt) compares three texts: the file,
   the cloud, and what both last agreed on. It has no I/O.
@@ -195,8 +199,8 @@ Invariants to keep:
 - The order of writing is: copy or Recovery, then the file, then the record of
   the document. A run can stop between any two.
 - A change is recorded before it is sent. If its answer is lost, the next run
-  sends it again unchanged, but only when the document has a newer revision.
-  Otherwise the server never took it, and the current file counts.
+  does not send it again. The text in the cloud tells whether it arrived. If it
+  did not, the current file counts.
 - Only the folder itself holds `.loomark.json`; everything else that a device
   remembers is under `${XDG_DATA_HOME:-~/.local/share}/loomark`. A folder whose
   `.loomark.json` is missing or has another ctime is refused, because its missing

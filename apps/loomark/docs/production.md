@@ -87,6 +87,19 @@ staged, and nothing is lost or overwritten:
   retried at the epoch and refused as a reused operation. The client then
   finds the same text on the server and settles without a conflict.
 
+### Document path release (migration `0006`)
+
+`0006_document_path.sql` adds a nullable column and a unique index, so the
+previous Worker keeps working during the migration. Stored documents have no
+path until a synced folder sends one.
+
+Clients from before the release cannot read the new answers. An open tab fails
+to sync until it is reloaded, and an older CLI until it is updated. Both keep
+their local text. The formats stored in browsers and folders do not change.
+
+Do not go back to the previous Worker once clients send paths: it leaves the
+path on a document it deletes, and that place then stays taken.
+
 ### Running a Manual Release
 
 Outside Workers Builds, the script requires a clean checkout, including submodules, but does not check the branch. Verify the intended release commit before running an authorized manual release:

@@ -184,6 +184,7 @@ test "conflict detection forks local edits and adopts remote revision" {
     test_rev(2.0),
     "server v2",
     test_time(300.0),
+    path=None,
   )
   let { workspace: ws, io: eff, events, } = ws.remote_fetched(
     acc,
@@ -602,7 +603,12 @@ test "remote_fetched handles clean update, remote deletion, convergence, and edi
   let ws = setup_synced_doc(id, acc, "v1", 1.0)
 
   // 1. Clean local + remote present -> UpdateAvailable
-  let remote_v2 = RemoteDocument::Present(test_rev(2.0), "v2", test_time(200.0))
+  let remote_v2 = RemoteDocument::Present(
+    test_rev(2.0),
+    "v2",
+    test_time(200.0),
+    path=None,
+  )
   let { workspace: ws, io: eff, .. } = ws.remote_fetched(
     acc,
     id,
@@ -622,6 +628,7 @@ test "remote_fetched handles clean update, remote deletion, convergence, and edi
     test_rev(3.0),
     "local v2",
     test_time(300.0),
+    path=None,
   )
   let { workspace: ws, io: eff, .. } = ws.remote_fetched(
     acc,
@@ -666,7 +673,13 @@ test "discovery fetches newer revisions, logout hides account docs, and sign-out
   let { workspace: ws, io: eff, .. } = ws.discovery_completed(
     acc,
     Discovered([
-      Present(id_synced, test_rev(2.0), "synced v2", test_time(400.0)),
+      Present(
+        id_synced,
+        test_rev(2.0),
+        "synced v2",
+        test_time(400.0),
+        path=None,
+      ),
     ]),
   )
   assert_eq(ws.catalog_status, Ready)
@@ -819,7 +832,9 @@ test "remote_fetched Tombstone removes remote-only document from catalog" {
   )
   let { workspace: ws, .. } = ws.discovery_completed(
     acc,
-    Discovered([Present(id, test_rev(1.0), "Preview", test_time(100.0))]),
+    Discovered([
+      Present(id, test_rev(1.0), "Preview", test_time(100.0), path=None),
+    ]),
   )
   assert_true(ws.is_listed(id))
   let { workspace: ws, .. } = ws.open_remote(id)
@@ -844,13 +859,15 @@ test "discovery_completed with newer rev cancels in-flight opening_commit and re
   )
   let { workspace: ws, .. } = ws.discovery_completed(
     acc,
-    Discovered([Present(id, test_rev(1.0), "Journal 1", test_time(100.0))]),
+    Discovered([
+      Present(id, test_rev(1.0), "Journal 1", test_time(100.0), path=None),
+    ]),
   )
   let { workspace: ws, .. } = ws.open_remote(id)
   let { workspace: ws, io: effs, .. } = ws.remote_fetched(
     acc,
     id,
-    Found(Present(test_rev(1.0), "Journal 1", test_time(100.0))),
+    Found(Present(test_rev(1.0), "Journal 1", test_time(100.0), path=None)),
     ids~,
   )
   assert_true(ws.is_committing(id))
@@ -858,7 +875,9 @@ test "discovery_completed with newer rev cancels in-flight opening_commit and re
   // Newer revision arrives while SaveDoc is still in flight
   let { workspace: ws, io: effs, .. } = ws.discovery_completed(
     acc,
-    Discovered([Present(id, test_rev(2.0), "Journal 2", test_time(200.0))]),
+    Discovered([
+      Present(id, test_rev(2.0), "Journal 2", test_time(200.0), path=None),
+    ]),
   )
   assert_eq(ws.remote_open, Fetching(id))
   assert_eq(ws.find(id), None)
@@ -879,15 +898,15 @@ test "account transitions and open_remote clean up uncommitted Committing docs" 
   let { workspace: ws, .. } = ws.discovery_completed(
     acc1,
     Discovered([
-      Present(id1, test_rev(1.0), "One", test_time(100.0)),
-      Present(id2, test_rev(1.0), "Two", test_time(200.0)),
+      Present(id1, test_rev(1.0), "One", test_time(100.0), path=None),
+      Present(id2, test_rev(1.0), "Two", test_time(200.0), path=None),
     ]),
   )
   let { workspace: ws, .. } = ws.open_remote(id1)
   let { workspace: committing, .. } = ws.remote_fetched(
     acc1,
     id1,
-    Found(Present(test_rev(1.0), "One", test_time(100.0))),
+    Found(Present(test_rev(1.0), "One", test_time(100.0), path=None)),
     ids~,
   )
   assert_true(committing.is_committing(id1))
@@ -1003,7 +1022,9 @@ test "acknowledged delete and accepted remote deletion remove stale remote_catal
   let ws = setup_synced_doc(id1, acc, "hello", 1.0)
   let { workspace: ws, .. } = ws.discovery_completed(
     acc,
-    Discovered([Present(id1, test_rev(1.0), "hello", test_time(100.0))]),
+    Discovered([
+      Present(id1, test_rev(1.0), "hello", test_time(100.0), path=None),
+    ]),
   )
   let { workspace: ws, io: eff, .. } = ws.delete(id1, ids~)
   guard eff is [SaveDoc(req_save, _)] else { fail("expected WAL SaveDoc") }
@@ -1031,7 +1052,9 @@ test "acknowledged delete and accepted remote deletion remove stale remote_catal
   let ws2 = setup_synced_doc(id2, acc, "world", 1.0)
   let { workspace: ws2, .. } = ws2.discovery_completed(
     acc,
-    Discovered([Present(id2, test_rev(1.0), "world", test_time(100.0))]),
+    Discovered([
+      Present(id2, test_rev(1.0), "world", test_time(100.0), path=None),
+    ]),
   )
   let { workspace: ws2, .. } = ws2.remote_fetched(
     acc,
@@ -1123,6 +1146,7 @@ test "atomic CommitFork completion and failure rollback" {
     test_rev(2.0),
     "server v2",
     test_time(300.0),
+    path=None,
   )
   let { workspace: ws_forked, io, events, } = ws.remote_fetched(
     acc,
@@ -1209,6 +1233,7 @@ test "failed CommitFork preserves atomicity across flush_all, retry_save, autosa
     test_rev(2.0),
     "server v2",
     test_time(300.0),
+    path=None,
   )
   let { workspace: ws_forked, io, events, } = ws.remote_fetched(
     acc,
@@ -1417,10 +1442,51 @@ test "create_doc and import_doc ignore duplicate IDs across local, staging, tomb
   assert_true(ws.find(id_tombstone).map_or(false, d => d.is_tombstone()))
 
   // 4. Remote-only doc in catalog cannot be shadowed by create_doc or import_doc
-  let entry = RemoteEntry::Present(id_remote, rev1, "Remote", t1)
+  let entry = RemoteEntry::Present(id_remote, rev1, "Remote", t1, path=None)
   let { workspace: ws, .. } = ws.discovery_completed(acc, Discovered([entry]))
   assert_true(ws.is_remote_only(id_remote))
   assert_eq(ws.create_doc(id_remote, "shadow", t2), None)
   assert_eq(ws.import_doc(id_remote, "shadow", t2, ids~), None)
   assert_true(ws.is_remote_only(id_remote))
+}
+
+///|
+test "undoing while the edit is being stored stores the undone text again" {
+  let ids = test_ids()
+  let id = test_id("9")
+  let ws = setup_synced_doc(id, test_account("user-1"), "v1", 1.0)
+  let { workspace: ws, .. } = ws.edit(id, "v2", test_time(200.0))
+  let { workspace: ws, io, .. } = ws.autosave_elapsed(id, ids~)
+  guard io is [SaveDoc(request, _)] else { fail("expected a local write") }
+  let { workspace: ws, .. } = ws.edit(id, "v1", test_time(300.0))
+  let { io, .. } = ws.save_completed(request, id, true, ids~)
+  assert_true(io is [SaveDoc(_, { text: "v1", .. })])
+}
+
+///|
+test "a text counts as saved only if the last write that finished had it" {
+  let ids = test_ids()
+  let id = test_id("9")
+  let start = setup_synced_doc(id, test_account("user-1"), "v1", 1.0)
+  let { workspace: ws, .. } = start.edit(id, "v2", test_time(200.0))
+  let { workspace: storing, io, .. } = ws.autosave_elapsed(id, ids~)
+  guard io is [SaveDoc(first, _)] else { fail("expected a local write") }
+  let { workspace: typing, .. } = storing.edit(id, "v3", test_time(300.0))
+  // The next write starts before or after the first one ends.
+  let { workspace: before, io, .. } = typing.autosave_elapsed(id, ids~)
+  guard io is [SaveDoc(second_before, _)] else { fail("expected a write") }
+  let { workspace: before, .. } = before.save_completed(first, id, true, ids~)
+  let { workspace: after, io, .. } = typing.save_completed(
+    first,
+    id,
+    true,
+    ids~,
+  )
+  guard io is [SaveDoc(second_after, _)] else { fail("expected a write") }
+  for pair in [(before, second_before), (after, second_after)] {
+    let (ws, second) = pair
+    let { workspace: ws, .. } = ws.save_completed(second, id, false, ids~)
+    let { workspace: ws, .. } = ws.edit(id, "v1", test_time(400.0))
+    assert_true(ws.find(id).unwrap().save is Dirty)
+  }
 }

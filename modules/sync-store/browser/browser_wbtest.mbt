@@ -55,9 +55,9 @@ async test "FetchTransport completes pagination and rejects interrupted bodies" 
   let second_id = "10000000-0000-4000-8000-000000000002"
   install_test_fetch(
     "{\"id\":\"\{first_id}\",\"operationId\":\"20000000-0000-4000-8000-000000000002\",\"revision\":1}",
-    "{\"documents\":[{\"id\":\"\{first_id}\",\"revision\":1,\"deleted\":false,\"preview\":\"First\",\"changedAt\":1}],\"next\":\"\{first_id}\"}",
-    "{\"documents\":[{\"id\":\"\{second_id}\",\"revision\":2,\"deleted\":false,\"preview\":\"Second\",\"changedAt\":2}],\"next\":null}",
-    "{\"documents\":[{\"id\":\"\{first_id}\",\"revision\":1,\"deleted\":false,\"preview\":\"Partial\",\"changedAt\":1}],\"next\":null}",
+    "{\"documents\":[{\"id\":\"\{first_id}\",\"revision\":1,\"deleted\":false,\"preview\":\"First\",\"changedAt\":1,\"path\":null}],\"next\":\"\{first_id}\"}",
+    "{\"documents\":[{\"id\":\"\{second_id}\",\"revision\":2,\"deleted\":false,\"preview\":\"Second\",\"changedAt\":2,\"path\":null}],\"next\":null}",
+    "{\"documents\":[{\"id\":\"\{first_id}\",\"revision\":1,\"deleted\":false,\"preview\":\"Partial\",\"changedAt\":1,\"path\":null}],\"next\":null}",
   )
   defer restore_fetch()
   let account = @protocol.AccountId::parse("account") catch {

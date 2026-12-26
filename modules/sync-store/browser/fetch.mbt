@@ -168,17 +168,14 @@ pub impl @core.TransportDriver for FetchTransport with fn deliver(
   doc_id,
   op,
 ) {
-  let verb = if op.content is @protocol.PendingContent::Save(_, _) {
-    "PUT"
-  } else {
-    "DELETE"
-  }
+  let operation = op.operation()
+  let verb = if operation.change is Delete(_) { "DELETE" } else { "PUT" }
   let r = ffi_fetch(
     self.origin + "/api/documents/" + doc_id.value(),
     verb,
     self.account_header,
     Some(account.value()),
-    Some(@protocol.encode_mutation(op).stringify()),
+    Some(@protocol.encode_operation(operation).stringify()),
   ).wait() catch {
     _ => return Unavailable
   }
@@ -187,7 +184,7 @@ pub impl @core.TransportDriver for FetchTransport with fn deliver(
   } else {
     match r.status() {
       200 =>
-        @protocol.decode_receipt(r.body(), doc_id, op).map_or(
+        @protocol.decode_receipt(r.body(), doc_id, operation).map_or(
           @core.DeliveryResult::Unavailable,
           rev => @core.DeliveryResult::Acknowledged(rev),
         )

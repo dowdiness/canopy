@@ -239,9 +239,11 @@ async fn seed_synced_doc(
   time~ : Double = 1000.0,
 ) -> Unit {
   let t = FakeTransport(account=Resolved(acc, "Alice"), entries=[
-    Present(id, test_rev(rev), text, test_time(time)),
+    Present(id, test_rev(rev), text, test_time(time), path=None),
   ])
-  t.remote_docs[id] = Found(Present(test_rev(rev), text, test_time(time)))
+  t.remote_docs[id] = Found(
+    Present(test_rev(rev), text, test_time(time), path=None),
+  )
   guard Runner::open(storage~, transport=t, ids=test_ids()) is Ok((runner, _)) else {
     abort("seed open failed")
   }
@@ -323,12 +325,13 @@ async test "remote newer revision surfaces UpdateAvailable and accept_remote res
     test_rev(2.0),
     "server text",
     t2,
+    path=None,
   )
   let storage = FakeStorage()
   seed_synced_doc(storage, acc, id, "local text")
 
   let transport = FakeTransport(account=Resolved(acc, "Alice"), entries=[
-    Present(id, test_rev(2.0), "server text", t2),
+    Present(id, test_rev(2.0), "server text", t2, path=None),
   ])
   transport.remote_docs[id] = Found(remote)
   guard Runner::open(storage~, transport~, ids=test_ids())
@@ -367,11 +370,16 @@ async test "remote deletion against unsynced local edit and editing UpdateAvaila
 
   // Editing a document in UpdateAvailable also transitions to Diverged.
   let id2 = test_id("2")
-  let remote2 : @protocol.RemoteDocument = Present(test_rev(2.0), "v2", t2)
+  let remote2 : @protocol.RemoteDocument = Present(
+    test_rev(2.0),
+    "v2",
+    t2,
+    path=None,
+  )
   let storage2 = FakeStorage()
   seed_synced_doc(storage2, acc, id2, "v1")
   let transport2 = FakeTransport(account=Resolved(acc, "Alice"), entries=[
-    Present(id2, test_rev(2.0), "v2", t2),
+    Present(id2, test_rev(2.0), "v2", t2, path=None),
   ])
   transport2.remote_docs[id2] = Found(remote2)
   guard Runner::open(storage=storage2, transport=transport2, ids=test_ids())
@@ -393,7 +401,9 @@ async test "concurrent Present edit performs CommitFork and emits Forked event" 
 
   let transport = FakeTransport(account=Resolved(acc, "Alice"))
   transport.deliver_overrides[id] = RevisionConflict
-  transport.remote_docs[id] = Found(Present(test_rev(2.0), "remote edit", t2))
+  transport.remote_docs[id] = Found(
+    Present(test_rev(2.0), "remote edit", t2, path=None),
+  )
   guard Runner::open(storage~, transport~, ids=test_ids()) is Ok((runner, _)) else {
     fail("expected Ok")
   }
@@ -477,7 +487,7 @@ async test "AccountChanged halts transport without re-resolving while flushing l
   let storage2 = FakeStorage()
   seed_synced_doc(storage2, acc, id, "v1")
   let transport2 = FakeTransport(account=Resolved(acc, "Alice"), entries=[
-    Present(id, test_rev(2.0), "v2", test_time(2000.0)),
+    Present(id, test_rev(2.0), "v2", test_time(2000.0), path=None),
   ])
   transport2.remote_docs[id] = AccountChanged
   guard Runner::open(storage=storage2, transport=transport2, ids=test_ids())
@@ -613,7 +623,7 @@ async test "storage open failure, session outcomes, remote open, logout, and ste
   // RemoteOpen failure then success
   let remote_id = test_id("9")
   let t_ro = FakeTransport(account=Resolved(acc, "Alice"), entries=[
-    Present(remote_id, test_rev(1.0), "remote body", t1),
+    Present(remote_id, test_rev(1.0), "remote body", t1, path=None),
   ])
   t_ro.remote_docs[remote_id] = Unavailable
   guard Runner::open(storage=FakeStorage(), transport=t_ro, ids=test_ids())
@@ -623,7 +633,9 @@ async test "storage open failure, session outcomes, remote open, logout, and ste
   let ro_fail = runner_ro.apply((ws, _ids) => ws.open_remote(remote_id))
   @debug.assert_eq(ro_fail.outcome, NeedsAttention)
   @debug.assert_eq(ro_fail.attention, [RemoteOpenFailed(id=remote_id)])
-  t_ro.remote_docs[remote_id] = Found(Present(test_rev(1.0), "remote body", t1))
+  t_ro.remote_docs[remote_id] = Found(
+    Present(test_rev(1.0), "remote body", t1, path=None),
+  )
   let ro_ok = runner_ro.apply((ws, _ids) => ws.open_remote(remote_id))
   @debug.assert_eq(ro_ok.outcome, Synced)
   assert_true(
@@ -666,7 +678,12 @@ async test "attention items are deterministically sorted by DocumentId across mu
   let id_a = test_id("1")
   let id_b = test_id("2")
   let t2 = test_time(2000.0)
-  let rem_a : @protocol.RemoteDocument = Present(test_rev(2.0), "new a", t2)
+  let rem_a : @protocol.RemoteDocument = Present(
+    test_rev(2.0),
+    "new a",
+    t2,
+    path=None,
+  )
   let rem_c : @protocol.RemoteDocument = Deleted(test_rev(2.0))
   let storage = FakeStorage()
   seed_synced_doc(storage, acc, id_c, "base c")
@@ -684,7 +701,7 @@ async test "attention items are deterministically sorted by DocumentId across mu
   let _ = r0.apply((ws, _ids) => ws.edit(id_c, "local c", t2))
 
   let transport = FakeTransport(account=Resolved(acc, "Alice"), entries=[
-    Present(id_a, test_rev(2.0), "new a", t2),
+    Present(id_a, test_rev(2.0), "new a", t2, path=None),
   ])
   transport.remote_docs[id_a] = Found(rem_a)
   transport.deliver_overrides[id_b] = DocumentTooLarge
@@ -807,7 +824,7 @@ async test "remote update fetch failure surfaces FetchFailed instead of Synced" 
   seed_synced_doc(storage, acc, id, "v1")
 
   let transport = FakeTransport(account=Resolved(acc, "Alice"), entries=[
-    Present(id, test_rev(2.0), "v2", test_time(2000.0)),
+    Present(id, test_rev(2.0), "v2", test_time(2000.0), path=None),
   ])
   transport.remote_docs[id] = Unavailable
   guard Runner::open(storage~, transport~, ids=test_ids()) is Ok((_, report)) else {

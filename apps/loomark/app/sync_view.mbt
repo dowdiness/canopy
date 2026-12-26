@@ -137,7 +137,7 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
     _ => @html.nothing
   }
   let sync_view = match (input.sync, input.doc_id) {
-    (Some(UpdateAvailable(Present(_, _, _))), Some(id)) =>
+    (Some(UpdateAvailable(Present(_, _, _, ..))), Some(id)) =>
       sync_status_button("Open update", Some(AcceptRemote(id)), emit)
     (Some(UpdateAvailable(Deleted(_) | Missing)), Some(id)) =>
       sync_status_button(
@@ -145,7 +145,7 @@ fn render_sync_status(input : SyncStatusInput, emit : Emit[Msg]) -> Html {
         Some(AcceptRemote(id)),
         emit,
       )
-    (Some(Diverged(Present(_, _, _))), Some(id)) =>
+    (Some(Diverged(Present(_, _, _, ..))), Some(id)) =>
       sync_status_block(
         "Conflicting changes",
         "Open remote version",
@@ -191,11 +191,11 @@ fn render_sync_attention(
 ) -> (Html, Bool) {
   let (notice, action) : (String, (String, Msg)?) = match
     (input.sync, input.doc_id) {
-    (Some(UpdateAvailable(Present(_, _, _))), Some(id)) =>
+    (Some(UpdateAvailable(Present(_, _, _, ..))), Some(id)) =>
       ("", Some(("Open update", AcceptRemote(id))))
     (Some(UpdateAvailable(Deleted(_) | Missing)), Some(id)) =>
       ("", Some(("Remove deleted document", AcceptRemote(id))))
-    (Some(Diverged(Present(_, _, _))), _) => ("Conflicting changes", None)
+    (Some(Diverged(Present(_, _, _, ..))), _) => ("Conflicting changes", None)
     (Some(Diverged(Deleted(_) | Missing)), _) => ("Deletion pending", None)
     (Some(RetryWait(_)), Some(id)) => ("", Some(("Retry sync", RetrySync(id))))
     _ => ("", None)

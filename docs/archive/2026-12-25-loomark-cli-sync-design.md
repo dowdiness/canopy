@@ -1,6 +1,7 @@
 # クラウドの文書を、手元のフォルダの Markdown としても使えるようにする
 
-**Status:** Approved（2026-12-25 承認。PR 1 は #1589 で完了、PR 2 を実装中）
+**Status:** Complete（2026-12-26。#1589 と #1591 で実装した。クラウドの文書にパスを持たせる続きは
+[#1592](https://github.com/dowdiness/canopy/issues/1592)）
 
 ## GitHub Issue
 

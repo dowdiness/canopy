@@ -241,7 +241,13 @@ test "duplicate ID is rejected at Draft creation and on DiscoveryCompleted race"
         DiscoveryCompleted(
           acct,
           Discovered([
-            Present(race_id, test_rev(1.0), "Remote body", test_time(1500.0)),
+            Present(
+              race_id,
+              test_rev(1.0),
+              "Remote body",
+              test_time(1500.0),
+              path=None,
+            ),
           ]),
         ),
       ),
@@ -362,7 +368,13 @@ test "account resolution, discovery, and opening a remote-only document" {
         DiscoveryCompleted(
           acct,
           Discovered([
-            Present(remote_id, test_rev(1.0), "# Remote Doc", test_time(5000.0)),
+            Present(
+              remote_id,
+              test_rev(1.0),
+              "# Remote Doc",
+              test_time(5000.0),
+              path=None,
+            ),
           ]),
         ),
       ),
@@ -387,7 +399,12 @@ test "account resolution, discovery, and opening a remote-only document" {
           acct,
           remote_id,
           Found(
-            Present(test_rev(1.0), "# Remote Doc\nFull body", test_time(5000.0)),
+            Present(
+              test_rev(1.0),
+              "# Remote Doc\nFull body",
+              test_time(5000.0),
+              path=None,
+            ),
           ),
           None,
         ),
@@ -497,7 +514,13 @@ test "remote open failure sets open_failed and RetryOpen retries fetch" {
         DiscoveryCompleted(
           acct,
           Discovered([
-            Present(remote_id, test_rev(1.0), "Title", test_time(5000.0)),
+            Present(
+              remote_id,
+              test_rev(1.0),
+              "Title",
+              test_time(5000.0),
+              path=None,
+            ),
           ]),
         ),
       ),
@@ -654,7 +677,14 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
         RemoteFetched(
           acct,
           test_id(1),
-          Found(Present(test_rev(2.0), "Updated remotely", test_time(9000.0))),
+          Found(
+            Present(
+              test_rev(2.0),
+              "Updated remotely",
+              test_time(9000.0),
+              path=None,
+            ),
+          ),
           None,
         ),
       ),
@@ -665,7 +695,10 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
   assert_true(
     model.active_doc()
     is Some(
-      { replica: Some({ phase: UpdateAvailable(Present(_, _, _)), .. }), .. },
+      {
+        replica: Some({ phase: UpdateAvailable(Present(_, _, _, ..)), .. }),
+        ..
+      },
     ),
   )
   let (model, _) = update(model, AcceptRemote(test_id(1)), emit, editor)
@@ -839,7 +872,13 @@ test "replica URL with different account redirects to index when signed in" {
         DiscoveryCompleted(
           acct_b,
           Discovered([
-            Present(doc_id, test_rev(1.0), "# Bob's doc", test_time(5000.0)),
+            Present(
+              doc_id,
+              test_rev(1.0),
+              "# Bob's doc",
+              test_time(5000.0),
+              path=None,
+            ),
           ]),
         ),
       ),
