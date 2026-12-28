@@ -249,12 +249,12 @@ pub fn Doc::sync_phase(self : Self) -> SyncPhase? {
     RetryWait
   } else if pending is Some(_) || self.is_behind() {
     Sending
-  } else if self.is_refused() && record.is_unsent() {
-    TooLarge
-  } else if record.is_unsent() {
-    Sending
-  } else {
+  } else if !record.is_unsent() {
     Ready
+  } else if self.is_refused() {
+    TooLarge
+  } else {
+    Sending
   }
   Some(phase)
 }
