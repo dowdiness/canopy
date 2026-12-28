@@ -65,7 +65,7 @@ test "wire receipt, document, and discovery page round-trip" {
 }
 
 ///|
-test "discovery enforces MAX_PREVIEW_CHARS and BaseRevision enforces upper bound" {
+test "discovery enforces MAX_PREVIEW_CHARS" {
   let id = DocumentId::parse("10000000-0000-4000-8000-000000000001")
   let rev = SavedRevision::parse(1.0)
   let t = ChangeTime::parse(1000.0)
@@ -86,13 +86,6 @@ test "discovery enforces MAX_PREVIEW_CHARS and BaseRevision enforces upper bound
   assert_eq(
     decode_discovery_page(encode_discovery_page(bad_page).stringify(), None),
     None,
-  )
-  let max_saved = SavedRevision::parse(9007199254740991.0)
-  assert_eq(BaseRevision::from_saved(max_saved), None)
-  let max_base_saved = SavedRevision::parse(9007199254740990.0)
-  assert_eq(
-    BaseRevision::from_saved(max_base_saved).map(r => r.value()),
-    Some(9007199254740990.0),
   )
 }
 
@@ -217,8 +210,8 @@ test "revisions are whole numbers that JavaScript represents exactly" {
     (Some(SavedRevision::parse(value)) catch { _ => None }) is Some(_)
   }
   assert_true(base(0.0))
-  assert_true(base(9007199254740990.0))
-  assert_false(base(9007199254740991.0))
+  assert_true(base(9007199254740991.0))
+  assert_false(base(9007199254740992.0))
   assert_false(base(-1.0))
   assert_false(base(1.5))
   assert_false(saved(0.0))

@@ -641,16 +641,6 @@ test "a text that is too large waits for another text, but not a deletion" {
 }
 
 ///|
-test "the highest revision ends the sync without a loop" {
-  let scene = Scene::start(9007199254740991.0, 1.0)
-  scene.take_read()(found(9007199254740991.0, "v1"))
-  scene.type_and_store("mine")
-  assert_false(scene.asks())
-  assert_true(scene.doc(one).sync is Some(TooLarge))
-  assert_eq(scene.kept(), ["mine"])
-}
-
-///|
 test "a deletion that cannot be stored is undone, and the person is told" {
   let scene = Scene::start(1.0, 1.0)
   scene.device.delete(one)

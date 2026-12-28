@@ -104,12 +104,6 @@ pub(all) enum OpenFailure {
   StorageUnavailable
 }
 
-#derive(Eq, @debug.Debug)
-pub enum PauseReason {
-  DocumentTooLarge
-  RevisionLimitReached
-}
-
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Record {
   id : @protocol.DocumentId
@@ -169,7 +163,7 @@ pub enum SyncPhase {
   Ready
   Sending
   RetryWait
-  Paused(PauseReason)
+  TooLarge
   UpdateAvailable
   DeletedInCloud(edited~ : Bool)
 }

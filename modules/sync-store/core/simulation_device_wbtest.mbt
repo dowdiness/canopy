@@ -162,7 +162,7 @@ fn Device::documents(self : Device) -> Array[Seen] {
         Ready => InSync
         Sending => Busy
         RetryWait => Offline
-        Paused(_) => TooLarge
+        TooLarge => TooLarge
         UpdateAvailable => Newer(deleted=false, typed=false)
         DeletedInCloud(edited~) => Newer(deleted=true, typed=edited)
       }
