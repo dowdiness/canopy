@@ -195,6 +195,7 @@ fn update_if_accepted(columns : String) -> String {
     $|WHERE owner = ?1 AND id = ?2 AND revision = ?3 AND deleted = 0 AND EXISTS (
     $|  SELECT 1 FROM loomark_receipt
     $|  WHERE owner = ?1 AND operation_id = ?4 AND document_id = ?2
+    $|    AND revision = ?3 + 1
     $|)
   )
 }

@@ -86,6 +86,15 @@ test("a lost response retry cannot overwrite a later PC edit", async () => {
   expect(await (await client.request(`/${id}`)).json()).toMatchObject({ revision: 2, text: "phone + PC" });
 });
 
+test("a receipt allows only the change that it is for", async () => {
+  const client = await account();
+  const id = crypto.randomUUID();
+  const first = { operationId: crypto.randomUUID(), baseRevision: 0, changedAt: 1000, text: "first" };
+  await client.request(`/${id}`, "PUT", first);
+  await client.request(`/${id}`, "PUT", { ...first, baseRevision: 1, text: "second" });
+  expect(await (await client.request(`/${id}`)).json()).toMatchObject({ revision: 1, text: "first" });
+});
+
 test("the server keeps each save's client Change time instead of its own clock", async () => {
   const client = await account();
   const id = crypto.randomUUID();

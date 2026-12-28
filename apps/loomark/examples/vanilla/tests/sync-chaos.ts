@@ -439,7 +439,7 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
   })
 
   test("session expiry (401) preserves local edits", async () => {
-    const { context, page, account, monitor } = await openChaosPage(harness, "chaos-auth-401-422")
+    const { context, page, account, monitor } = await openChaosPage(harness, "chaos-auth-401")
     const id = await createSynced(page, "# Auth chaos baseline\n")
     const docUrl = new RegExp(`/api/documents/${id}$`)
 

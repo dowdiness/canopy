@@ -249,8 +249,7 @@ export function projectSyncState({
     }
   }
 
-  // Validate `Sending` pending operation completeness and wire-payload parity
-  // (mirrors `sync_codec.mbt` and server request_hash `[id, base_revision, text, changed_at]`).
+  // A pending operation has to be complete.
   let pendingOperation = false
   if (replica) {
     if (replica.phaseKind === "pending") {
