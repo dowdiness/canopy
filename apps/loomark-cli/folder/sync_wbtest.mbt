@@ -72,6 +72,7 @@ async fn at_desk(work : async (Desk) -> Unit) -> Unit {
     folder: "\{home}/notes",
     cloud: {
       documents: Map([]),
+      paths: Map([]),
       answers: Map([]),
       deleted: [],
       after_each_change: () => (),
@@ -162,11 +163,126 @@ async fn Desk::begin(self : Desk) -> Unit {
 }
 
 ///|
-fn Desk::add(self : Desk, text : String) -> Unit raise {
-  self.cloud.documents[@protocol.DocumentId::parse(new_id())] = (
-    revision(1),
-    Some(text),
-  )
+fn Desk::add(self : Desk, text : String, path? : String) -> Unit raise {
+  let id = @protocol.DocumentId::parse(new_id())
+  self.cloud.documents[id] = (revision(1), Some(text))
+  if path is Some(path) {
+    self.cloud.paths[id] = @protocol.DocumentPath::parse(path)
+  }
+}
+
+///|
+async test "a cloud document meets what is at its path" {
+  at_desk(desk => {
+    desk.write("same.md", "# Same")
+    desk.write("notes/other.md", "# Mine")
+    desk.write("new.md", "# New")
+    desk.add("# Same", path="Same.md")
+    desk.add("# Theirs", path="Notes/Other.md")
+    desk.add("# Far", path="x/y/far.md")
+    // The same text as a file, but the document has a place of its own.
+    desk.add("# New", path="copy.md")
+    let (found, _) = desk.run()
+    guard found
+      is {
+        "attention": [
+          {
+            "files_to_send": ["new.md"],
+            "same_path": ["notes/other.md", "same.md"],
+            "documents_to_receive": Number(4, ..),
+            ..
+          },
+        ],
+        ..
+      } else {
+      fail(found.stringify())
+    }
+    let (_, code) = desk.run(start=true)
+    assert_eq(code, "ok")
+    assert_eq(desk.attention(), ["conflict"])
+    assert_eq(desk.text_of("notes/other.md"), "# Theirs")
+    assert_eq(desk.text_of("notes/other.recovery.md"), "# Mine")
+    assert_eq(desk.text_of("x/y/far.md"), "# Far")
+    assert_eq(desk.states(), [
+      "copy.md synced", "new.md synced", "notes/other.md synced", "notes/other.recovery.md recovery",
+      "same.md synced", "x/y/far.md synced",
+    ])
+    assert_eq(desk.texts().length(), 5)
+  })
+}
+
+///|
+async test "nothing is written outside the folder or where files are ignored" {
+  at_desk(desk => {
+    let outside = "\{desk.folder}/../outside"
+    @fs.mkdir(outside)
+    @fs.symlink(target="../outside", "\{desk.folder}/link")
+    @fs.symlink(target="../outside", "\{desk.folder}/hidden")
+    @fs.symlink(target="../outside/x.md", "\{desk.folder}/x.md")
+    desk.write("file", "a file, no folder")
+    @fs.mkdir("\{desk.folder}/work")
+    desk.write(".loomarkignore", "hidden\nwork/\n")
+    desk.write("moves.md", "# Moves")
+    for path in ["link/a.md", "hidden/a.md", "file/a.md", "x.md", "Work/a.md"] {
+      desk.add("# At \{path}", path~)
+    }
+    let (_, code) = desk.run(start=true)
+    assert_eq(code, "ok")
+    let expected = [
+      "not_a_file file/a.md", "not_a_file hidden/a.md", "not_a_file link/a.md", "not_a_file x.md",
+    ]
+    assert_eq(sorted(desk.attention()), sorted(expected))
+    // A move is no other way to get there.
+    let id = desk.cloud.paths
+      .iter()
+      .find_first(entry => entry.1.value() == "moves.md")
+      .unwrap().0
+    let move_to = path => {
+      desk.cloud.documents[id] = (
+        after(desk.cloud.documents[id].0),
+        desk.cloud.documents[id].1,
+      )
+      desk.cloud.paths[id] = @protocol.DocumentPath::parse(path)
+    }
+    move_to("link/moves.md")
+    assert_true(desk.attention().contains("not_a_file link/moves.md"))
+    assert_eq(desk.text_of("moves.md"), "# Moves")
+    assert_eq(@fs.readdir(outside), [])
+    assert_eq(@fs.readdir("\{desk.folder}/work"), [])
+    // It moves to where files are ignored, and stays as it is there.
+    move_to("WORK/moves.md")
+    assert_eq(sorted(desk.attention()), sorted(expected))
+    assert_eq(desk.text_of("work/moves.md"), "# Moves")
+    desk.write("work/moves.md", "# Moves, private")
+    assert_eq(sorted(desk.attention()), sorted(expected))
+    assert_eq(desk.cloud.documents[id].1, Some("# Moves"))
+  })
+}
+
+///|
+async test "a file whose name no document can have is not sent" {
+  at_desk(desk => {
+    desk.write("a\\b.md", "# A")
+    desk.write("ok.md", "# Ok")
+    let (_, code) = desk.run(start=true)
+    assert_eq(code, "ok")
+    assert_eq(desk.attention(), ["unsupported_name a\\b.md"])
+    @fs.rename("\{desk.folder}/ok.md", "\{desk.folder}/not\\ok.md")
+    desk.write("not\\ok.md", "# Ok, edited\n# Ok")
+    assert_eq(desk.attention(), [
+      "unsupported_name not\\ok.md", "unsupported_name a\\b.md",
+    ])
+    assert_eq(desk.texts(), ["# Ok, edited\n# Ok"])
+    @fs.rename("\{desk.folder}/not\\ok.md", "\{desk.folder}/sub.md")
+    let (found, _) = desk.run()
+    guard found
+      is {
+        "moved": [{ "from": "ok.md", "to": "sub.md", "in": "cloud", .. }],
+        ..
+      } else {
+      fail(found.stringify())
+    }
+  })
 }
 
 ///|
@@ -271,7 +387,7 @@ async test "a folder that is not the one that was synced is refused" {
     refused()
     // To begin again deletes nothing.
     desk.begin()
-    assert_eq(desk.text_of("A.md"), "# A")
+    assert_eq(desk.text_of("a.md"), "# A")
     assert_eq(desk.texts(), ["# A"])
     @fs.mkdir("\{desk.folder}/sub")
     let (_, error) = sync(
@@ -393,13 +509,13 @@ async test "a change without an answer does not conflict with the next one" {
         let records = desk.folders.all()[0].1
         let folder = LocalFolder::{ path: desk.folder, records, }
         guard (folder : &Folder).documents()
-          is [{ sending: Some(sending), agreed, .. }] else {
+          is [{ sending: Some(sending), .. } as document] else {
           fail("the change was not remembered before it was sent")
         }
         ignore(
           (desk.cloud : &Cloud).send(id, {
             id: @protocol.OperationId::parse(new_id()),
-            change: sending.change(agreed),
+            change: document.change(sending),
           }),
         )
         @async.sleep(5_000)
@@ -633,9 +749,9 @@ async test "reading a folder tells what the next sync does" {
     desk.write("new.md", "# New")
     assert_eq(desk.states(), [
       "big.md blocked too_large", "dos.md blocked carriage_return", "gone.md deleted",
-      "linked.md blocked carriage_return", "new.md new", "other.md synced", "renamed.md changed",
+      "linked.md blocked carriage_return", "new.md new", "other.md changed", "renamed.md changed",
     ])
-    guard desk.folders.describe() is [{ "unsent": Number(6, ..), .. }] else {
+    guard desk.folders.describe() is [{ "unsent": Number(7, ..), .. }] else {
       fail("another number of files that are not in the cloud")
     }
     assert_eq(

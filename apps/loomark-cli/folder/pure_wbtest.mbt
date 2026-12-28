@@ -71,6 +71,7 @@ test "a file name comes from the first words and stays in the folder" {
       ("../../etc/passwd", "etc passwd"),
       (".hidden", "hidden"),
       ("a/b\tc", "a b c"),
+      ("C:\\Draft", "C: Draft"),
       ("", "untitled"),
       ("/", "untitled"),
       ("note.recovery", "note recovery"),
@@ -86,8 +87,13 @@ test "a file name comes from the first words and stays in the folder" {
 test "names of Recoveries" {
   assert_eq(recovery_path("a/note.md", 1), "a/note.recovery.md")
   assert_eq(recovery_path("a/note.md", 2), "a/note.recovery-2.md")
-  assert_true(is_recovery("a/note.recovery-12.md"))
-  assert_false(is_recovery("recovery.md") || is_recovery("a.recovery-.md"))
+  let long = "a/\{"界".repeat(84)}.md"
+  assert_eq(recovery_path(long, 1), "a/\{"界".repeat(76)}.recovery.md")
+  assert_true(@protocol.is_recovery("a/note.recovery-12.md"))
+  assert_false(
+    @protocol.is_recovery("recovery.md") ||
+    @protocol.is_recovery("a.recovery-.md"),
+  )
 }
 
 ///|
@@ -149,11 +155,15 @@ test "renamed files" {
     find_renamed([(1, "a.md", text)], [("x.md", "# B\n\none\ntwo\nthree")]),
     [(1, "x.md")],
   )
-  // Another spelling of the same name, whatever the text.
+  // The text says more than the name.
   assert_eq(
     find_renamed([(1, "a.md", text)], [("A.md", "other"), ("y.md", text)]),
-    [(1, "A.md")],
+    [(1, "y.md")],
   )
+  // Another spelling of the same name.
+  assert_eq(find_renamed([(1, "a.md", text)], [("A.md", "other")]), [
+    (1, "A.md"),
+  ])
   // Nobody can tell which.
   assert_eq(
     find_renamed([(1, "a.md", text)], [("x.md", text), ("y.md", text)]),
@@ -165,4 +175,35 @@ test "renamed files" {
   )
   assert_eq(find_renamed([(1, "a.md", text)], [("x.md", "# B\n\nother")]), [])
   assert_eq(find_renamed([(1, "a.md", "a")], [("x.md", "")]), [])
+}
+
+///|
+test "where a document goes" {
+  let path = value => Some(@protocol.DocumentPath::parse(value))
+  let (a, b, c) = (path("a.md"), path("b.md"), path("c.md"))
+  let action = (here, agreed, cloud) => {
+    match compare_paths(here~, agreed~, cloud~) {
+      AgreeOnPath => "agree"
+      SendPath => "send"
+      FollowCloud => "follow"
+    }
+  }
+  for
+    row in [
+      ((a, a, a), "agree"),
+      // Both moved it to the same place, or never agreed before.
+      ((b, a, b), "agree"),
+      ((a, None, a), "agree"),
+      ((path("A.md"), a, a), "agree"),
+      ((b, a, a), "send"),
+      ((a, None, None), "send"),
+      ((a, a, b), "follow"),
+      ((b, a, c), "follow"),
+      ((a, None, b), "follow"),
+      ((None, a, a), "send"),
+      ((None, a, b), "follow"),
+    ] {
+    let ((here, agreed, cloud), expected) = row
+    assert_eq(action(here, agreed, cloud), expected)
+  }
 }

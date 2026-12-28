@@ -4,7 +4,12 @@
 #derive(ToJson, FromJson)
 priv struct Document {
   id : @protocol.DocumentId
+  /// Where the file is.
   path : String
+  /// Where the file is being moved to.
+  moving_to : String?
+  /// The path that both sides last had.
+  agreed_path : @protocol.DocumentPath?
   /// Missing only while the cloud has not answered whether it took a new
   /// document.
   agreed : Agreed?
@@ -22,13 +27,13 @@ priv enum Sending {
 }
 
 ///|
-fn Sending::change(self : Sending, agreed : Agreed?) -> @protocol.Change {
-  let base = match agreed {
+fn Document::change(self : Document, sending : Sending) -> @protocol.Change {
+  let base = match self.agreed {
     None => @protocol.BaseRevision::zero()
     Some({ revision, .. }) => @protocol.BaseRevision::from_saved(revision)
   }
-  match (self, agreed) {
-    (Save(text, time), None) => Create(text, time, path=None)
+  match (sending, self.agreed) {
+    (Save(text, time), None) => Create(text, time, path=self.agreed_path)
     (Save(text, time), Some(_)) => Save(base, text, time)
     (Delete, _) => Delete(base)
   }
@@ -68,7 +73,8 @@ priv enum Obstacle {
   NotUtf8
   NotAFile
   AFolder
-  EveryNameIgnored
+  UnsupportedName
+  PathTaken
 }
 
 ///|
@@ -109,7 +115,9 @@ fn Contents::unknown_files(
   let known = @set.Set::from_iter(
     documents.iter().map(document => document.path),
   )
-  self.texts.filter((path, _) => !known.contains(path) && !is_recovery(path))
+  self.texts.filter((path, _) => {
+    !known.contains(path) && !@protocol.is_recovery(path)
+  })
 }
 
 ///|
@@ -135,11 +143,19 @@ fn Contents::renamed(
 /// No method leaves a file or a record half written.
 priv trait Folder {
   async fn contents(Self) -> Contents
+  /// The names in a folder that ends in `/`, or in the synced folder for "".
+  /// Also what is ignored.
+  async fn names_in(Self, String) -> Array[String]
+  /// Whether it is a folder, and no link to one.
+  async fn is_folder(Self, String) -> Bool
   /// Whether the file has this text now. `None` stands for no file.
   async fn holds(Self, String, String?) -> Bool
   /// Write a file that must not exist yet. False when something has its name.
   async fn create(Self, String, String) -> Bool
   async fn replace(Self, String, String) -> Unit
+  /// Move a file to a name that must not exist yet. False when something has it,
+  /// or when the file is gone.
+  async fn rename(Self, String, String) -> Bool
   async fn remove(Self, String) -> Unit
   /// Copy a text that is about to be deleted, and say where the copy is.
   async fn keep_copy(Self, String, String) -> String

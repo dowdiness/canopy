@@ -35,6 +35,9 @@ fn Report::found(self : Report) -> Map[String, Json] {
   if !self.received.is_empty() {
     found["received"] = Json(self.received)
   }
+  if !self.moved.is_empty() {
+    found["moved"] = Json(self.moved)
+  }
   if !self.deleted.is_empty() {
     found["deleted"] = Json(self.deleted)
   }
@@ -59,6 +62,20 @@ fn Pass::report_deletion(
 }
 
 ///|
+fn Pass::report_move(
+  self : Pass,
+  from : String,
+  to : String,
+  side : String,
+) -> Unit {
+  self.report.moved.push({
+    "from": Json(from),
+    "to": Json(to),
+    "in": Json(side),
+  })
+}
+
+///|
 fn Obstacle::code(self : Obstacle) -> String {
   match self {
     ReadOnlyToken => "read_only_token"
@@ -67,7 +84,8 @@ fn Obstacle::code(self : Obstacle) -> String {
     NotUtf8 => "not_utf8"
     NotAFile => "not_a_file"
     AFolder => "a_folder"
-    EveryNameIgnored => "every_name_ignored"
+    UnsupportedName => "unsupported_name"
+    PathTaken => "path_taken"
   }
 }
 
@@ -82,8 +100,10 @@ fn Obstacle::next(self : Obstacle) -> String {
     NotUtf8 => "save the file as UTF-8"
     NotAFile | AFolder =>
       "put an ordinary file back at this path, or add it to .loomarkignore"
-    EveryNameIgnored =>
-      "change .loomarkignore so that the document can have a file"
+    UnsupportedName =>
+      "give the file a shorter name, without \\, control characters or .recovery at its end"
+    PathTaken =>
+      "another document of the account has this path: give the file here another name"
   }
 }
 
@@ -111,7 +131,7 @@ fn Pass::report_unreadable(self : Pass) -> Unit {
 /// Every Recovery that is left, until somebody deletes it.
 fn Pass::report_recoveries(self : Pass) -> Unit {
   for recovery in self.contents.texts.keys() {
-    if is_recovery(recovery) {
+    if @protocol.is_recovery(recovery) {
       self.report.attention.push(
         Conflict::of(recovery, self.contents, self.documents.values().collect()).describe(),
       )

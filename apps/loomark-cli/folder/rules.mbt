@@ -42,19 +42,48 @@ fn decide(file~ : String?, agreed~ : String, cloud~ : String?) -> Action {
 }
 
 ///|
+/// What to do about where a document is.
+priv enum PathAction {
+  AgreeOnPath
+  SendPath
+  /// Move the file to where the cloud has the document.
+  FollowCloud
+}
+
+///|
+/// `here` is `None` when the file has a name that no document can have, and the
+/// others while there is no such path. When both sides moved the document, or
+/// have never agreed, the cloud wins: no text is at stake.
+fn compare_paths(
+  here~ : @protocol.DocumentPath?,
+  agreed~ : @protocol.DocumentPath?,
+  cloud~ : @protocol.DocumentPath?,
+) -> PathAction {
+  if cloud is None {
+    SendPath
+  } else if cloud == here {
+    AgreeOnPath
+  } else if cloud == agreed {
+    SendPath
+  } else {
+    FollowCloud
+  }
+}
+
+///|
 /// Which of the `added` files, given by path and text, are the missing documents
-/// under another name: first those whose path differs only in upper and lower
-/// case, which some file systems take for the same file, then those with the same
-/// text, then those that share at least half of their lines. A pair counts only
-/// when neither side has another candidate.
+/// under another name: first those with the same text, then those whose path
+/// differs only in the case of ASCII letters, which some file systems take for
+/// the same file, then those that share at least half of their lines. A pair
+/// counts only when neither side has another candidate.
 fn[Id : Eq] find_renamed(
   missing : Array[(Id, String, String)],
   added : Array[(String, String)],
 ) -> Array[(Id, String)] {
   let renamed : Array[(Id, String)] = []
   let tests : Array[((Id, String, String), (String, String)) -> Bool] = [
-    (old, new) => old.1.to_lower() == new.0.to_lower(),
     (old, new) => old.2 == new.1,
+    (old, new) => old.1.equal_ignore_ascii_case(new.0),
     (old, new) => alike(old.2, new.1),
   ]
   for same in tests {

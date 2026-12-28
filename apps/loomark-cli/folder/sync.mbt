@@ -4,13 +4,14 @@
 priv struct Report {
   sent : Array[String]
   received : Array[String]
+  moved : Array[Json]
   deleted : Array[Json]
   attention : Array[Json]
 }
 
 ///|
 fn Report::Report() -> Report {
-  { sent: [], received: [], deleted: [], attention: [], }
+  { sent: [], received: [], moved: [], deleted: [], attention: [], }
 }
 
 ///|
@@ -23,6 +24,10 @@ priv struct Pass {
   report : Report
   contents : Contents
   documents : Map[@protocol.DocumentId, Document]
+  /// Everything in the cloud, also what this pass changed there.
+  listed : Map[@protocol.DocumentId, Listed]
+  /// The files that `open_ring` moved, and where they were.
+  parked : Map[@protocol.DocumentId, String]
   /// Something changed while it was compared, so another pass is needed.
   mut outdated : Bool
 }
@@ -46,6 +51,8 @@ async fn synchronize(
       documents: Map::from_iter(
         folder.documents().iter().map(document => (document.id, document)),
       ),
+      listed: Map([]),
+      parked: Map([]),
       outdated: false,
     }
     pass.run()
@@ -59,39 +66,88 @@ async fn synchronize(
 ///|
 async fn Pass::run(self : Pass) -> Unit {
   for document in self.documents.values().collect() {
+    if document.moving_to is Some(_) {
+      self.remember(self.folder.finish_move(document))
+    }
+  }
+  for document in self.documents.values().collect() {
     if document.sending is Some(change) {
       self.settle(document, change)
     }
   }
-  let listed = Map::from_iter(
-    self.cloud.list().iter().map(entry => (entry.document_id(), entry)),
-  )
-  self.follow_renames()
-  for document in self.documents.values().collect() {
-    self.sync_linked(document, listed)
-  }
-  let waiting = self.contents.unknown_files(self.documents.values().collect())
-  let unlinked = listed
-    .values()
-    .filter(entry => {
-      entry is Present(id, _, _, _, ..) && !self.documents.contains(id)
-    })
-    .collect()
-  for entries in unlinked.chunks(8) {
-    let texts = @async.all(
-      entries.map(entry => () => self.cloud.open(entry.document_id())),
-    )
-    for i, entry in entries {
-      if texts[i] is Present(revision, text, _, ..) {
-        self.take(entry.document_id(), { revision, text, }, waiting)
-      }
+  for entry in self.cloud.list() {
+    self.listed[entry.document_id()] = match entry {
+      Present(_, revision, _, _, path~) => Live(revision, path)
+      Deleted(_, _) => Gone
     }
   }
-  for path, text in waiting {
+  self.follow_renames()
+  // Deletions first: they free the places that other documents may go to.
+  let on_both_sides = []
+  for document in self.documents.values().collect() {
+    if self.contents.ignored.covers(document.path) {
+      continue
+    }
+    if self.contents.state_of(document.path) is Text(_) &&
+      self.listed.get(document.id) is Some(Live(_, _)) {
+      on_both_sides.push(document.id)
+    } else {
+      self.sync_text(document)
+    }
+  }
+  self.agree_on_paths(on_both_sides)
+  for id in on_both_sides {
+    // What moved may be ignored now.
+    if !self.contents.ignored.covers(self.documents[id].path) {
+      self.sync_text(self.documents[id])
+    }
+  }
+  self.receive_unlinked()
+  for path, text in self.unlinked_files() {
     self.send_new(path, text)
   }
   self.report_unreadable()
   self.report_recoveries()
+}
+
+///|
+fn Pass::unlinked_files(self : Pass) -> Map[String, String] {
+  self.contents.unknown_files(self.documents.values().collect())
+}
+
+///|
+/// Documents without a path come last, because they get a name that no other
+/// one has.
+async fn Pass::receive_unlinked(self : Pass) -> Unit {
+  let with_path = []
+  let without_path = []
+  for id, listed in self.listed {
+    if listed is Live(_, path) && !self.documents.contains(id) {
+      if path is Some(_) {
+        with_path.push(id)
+      } else {
+        without_path.push(id)
+      }
+    }
+  }
+  for ids in [with_path, without_path] {
+    for some in ids.chunks(8) {
+      let answers = @async.all(some.map(id => () => self.cloud.open(id)))
+      for i, id in some {
+        if answers[i] is Present(revision, text, _, path~) &&
+          path == self.path_in_cloud(id) {
+          self.listed[id] = Live(revision, path)
+          let cloud = { revision, text, }
+          match path {
+            Some(path) => self.take_at(id, path, cloud)
+            None => self.take(id, cloud)
+          }
+        } else {
+          self.outdated = true
+        }
+      }
+    }
+  }
 }
 
 ///|
@@ -145,6 +201,7 @@ async fn Pass::deleted_in_cloud(
   copy : String?,
 ) -> Unit {
   self.forget(document)
+  self.listed[document.id] = Gone
   self.report_deletion(document.path, "cloud", copy)
 }
 
@@ -159,7 +216,7 @@ async fn Pass::send(
   self.remember({ ..document, sending: Some(sending), })
   let answer = self.cloud.send(document.id, {
     id: @protocol.OperationId::parse(new_id()),
-    change: sending.change(document.agreed),
+    change: document.change(sending),
   }) catch {
     @account.Failed(problem) => {
       // The server may refuse just this document.
@@ -193,15 +250,8 @@ async fn Pass::follow_renames(self : Pass) -> Unit {
 }
 
 ///|
-async fn Pass::sync_linked(
-  self : Pass,
-  document : Document,
-  listed : Map[@protocol.DocumentId, @protocol.RemoteEntry],
-) -> Unit {
+async fn Pass::sync_text(self : Pass, document : Document) -> Unit {
   let path = document.path
-  if self.contents.ignored.covers(path) {
-    return
-  }
   let kept = document.recoveries.filter(recovery => {
     !(self.contents.state_of(recovery.path) is Missing)
   })
@@ -215,7 +265,7 @@ async fn Pass::sync_linked(
   guard document.agreed is Some(agreed) else {
     fail("a change without an answer was not settled")
   }
-  let cloud = self.look_up(document.id, agreed, listed)
+  let cloud = self.look_up(document.id, agreed)
   let text = cloud.map(cloud => cloud.text)
   match decide(file~, agreed=agreed.text, cloud=text) {
     Nothing | Agree =>
@@ -271,12 +321,10 @@ async fn Pass::look_up(
   self : Pass,
   id : @protocol.DocumentId,
   agreed : Agreed,
-  listed : Map[@protocol.DocumentId, @protocol.RemoteEntry],
 ) -> Agreed? {
-  match listed.get(id) {
-    Some(Deleted(_, _)) => None
-    Some(Present(_, revision, _, _, ..)) if revision == agreed.revision =>
-      Some(agreed)
+  match self.listed.get(id) {
+    Some(Gone) => None
+    Some(Live(revision, _)) if revision == agreed.revision => Some(agreed)
     _ =>
       match self.cloud.open(id) {
         Present(revision, text, _, ..) => Some({ revision, text, })
@@ -306,9 +354,7 @@ async fn Pass::receive(
     }
   }
   if written {
-    self.contents.texts[document.path] = cloud.text
-    self.remember({ ..document, agreed: Some(cloud), })
-    self.report.received.push(document.path)
+    self.received(document, cloud)
   } else {
     self.outdated = true
   }
@@ -324,7 +370,8 @@ async fn Pass::keep_recovery(
 ) -> String {
   for number = 1; ; number = number + 1 {
     let recovery = recovery_path(path, number)
-    if self.contents.texts.get(recovery) == Some(text) {
+    if self.contents.texts.get(recovery) == Some(text) &&
+      self.folder.holds(recovery, Some(text)) {
       return recovery
     }
     if self.folder.create(recovery, text) {
@@ -335,63 +382,135 @@ async fn Pass::keep_recovery(
 }
 
 ///|
-/// Link a cloud document to a file that already has its text, or write one. The
-/// file comes first: if the run ends here, the next one links it.
+fn Document::linked(
+  id : @protocol.DocumentId,
+  path : String,
+  agreed~ : Agreed?,
+  agreed_path~ : @protocol.DocumentPath?,
+) -> Document {
+  {
+    id,
+    path,
+    agreed,
+    agreed_path,
+    moving_to: None,
+    sending: None,
+    recoveries: [],
+  }
+}
+
+///|
+/// Link a cloud document to the file at its path, or write one. The file comes
+/// first: if the run ends here, the next one links it.
+async fn Pass::take_at(
+  self : Pass,
+  id : @protocol.DocumentId,
+  path : @protocol.DocumentPath,
+  cloud : Agreed,
+) -> Unit {
+  let link = place => {
+    Document::linked(id, place, agreed=Some(cloud), agreed_path=Some(path))
+  }
+  match self.folder.place_of(path) {
+    Free(place) | Taken(place) if self.contents.ignored.covers(place) => ()
+    // The other document reports what keeps it here.
+    Free(place) | Taken(place) if self.document_at(place) is Some(_) => ()
+    Unreachable => self.ask_about(path.value(), NotAFile)
+    Free(place) =>
+      if self.folder.create(place, cloud.text) {
+        self.received(link(place), cloud)
+      } else {
+        self.refused_place(place)
+      }
+    Taken(place) =>
+      match self.contents.state_of(place) {
+        Text(text) if text == cloud.text => self.remember(link(place))
+        Text(text) => {
+          ignore(self.keep_recovery(place, text))
+          self.receive(link(place), Some(text), cloud)
+        }
+        // `report_unreadable` does.
+        Unusable(NotUtf8) => ()
+        Unusable(reason) => self.ask_about(place, reason)
+        Missing => self.outdated = true
+      }
+  }
+}
+
+///|
+/// Link a cloud document that no folder had yet to a file that already has its
+/// text, or write one that is named after it.
 async fn Pass::take(
   self : Pass,
   id : @protocol.DocumentId,
   cloud : Agreed,
-  waiting : Map[String, String],
 ) -> Unit {
-  let link = path => {
-    self.remember({
-      id,
-      path,
-      agreed: Some(cloud),
-      sending: None,
-      recoveries: [],
-    })
+  let link = place => {
+    Document::linked(id, place, agreed=Some(cloud), agreed_path=None)
   }
-  if waiting.iter().find_first(file => file.1 == cloud.text) is Some((path, _)) {
-    waiting.remove(path)
-    return link(path)
-  }
-  let base = base_name(heading(cloud.text))
-  let taken = @set.Set::from_iter(
-    self.documents.values().map(document => document.path.to_lower()),
-  )
-  for number = 1, ignored = 0; ignored < 100; number = number + 1 {
-    let path = numbered(base, number)
-    if self.contents.ignored.covers(path) {
-      continue number + 1, ignored + 1
+  let same = self
+    .unlinked_files()
+    .iter()
+    .find_first(file => file.1 == cloud.text)
+  if same is Some((place, _)) {
+    self.remember(link(place))
+  } else {
+    let base = base_name(heading(cloud.text))
+    for number = 1; ; number = number + 1 {
+      let path = @protocol.DocumentPath::parse(numbered(base, number))
+      guard self.owner(path) is None &&
+        self.folder.place_of(path) is Free(place) &&
+        self.document_at(place) is None else {
+        continue
+      }
+      if self.contents.ignored.covers(place) {
+        return
+      }
+      if self.folder.create(place, cloud.text) {
+        self.received(link(place), cloud)
+        break
+      }
     }
-    if !taken.contains(path.to_lower()) && self.folder.create(path, cloud.text) {
-      link(path)
-      self.report.received.push(path)
-      return
-    }
   }
-  self.ask_about(numbered(base, 1), EveryNameIgnored)
+  if !self.send_path(self.documents[id]) {
+    self.ask_about(self.documents[id].path, PathTaken)
+  }
 }
 
 ///|
-async fn Pass::send_new(self : Pass, path : String, text : String) -> Unit {
-  let reason = if self.can_send {
-    unsendable(text)
-  } else {
+async fn Pass::received(
+  self : Pass,
+  document : Document,
+  cloud : Agreed,
+) -> Unit {
+  self.contents.texts[document.path] = cloud.text
+  self.remember({ ..document, agreed: Some(cloud), })
+  self.report.received.push(document.path)
+}
+
+///|
+async fn Pass::send_new(self : Pass, place : String, text : String) -> Unit {
+  guard path_of_file(place) is Some(path) else {
+    return self.ask_about(place, UnsupportedName)
+  }
+  let reason = if self.owner(path) is Some(_) {
+    Some(PathTaken)
+  } else if !self.can_send {
     Some(ReadOnlyToken)
+  } else {
+    unsendable(text)
   }
   if reason is Some(reason) {
-    return self.ask_about(path, reason)
+    return self.ask_about(place, reason)
   }
-  let document = {
-    id: @protocol.DocumentId::parse(new_id()),
-    path,
-    agreed: None,
-    sending: None,
-    recoveries: [],
+  let id = @protocol.DocumentId::parse(new_id())
+  self.send(
+    Document::linked(id, place, agreed=None, agreed_path=Some(path)),
+    Save(text, now()),
+  )
+  if self.documents.get(id) is Some({ agreed: Some({ revision, .. }), .. }) {
+    self.listed[id] = Live(revision, Some(path))
   }
-  self.send(document, Save(text, now()))
 }
 
 ///|
