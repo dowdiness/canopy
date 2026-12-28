@@ -505,6 +505,7 @@ async test "a change without an answer does not conflict with the next one" {
     desk.begin()
     desk.write("a.md", "# A\n\none")
     // The server takes the change, but the run ends before the answer.
+    let mut end_run = () => ()
     desk.answer_instead = (verb, _) => {
       if verb is Put {
         desk.answer_instead = (_, _) => None
@@ -521,12 +522,20 @@ async test "a change without an answer does not conflict with the next one" {
             change: document.change(sending),
           }),
         )
+        end_run()
         @async.sleep(5_000)
       }
       None
     }
-    let finished = @async.with_timeout_opt(500, () => desk.run())
-    assert_true(finished is None)
+    let finished = @async.with_task_group(group => {
+      let run = group.spawn(() => desk.run(), allow_failure=true)
+      end_run = () => run.cancel()
+      run.wait() |> ignore
+      true
+    }) catch {
+      _ => false
+    }
+    assert_false(finished)
     assert_eq(desk.texts(), ["# A\n\none"])
     desk.write("a.md", "# A\n\none\ntwo")
     assert_eq(desk.attention(), [])
