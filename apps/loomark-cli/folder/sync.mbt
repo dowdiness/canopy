@@ -81,6 +81,7 @@ async fn Pass::run(self : Pass) -> Unit {
       Deleted(_, _) => Gone
     }
   }
+  self.link_exact_files()
   self.follow_renames()
   // Deletions first: they free the places that other documents may go to.
   for document in self.documents.values().collect() {
@@ -239,6 +240,36 @@ async fn Pass::send(
     (Some(_), Delete) => self.deleted_in_cloud(document, copy)
     // The next pass finds out what is there instead.
     (None, _) => self.outdated = true
+  }
+}
+
+///|
+/// A file with the path and the text that a document has in the cloud is that
+/// document. Something else, such as git, may have brought it. Without this, a
+/// document whose file is gone could take it for its own under a new name.
+async fn Pass::link_exact_files(self : Pass) -> Unit {
+  let is_gone = (document : Document) => {
+    self.contents.state_of(document.path) is Missing &&
+    !self.contents.ignored.covers(document.path)
+  }
+  guard self.documents.values().any(is_gone) else { return }
+  for place, text in self.unlinked_files() {
+    guard path_of_file(place) is Some(path) &&
+      self.owner(path) is Some(id) &&
+      self.documents.get(id).map_or(true, is_gone) &&
+      self.cloud.open(id) is Present(revision, current, _, path=Some(now)) &&
+      now == path &&
+      current == text else {
+      continue
+    }
+    let recoveries = self.documents
+      .get(id)
+      .map_or([], known => known.recoveries)
+    let agreed = Some({ revision, text, })
+    self.remember({
+      ..Document::linked(id, place, agreed~, agreed_path=Some(path)),
+      recoveries,
+    })
   }
 }
 
@@ -440,7 +471,8 @@ async fn Pass::take_at(
         self.refused_place(place)
       }
     Taken(place) =>
-      if !self.is_blocked(place) && self.contents.state_of(place) is Text(text) {
+      if !self.report_blocked(place) &&
+        self.contents.state_of(place) is Text(text) {
         if text == cloud.text {
           self.remember(link(place))
         } else {

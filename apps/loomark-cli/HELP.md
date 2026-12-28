@@ -46,14 +46,15 @@ as the documents of a Loomark account.
 
   "moved" lists documents that got another path in the "cloud" or the "folder". If
   two devices moved a document, the one that synced first decides. A change of only
-  upper and lower case is no move.
+  upper and lower case is no move. Documents that no folder has named yet get their
+  paths from the folder that syncs first: start with the one whose names you want.
 
   In a new folder, "same_path" lists files whose path a document of the account has
   already. Such a file becomes that document. If the texts differ, note.md gets the
   text of the cloud and note.recovery.md keeps yours.
 
   "path_taken" asks for another name for the file here, because another document of
-  the account has its path. "unsupported_name" means that no document can have the
+  the account has its path. If the file is only a copy, delete it instead. "unsupported_name" means that no document can have the
   name of this file.
 
   .loomarkignore in the folder keeps files out, one pattern a line:

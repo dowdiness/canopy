@@ -281,6 +281,80 @@ async test "a deleted document gives its place to the one that goes there" {
 }
 
 ///|
+/// Another device makes a document.
+fn Scene::add(
+  self : Scene,
+  text : String,
+  path? : String,
+) -> @protocol.DocumentId raise {
+  let id = @protocol.DocumentId::parse(new_id())
+  self.cloud.documents[id] = (revision(1), Some(text))
+  if path is Some(path) {
+    self.cloud.paths[id] = @protocol.DocumentPath::parse(path)
+  }
+  self.ids.push(id)
+  id
+}
+
+///|
+async test "a file with the path and the text of a document is that document" {
+  let text = "# A\n\none\ntwo\nthree"
+  // Git brings what another device did, before the first sync.
+  for moved in [text, "\{text}\nmore", "# all\n\nnew\n\ntext"] {
+    let scene = Scene::with_files([("a.md", text)])
+    scene.move_to(0, "x.md")
+    scene.edit(0, moved)
+    ignore(scene.add("\{text}\nfour", path="y.md"))
+    scene.device.files.remove("a.md")
+    scene.device.files["x.md"] = moved
+    scene.device.files["y.md"] = "\{text}\nfour"
+    assert_eq(scene.sync(), "")
+    assert_eq(scene.files(), ["x.md: \{moved}", "y.md: \{text}\nfour"])
+    assert_eq(scene.document(0), "x.md: \{moved}")
+    assert_eq(scene.document(1), "y.md: \{text}\nfour")
+    assert_eq(scene.device.copies, [])
+  }
+  // A person deletes one, and git brings another one that is like it.
+  let scene = Scene::with_files([("a.md", text)])
+  ignore(scene.add("\{text}\nfour", path="y.md"))
+  scene.device.files.remove("a.md")
+  scene.device.files["y.md"] = "\{text}\nfour"
+  assert_eq(scene.sync(), "")
+  assert_eq(scene.document(0), "nowhere: deleted")
+  assert_eq(scene.document(1), "y.md: \{text}\nfour")
+  // A person renames a file to a path that another device used meanwhile.
+  let scene = Scene::with_files([("a.md", text)])
+  ignore(scene.add("other", path="y.md"))
+  scene.device.files.remove("a.md")
+  scene.device.files["y.md"] = text
+  assert_eq(scene.sync(), "path_taken y.md")
+  assert_eq(scene.document(0), "a.md: \{text}")
+}
+
+///|
+async test "a document with a path gets its file before one without" {
+  let scene = Scene::with_files([("k.md", "keep")])
+  ignore(scene.add("# p"))
+  ignore(scene.add("# p", path="p.md"))
+  scene.device.files["p.md"] = "# p"
+  assert_eq(scene.sync(), "")
+  assert_eq([scene.document(1), scene.document(2)], ["p-2.md: # p", "p.md: # p"])
+}
+
+///|
+async test "documents that cannot change places are reported" {
+  let files = [("a.md", "one"), ("b.md", "two")]
+  for number in 2..<100 {
+    files.push(("a-\{number}.md", "a \{number}"))
+    files.push(("b-\{number}.md", "b \{number}"))
+  }
+  let scene = Scene::with_files(files)
+  scene.move_to(0, "b.md")
+  scene.move_to(1, "a.md")
+  assert_eq(scene.sync(), "path_taken a.md, path_taken b.md")
+}
+
+///|
 async test "a run that ends well leaves nothing for the next one" {
   // The file is restored, and goes to its new place at once.
   let restored = Scene::with_files([("a.md", "one")])
@@ -329,9 +403,7 @@ async test "a document whose path cannot be sent is reported when it is in the w
   assert_eq(scene.sync(can_send=false), "path_taken b.md")
   // The same for a document that this folder does not have yet.
   scene.move_to(0, "a.md")
-  let id = @protocol.DocumentId::parse(new_id())
-  scene.cloud.documents[id] = (revision(1), Some("three"))
-  scene.cloud.paths[id] = @protocol.DocumentPath::parse("b.md")
+  ignore(scene.add("three", path="b.md"))
   assert_eq(scene.sync(can_send=false), "path_taken b.md")
 }
 

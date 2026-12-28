@@ -807,3 +807,51 @@ async test "a file that is no Markdown file only by the case of its name" {
     assert_eq(desk.text_of("Plan.MD"), "mine")
   })
 }
+
+///|
+async test "a document whose name would be ignored is not received" {
+  at_desk(desk => {
+    desk.write(".loomarkignore", "Ideas.md\n")
+    desk.write("a.md", "# A")
+    desk.add("# Ideas")
+    desk.begin()
+    assert_false(@fs.exists("\{desk.folder}/Ideas.md"))
+    assert_eq(desk.cloud.paths.length(), 1)
+  })
+}
+
+///|
+async test "a move on the disk never replaces anything" {
+  at_desk(desk => {
+    let folder : &Folder = LocalFolder::{ path: desk.folder, records: "", }
+    desk.write("a.md", "one")
+    desk.write("b.md", "two")
+    @fs.symlink(target="nowhere", "\{desk.folder}/link.md")
+    @fs.mkdir("\{desk.folder}/folder.md")
+    for to in ["b.md", "link.md", "folder.md"] {
+      assert_false(folder.rename("a.md", to), msg=to)
+    }
+    assert_false(folder.rename("none.md", "new.md"))
+    assert_eq(desk.text_of("b.md"), "two")
+    assert_true(folder.rename("a.md", "x/y/a.md"))
+    assert_eq(desk.text_of("x/y/a.md"), "one")
+  })
+}
+
+///|
+async test "read knows a move that was cut short" {
+  at_desk(desk => {
+    desk.write("a.md", "one")
+    desk.begin()
+    let records = desk.folders.all()[0].1
+    let folder : &Folder = LocalFolder::{ path: desk.folder, records, }
+    folder.remember({
+      ..folder.documents()[0],
+      moving_to: Some("b.md"),
+      agreed_path: None,
+    })
+    assert_true(folder.rename("a.md", "b.md"))
+    desk.write("b.md", "nothing like it")
+    assert_eq(desk.states(), ["b.md changed"])
+  })
+}

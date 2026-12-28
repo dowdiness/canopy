@@ -117,8 +117,8 @@ async fn Pass::agree_on_paths(
 }
 
 ///|
-/// Whether something that is no text to sync has this place. It is reported.
-fn Pass::is_blocked(self : Pass, place : String) -> Bool {
+/// Report what has this place if it is no text to sync. False when it is one.
+fn Pass::report_blocked(self : Pass, place : String) -> Bool {
   match self.contents.state_of(place) {
     // What is ignored, or does not end in .md, is not looked at.
     _ if self.contents.ignored.covers(place) || !place.has_suffix(".md") =>
@@ -201,7 +201,7 @@ async fn Pass::follow(
 ) -> Bool {
   match self.folder.place_of(path) {
     Unreachable => self.ask_about(path.value(), NotAFile)
-    Taken(place) => return self.is_blocked(place)
+    Taken(place) => return self.report_blocked(place)
     Free(place) => {
       if self.document_at(place) is Some(_) {
         return false

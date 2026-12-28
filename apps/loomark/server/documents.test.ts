@@ -327,7 +327,7 @@ test("a retried move does not undo a later one", async () => {
 });
 
 test.each([
-  "../x.md", "/x.md", ".x.md", "a//x.md", "a\\x.md", "x.txt", `${"a".repeat(253)}.md`, "", null, 1,
+  "../x.md", "/x.md", ".x.md", "a//x.md", "a\\x.md", "x.txt", "x.recovery.md", `${"a".repeat(253)}.md`, "", null, 1,
 ])("the path %j is refused", async path => {
   const client = await account();
   const id = crypto.randomUUID();

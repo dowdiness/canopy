@@ -103,7 +103,7 @@ fn Obstacle::next(self : Obstacle) -> String {
     UnsupportedName =>
       "give the file a shorter name, without \\, control characters or .recovery at its end"
     PathTaken =>
-      "another document of the account has this path: give the file here another name"
+      "another document of the account has this path: give the file here another name, or delete it if it is only a copy"
   }
 }
 
