@@ -21,7 +21,10 @@ priv type Database
 extern "js" fn open_database(name : String) -> @js_async.Promise[Database] =
   #| name => new Promise((resolve, reject) => {
   #|   const opening = indexedDB.open(name, 4);
-  #|   opening.onupgradeneeded = () => opening.result.createObjectStore("documents");
+  #|   opening.onupgradeneeded = ({ oldVersion }) => {
+  #|     if (oldVersion === 0) opening.result.createObjectStore("documents");
+  #|     else opening.transaction.abort();
+  #|   };
   #|   opening.onerror = () => reject(opening.error);
   #|   opening.onsuccess = () => {
   #|     const db = opening.result;
