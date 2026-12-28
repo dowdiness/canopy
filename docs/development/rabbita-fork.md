@@ -19,10 +19,10 @@ follow the normal Canopy PR and CI workflow.
 
 - **Fork:** [`dowdiness/rabbita`](https://github.com/dowdiness/rabbita)
 - **Upstream:** [`moonbit-community/rabbita`](https://github.com/moonbit-community/rabbita)
-- **Downstream branch:** `canopy/upstream-0.17.2-rc1`, reviewed against the new `canopy/rebase-20261128` line seeded at upstream. The earlier RC1 branch, dated rebase branches and `main` remain unchanged so older pins stay reachable.
+- **Downstream branch:** `canopy/moonbit-rc2`, which adds one commit clearing MoonBit 1.0.0-rc2 warnings to `canopy/upstream-0.17.2-rc1`, reviewed against the new `canopy/rebase-20261128` line seeded at upstream. The earlier RC1 branch, dated rebase branches and `main` remain unchanged so older pins stay reachable.
 - **Upstream base:** `99d91eaf648eddaaa1ede5f94d90159cc77cd1d5` (upstream `main`, 2026-11-27)
-- **Pinned commit:** `103f8fd9babe42c42835e827614181bda5181071`
-- **Pin tag:** `canopy-moonbit-rc1-103f8fd9babe`; `canopy-worker-20261004` identifies the earlier Worker binding pin.
+- **Pinned commit:** `abdd32010648c1c097ea17381a74028f81f9db27`
+- **Pin tag:** `canopy-moonbit-rc2-abdd32010648`; `canopy-worker-20261004` identifies the earlier Worker binding pin.
 - **History:** 27 previous downstream/compatibility commits replayed on the new upstream base, followed by the popup-focus and toast-test correction and the removed-dialog fix; no merge commits. Historical commits are not individually validated; the integration tip is the validation unit.
 - **Canopy submodule:** `deps/rabbita`
 
@@ -111,7 +111,7 @@ SSR cannot import this package. See the
 2. Create `canopy/rebase-<date>` from the current downstream branch and rebase it onto upstream `main`, keeping the history linear. Resolve generated `.mbti` files by taking the upstream side and running `moon info`, never by hand. Check that no commit contains conflict markers (`git grep '^<<<<<<< ' <commit>` for every commit).
 3. Adapt the fork to upstream API changes that merged without a textual conflict (`git range-diff` against the previous stack shows which commits changed), then run `moon check`.
 4. Run the full Rabbita test suite.
-5. Run the full Canopy test suite, `scripts/check-strict.sh` on the default and `--target js` targets after `moon clean`, and the affected Ideal E2E tests. Canopy needs adapting to upstream breaking changes (`!` commits).
+5. Run the full Canopy test suite, `moon check --deny-warn` on the default and `--target js` targets after `moon clean`, and the affected Ideal E2E tests. Canopy needs adapting to upstream breaking changes (`!` commits).
 6. Build the JavaScript artifacts.
 7. Push the verified branch (and a new pin tag, without moving existing tags) to `dowdiness/rabbita` only. Never push to, open a pull request against, or comment on `moonbit-community/rabbita`: disable the upstream remote's push URL in the working clone (`git remote set-url --push upstream DISABLED`), and give API calls an explicit `dowdiness/rabbita` repository.
 8. Update the `deps/rabbita` submodule and
