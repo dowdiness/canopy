@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-
-# Strict moon check — suppresses errors from vendored submodule sources.
-#
+# Fail on any error, and on any warning outside deps/.
 # Usage: check-strict.sh [moon-check-args...]
-#
-# The shared filter owns the vendored directory list and understands both
-# source diagnostics and moon.pkg path diagnostics.
-
 set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd -P)"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "$SCRIPT_DIR/vendored-check-common.sh"
+# --deny-warn would stop at the first dependency that warns and leave the
+# packages that import it unchecked.
+status=0
+output="$(moon check "$@" 2>&1)" || status=$?
+echo "$output"
+[ "$status" -eq 0 ] || exit "$status"
 
-run_moon_check_with_vendored_filter --deny-warn "$@"
+if grep -F "$root/" <<<"$output" | grep -vF "$root/deps/"; then
+  echo "error: warnings outside deps/ (listed above)" >&2
+  exit 1
+fi
