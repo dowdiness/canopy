@@ -102,36 +102,17 @@ async fn Pass::agree_on_paths(
       }
     }
     if waiting.length() == left.length() && !self.open_ring(waiting) {
+      // What keeps a document from following the cloud reports itself.
       for id in waiting {
-        if self.in_the_way(self.documents[id], waiting) is Some(path) {
-          self.ask_about(path, PathTaken)
+        let document = self.documents[id]
+        if self.path_action(document) is SendPath ||
+          self.is_in_ring(document, waiting) {
+          self.ask_about(document.path, PathTaken)
         }
       }
       return
     }
     left = waiting
-  }
-}
-
-///|
-/// The file that needs another name before this document can go on, unless it
-/// belongs to a document that waits itself, or to none. Those are reported on
-/// their own.
-fn Pass::in_the_way(
-  self : Pass,
-  document : Document,
-  waiting : Array[@protocol.DocumentId],
-) -> String? {
-  if self.path_action(document) is FollowCloud {
-    guard self.path_in_cloud(document.id) is Some(path) &&
-      self.document_at(path.value()) is Some(other) &&
-      self.contents.state_of(other.path) is Text(_) &&
-      (!waiting.contains(other.id) || self.is_in_ring(document, waiting)) else {
-      return None
-    }
-    Some(other.path)
-  } else {
-    Some(document.path)
   }
 }
 
@@ -179,12 +160,6 @@ async fn Pass::agree_on_path(self : Pass, document : Document) -> Bool {
 /// Tell the cloud where the file is. The text stays as the cloud has it, so this
 /// says nothing about the revision that both sides agreed on.
 async fn Pass::send_path(self : Pass, document : Document) -> Bool {
-  if !self.can_send {
-    if document.agreed_path is Some(_) {
-      self.ask_about(document.path, ReadOnlyToken)
-    }
-    return true
-  }
   guard path_of_file(document.path) is Some(path) else {
     self.ask_about(document.path, UnsupportedName)
     return true
@@ -194,6 +169,12 @@ async fn Pass::send_path(self : Pass, document : Document) -> Bool {
   }
   if self.owner(path) is Some(_) {
     return false
+  }
+  if !self.can_send {
+    if document.agreed_path is Some(_) {
+      self.ask_about(document.path, ReadOnlyToken)
+    }
+    return true
   }
   let answer = self.cloud.send(document.id, {
     id: @protocol.OperationId::parse(new_id()),

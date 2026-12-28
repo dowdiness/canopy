@@ -208,7 +208,7 @@ A run goes in this order:
    This frees places. A file that comes back is written where it was.
 3. The paths of the other documents, then their texts. A document waits until the
    place it goes to is free. If documents wait for each other in a ring, one file
-   gets another name for a moment, which is never sent.
+   gets another name for a moment, which is not sent.
 4. Cloud documents that have no file here yet. A file at the path of one becomes
    that document, and a different text is kept as a Recovery. Those without a path
    come last. They are linked to a file with the same text, or named after their

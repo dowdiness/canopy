@@ -289,6 +289,17 @@ async test "a file whose name no document can have is not sent" {
 }
 
 ///|
+async test "a file that has the text of a document, but no name for it" {
+  at_desk(desk => {
+    desk.write("a\\b.md", "# A")
+    desk.add("# A")
+    ignore(desk.run(start=true))
+    assert_eq(desk.attention(), ["unsupported_name a\\b.md"])
+    assert_eq(desk.states(), ["a\\b.md blocked unsupported_name"])
+  })
+}
+
+///|
 async test "a folder is synced only after somebody agreed" {
   at_desk(desk => {
     desk.write("sub/mine.md", "# Mine")

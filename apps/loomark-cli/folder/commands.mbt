@@ -264,10 +264,8 @@ async fn states(folder : LocalFolder) -> Array[FileReport] {
         Text(text) =>
           if document is { agreed: Some(agreed), sending: None, .. } &&
             agreed.text == text &&
-            (
-              document.agreed_path is None ||
-              document.agreed_path == path_of_file(path)
-            ) {
+            path_of_file(path) is Some(here) &&
+            (document.agreed_path is None || document.agreed_path == Some(here)) {
             (Synced, Some(text))
           } else {
             (state_of_text(path, text, Changed), Some(text))

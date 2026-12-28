@@ -327,6 +327,12 @@ async test "a document whose path cannot be sent is reported when it is in the w
   assert_eq(scene.sync(can_send=false), "")
   scene.move_to(0, "b.md")
   assert_eq(scene.sync(can_send=false), "path_taken b.md")
+  // The same for a document that this folder does not have yet.
+  scene.move_to(0, "a.md")
+  let id = @protocol.DocumentId::parse(new_id())
+  scene.cloud.documents[id] = (revision(1), Some("three"))
+  scene.cloud.paths[id] = @protocol.DocumentPath::parse("b.md")
+  assert_eq(scene.sync(can_send=false), "path_taken b.md")
 }
 
 ///|
