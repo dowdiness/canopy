@@ -1,11 +1,11 @@
 module Import {
-  type Doc = Original | First | Second | Replacement | CreationRetry | Older | Recent | Blocked
+  type Doc = Original | First | Second | Replacement | Older | Recent | Blocked
   type View = Editor | NotesPending | Index | FailedCard
   type Event = Begin(Doc) | Finish(Doc) | Save(Doc) | Back | Forward | New | RequestNotes | FailOpen
-             | DeleteLast | DeleteNoId | Compose | EndComposition | FailNew
-  type Fault = Correct | Revive | ForgetPending | DropRetry | FirstWins
+             | DeleteLast | Compose | EndComposition
+  type Fault = Correct | Revive | ForgetPending | FirstWins
              | InterruptIME | SkipRead | SkipSave | LateNotes | KeepCard
-             | CancelOnFailure | KeepOnFallback | CancelUnrelated | FreezeFallback | PickOldest | PickBlocked
+             | KeepOnFallback | CancelUnrelated | FreezeFallback | PickOldest | PickBlocked
   type State = { active: Doc, view: View, composing: bool,
                  pending: Set[Doc], eligible: Set[Doc], retained: Set[Doc], saved: Set[Doc] }
 
@@ -13,14 +13,14 @@ module Import {
     pending: Set(), eligible: Set(), retained: Set(), saved: Set() }
   pure val imports = Set(First, Second)
   pure def available(s: State): Set[Event] = {
-    val editor = s.view == Editor and not(s.composing or s.active == CreationRetry)
+    val editor = s.view == Editor and not(s.composing)
     val last = editor and s.active == Original and s.retained == Set()
     val unused = imports.exclude(s.pending.union(s.retained))
     s.pending.map(d => Finish(d))
       .union(s.retained.exclude(s.saved).map(d => Save(d)))
       .union(if (editor or s.view == Index or s.view == FailedCard) unused.map(d => Begin(d)) else Set())
-      .union(if (editor) Set(Back, Compose, New, FailNew, RequestNotes) else Set())
-      .union(if (last) Set(DeleteLast, DeleteNoId) else Set())
+      .union(if (editor) Set(Back, Compose, New, RequestNotes) else Set())
+      .union(if (last) Set(DeleteLast) else Set())
       .union(if (s.view == Index) Set(Forward, FailOpen) else Set())
       .union(if (s.view == NotesPending or s.view == FailedCard) Set(Back) else Set())
       .union(if (s.composing) Set(EndComposition) else Set())
@@ -32,7 +32,7 @@ module Import {
       val activate = s.eligible.contains(d) or (f == InterruptIME and s.composing)
       { ...s, pending: s.pending.exclude(Set(d)),
         eligible: if (f == FirstWins) Set() else s.eligible.exclude(Set(d)),
-        retained: if (f == DropRetry and s.active == CreationRetry) s.retained else s.retained.union(Set(d)),
+        retained: s.retained.union(Set(d)),
         view: if (activate) Editor else s.view, active: if (activate) d else s.active }
     }
     | Save(d) => { ...s, saved: s.saved.union(Set(d)) }
@@ -43,31 +43,27 @@ module Import {
     | Back => { ...s, view: Index, eligible: if (f == KeepCard and s.view == FailedCard) s.eligible else Set() }
     | Forward => { ...s, view: Editor, eligible: if (f == Revive) s.pending else Set() }
     | New => { ...s, active: Replacement, eligible: Set() }
-    | FailNew => if (f == CancelOnFailure) { ...s, eligible: Set() } else s
     | DeleteLast => { ...s, active: Replacement, eligible: Set(),
                       pending: if (f == ForgetPending) Set() else s.pending }
-    | DeleteNoId => { ...s, active: CreationRetry, eligible: Set() }
   }
 
   pure def canLogin(f: Fault, s: State): bool =
-    s.active != CreationRetry and (f == SkipRead or s.pending == Set())
-      and (f == SkipSave or s.retained == s.saved)
+    (f == SkipRead or s.pending == Set()) and (f == SkipSave or s.retained == s.saved)
 
   pure def safe(f: Fault, s: State, e: Event, t: State): bool = {
     val started = match e { | Begin(d) => Set(d) | _ => Set() }
     val completed = match e { | Finish(d) => Set(d) | _ => Set() }
     val committed = match e { | Save(d) => Set(d) | _ => Set() }
-    val invalidates = Set(Back, Forward, New, DeleteLast, DeleteNoId, Compose, RequestNotes, FailOpen).contains(e)
+    val invalidates = Set(Back, Forward, New, DeleteLast, Compose, RequestNotes, FailOpen).contains(e)
     and {
       t.pending == s.pending.union(started).exclude(completed),
       t.retained == s.retained.union(completed),
       t.saved == s.saved.union(committed),
-      e == FailNew implies t == s,
       t.eligible == (if (invalidates) Set() else s.eligible.union(started).exclude(completed)),
       completed != Set() implies (t.composing == s.composing and
         (if (completed.subseteq(s.eligible)) completed.contains(t.active) and t.view == Editor
          else t.active == s.active and t.view == s.view)),
-      canLogin(f, t) == (t.active != CreationRetry and t.pending.union(t.retained) == t.saved),
+      canLogin(f, t) == (t.pending.union(t.retained) == t.saved),
     }
   }
 
@@ -96,14 +92,10 @@ module Import {
   }
   run interruptionTest = {
     val late = trace([Begin(First), Back, Forward, Finish(First)])
-    val failed = trace([Begin(First), FailNew, Finish(First)])
-    val retry = trace([Begin(First), DeleteNoId, Finish(First)])
     val replacing = trace([Begin(First), DeleteLast])
     val ime = trace([Begin(First), Compose, Finish(First)])
     assert(and {
       late.active == Original and late.retained.contains(First),
-      failed.active == First and failed.retained.contains(First),
-      retry.active == CreationRetry and retry.retained.contains(First),
       replacing.pending.contains(First) and not(canLogin(Correct, replacing)),
       ime.composing and ime.active == Original and ime.retained.contains(First),
     })
@@ -154,11 +146,9 @@ module Import {
       caught(Revive, trace([Begin(First), Back]), Forward),
       caught(KeepCard, trace([Back, FailOpen, Begin(First)]), Back),
       caught(LateNotes, reading, RequestNotes),
-      caught(CancelOnFailure, reading, FailNew),
       Set(KeepOnFallback, CancelUnrelated, FreezeFallback, PickOldest, PickBlocked)
         .forall(f => not(deletionOrders(f))),
       caught(ForgetPending, reading, DeleteLast),
-      caught(DropRetry, trace([Begin(First), DeleteNoId]), Finish(First)),
       caught(FirstWins, trace([Begin(First), Begin(Second)]), Finish(First)),
       caught(InterruptIME, trace([Begin(First), Compose]), Finish(First)),
       caught(SkipRead, initial, Begin(First)), caught(SkipSave, reading, Finish(First)),

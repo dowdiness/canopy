@@ -3,7 +3,7 @@ fn listed_rows(
   model : Model,
   editing : EditingDocument,
 ) -> Array[(ChangeTime, @recent_documents.Seed[DocumentId])] {
-  let can_activate = editing.can_activate(model.workspace)
+  let can_activate = model.can_change_document()
   model.workspace
   .visible_docs()
   .map(item => {
@@ -45,6 +45,13 @@ fn listed_rows(
         selection~,
         deletion~,
         status~,
+        opening=if model.place.waits_for() != Some(item.id) {
+          Idle
+        } else if model.failed_download() == Some(item.id) {
+          Retryable
+        } else {
+          Loading
+        },
       ),
     )
   })

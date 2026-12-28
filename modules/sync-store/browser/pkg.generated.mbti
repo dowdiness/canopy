@@ -9,8 +9,6 @@ import {
 // Values
 pub fn browser_ids() -> @core.IdGen
 
-pub fn fresh_document_id() -> @protocol.DocumentId?
-
 pub fn now_change_time() -> @protocol.ChangeTime
 
 // Errors

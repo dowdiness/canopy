@@ -13,8 +13,7 @@ pub struct Workspace {
 ///|
 pub fn Workspace::empty() -> Workspace {
   {
-    // Nobody was asked yet, so no answer has this number.
-    session: Checking(0),
+    session: Checking(None),
     docs: @sorted_map.SortedMap([]),
     catalog_status: Idle,
     next_number: 1,
@@ -85,12 +84,6 @@ pub fn Workspace::find(self : Self, id : DocumentId) -> Doc? {
 /// accounts that are not signed in.
 pub fn Workspace::docs(self : Self) -> Iter[Doc] {
   self.docs.values().filter(doc => doc.wanted is Some(_))
-}
-
-///|
-/// Whether the ID is taken, here or in the cloud.
-pub fn Workspace::contains_id(self : Self, id : DocumentId) -> Bool {
-  self.docs.contains(id)
 }
 
 ///|

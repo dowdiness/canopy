@@ -21,7 +21,6 @@ pub fn Msg::response(self : Msg) -> @core.Response {
 pub struct Store[S, T] {
   priv storage : S
   priv transport : T
-  priv ids : @core.IdGen
   priv autosave_delay_ms : Int32
 }
 
@@ -29,10 +28,9 @@ pub struct Store[S, T] {
 pub fn[S, T] Store::Store(
   storage~ : S,
   transport~ : T,
-  ids~ : @core.IdGen,
   autosave_delay_ms~ : Int32 = 300,
 ) -> Store[S, T] {
-  { storage, transport, ids, autosave_delay_ms, }
+  { storage, transport, autosave_delay_ms, }
 }
 
 ///|
@@ -115,26 +113,4 @@ pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::run(
   } else {
     @cmd.batch(cmds)
   }
-}
-
-///|
-/// Schedule the effects of a pure `Transition` and return the updated
-/// workspace, domain events, and combined Rabbita command.
-pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::commit(
-  self : Store[S, T],
-  transition : @core.Transition,
-  emit : @cmd.Emit[Msg],
-) -> (@core.Workspace, Array[@core.Event], @cmd.Cmd) {
-  (transition.workspace, transition.events, self.run(transition.io, emit))
-}
-
-///|
-/// Apply a completed `Msg` response to the workspace and schedule follow-up I/O.
-pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::apply(
-  self : Store[S, T],
-  workspace : @core.Workspace,
-  msg : Msg,
-  emit : @cmd.Emit[Msg],
-) -> (@core.Workspace, Array[@core.Event], @cmd.Cmd) {
-  self.commit(workspace.apply_response(msg.response, ids=self.ids), emit)
 }

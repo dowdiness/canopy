@@ -9,6 +9,7 @@ test "rendered duplicate bounded labels match confirmation labels" {
       selection=Selection::Editing,
       deletion=DeletionAvailability::Available(ThisBrowser),
       status=RowStatus::Saved,
+      opening=Idle,
     ),
     Seed::Seed(
       docid="two",
@@ -16,6 +17,7 @@ test "rendered duplicate bounded labels match confirmation labels" {
       selection=Selection::Selectable,
       deletion=DeletionAvailability::Available(ThisBrowser),
       status=RowStatus::Saved,
+      opening=Idle,
     ),
   ])
   let presented = rows_presented(
@@ -59,6 +61,7 @@ test "typed document ids pass through intents unchanged" {
     selection=Selection::Selectable,
     deletion=DeletionAvailability::Available(AllDevices),
     status=RowStatus::Saved,
+    opening=Idle,
   )
   assert_eq(seed.docid(), 42)
   let _feature = build(
@@ -103,6 +106,7 @@ test "delete controls reflect availability in SSR" {
       selection=Selection::Selectable,
       deletion~,
       status=RowStatus::Saved,
+      opening=Idle,
     )
     let presented = rows_presented(
         @vector.Vector([{ seed, lead: @lead.extract(source), }]),
@@ -128,6 +132,7 @@ test "bounded lead labels do not expose omitted source" {
     selection=Selection::Editing,
     deletion=DeletionAvailability::Available(ThisBrowser),
     status=RowStatus::Saved,
+    opening=Idle,
   )
   let lead = @lead.extract(seed.source)
   assert_false(lead.primary.contains("SECRET"))
@@ -143,6 +148,7 @@ test "delete confirmation dialog renders purely with expected structure" {
     selection=Selection::Editing,
     deletion=DeletionAvailability::Available(AllDevices),
     status=RowStatus::Saved,
+    opening=Idle,
   )
   let presented = rows_presented(
       @vector.Vector([{ seed, lead: @lead.extract(seed.source), }]),

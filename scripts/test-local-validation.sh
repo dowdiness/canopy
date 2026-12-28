@@ -86,6 +86,23 @@ EXPECTED
 
 diff -u "$expected" "$log" || fail "prepare-commit did not target the staged source and owning package"
 
+# A MoonBit file that a test copies into a package belongs to none itself.
+git -C "$fixture" reset --hard --quiet HEAD
+git -C "$fixture" rm --quiet moon.pkg root.mbt
+git -C "$fixture" commit --quiet -m "no root package"
+mkdir -p "$fixture/loose"
+printf 'pub fn part() -> Int { 1 }\n' >"$fixture/loose/part.mbt"
+printf 'pub fn answer() -> Int { 43 }\n' >"$fixture/pkg/main.mbt"
+git -C "$fixture" add loose/part.mbt pkg/main.mbt
+: >"$log"
+(
+  cd "$fixture"
+  PATH="$fake_bin:$PATH" LOCAL_VALIDATION_TEST_LOG="$log" \
+    nu scripts/local-validation.nu prepare-commit
+) || fail "prepare-commit rejected a source outside packages"
+diff -u "$expected" "$log" || fail "prepare-commit formatted a source outside packages"
+git -C "$fixture" reset --hard --quiet HEAD~1
+
 # Preparation must reject rewrites without silently staging them, including
 # partially staged sources and interfaces not yet tracked by Git.
 for mutation in source interface new-interface untracked-interface; do

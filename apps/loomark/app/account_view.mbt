@@ -147,7 +147,7 @@ fn update_cli_tokens(
 /// It closes when either is left, and on a return to a page the browser kept.
 /// An account that merely could not be checked is no reason to close it.
 fn settle_cli_tokens(model : Model, msg : Msg) -> Model {
-  let cli_tokens = if msg is PageRestored || model.screen is Browsing(_) {
+  let cli_tokens = if msg is PageRestored || model.place is Index(_) {
     model.cli_tokens.closed()
   } else {
     match model.workspace.session() {

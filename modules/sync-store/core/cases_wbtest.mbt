@@ -455,7 +455,7 @@ test "the original goes on when its recovery document is deleted unstored" {
   guard scene.news() is [Forked(recovery~, ..)] else { fail("no conflict") }
   ignore(scene.store(ok=false))
   scene.device.delete(recovery)
-  assert_true(scene.news() is [Removed(_)])
+  assert_true(scene.news() is [Deleted(_)])
   assert_eq(scene.store(), "save theirs")
   assert_eq(scene.kept(), ["theirs"])
 }
@@ -675,7 +675,7 @@ test "a deletion that cannot be stored is undone, and the person is told" {
   assert_true(scene.news() is [NotRemoved(_)])
   scene.device.delete(id)
   assert_eq(scene.store(), "remove \{id.value()}")
-  assert_true(scene.news() is [Removed(_)])
+  assert_true(scene.news() is [Deleted(_)])
   assert_eq(scene.kept(), ["v1"])
 }
 
@@ -820,7 +820,7 @@ test "only the answer to the latest account check counts" {
   scene.device.recheck()
   early(SignedOut)
   assert_true(scene.device.account() == Some(me))
-  scene.account(SignedOut)
+  scene.device.sign_out()
   assert_true(scene.device.account() is None)
 }
 
@@ -945,16 +945,55 @@ test "another account sees nothing of the one before" {
 }
 
 ///|
-test "an ID is used once" {
+test "a deletion is told once, when it is stored" {
   let scene = Scene::start(1.0, 1.0)
-  let taken = id => {
-    scene.device.workspace.create_doc(id, "", test_time(1.0)) is None &&
-    scene.device.workspace.import_doc(id, "", test_time(1.0), ids=scene.ids)
-    is None
-  }
-  assert_true(taken(one))
-  assert_true(taken(two))
-  assert_false(taken(test_id("3")))
+  scene.device.delete(one)
+  assert_true(scene.news().is_empty())
+  ignore(scene.store())
+  assert_true(scene.news() is [Deleted(_)])
+  (scene.take_send().1)(Acknowledged(test_rev(2.0)))
+  scene.store_all()
+  assert_true(scene.kept().is_empty())
+  assert_true(scene.news().is_empty())
+}
+
+///|
+test "a deletion that is stored after signing out is not told" {
+  let scene = Scene::start(1.0, 1.0)
+  scene.device.delete(one)
+  scene.device.sign_out()
+  assert_false(scene.device.workspace.is_listed(one))
+  ignore(scene.store())
+  assert_true(scene.news().is_empty())
+  // Also if it was never stored.
+  let scene = Scene::start(1.0, 1.0)
+  let id = test_id("3")
+  scene.device.create(id, "new", test_time(5.0))
+  scene.device.link_to_account(id)
+  scene.device.delete(id)
+  scene.device.sign_out()
+  assert_false(scene.device.workspace.is_listed(id))
+  ignore(scene.store(ok=false))
+  assert_true(scene.device.workspace.find(id) is None)
+  assert_true(scene.news().is_empty())
+}
+
+///|
+test "a document that came back can be deleted before it is stored" {
+  let scene = Scene::start(1.0, 1.0)
+  scene.device.delete(one)
+  ignore(scene.store())
+  assert_true(scene.news() is [Deleted(_)])
+  (scene.take_send().1)(RevisionConflict)
+  scene.store_all()
+  scene.take_read()(found(2.0, "theirs"))
+  assert_true(scene.device.workspace.is_listed(one))
+  ignore(scene.store(ok=false))
+  scene.device.delete(one)
+  assert_false(scene.device.workspace.is_listed(one))
+  assert_true(scene.news() is [Deleted(_)])
+  scene.store_all()
+  assert_true(scene.news().is_empty())
 }
 
 ///|

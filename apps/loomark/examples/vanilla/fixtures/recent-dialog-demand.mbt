@@ -7,6 +7,7 @@ fn demand_dialog_fixture() -> @rabbita.Val[@html.Html] {
       selection=@recent_documents.Selection::Selectable,
       deletion=@recent_documents.DeletionAvailability::Available(ThisBrowser),
       status=@recent_documents.RowStatus::Saved,
+      opening=Idle,
     ),
     @recent_documents.Seed(
       docid="b",
@@ -14,6 +15,7 @@ fn demand_dialog_fixture() -> @rabbita.Val[@html.Html] {
       selection=@recent_documents.Selection::Selectable,
       deletion=@recent_documents.DeletionAvailability::Available(ThisBrowser),
       status=@recent_documents.RowStatus::Saved,
+      opening=Idle,
     ),
     @recent_documents.Seed(
       docid="c",
@@ -21,6 +23,7 @@ fn demand_dialog_fixture() -> @rabbita.Val[@html.Html] {
       selection=@recent_documents.Selection::Selectable,
       deletion=@recent_documents.DeletionAvailability::Available(ThisBrowser),
       status=@recent_documents.RowStatus::Saved,
+      opening=Idle,
     ),
   ]))
   let feature = @recent_documents.build(

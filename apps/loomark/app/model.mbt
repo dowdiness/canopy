@@ -25,7 +25,6 @@ using @cmd {batch, none}
 priv enum Page {
   /// What to open when nothing is stored yet.
   Loading(CreationIntent, DocumentId?)
-  OpeningNew(EditorMode, Int32)
   Editing(EditingDocument)
   Recovery(OpenFailure)
 }
@@ -36,10 +35,8 @@ priv struct Model {
   page : Page
   compact : Bool
   workspace : Workspace
-  /// Whether the Document index or the Editor is in front.
-  screen : Screen
-  /// The document that the person chose, until the Editor shows it.
-  opening : DocumentId?
+  place : Place
+  confirming : Confirmation?
   /// The Document index, kept while the Editor is in front so Back returns
   /// to the same search, scroll position, and card. An embedded Loomark
   /// never draws it.
@@ -47,32 +44,11 @@ priv struct Model {
   sign_in : @sign_in.SignIn
   cli_tokens : @cli_token_panel.Panel
   focus_mode : Bool
-  imports_pending : Int32
-  /// Explicit navigation invalidates activation, never the file read itself.
+  /// For every file that is being read, the epoch in which it was chosen.
+  imports : Array[Int32]
+  /// Advances when the person goes elsewhere. Imports from before still become
+  /// documents, but do not open.
   navigation_epoch : Int32
-}
-
-///|
-#derive(Eq)
-priv enum Screen {
-  Browsing(Browsing)
-  Writing(Position)
-  Embedded
-}
-
-///|
-#derive(Eq)
-priv struct Browsing {
-  position : Position
-  card_deletion : DocumentId?
-}
-
-///|
-/// What the URL names.
-#derive(Eq)
-priv enum Position {
-  AtIndex
-  AtDocument(DocumentId)
 }
 
 ///|
@@ -138,10 +114,7 @@ fn EditorMode::engaged(self : Self, pane : ScrollPane) -> EditorMode {
 fn Model::active_doc(self : Self) -> Doc? {
   match self.page {
     Editing({ target: Registered(id), .. }) => self.workspace.find(id)
-    Editing({ target: Draft(_), .. })
-    | Loading(_, _)
-    | OpeningNew(_, _)
-    | Recovery(_) => None
+    Editing({ target: Draft(_), .. }) | Loading(_, _) | Recovery(_) => None
   }
 }
 
@@ -171,7 +144,6 @@ fn EditingTarget::id(self : Self) -> DocumentId {
 priv struct EditingDocument {
   target : EditingTarget
   generation : Int32
-  delete_target : DocumentId?
   composing : Bool
   mode : EditorMode
   menu_open : Bool
@@ -227,7 +199,6 @@ priv enum Msg {
   DownloadRequested(DocumentId)
   DocumentSelected(DocumentId)
   CreateRequested
-  RetryOpeningNewCreation
   DeleteRequested(DocumentId)
   DeleteCancelled
   DeleteConfirmed(DocumentId)

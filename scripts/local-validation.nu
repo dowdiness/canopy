@@ -333,6 +333,8 @@ def prepare-commit [] {
     | get new_path
     | compact
     | where {|path| (is-moonbit-source $path) and ($path | path exists) }
+    # Moon formats packages, not the sources that a test copies into one.
+    | where {|path| (package-for-path $root $path) != null }
     | uniq
     | sort
   )

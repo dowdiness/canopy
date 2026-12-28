@@ -35,7 +35,7 @@ fn Workspace::discover(self : Workspace, account : AccountId) -> Transition {
 
 ///|
 fn Workspace::check_account(self : Workspace) -> Transition {
-  self.ask_account(check => Checking(check))
+  self.ask_account(check => Checking(Some(check)))
 }
 
 ///|
@@ -67,7 +67,8 @@ fn Workspace::account_resolved(
   result : AccountResult,
   ids~ : IdGen,
 ) -> Transition {
-  guard self.session is (Checking(asked) | SignedIn(_, _, check=Some(asked))) &&
+  guard self.session
+    is (Checking(Some(asked)) | SignedIn(_, _, check=Some(asked))) &&
     asked == check else {
     return Transition::pure(self)
   }
@@ -287,10 +288,11 @@ pub fn Workspace::accept_remote(
     doc.sync_phase() is Some(UpdateAvailable | DeletedInCloud(..)) else {
     return Transition::pure(self)
   }
-  let accepted = match doc.cloud {
-    Read(Present(revision, text, changed_at, ..)) =>
-      record.with_cloud(revision, text, changed_at)
-    _ => { ..record, deleting: true, }
+  match doc.cloud {
+    Read(Present(revision, text, changed_at, ..)) => {
+      let wanted = Some(record.with_cloud(revision, text, changed_at))
+      self.with_doc({ ..doc, wanted, }).retry(id, ids~)
+    }
+    _ => self.want_deleted(doc, record, ids~)
   }
-  self.with_doc({ ..doc, wanted: Some(accepted), }).retry(id, ids~)
 }

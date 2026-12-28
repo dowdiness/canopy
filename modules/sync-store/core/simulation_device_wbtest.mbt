@@ -80,7 +80,7 @@ fn Device::apply(self : Device, transition : Transition) -> Unit {
       Forked(original, recovery) =>
         self.outbox.news.push(Forked(original~, recovery~))
       NotRemoved(id) => self.outbox.news.push(NotRemoved(id))
-      Removed(id) => self.outbox.news.push(Removed(id))
+      Deleted(id) => self.outbox.news.push(Deleted(id))
       _ => ()
     }
   }
@@ -198,7 +198,7 @@ fn Device::create(
   text : String,
   time : ChangeTime,
 ) -> Unit {
-  self.apply(self.workspace.create_doc(id, text, time).unwrap())
+  self.apply(self.workspace.create_doc(id, text, time))
 }
 
 ///|

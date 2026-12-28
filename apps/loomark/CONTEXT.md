@@ -351,7 +351,7 @@ Moving between the Document index and the Editor through browser history. The
 Document index and each opened document have their own URL fragment, and a
 document URL names its Document ID. Opening a document from the Document index
 adds one history entry. A Document switch or another choice after a failed open
-replaces the document entry. New changes history only when creation succeeds.
+replaces the document entry.
 Back restores the Document index's search, scroll position, and focused card;
 Forward performs a Document switch to the document again. The Editor also offers
 an explicit `Notes` control. It goes Back when the entry came from the index,
@@ -362,8 +362,9 @@ switch. A URL naming a document that does not exist, or no longer exists, opens
 the Document index without a notice. A synced link waits for the matching
 account. A saved copy opens without waiting for the remote list. If the account
 or list cannot be checked, the index remains usable and the link survives for
-retry. A later navigation supersedes the link, even during startup or a failed
-New. Leaving the Editor waits for IME composition to end, like a Document switch.
+retry. A later navigation supersedes the link, even during startup.
+Leaving the Editor waits for IME composition to end, like a Document switch, and
+for a Delete confirmation to be answered.
 _Avoid_: routing, back button, close document
 
 **Document switch**:
@@ -512,9 +513,10 @@ identity, even for repeated content, and requests a save immediately. Concurrent
 imports become the Editing Document in completion order unless the user has
 navigated or started IME composition since the read began. In that case the
 import stays available without interrupting the user. Deleting the Editing
-Document counts as navigation when it actually disappears. A failed New or
-Example and deleting another document do not. Reads survive deletion of the
-last document and block Login until they finish.
+Document counts as navigation when it actually disappears. Deleting
+another document does not. A document that the URL names
+waits while an Import can still open, and opens if the file cannot be imported.
+Reads survive deletion of the last document and block Login until they finish.
 _Avoid_: open file, replace, file sync
 
 **Export**:

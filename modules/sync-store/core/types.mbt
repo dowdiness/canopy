@@ -69,8 +69,9 @@ pub(all) enum DiscoveryResult {
 ///|
 #derive(Eq, Debug)
 pub enum Session {
-  /// With the number of the question who is signed in. Only its answer counts.
-  Checking(Int32)
+  /// With the number of the question who is signed in, once it is asked. Only
+  /// its answer counts.
+  Checking(Int32?)
   SignedOut
   /// The account may be checked again meanwhile.
   SignedIn(AccountId, String, check~ : Int32?)
@@ -215,7 +216,8 @@ pub(all) enum IoEffect {
 pub enum Event {
   Opened(Result[Unit, OpenFailure])
   Forked(DocumentId, DocumentId)
-  Removed(DocumentId)
+  /// A deletion that was asked for here took the document from the list.
+  Deleted(DocumentId)
   /// The deletion could not be stored, so the document stays.
   NotRemoved(DocumentId)
   LogoutCompleted(Bool)

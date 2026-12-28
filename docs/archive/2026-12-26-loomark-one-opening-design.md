@@ -2,6 +2,7 @@
 
 **Status:** Complete (2026-12-26; what it does now is described in [sync-and-account.md](../../apps/loomark/docs/sync-and-account.md) §5)
 **Issue:** [#1599](https://github.com/dowdiness/canopy/issues/1599)
+**Changed since:** the state of the application by [where the person is](2026-12-27-loomark-place-design.md)
 **Changes:** "Opening" in [the design with three copies](2026-12-26-loomark-document-copies-design.md)
 
 ## 1. Problem

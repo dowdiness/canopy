@@ -189,12 +189,10 @@ test("a document URL opens that document at startup, and an unknown one the Docu
   await expect(index.locator("a.card")).toHaveCount(2)
 })
 
-test("New changes history only once and only after allocation succeeds", async ({ page }) => {
+test("New adds one history entry", async ({ page }) => {
   await openIndexWithAB(page)
-  const link = page.locator('#loomark-index a[href="#/new"]').first()
-  const start = page.url()
+  const create = page.locator("#loomark-index").getByRole("button", { name: "New document" })
   await page.evaluate(() => {
-    Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined })
     const writes: string[] = []
     Reflect.set(window, "historyWrites", writes)
     for (const method of ["pushState", "replaceState"] as const) {
@@ -202,37 +200,11 @@ test("New changes history only once and only after allocation succeeds", async (
       history[method] = (...args) => { writes.push(method); write(...args) }
     }
   })
-  await link.click()
-  await expect(page.getByText("A new document could not be created.")).toBeVisible()
-  await expect(page).toHaveURL(start)
-  expect(await page.evaluate(() => Reflect.get(window, "historyWrites"))).toEqual([])
-  await page.evaluate(() => Reflect.deleteProperty(crypto, "randomUUID"))
-  await link.click()
+  await create.click()
   await expect(page).toHaveURL(/#\/d\/[0-9a-f-]+$/)
   expect(await page.evaluate(() => Reflect.get(window, "historyWrites"))).toEqual(["pushState"])
   await page.goBack()
-  await expect(link).toBeVisible()
-})
-
-test("Back before Retry creating after final deletion keeps the index entry visible", async ({ page }) => {
-  await page.goto("/")
-  const notes = page.url()
-  await openFirstCard(page)
-  await waitForWelcome(page)
-  const length = await page.evaluate(() => history.length)
-  await openDeleteConfirmation(page, "Welcome to Loomark")
-  await page.evaluate(() => Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined }))
-  await page.getByRole("alertdialog").getByRole("button", { name: "Delete document" }).click()
-  const retry = page.getByRole("button", { name: "Retry creating" })
-  await expect(retry).toBeVisible()
-  await page.evaluate(() => Reflect.deleteProperty(crypto, "randomUUID"))
-  await page.goBack()
-  await expect(page).toHaveURL(notes)
-  await retry.click()
-  await expect(retry).toBeHidden()
-  await expect(page).toHaveURL(notes)
-  expect(await page.evaluate(() => history.length)).toBe(length)
-  await expect(page.locator("#loomark-index").getByText("No documents yet")).toBeVisible()
+  await expect(create).toBeVisible()
 })
 
 test("Notes after reload keeps the index entry and Forward", async ({ page }) => {
@@ -694,6 +666,7 @@ test("replica save retries preserve native typing history and persist the curren
   }))
   await page.route("**/api/documents**", route => route.fulfill({ status: 503 }))
   await openApp(page)
+  await waitForWelcome(page)
   await replaceStoreRecords(page, [{ key, value: encodeStoredDocument(document, { account: accountId }) }])
   const finishRemoteRequests: Array<() => Promise<void>> = []
   await page.unroute("**/api/documents**")
@@ -1431,31 +1404,23 @@ for (const forward of [false, true]) {
   })
 }
 
-for (const failNew of [false, true]) {
-  test(`deleting the last document keeps pending Import during ${failNew ? "creation retry" : "sign-in"}`, async ({ page }) => {
-    await page.route("**/api/account", route => route.fulfill({ status: 401 }))
-    await openApp(page)
-    await waitForWelcome(page)
-    const release = await holdImport(page)
-    if (failNew) await page.evaluate(() => Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined }))
-    await openDeleteConfirmation(page, "Welcome to Loomark")
-    await page.getByRole("alertdialog").getByRole("button", { name: "Delete document" }).click()
-    if (failNew) {
-      await expect(page.getByRole("button", { name: "Retry creating" })).toBeVisible()
-      await page.evaluate(() => Reflect.deleteProperty(crypto, "randomUUID"))
-    } else {
-      await expect(page.getByRole("textbox", { name: "Text", exact: true })).toHaveValue("")
-      const toggle = page.getByRole("button", { name: "Toggle documents" })
-      if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click()
-      await page.getByRole("button", { name: "More actions" }).click()
-      await expect(page.getByRole("button", { name: "Login with Google" })).toBeDisabled()
-    }
-    await release()
-    await expect.poll(() => readStoredDocuments(page).then(ds => ds.map(d => d.text))).toEqual(["Imported\ntext\n"])
-    await page.reload()
-    await expect.poll(() => readStoredDocuments(page).then(ds => ds.map(d => d.text))).toEqual(["Imported\ntext\n"])
-  })
-}
+test("deleting the last document keeps pending Import and Login waits", async ({ page }) => {
+  await page.route("**/api/account", route => route.fulfill({ status: 401 }))
+  await openApp(page)
+  await waitForWelcome(page)
+  const release = await holdImport(page)
+  await openDeleteConfirmation(page, "Welcome to Loomark")
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete document" }).click()
+  await expect(page.getByRole("textbox", { name: "Text", exact: true })).toHaveValue("")
+  const toggle = page.getByRole("button", { name: "Toggle documents" })
+  if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click()
+  await page.getByRole("button", { name: "More actions" }).click()
+  await expect(page.getByRole("button", { name: "Login with Google" })).toBeDisabled()
+  await release()
+  await expect.poll(() => readStoredDocuments(page).then(ds => ds.map(d => d.text))).toEqual(["Imported\ntext\n"])
+  await page.reload()
+  await expect.poll(() => readStoredDocuments(page).then(ds => ds.map(d => d.text))).toEqual(["Imported\ntext\n"])
+})
 
 test("parallel imports keep completion order across their own URL updates", async ({ page }) => {
   await openApp(page)
@@ -2574,6 +2539,65 @@ test("a missing document URL cancels an in-flight sidebar selection", async ({ p
   await expect(page.locator("#loomark-index")).toBeVisible()
 })
 
+test("the document list shows that a document chosen beside the text is loading", async ({ page }) => {
+  const { id } = await unavailableCard(page)
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let reads = 0
+  await page.route(`**/api/documents/${id}`, async route => {
+    if (++reads === 1) return route.fulfill({ status: 503 })
+    await gate
+    await route.fulfill({ json: { id, revision: 1, deleted: false, text: "Remote A", changedAt: 1, path: null } })
+  })
+  await page.goto("/")
+  await page.getByRole("link", { name: /Welcome to Loomark/ }).click()
+  const url = page.url()
+  await openDocuments(page)
+  const documents = page.getByRole("complementary", { name: "Documents" })
+  const row = documents.getByRole("button", { name: "Remote A", exact: true })
+  const loading = documents.getByRole("status", { name: "Loading document" })
+  // It stops when the document cannot be read.
+  await row.click()
+  await expect.poll(() => reads).toBe(1)
+  await expect(loading).toHaveCount(0)
+  try {
+    await row.click()
+    await expect(loading).toBeVisible()
+    const mark = await loading.boundingBox()
+    expect(Math.min(mark?.width ?? 0, mark?.height ?? 0)).toBeGreaterThan(8)
+    expect(page.url()).toBe(url)
+  } finally {
+    release()
+  }
+  await expect(page.getByRole("textbox", { name: "Text", exact: true })).toHaveValue("Remote A")
+  await expect(loading).toHaveCount(0)
+})
+
+test("Back during a delete confirmation takes effect when it is answered", async ({ page }) => {
+  await openIndexWithAB(page)
+  const index = page.locator("#loomark-index")
+  await index.getByRole("link", { name: "A", exact: true }).click()
+  await expect(index).toBeHidden()
+  await openDeleteConfirmation(page, "B")
+  await page.goBack()
+  const dialog = page.getByRole("alertdialog")
+  await expect(dialog).toBeVisible()
+  await expect(index).toBeHidden()
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(index).toBeVisible()
+  await expect(page).toHaveURL(/#\/$/)
+})
+
+test("deleting from the list beside the index moves the focus to the next card", async ({ page }) => {
+  await openIndexWithAB(page)
+  const index = page.locator("#loomark-index")
+  await openDeleteConfirmation(page, "B")
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete document" }).click()
+  await expect(index.getByRole("link", { name: "B", exact: true })).toHaveCount(0)
+  await expect(index.locator("[aria-live=polite]")).toContainText("Document deleted")
+  await expect(index.locator("a.card:focus")).toHaveCount(1)
+})
+
 test("a failed download retries from the same card and opens only the newer text", async ({ page }) => {
   const account = "account-a"
   const id = fixtureDocumentId("refresh")
@@ -2814,6 +2838,7 @@ test("returning a failed Replica edit to saved text cannot replay obsolete text 
     await route.fulfill({ status: 503 })
   })
   await openApp(page)
+  await waitForWelcome(page)
   await replaceStoreRecords(page, [
     { key, value: encodeStoredDocument(document, { account: accountId }) },
   ])
@@ -3205,7 +3230,7 @@ test("account replica edits persist without creating a Source copy", async ({ pa
     body: JSON.stringify({ id: accountId, name: "Account A" }),
   }))
   await openApp(page)
-  await expect(page.getByRole("textbox", { name: "Text" })).toBeVisible()
+  await waitForWelcome(page)
   await replaceStoreRecords(page, [{
     key,
     value: encodeStoredDocument(document, { account: accountId }),
@@ -3238,6 +3263,7 @@ test("Replica write failure clears when a later edit saves without a retry butto
   }))
   await page.route("**/api/documents**", route => route.fulfill({ status: 503 }))
   await openApp(page)
+  await waitForWelcome(page)
   await replaceStoreRecords(page, [{ key, value: encodeStoredDocument(document, { account: accountId }) }])
   await page.reload()
   await openDocuments(page)
@@ -3291,6 +3317,7 @@ for (const lookup of ["signed-out", "unavailable"] as const) {
     })
     await page.route("**/api/documents**", route => route.fulfill({ status: 503 }))
     await openApp(page)
+    await waitForWelcome(page)
     await replaceStoreRecords(page, [{ key, value: encodeStoredDocument(document, { account: accountId }) }])
     await page.reload()
     await openDocuments(page)
@@ -3634,7 +3661,7 @@ for (const storage of ["Source", "Replica"] as const) {
     }))
     await page.route("**/api/documents**", route => route.fulfill({ status: 503 }))
     await openApp(page)
-    await expect(page.getByRole("textbox", { name: "Text" })).toBeVisible()
+    await waitForWelcome(page)
     const key = b.document_id
     await replaceStoreRecords(page, [
       { key: a.document_id, value: encodeStoredDocument(a) },

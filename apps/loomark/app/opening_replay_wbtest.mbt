@@ -38,7 +38,7 @@ fn opening_base_model() -> (Model, DocumentId, DocumentId, DocumentId) {
     emit,
     false,
     NewDocument,
-    Embedded,
+    Embedded(None),
     initial_hint=stored.1,
   )
   let (model, _) = update(

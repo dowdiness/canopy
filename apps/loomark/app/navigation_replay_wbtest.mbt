@@ -96,7 +96,7 @@ fn replay_navigation(
     emit,
     false,
     NewDocument,
-    Browsing({ position: AtIndex, card_deletion: None, }),
+    Index(None),
     initial_hint=stored.1,
   )
   let (booted, _) = update(
@@ -160,7 +160,7 @@ fn replay_navigation(
         msg,
         emit,
         editor,
-        fresh_id=() => Some(draft),
+        ids=next_id(draft),
         now=() => test_time(5000.0 + drafts.to_double()),
       )
       for eff in emitted_io {
@@ -181,7 +181,7 @@ fn replay_navigation(
           emit,
           false,
           NewDocument,
-          startup_screen(Some(url(href))),
+          startup_place(Some(url(href))),
           initial_hint=stored.1,
         )
         model = cold
@@ -243,14 +243,12 @@ fn replay_navigation(
       DirectB => {
         model = {
           ..initial,
-          screen: startup_screen(Some(url(document_href(b)))),
-          opening: Some(b),
+          place: startup_place(Some(url(document_href(b)))),
         }
         send(ViewportChanged(1024.0))
       }
       CardA | CardB => send(UrlRequested(Internal(url(href))))
-      New if model.screen is Writing(_) => send(CreateRequested)
-      New => send(UrlRequested(Internal(url("#/new"))))
+      New => send(CreateRequested)
       SidebarA => send(DocumentSelected(a))
       SidebarB => send(DocumentSelected(b))
       Fail =>
@@ -321,19 +319,15 @@ fn replay_navigation(
     match view {
       Index =>
         assert_true(
-          model.screen is Browsing({ position: AtIndex, .. }) &&
-          model.opening is None,
+          model.place is Index(None) && model.place.waits_for() is None,
         )
       Loading | Failed => {
-        assert_true(
-          model.screen is Browsing({ position: AtDocument(pos), .. }) &&
-          pos == a,
-        )
-        assert_eq(model.opening, Some(a))
+        assert_true(model.place is Index(Some(pos)) && pos == a)
+        assert_eq(model.place.waits_for(), Some(a))
         assert_eq(model.failed_download() is Some(_), view is Failed)
       }
       Editor => {
-        assert_true(model.screen == Writing(AtDocument(key)))
+        assert_true(model.shows(key))
         assert_true(model.page is Editing(page) && page.id() == key)
       }
     }

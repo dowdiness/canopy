@@ -21,10 +21,7 @@ let alpha_beta_gamma : Array[Seed[String]] = [
 
 ///|
 fn three_cards() -> DocumentIndex[String] {
-  step(
-    DocumentIndex(alpha_beta_gamma[:], new_href="#/new"),
-    GridMeasured(1232.0),
-  )
+  step(DocumentIndex(alpha_beta_gamma[:]), GridMeasured(1232.0))
 }
 
 ///|
@@ -180,10 +177,7 @@ test "focus moves to the card in a removed card's place, or the one before" {
   assert_eq(last.focused, Some("b"))
   // With no card left, focus goes to Search.
   let none = measured(
-    step(
-      DocumentIndex([seed("a", "# Alpha")][:], new_href="#/new"),
-      GridMeasured(1232.0),
-    ),
+    step(DocumentIndex([seed("a", "# Alpha")][:]), GridMeasured(1232.0)),
     50,
   ).removed([][:], key="a", announcement="")
   assert_true(none.focus_pending)
@@ -196,10 +190,7 @@ test "focus moves to the card in a removed card's place, or the one before" {
 test "measurements follow listed text, including shared and filtered wide cards" {
   let wide = "```\nabcdefghijklmnopqrstuvwxyz0123456789abcdefghij\n```"
   let seeds = [seed("a", wide), seed("b", wide), seed("c", "# Gamma")]
-  let initial = step(
-    DocumentIndex(seeds[:], new_href="#/new"),
-    GridMeasured(1232.0),
-  )
+  let initial = step(DocumentIndex(seeds[:]), GridMeasured(1232.0))
   let requests = initial.pending
   assert_eq(requests.length(), 3)
   let filtered = step(measured(initial, 50), Searched("Gamma"))
@@ -221,7 +212,7 @@ test "measurements follow listed text, including shared and filtered wide cards"
 test "height follows the drawing, search follows the whole text" {
   let prefix = "# Excerpt\n\n" + "ab".repeat(100)
   let first = step(
-    DocumentIndex([seed("a", prefix + "blue")], new_href="#/new"),
+    DocumentIndex([seed("a", prefix + "blue")]),
     GridMeasured(1232.0),
   )
   let second = measured(first, 50).listing([seed("a", prefix + "green")])
@@ -411,7 +402,7 @@ test "the grid appears once every card is measured, and search does not wait" {
 ///|
 test "a resize that reuses card widths updates keyboard neighbours immediately" {
   let seeds = alpha_beta_gamma + [seed("d", "# Delta")]
-  let initial = DocumentIndex(seeds[:], new_href="#/new")
+  let initial = DocumentIndex(seeds[:])
   let packed = measured(step(initial, GridMeasured(1232.0)), 50)
   // Four 297px columns become three, even if a drag passed another width.
   for before in [packed, step(packed, GridMeasured(1000.0))] {
@@ -427,7 +418,7 @@ test "a newly eligible wide span still waits for the resize to settle" {
   let wide = seed(
     "wide", "```\nabcdefghijklmnopqrstuvwxyz0123456789abcdefghij\n```",
   )
-  let initial = DocumentIndex([wide], new_href="#/new")
+  let initial = DocumentIndex([wide])
   let packed = measured(step(initial, GridMeasured(608.0)), 50)
   let dragging = step(packed, GridMeasured(919.0))
   assert_true(dragging.grid == packed.grid)

@@ -379,7 +379,8 @@ test("switching accounts hides retained replicas and isolates guessed identities
   expect(guessedMutation.status()).toBe(409)
 
   await page.locator("#loomark-editor").getByRole("button", { name: "New document" }).click()
-  await expect(editor).toHaveValue("")
+  // The text was empty before, too, so it does not show that the new one is here.
+  await nextRender(page)
   await editor.fill("# Private B\n")
   await openActions(page)
   // Private A's pending edit keeps retrying, so match Private B's own write.

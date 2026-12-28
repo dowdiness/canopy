@@ -5,12 +5,10 @@ fn sign_in_readiness(model : Model) -> @sign_in.Readiness {
     SignedIn(_, _, ..) | SigningOut(_, _) | SignOutFailed(_, _) => SignedIn
     SessionUnavailable => AccountUnavailable
     SignedOut => {
-      guard model.page is Editing(editing) else {
-        return @sign_in.EditorUnavailable
-      }
-      let editor : @sign_in.Editor = if model.imports_pending > 0 {
+      guard model.page is Editing(_) else { return @sign_in.EditorUnavailable }
+      let editor : @sign_in.Editor = if !model.imports.is_empty() {
         Importing
-      } else if editing.delete_target is Some(_) {
+      } else if model.confirming is Some(_) {
         ConfirmingDelete
       } else {
         Ready
@@ -24,8 +22,9 @@ fn sign_in_readiness(model : Model) -> @sign_in.Readiness {
 }
 
 ///|
-fn interrupt_sign_in(model : Model, msg : Msg) -> Model {
-  if is_user_mutating(msg) && model.sign_in.blocks_editing() {
+/// The person does something else than signing in.
+fn interrupt_sign_in(model : Model) -> Model {
+  if model.sign_in.blocks_editing() {
     let transition = model.sign_in.update(
       @sign_in.Interrupted,
       sign_in_readiness(model),

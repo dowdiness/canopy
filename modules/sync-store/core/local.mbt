@@ -11,34 +11,28 @@ fn Workspace::load(
 }
 
 ///|
-/// Create a new document of this device and schedule an autosave. `None` if `id`
-/// is taken.
+/// Create a new document of this device, under an ID that was never used, and
+/// schedule an autosave.
 pub fn Workspace::create_doc(
   self : Self,
   id : DocumentId,
   text : String,
   now : ChangeTime,
-) -> Transition? {
-  if self.contains_id(id) {
-    return None
-  }
-  Some(self.type_into(Doc::unsaved(id, text, now)))
+) -> Transition {
+  self.type_into(Doc::unsaved(id, text, now))
 }
 
 ///|
-/// Create a new document of this device and store it at once. `None` if `id` is
-/// taken.
+/// Create a new document of this device, under an ID that was never used, and
+/// store it at once.
 pub fn Workspace::import_doc(
   self : Self,
   id : DocumentId,
   text : String,
   now : ChangeTime,
   ids~ : IdGen,
-) -> Transition? {
-  if self.contains_id(id) {
-    return None
-  }
-  Some(self.with_doc(Doc::unsaved(id, text, now)).advance(id, ids~))
+) -> Transition {
+  self.with_doc(Doc::unsaved(id, text, now)).advance(id, ids~)
 }
 
 ///|
@@ -132,8 +126,23 @@ pub fn Workspace::delete(
     !record.deleting else {
     return Transition::pure(self)
   }
-  let wanted = Some({ ..record, deleting: true, })
-  self.with_doc({ ..doc, wanted, }).retry(id, ids~)
+  self.want_deleted(doc, record, ids~)
+}
+
+///|
+fn Workspace::want_deleted(
+  self : Workspace,
+  doc : Doc,
+  record : Record,
+  ids~ : IdGen,
+) -> Transition {
+  let doc = { ..doc, wanted: Some({ ..record, deleting: true, }), }
+  // The document came back after an earlier deletion, and that is what is
+  // still stored.
+  let events = if doc.is_tombstone() { [Event::Deleted(doc.id)] } else { [] }
+  Transition::of(self.with_doc(doc), events~).and_then(state => {
+    state.retry(doc.id, ids~)
+  })
 }
 
 ///|
@@ -146,9 +155,22 @@ fn Workspace::written(
   let doc = self.doc(id)
   guard doc.writing is Running(record) else { return Transition::pure(self) }
   if ok {
-    let state = self.with_doc({ ..doc, stored: record, writing: Idle, })
-    let waiting = if doc.stored is None { state.waiting_for(id) } else { [] }
-    return state.advance_each([id, ..waiting], ids~)
+    let written = { ..doc, stored: record, writing: Idle, }
+    let is_removed = record is None && written.is_gone()
+    let state = self.with_doc(
+      if is_removed {
+        { ..written, wanted: None, }
+      } else {
+        written
+      },
+    )
+    let transition = state.advance_each([id, ..state.waiting_for(id)], ids~)
+    // Storing takes a document from the list only if it was deleted.
+    return if self.is_listed(id) && !transition.workspace.is_listed(id) {
+      { ..transition, events: [..transition.events, Deleted(id)], }
+    } else {
+      transition
+    }
   }
   let (failed, events) = doc.with_failed_write(record)
   Transition::of(self.with_doc(failed), events~).and_then(state => {
