@@ -47,10 +47,9 @@ hook-tooling-contract:
     @just --dry-run pre-commit
     @just --dry-run hook-submodule-reachability
     @node -e 'JSON.parse(require("fs").readFileSync(".claude/settings.json", "utf8"))'
-    @bash -n .cursor/install.sh .githooks/pre-commit .githooks/pre-push scripts/install-hooks.sh scripts/test-install-hooks.sh scripts/test-lefthook-pre-commit-routing.sh scripts/test-lefthook-pre-push-routing.sh scripts/test-local-validation.sh scripts/test-submodule-reachability.sh scripts/run-submodule-reachability.sh scripts/validate-ci-yaml.sh
+    @bash -n .cursor/install.sh scripts/test-lefthook-pre-commit-routing.sh scripts/test-lefthook-pre-push-routing.sh scripts/test-local-validation.sh scripts/test-submodule-reachability.sh scripts/run-submodule-reachability.sh scripts/validate-ci-yaml.sh
     @nu --ide-check 100 scripts/check-moon-interfaces.nu
     @nu --ide-check 100 scripts/check-submodule-reachability.nu
-    @nu --ide-check 100 scripts/install-hooks.nu
     @nu --ide-check 100 scripts/local-validation.nu
     @lefthook validate
 
@@ -109,9 +108,9 @@ clean:
 pre-commit:
     @lefthook run pre-commit
 
-# Install git pre-commit hooks through Lefthook
+# Install the Git hooks described by lefthook.yml
 install-hooks:
-    @nu scripts/install-hooks.nu
+    @lefthook install
 
 # Run all CI checks locally
 ci: check test

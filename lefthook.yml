@@ -39,7 +39,6 @@ pre-push:
       glob:
         - "lefthook.yml"
         - "justfile"
-        - ".githooks/**"
         - ".claude/settings.json"
         - "scripts/**"
         - ".github/workflows/ci.yml"

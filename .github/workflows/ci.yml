@@ -135,9 +135,6 @@ jobs:
               - 'apps/web/scripts/build-deploy.sh'
               - 'apps/ideal/scripts/build-deploy.sh'
               - 'lefthook.yml'
-              - '.githooks/pre-commit'
-              - '.githooks/pre-push'
-              - '.githooks/README.md'
               - '.claude/settings.json'
               - 'scripts/check-submodule-reachability.nu'
               - 'scripts/run-submodule-reachability.sh'
@@ -145,9 +142,6 @@ jobs:
               - 'scripts/test-lefthook-pre-push-routing.sh'
               - 'scripts/local-validation.nu'
               - 'scripts/test-local-validation.sh'
-              - 'scripts/install-hooks.nu'
-              - 'scripts/install-hooks.sh'
-              - 'scripts/test-install-hooks.sh'
               - 'scripts/test-lefthook-pre-commit-routing.sh'
               - 'scripts/check-moon-interfaces.nu'
               - 'scripts/validate-ci-yaml.sh'
@@ -225,15 +219,10 @@ jobs:
           just --dry-run registry-refresh
           just --dry-run release-artifacts v0.2.0
           nu --ide-check 100 scripts/check-submodule-reachability.nu
-          nu --ide-check 100 scripts/install-hooks.nu
           nu --ide-check 100 scripts/local-validation.nu
-          bash scripts/test-install-hooks.sh
           bash scripts/test-local-validation.sh
           node -e 'JSON.parse(require("fs").readFileSync(".claude/settings.json", "utf8"))'
-          bash -n .cursor/install.sh apps/web/scripts/build-deploy.sh apps/ideal/scripts/build-deploy.sh .githooks/pre-commit .githooks/pre-push scripts/run-submodule-reachability.sh scripts/test-local-validation.sh scripts/test-submodule-reachability.sh scripts/test-lefthook-pre-commit-routing.sh scripts/test-lefthook-pre-push-routing.sh scripts/install-hooks.sh
-          grep -Fq 'exec just pre-commit' .githooks/pre-commit
-          grep -Fq 'exec lefthook run pre-push' .githooks/pre-push
-          grep -Fq 'exec just install-hooks' scripts/install-hooks.sh
+          bash -n .cursor/install.sh apps/web/scripts/build-deploy.sh apps/ideal/scripts/build-deploy.sh scripts/run-submodule-reachability.sh scripts/test-local-validation.sh scripts/test-submodule-reachability.sh scripts/test-lefthook-pre-commit-routing.sh scripts/test-lefthook-pre-push-routing.sh
           curl --fail --silent --show-error --location             "https://github.com/evilmartians/lefthook/releases/download/v${LEFTHOOK_VERSION}/lefthook_${LEFTHOOK_VERSION}_Linux_x86_64"             --output "${RUNNER_TEMP}/lefthook"
           printf '%s  %s\n'             'f1de34ea0572363a525a2000d40f5a646733893ad28c924b34ac98304518073f'             "${RUNNER_TEMP}/lefthook" | sha256sum --check --status
           chmod +x "${RUNNER_TEMP}/lefthook"

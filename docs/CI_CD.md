@@ -31,7 +31,7 @@ than duplicating its globs.
 | Job | What it runs |
 |-----|--------------|
 | `dep-check` | `./scripts/check-deps.sh` (module-scope rules [A]–[D] + canopy package-layering rules [F]–[I]; the rules table lives in the script header), `./scripts/check-workspace-versions.py`, `node ./scripts/check-export-manifest.mjs`, `./scripts/test-moon-update-wrapper.sh` |
-| `tooling-validation` | Path-filtered Ubuntu validation for GitHub Actions YAML, the pinned justfile, Cursor bootstrap shell, Cloudflare build bootstrap scripts, Nushell installer script, and Lefthook configuration |
+| `tooling-validation` | Path-filtered Ubuntu validation for GitHub Actions YAML, the pinned justfile, Cursor bootstrap shell, Cloudflare build bootstrap scripts, and Lefthook configuration |
 | `release-version-validation` | Path-filtered Ubuntu release-contract syntax and regression tests for version resolution, changelog ranges, and remote target resolution |
 | `test-main` | `./scripts/check-agent-doc-links.sh`, `./scripts/check-documentation-lifecycle.sh`, `./scripts/check-strict.sh`, a `moon fmt` diff check, `moon test --release`, `moon build --release` |
 | `test-workspaces` | Matrix over the directories with their own `moon.work`: `deps/event-graph-walker`, `deps/loom`, `apps/canvas`. Each runs `./scripts/check-strict.sh` and `moon test --release` |
@@ -153,7 +153,7 @@ just test-canvas-e2e       # Playwright suite for apps/canvas/web
 just bench                 # moon bench --release (root + event-graph-walker)
 just ci                    # check + test
 just web-dev               # build-js then start the apps/web Waku dev server
-just install-hooks         # Install the pre-commit hook
+just install-hooks         # Install the Git hooks
 just registry-refresh      # explicitly refresh the local MoonBit registry
 just release-artifacts v0.2.0 # Package release artifacts (positional version)
 ```
@@ -195,10 +195,7 @@ each target once; `moon.mod` uses its module target, while `moon.work` remains a
 explicitly reported full-CI concern.
 
 The `pre-commit` recipe is the
-single local entry point into Lefthook, and `.githooks/pre-commit` remains a
-compatibility shim that delegates to it. The installer removes the repository's
-legacy direct local `core.hooksPath=.githooks` setting, but refuses to replace
-any other effective hook path, including included or global configuration.
+single local entry point into Lefthook.
 
 The shared `scripts/check-submodule-reachability.nu` command is the sole
 implementation used by the internal
@@ -213,10 +210,7 @@ refs, and deduplicates shared commits across refs. The shared checker materializ
 `.gitmodules` and recursively checks its submodule graph, so non-checked-out
 branch pushes and reverted intermediate gitlinks are covered. It invokes the
 shared recipe only for relevant updates and does not run workspace-wide MoonBit
-checks. The legacy `.githooks/pre-push` shim forwards Git's remote arguments and
-ref-update stdin to the same Lefthook hook.
-Manual cleanup is needed only for those non-legacy settings; use the reported
-scope and origin to locate the configuration. If you need to bypass the hook
+checks. If you need to bypass the hook
 (e.g. during a rebase you understand), `git commit --no-verify` is available,
 but the applicable CI jobs, including `tooling-validation` for hook and task
 changes, will still run on push.
@@ -240,9 +234,8 @@ failures through.
   arch; cache misses re-install via opam. If versions ever change, bump the
   cache key in `ci.yml`.
 - **`test-main` fails at "Check formatting".** Run `just fmt` locally and commit the result.
-- **The hook does not run.** For the legacy local `.githooks` setting, run
-  `just install-hooks`; remove a non-legacy local or global `core.hooksPath`
-  setting manually first, then rerun the installer.
+- **The hook does not run.** Run `just install-hooks`. If Lefthook reports a
+  custom `core.hooksPath`, unset it as the message describes and run it again.
 - **Submodule checkouts.** Every checkout step uses `submodules: recursive`.
   If you add a new workflow, copy that setting.
 

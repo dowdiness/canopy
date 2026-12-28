@@ -25,15 +25,12 @@ submodule_origin="$fixture/submodule-origin.git"
 submodule_seed="$fixture/submodule-seed"
 log="$fixture/just.log"
 validation_log="$fixture/validation.log"
-legacy_args="$fixture/legacy-args"
-legacy_stdin="$fixture/legacy-stdin"
 
 mkdir -p "$fixture/bin"
 cp "$root_dir/lefthook.yml" "$parent.lefthook.yml"
-cp "$root_dir/.githooks/pre-push" "$fixture/pre-push"
 cp "$root_dir/scripts/check-submodule-reachability.nu" "$fixture/check-submodule-reachability.nu"
 cp "$root_dir/scripts/run-submodule-reachability.sh" "$fixture/run-submodule-reachability.sh"
-chmod +x "$fixture/pre-push" "$fixture/check-submodule-reachability.nu" "$fixture/run-submodule-reachability.sh"
+chmod +x "$fixture/check-submodule-reachability.nu" "$fixture/run-submodule-reachability.sh"
 
 git init --quiet --bare --initial-branch=main "$parent_origin"
 git init --quiet --bare --initial-branch=main "$submodule_origin"
@@ -54,12 +51,11 @@ git -c protocol.file.allow=always -C "$parent" submodule add --quiet "$submodule
 git -C "$parent/deps/test-submodule" config protocol.file.allow always
 git -C "$parent/deps/test-submodule" config user.email lefthook-pre-push@example.invalid
 git -C "$parent/deps/test-submodule" config user.name lefthook-pre-push-test
-mkdir -p "$parent/scripts" "$parent/.githooks" "$parent/docs" "$parent/modules/fixture" "$parent/bin"
+mkdir -p "$parent/scripts" "$parent/docs" "$parent/modules/fixture" "$parent/bin"
 cp "$parent.lefthook.yml" "$parent/lefthook.yml"
 cp "$fixture/check-submodule-reachability.nu" "$parent/scripts/check-submodule-reachability.nu"
 cp "$fixture/run-submodule-reachability.sh" "$parent/scripts/run-submodule-reachability.sh"
-cp "$fixture/pre-push" "$parent/.githooks/pre-push"
-chmod +x "$parent/scripts/check-submodule-reachability.nu" "$parent/scripts/run-submodule-reachability.sh" "$parent/.githooks/pre-push"
+chmod +x "$parent/scripts/check-submodule-reachability.nu" "$parent/scripts/run-submodule-reachability.sh"
 
 cat >"$parent/justfile" <<'JUSTFILE'
 set shell := ["nu", "-c"]
@@ -79,13 +75,6 @@ exit 0
 FAKE_JUST
 chmod +x "$fixture/bin/just"
 
-cat >"$fixture/bin/lefthook" <<'FAKE_LEFTHOOK'
-#!/bin/sh
-printf '%s\n' "$*" >"$LEFTHOOK_LEGACY_ARGS"
-cat >"$LEFTHOOK_LEGACY_STDIN"
-exec "$LEFTHOOK_REAL" "$@" <"$LEFTHOOK_LEGACY_STDIN"
-FAKE_LEFTHOOK
-chmod +x "$fixture/bin/lefthook"
 export LEFTHOOK_VALIDATION_LOG="$validation_log"
 
 cat >"$parent/.git/hooks/pre-push" <<HOOK
@@ -301,19 +290,4 @@ assert_invoked_once nonfast-after-push
 git -C "$parent" switch --quiet main
 git -C "$parent" submodule update --quiet
 
-# Switch to the retained core.hooksPath shim and verify Git's hook arguments and stdin.
-git -C "$parent" config core.hooksPath .githooks
-make_unpushed_parent_commit legacy-shim
-reset_log
-if LEFTHOOK_ROUTING_LOG="$log" LEFTHOOK_ROUTING_CHECKER="$parent/scripts/check-submodule-reachability.nu" \
-  LEFTHOOK_REAL="$lefthook_bin" LEFTHOOK_LEGACY_ARGS="$legacy_args" LEFTHOOK_LEGACY_STDIN="$legacy_stdin" \
-  PATH="$fixture/bin:$PATH" git -C "$parent" push --quiet origin main >"$fixture/legacy.out" 2>&1; then
-  echo "error: legacy shim accepted an unpushed submodule commit" >&2
-  exit 1
-fi
-assert_invoked_once legacy-shim
-grep -Fq 'run pre-push origin ' "$legacy_args" || { cat "$legacy_args" >&2; exit 1; }
-grep -Fq 'refs/heads/main' "$legacy_stdin" || { cat "$legacy_stdin" >&2; exit 1; }
-grep -Fq 'submodule commit is not fetchable from origin' "$fixture/legacy.out" || { cat "$fixture/legacy.out" >&2; exit 1; }
-
-echo "ok: Lefthook pre-push routing and legacy shim pass"
+echo "ok: Lefthook pre-push routing passes"
