@@ -451,6 +451,7 @@ fn[K] grid_size(index : DocumentIndex[K]) -> (Int32, Int32)? {
 ///|
 pub fn[K : Eq + Hash + Show] view(
   index : Val[DocumentIndex[K]],
+  notice~ : Val[Html],
   on_delete~ : Emit[K],
   emit : Emit[Msg[K]],
 ) -> Val[Html] {
@@ -470,7 +471,7 @@ pub fn[K : Eq + Hash + Show] view(
   let documents = header_and_documents
     .map(p => p.1)
     .view2(grid, (d, g) => documents_view(d, g, emit))
-  let main = header.view2(documents, (header, documents) => {
+  let main = header.view3(notice, documents, (header, notice, documents) => {
     @html.main_(id="index", class="index", [
       @html.div(
         id=GRID_WIDTH_ID,
@@ -479,6 +480,7 @@ pub fn[K : Eq + Hash + Show] view(
         @html.nothing,
       ),
       header,
+      notice,
       documents,
     ])
   })

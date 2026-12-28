@@ -1,7 +1,18 @@
 ///|
+/// Everything that is stored on the device.
+#derive(Eq, Debug)
+pub(all) struct Stored {
+  records : Array[Record]
+  /// What is stored but is no record, under its key.
+  unreadable : Map[String, String]
+}
+
+///|
 pub(open) trait StorageDriver {
-  async fn open(Self) -> Result[Array[Record], OpenFailure] noraise
-  /// Without a record, what is stored of the document is removed.
+  /// `None` when the browser gives no storage.
+  async fn open(Self) -> Stored? noraise
+  /// Without a record, what is stored of the document is removed. What is
+  /// unreadable is never lost.
   async fn write(Self, DocumentId, Record?) -> Bool noraise
 }
 

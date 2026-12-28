@@ -45,10 +45,15 @@ fn apply_ws(
   let commands = [(host.run)(io)]
   for event in events {
     let (next, command) = match event {
-      Opened(Ok(_)) if model.page is Loading(first_document, hint) =>
-        open_first_document(model, first_document, hint, host)
-      Opened(Err(failure)) if model.page is Loading(_, _) =>
-        ({ ..model, page: Recovery(failure), }, none)
+      Opened(unreadable) if model.page is Loading(first_document, hint) =>
+        open_first_document(
+          { ..model, unreadable, },
+          first_document,
+          hint,
+          host,
+        )
+      StorageUnavailable if model.page is Loading(_, _) =>
+        ({ ..model, page: StorageUnavailable, }, none)
       Forked(original_id, recovery_id) if model.page is Editing(editing) &&
         editing.target == Registered(original_id) =>
         (
@@ -66,7 +71,8 @@ fn apply_ws(
           model,
           (host.emit)(Notify("Couldn’t confirm sign-out. Retry sign-out.")),
         )
-      Opened(_) | Forked(_, _) | LogoutCompleted(true) => (model, none)
+      Opened(_) | StorageUnavailable | Forked(_, _) | LogoutCompleted(true) =>
+        (model, none)
     }
     model = next
     commands.push(command)
@@ -181,6 +187,7 @@ fn initial_state(
       workspace: Workspace::empty(),
       place,
       confirming: None,
+      unreadable: {},
       index: if place is Index(_) {
         empty_index()
       } else {
@@ -214,7 +221,7 @@ fn create_document(
         editing.generation + 1,
         model.place.with_document_in_front(),
       )
-    Editing(_) | Recovery(_) => return (model, none)
+    Editing(_) | StorageUnavailable => return (model, none)
   }
   let id = (host.ids.document_id)()
   let model = { ..model.navigated(), place, }
@@ -322,6 +329,7 @@ fn interrupts_sign_in(msg : Msg) -> Bool {
     | EscapePressed
     | ImportReadCompleted(_, _)
     | ExportRequested
+    | UnreadableSaved
     | PreviewEvent(_)
     | PaneEngaged(_)
     | ViewportChanged(_)
@@ -456,6 +464,14 @@ fn reduce(model : Model, msg : Msg, host : Host) -> (Model, Cmd) {
       let (filename, text) = export_payload(model)
       (model, @browser.download(filename, text))
     }
+    UnreadableSaved =>
+      (
+        model,
+        @browser.download(
+          "loomark-unreadable.json",
+          @json.ToJson::to_json(model.unreadable).stringify(indent=2),
+        ),
+      )
     ModeSelected(kind) => model.change_editor_mode(kind, host)
     FocusModeToggled | EscapePressed if msg is FocusModeToggled ||
       model.focus_mode => {

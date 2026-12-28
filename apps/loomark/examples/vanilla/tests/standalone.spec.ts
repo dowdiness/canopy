@@ -2169,7 +2169,7 @@ test("first edit with full storage stays unsaved without a duplicate toast", asy
   await expect(page.locator(".loomark-save-status")).toHaveAttribute("title", "Not saved")
   await expect(page.getByRole("alert")).toHaveCount(0)
   await expect(page.getByRole("button", { name: "Retry saving" })).toHaveCount(0)
-  await expect(page.getByRole("heading", { name: "Document recovery" })).toHaveCount(0)
+  await expect(page.getByRole("heading", { name: "Documents can’t be opened" })).toHaveCount(0)
   expect(await readStoredDocuments(page)).toEqual([])
   await page.getByRole("button", { name: "More actions" }).click()
   await expect(page.locator(".loomark-menu")).toContainText("Not saved")
@@ -3171,24 +3171,17 @@ test("canceling a prepared sign-in during account lookup restores editor focus",
 })
 
 test("documents of an earlier database version stay where they are", async ({ page }) => {
-  const [key, value] = ["doc/old", "an earlier form"]
+  const old = { key: "doc/old", value: "an earlier form" }
   await page.goto("/about/index.html")
-  await page.evaluate(([key, value]) => new Promise<void>((resolve, reject) => {
+  await page.evaluate(({ key, value }) => new Promise<void>((resolve, reject) => {
     const opening = indexedDB.open("loomark", 3)
     opening.onupgradeneeded = () => opening.result.createObjectStore("documents").put(value, key)
     opening.onerror = () => reject(opening.error)
     opening.onsuccess = () => { opening.result.close(); resolve() }
-  }), [key, value])
+  }), old)
   await page.goto("/")
-  await expect(page.getByRole("heading", { name: "Document recovery" })).toBeVisible()
-  expect(await page.evaluate(key => new Promise<unknown>((resolve, reject) => {
-    const opening = indexedDB.open("loomark", 3)
-    opening.onerror = () => reject(opening.error)
-    opening.onsuccess = () => {
-      const reading = opening.result.transaction("documents").objectStore("documents").get(key)
-      reading.onsuccess = () => { opening.result.close(); resolve(reading.result) }
-    }
-  }), key)).toBe(value)
+  await expect(page.getByText("1 item in this browser can’t be read. It stays as it is.")).toBeVisible()
+  expect(await scanStoreRecords(page)).toContainEqual(old)
 })
 
 test("account replica edits persist without creating a Source copy", async ({ page }) => {
@@ -3451,7 +3444,7 @@ test("an invalid Editing Document hint is equivalent to no Editing Document", as
 
   await page.reload()
   await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(documentA.text)
-  await expect(page.getByRole("heading", { name: "Document recovery" })).toHaveCount(0)
+  await expect(page.getByRole("heading", { name: "Documents can’t be opened" })).toHaveCount(0)
 })
 
 test("Document Sidebar switches saved Sources A to B to A without cross-document undo", async ({ page }) => {
@@ -3551,13 +3544,13 @@ test("remember failure cannot affect editing or Source recovery", async ({ page 
   const text = page.getByRole("textbox", { name: "Text" })
   await documents.getByRole("button", { name: "B", exact: true }).click()
   await expect(text).toHaveValue(documentB.text)
-  await expect(page.getByRole("heading", { name: "Document recovery" })).toHaveCount(0)
+  await expect(page.getByRole("heading", { name: "Documents can’t be opened" })).toHaveCount(0)
   expect(await readEditingHint(page)).toBeNull()
 
   // The URL names B, so a reload opens it without the failed remember.
   await page.reload()
   await expect(text).toHaveValue(documentB.text)
-  await expect(page.getByRole("heading", { name: "Document recovery" })).toHaveCount(0)
+  await expect(page.getByRole("heading", { name: "Documents can’t be opened" })).toHaveCount(0)
 })
 
 test("New stays ephemeral and its first Source save is not remembered", async ({ page }) => {
@@ -5413,21 +5406,60 @@ test("saving one Source preserves unrelated Sources", async ({ page }) => {
   ].sort())
 })
 
-for (const unreadable of ["not-json", null, { text: "not a string" }]) {
-  test(`an unreadable Source opens nothing and changes nothing: ${JSON.stringify(unreadable)}`, async ({ page }) => {
-    await openApp(page)
-    await waitForRepositoryOpen(page)
-    await writeStoredDocumentRaw(page, fixtureDocumentId("unreadable"), unreadable)
-    const before = await scanStoreRecords(page)
-    expect(before).toHaveLength(2)
+test("what cannot be read stays, can be saved, and keeps no document from opening", async ({ page }) => {
+  const document = { document_id: fixtureDocumentId("readable"), text: "# Readable\n" }
+  const unreadable = [
+    { key: fixtureDocumentId("not-json"), value: "not-json" },
+    { key: fixtureDocumentId("null"), value: null },
+    { key: fixtureDocumentId("object"), value: { text: "not a string" } },
+    { key: fixtureDocumentId("another"), value: encodeStoredDocument({ document_id: fixtureDocumentId("its-own"), text: "" }) },
+    { key: `source/v1/${fixtureDocumentId("earlier")}`, value: "{}" },
+    { key: "editing-document", value: "earlier" },
+  ]
+  await openApp(page)
+  await waitForRepositoryOpen(page)
+  await replaceStoreRecords(page, [
+    { key: document.document_id, value: encodeStoredDocument(document) },
+    ...unreadable,
+  ])
+  const before = await scanStoreRecords(page)
+  await page.goto("/")
+  await expect(page.getByRole("link", { name: "Readable" })).toBeVisible()
+  await expect(page.getByText("6 items in this browser can’t be read. They stay as they are.")).toBeVisible()
+  const downloading = page.waitForEvent("download")
+  await page.getByRole("button", { name: "Save to a file" }).click()
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe("loomark-unreadable.json")
+  let saved = ""
+  for await (const chunk of (await download.createReadStream()).setEncoding("utf8")) saved += chunk
+  expect(JSON.parse(saved)).toEqual(Object.fromEntries(unreadable.map(({ key, value }) => (
+    [key, typeof value === "string" ? value : JSON.stringify(value)]
+  ))))
+  expect(await scanStoreRecords(page)).toEqual(before)
 
-    await page.reload()
-    await expect(page.getByRole("heading", { name: "Document recovery" })).toBeVisible()
-    await expect(page.getByText("A document in this browser can’t be read.")).toBeVisible()
-    await expect(page.getByRole("textbox", { name: "Text" })).toHaveCount(0)
-    expect(await scanStoreRecords(page)).toEqual(before)
-  })
-}
+  await openFirstCard(page)
+  await page.getByRole("textbox", { name: "Text" }).fill("# Edited\n")
+  await expectStoredDocument(page, { ...document, text: "# Edited\n" })
+  expect((await scanStoreRecords(page)).filter(record => record.key !== document.document_id))
+    .toEqual(before.filter(record => record.key !== document.document_id))
+})
+
+test("a cloud document leaves what cannot be read under its ID", async ({ page }) => {
+  const { id, card } = await remoteCard(page)
+  await page.goto("/about/index.html")
+  await replaceStoreRecords(page, [{ key: id, value: "not-json" }])
+  const notice = page.getByText("1 item in this browser can’t be read.")
+  await page.goto("/")
+  await expect(notice).toBeVisible()
+  await card.click()
+  await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue("Remote A")
+  await expect.poll(async () => decodeDocumentRecord(await readStoredDocumentRaw(page, id))?.text).toBe("Remote A")
+  expect((await scanStoreRecords(page)).filter(({ key }) => String(key).startsWith(`unreadable/${id}/`))
+    .map(record => record.value)).toEqual(["not-json"])
+  await page.goto("/")
+  await expect(card).toBeVisible()
+  await expect(notice).toBeVisible()
+})
 
 test("native range edits preserve exact text and Undo across Unicode input", async ({ page }) => {
   await openEmptyNew(page)

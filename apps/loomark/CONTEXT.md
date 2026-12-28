@@ -427,12 +427,11 @@ Saving the current Document text after input is quiet for 250 ms and IME
 composition has ended.
 _Avoid_: periodic backup, manual save
 
-**Recovery**:
-The state shown for a Loomark document whose Browser storage record cannot be
-opened safely. That document cannot become the Editing Document, but Loomark
-preserves it as unavailable and opens another valid Loomark document or a New
-document.
-_Avoid_: automatic reset, save failure
+**Unreadable item**:
+Something in Browser storage that Loomark cannot read as a Loomark document. It
+stays as it is and keeps no document from opening. Notes tells how many there
+are and saves them to a file.
+_Avoid_: recovery, automatic reset, save failure
 
 ---
 

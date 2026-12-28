@@ -122,7 +122,7 @@ fn Model::route(self : Self) -> Route? {
 fn Model::mounted(self : Self) -> DocumentId? {
   match self.page {
     Editing(editing) => Some(editing.id())
-    Loading(_, _) | Recovery(_) => None
+    Loading(_, _) | StorageUnavailable => None
   }
 }
 

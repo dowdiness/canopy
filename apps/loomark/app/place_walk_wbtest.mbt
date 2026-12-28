@@ -88,7 +88,7 @@ fn Walk::start(seed : Int32, embedded~ : Bool) -> Walk raise {
   } else {
     navigation_stored(test_id(1), test_id(2)).0
   }
-  walk.answer(Opened(Ok(stored)))
+  walk.answer(Opened(Some({ records: stored, unreadable: {}, })))
   walk
 }
 

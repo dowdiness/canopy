@@ -44,7 +44,7 @@ fn Device::start(
     assert_eq(record.id.value(), id)
     docs.push(record)
   }
-  device.respond(Opened(Ok(docs)))
+  device.respond(Opened(Some({ records: docs, unreadable: {}, })))
   device
 }
 

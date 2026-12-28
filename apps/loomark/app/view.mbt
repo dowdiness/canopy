@@ -23,7 +23,7 @@ fn view(
           preview: editing.preview,
           japanese,
         })
-      Loading(_, _) | Recovery(_) => None
+      Loading(_, _) | StorageUnavailable => None
     }
   })
   let editor_panes = build_editor_view(editor_input, compact, editor, emit)
@@ -36,7 +36,7 @@ fn view(
   let recent_seeds = model.map(m => {
     match m.page {
       Editing(editing) => recent_document_seeds(m, editing)
-      Loading(_, _) | Recovery(_) => @vector.Vector([])
+      Loading(_, _) | StorageUnavailable => @vector.Vector([])
     }
   })
   let delete_confirmation = model.map(m => m.confirming.map(asked => asked.id))
@@ -116,7 +116,7 @@ fn view(
   let phase = page.map(p => {
     match p {
       Loading(_, _) => LoadingScreen
-      Recovery(failure) => RecoveryScreen(failure)
+      StorageUnavailable => StorageUnavailableScreen
       Editing(_) => EditingScreen
     }
   })
@@ -133,6 +133,9 @@ fn view(
       if has_index {
         @document_index.view(
           model.map(m => m.index),
+          notice=model
+            .map(m => m.unreadable.length())
+            .view(count => unreadable_notice(count, emit)),
           on_delete=emit.map(id => IndexDeleteRequested(id)),
           emit.map(msg => IndexMsg(msg)),
         )
@@ -190,6 +193,28 @@ fn view(
     input=layout_input,
     class="loomark-viewport [--rui-sidebar-width:clamp(11rem,24vw,17rem)] [--rui-sidebar-width-icon:2.75rem] max-[720px]:[--rui-sidebar-width:100vw]",
     screen_layout,
+  )
+}
+
+///|
+fn unreadable_notice(count : Int32, emit : Emit[Msg]) -> Html {
+  let message = match count {
+    0 => return @html.nothing
+    1 => "1 item in this browser can’t be read. It stays as it is."
+    _ =>
+      "\{count} items in this browser can’t be read. They stay as they are."
+  }
+  @html.div(
+    class="mb-4 flex flex-wrap items-baseline gap-x-3 text-[13px] text-lm-muted",
+    [
+      @html.span(message),
+      @html.button(
+        type_="button",
+        class="cursor-pointer border-0 bg-transparent p-0 text-lm-ink underline underline-offset-2",
+        on_click=emit(UnreadableSaved),
+        "Save to a file",
+      ),
+    ],
   )
 }
 

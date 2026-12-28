@@ -12,7 +12,6 @@ using @sync_core {
   type ChangeTime,
   type Doc,
   type DocumentId,
-  type OpenFailure,
   type SaveState,
   type Workspace,
 }
@@ -26,7 +25,7 @@ priv enum Page {
   /// What to open when nothing is stored yet.
   Loading(CreationIntent, DocumentId?)
   Editing(EditingDocument)
-  Recovery(OpenFailure)
+  StorageUnavailable
 }
 
 ///|
@@ -35,6 +34,8 @@ priv struct Model {
   page : Page
   compact : Bool
   workspace : Workspace
+  /// What this browser stores but Loomark cannot read, under its key.
+  unreadable : Map[String, String]
   place : Place
   confirming : Confirmation?
   /// The Document index, kept while the Editor is in front so Back returns
@@ -114,7 +115,8 @@ fn EditorMode::engaged(self : Self, pane : ScrollPane) -> EditorMode {
 fn Model::active_doc(self : Self) -> Doc? {
   match self.page {
     Editing({ target: Registered(id), .. }) => self.workspace.find(id)
-    Editing({ target: Draft(_), .. }) | Loading(_, _) | Recovery(_) => None
+    Editing({ target: Draft(_), .. }) | Loading(_, _) | StorageUnavailable =>
+      None
   }
 }
 
@@ -198,6 +200,7 @@ priv enum Msg {
   ImportFilesSelected(FixedArray[@browser.File])
   ImportReadCompleted(Int32, Result[Bytes, Error])
   ExportRequested
+  UnreadableSaved
   PreviewEvent(@editor.EditorEvent)
   PaneEngaged(ScrollPane)
   ViewportChanged(Double)

@@ -112,7 +112,11 @@ fn boot_empty(
   let (model, _) = initial_state(emit, false, first_document, place)
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(Opened(Ok([])))),
+    Sync(
+      @sync_store.Msg::from_response(
+        Opened(Some({ records: [], unreadable: {}, })),
+      ),
+    ),
     emit,
     editor,
     ids=next_id(test_id(1)),
@@ -139,17 +143,36 @@ fn device_record(
 }
 
 ///|
-test "startup with storage unavailable enters recovery screen" {
+test "what is unreadable does not keep a document from opening" {
+  let unreadable = { "earlier": "text" }
+  let (model, _) = initial_state(test_emit(), false, NewDocument, Editor(Stay))
+  let stored = device_record(test_id(1), "readable", test_time(1.0))
+  let (model, _) = update(
+    model,
+    Sync(
+      @sync_store.Msg::from_response(
+        Opened(Some({ records: [stored], unreadable, })),
+      ),
+    ),
+    test_emit(),
+    test_editor(),
+  )
+  assert_eq(model.active_text(), "readable")
+  assert_eq(model.unreadable, unreadable)
+}
+
+///|
+test "startup with storage unavailable says so" {
   let editor = test_editor()
   let emit = test_emit()
   let (model, _) = initial_state(emit, false, NewDocument, Embedded(None))
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(Opened(Err(StorageUnavailable)))),
+    Sync(@sync_store.Msg::from_response(Opened(None))),
     emit,
     editor,
   )
-  assert_true(model.page is Recovery(StorageUnavailable))
+  assert_true(model.page is StorageUnavailable)
 }
 
 ///|
@@ -704,7 +727,11 @@ test "LogoutCompleted keeps active replica mounted" {
   let (model, _) = initial_state(emit, false, NewDocument, Embedded(None))
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(Opened(Ok([replica])))),
+    Sync(
+      @sync_store.Msg::from_response(
+        Opened(Some({ records: [replica], unreadable: {}, })),
+      ),
+    ),
     emit,
     editor,
     ids=next_id(test_id(2)),
@@ -835,7 +862,11 @@ test "a link to a document that nobody has goes to the index once the list says 
   let (model, _) = initial_state(emit, false, NewDocument, place)
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(Opened(Ok([replica])))),
+    Sync(
+      @sync_store.Msg::from_response(
+        Opened(Some({ records: [replica], unreadable: {}, })),
+      ),
+    ),
     emit,
     editor,
     ids=next_id(test_id(2)),
@@ -946,7 +977,7 @@ fn Session77::start(place~ : Place = Index(None)) -> Session77 {
   )
   let session = { model, read: 0, reads: 0, check: 0, }
   let (records, _) = navigation_stored(test_id(1), test_id(2))
-  session.answer(Opened(Ok(records)))
+  session.answer(Opened(Some({ records, unreadable: {}, })))
   session.sign_in()
   session
 }

@@ -62,7 +62,8 @@ pub enum DownloadState {
 
 #derive(Eq, @debug.Debug)
 pub enum Event {
-  Opened(Result[Unit, OpenFailure])
+  Opened(Map[String, String])
+  StorageUnavailable
   Forked(@protocol.DocumentId, @protocol.DocumentId)
   Deleted(@protocol.DocumentId)
   NotRemoved(@protocol.DocumentId)
@@ -99,12 +100,6 @@ pub struct ListedDoc {
   saved : Bool
 }
 
-#derive(Eq, @debug.Debug)
-pub(all) enum OpenFailure {
-  StorageUnavailable
-  UnreadableDocument
-}
-
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Record {
   id : @protocol.DocumentId
@@ -132,7 +127,7 @@ pub(all) struct Replica {
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Response {
-  Opened(Result[Array[Record], OpenFailure])
+  Opened(Stored?)
   Written(@protocol.DocumentId, Bool)
   AutosaveElapsed(@protocol.DocumentId, Int32)
   AccountResolved(Int32, AccountResult)
@@ -157,6 +152,12 @@ pub enum Session {
   SigningOut(@protocol.AccountId, String)
   SignOutFailed(@protocol.AccountId, String)
   SessionUnavailable
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Stored {
+  records : Array[Record]
+  unreadable : Map[String, String]
 }
 
 #derive(Eq, @debug.Debug)
@@ -238,7 +239,7 @@ pub using @protocol {type SavedRevision}
 
 // Traits
 pub(open) trait StorageDriver {
-  async fn open(Self) -> Result[Array[Record], OpenFailure] noraise
+  async fn open(Self) -> Stored? noraise
   async fn write(Self, @protocol.DocumentId, Record?) -> Bool noraise
 }
 
