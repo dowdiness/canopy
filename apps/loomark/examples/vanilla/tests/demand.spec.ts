@@ -153,7 +153,7 @@ test("pending deletion survives hiding Recent documents and does not resurrect B
       }
       return request
     }
-  }, `doc/${docs[1].document_id}`)
+  }, docs[1].document_id)
   await page.reload()
   await openEditor(page)
   await page.getByRole("button", { name: "Toggle documents" }).click()
