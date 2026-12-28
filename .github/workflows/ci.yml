@@ -193,7 +193,9 @@ jobs:
           node-version: '20'
 
       - name: Run check-deps
-        run: ./scripts/check-deps.sh
+        run: |
+          ./scripts/test-check-deps.sh
+          ./scripts/check-deps.sh
 
       - name: Check versions between workspace members
         run: ./scripts/check-workspace-versions.py
