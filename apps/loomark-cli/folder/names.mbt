@@ -50,18 +50,22 @@ fn numbered(base : String, number : Int32) -> String {
 }
 
 ///|
-fn without_extension(path : String) -> String {
-  path.strip_suffix(".md").unwrap_or(path).to_owned()
-}
-
-///|
-/// Where the local text of `path` goes when the cloud has another one. The name
-/// is cut where its additions would make it too long for a file system.
-fn recovery_path(path : String, number : Int32) -> String {
+/// The path without its extension. The name is cut where an addition would make
+/// it too long for a file system.
+fn extensible(path : String) -> String {
   let start = path.rev_find("/").map_or(0, at => at + 1)
-  let mut name = without_extension(path[start:].to_owned())
+  let mut name = path[start:]
+    .strip_suffix(".md")
+    .unwrap_or(path[start:])
+    .to_owned()
   while @utf8.encode(name).length() > 230 {
     name = String::from_iter(name.iter().take(name.char_length() - 1))
   }
-  numbered("\{path[:start]}\{name}.recovery", number)
+  "\{path[:start]}\{name}"
+}
+
+///|
+/// Where the local text of `path` goes when the cloud has another one.
+fn recovery_path(path : String, number : Int32) -> String {
+  numbered("\{extensible(path)}.recovery", number)
 }

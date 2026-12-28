@@ -257,6 +257,19 @@ async test "a token that may only read follows moves and sends none" {
 }
 
 ///|
+async test "a place stays reserved for a document whose deletion cannot be sent" {
+  let scene = Scene::with_files([("a.md", "one"), ("b.md", "two")])
+  scene.device.files.remove("b.md")
+  scene.move_to(1, "c.md")
+  scene.move_to(0, "b.md")
+  assert_eq(scene.sync(can_send=false), "read_only_token b.md")
+  assert_eq(scene.files(), ["a.md: one"])
+  assert_eq(scene.sync(), "")
+  assert_eq(scene.files(), ["b.md: one"])
+  assert_eq(scene.document(1), "nowhere: deleted")
+}
+
+///|
 async test "a deleted document gives its place to the one that goes there" {
   let scene = Scene::with_files([("a.md", "one"), ("b.md", "two")])
   scene.cloud.documents[scene.ids[0]] = (revision(2), None)
@@ -265,6 +278,55 @@ async test "a deleted document gives its place to the one that goes there" {
   assert_eq(scene.sync(), "")
   assert_eq(scene.files(), ["a.md: two"])
   assert_eq(scene.device.copies, [("a.md", "one")])
+}
+
+///|
+async test "a run that ends well leaves nothing for the next one" {
+  // The file is restored, and goes to its new place at once.
+  let restored = Scene::with_files([("a.md", "one")])
+  restored.device.files.clear()
+  restored.move_to(0, "b.md")
+  restored.edit(0, "two")
+  assert_eq(restored.sync(), "")
+  assert_eq(restored.files(), ["b.md: two"])
+  // Another device moves the document after the list was read.
+  let moved = Scene::with_files([("a.md", "one")])
+  moved.edit(0, "two")
+  moved.cloud.after_each_change = () => {
+    moved.cloud.after_each_change = () => ()
+    moved.move_to(0, "b.md")
+  }
+  assert_eq(moved.sync(), "")
+  assert_eq(moved.files(), ["b.md: two"])
+  // A person puts a file there after the folder was read.
+  let taken = Scene::with_files([("a.md", "one")])
+  taken.move_to(0, "b.md")
+  taken.cloud.after_each_change = () => {
+    taken.cloud.after_each_change = () => ()
+    taken.device.files["b.md"] = "new"
+  }
+  assert_eq(taken.sync(), "path_taken b.md")
+}
+
+///|
+async test "documents with the longest names change places" {
+  let (a, b) = ("\{"a".repeat(252)}.md", "\{"b".repeat(252)}.md")
+  let scene = Scene::with_files([(a, "one"), (b, "two")])
+  scene.move_to(0, b)
+  scene.move_to(1, a)
+  assert_eq(scene.sync(), "")
+  assert_eq(scene.files(), ["\{a}: two", "\{b}: one"])
+}
+
+///|
+async test "a document whose path cannot be sent is reported when it is in the way" {
+  let scene = Scene::with_files([("a.md", "one"), ("b.md", "two")])
+  scene.cloud.paths.remove(scene.ids[1])
+  let document = scene.device.records[scene.ids[1]]
+  scene.device.records[scene.ids[1]] = { ..document, agreed_path: None, }
+  assert_eq(scene.sync(can_send=false), "")
+  scene.move_to(0, "b.md")
+  assert_eq(scene.sync(can_send=false), "path_taken b.md")
 }
 
 ///|

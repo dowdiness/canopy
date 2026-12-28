@@ -227,8 +227,12 @@ async fn states(folder : LocalFolder) -> Array[FileReport] {
     let (at, path) = pair
     documents[at] = { ..documents[at], path, }
   }
-  let state_of_text = (text, otherwise) => {
-    unsendable(text).map_or(otherwise, obstacle => Blocked(obstacle))
+  let state_of_text = (path, text, otherwise) => {
+    if path_of_file(path) is None {
+      Blocked(UnsupportedName)
+    } else {
+      unsendable(text).map_or(otherwise, obstacle => Blocked(obstacle))
+    }
   }
   let states : Map[String, FileReport] = Map([])
   for path, reason in contents.unusable {
@@ -243,7 +247,11 @@ async fn states(folder : LocalFolder) -> Array[FileReport] {
     }
   }
   for path, text in contents.unknown_files(documents) {
-    states[path] = { path, state: state_of_text(text, New), text: Some(text), }
+    states[path] = {
+      path,
+      state: state_of_text(path, text, New),
+      text: Some(text),
+    }
   }
   for document in documents {
     let path = document.path
@@ -262,7 +270,7 @@ async fn states(folder : LocalFolder) -> Array[FileReport] {
             ) {
             (Synced, Some(text))
           } else {
-            (state_of_text(text, Changed), Some(text))
+            (state_of_text(path, text, Changed), Some(text))
           }
       }
     }

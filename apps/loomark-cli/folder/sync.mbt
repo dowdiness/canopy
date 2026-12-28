@@ -83,18 +83,20 @@ async fn Pass::run(self : Pass) -> Unit {
   }
   self.follow_renames()
   // Deletions first: they free the places that other documents may go to.
-  let on_both_sides = []
   for document in self.documents.values().collect() {
-    if self.contents.ignored.covers(document.path) {
-      continue
-    }
-    if self.contents.state_of(document.path) is Text(_) &&
-      self.listed.get(document.id) is Some(Live(_, _)) {
-      on_both_sides.push(document.id)
-    } else {
+    if !self.contents.ignored.covers(document.path) &&
+      !self.is_on_both_sides(document) {
       self.sync_text(document)
     }
   }
+  let on_both_sides = self.documents
+    .values()
+    .filter(document => {
+      !self.contents.ignored.covers(document.path) &&
+      self.is_on_both_sides(document)
+    })
+    .map(document => document.id)
+    .collect()
   self.agree_on_paths(on_both_sides)
   for id in on_both_sides {
     // What moved may be ignored now.
@@ -108,6 +110,12 @@ async fn Pass::run(self : Pass) -> Unit {
   }
   self.report_unreadable()
   self.report_recoveries()
+}
+
+///|
+fn Pass::is_on_both_sides(self : Pass, document : Document) -> Bool {
+  self.contents.state_of(document.path) is Text(_) &&
+  self.listed.get(document.id) is Some(Live(_, _))
 }
 
 ///|
@@ -327,8 +335,17 @@ async fn Pass::look_up(
     Some(Live(revision, _)) if revision == agreed.revision => Some(agreed)
     _ =>
       match self.cloud.open(id) {
-        Present(revision, text, _, ..) => Some({ revision, text, })
-        Deleted(_) => None
+        Present(revision, text, _, path~) => {
+          if path != self.path_in_cloud(id) {
+            self.outdated = true
+          }
+          self.listed[id] = Live(revision, path)
+          Some({ revision, text, })
+        }
+        Deleted(_) => {
+          self.listed[id] = Gone
+          None
+        }
         Missing => raise document_lost(id)
       }
   }
@@ -423,16 +440,13 @@ async fn Pass::take_at(
         self.refused_place(place)
       }
     Taken(place) =>
-      match self.contents.state_of(place) {
-        Text(text) if text == cloud.text => self.remember(link(place))
-        Text(text) => {
+      if !self.is_blocked(place) && self.contents.state_of(place) is Text(text) {
+        if text == cloud.text {
+          self.remember(link(place))
+        } else {
           ignore(self.keep_recovery(place, text))
           self.receive(link(place), Some(text), cloud)
         }
-        // `report_unreadable` does.
-        Unusable(NotUtf8) => ()
-        Unusable(reason) => self.ask_about(place, reason)
-        Missing => self.outdated = true
       }
   }
 }

@@ -102,17 +102,52 @@ async fn Pass::agree_on_paths(
       }
     }
     if waiting.length() == left.length() && !self.open_ring(waiting) {
-      // What a document waits for here reports itself.
       for id in waiting {
-        let document = self.documents[id]
-        if self.path_action(document) is SendPath {
-          self.ask_about(document.path, PathTaken)
+        if self.in_the_way(self.documents[id], waiting) is Some(path) {
+          self.ask_about(path, PathTaken)
         }
       }
       return
     }
     left = waiting
   }
+}
+
+///|
+/// The file that needs another name before this document can go on, unless it
+/// belongs to a document that waits itself, or to none. Those are reported on
+/// their own.
+fn Pass::in_the_way(
+  self : Pass,
+  document : Document,
+  waiting : Array[@protocol.DocumentId],
+) -> String? {
+  if self.path_action(document) is FollowCloud {
+    guard self.path_in_cloud(document.id) is Some(path) &&
+      self.document_at(path.value()) is Some(other) &&
+      self.contents.state_of(other.path) is Text(_) &&
+      (!waiting.contains(other.id) || self.is_in_ring(document, waiting)) else {
+      return None
+    }
+    Some(other.path)
+  } else {
+    Some(document.path)
+  }
+}
+
+///|
+/// Whether something that is no text to sync has this place. It is reported.
+fn Pass::is_blocked(self : Pass, place : String) -> Bool {
+  match self.contents.state_of(place) {
+    // What is ignored, or does not end in .md, is not looked at.
+    _ if self.contents.ignored.covers(place) || !place.has_suffix(".md") =>
+      self.ask_about(place, PathTaken)
+    Unusable(reason) => self.ask_about(place, reason)
+    // It appeared after the folder was read.
+    Missing => self.outdated = true
+    Text(_) => return false
+  }
+  true
 }
 
 ///|
@@ -185,14 +220,7 @@ async fn Pass::follow(
 ) -> Bool {
   match self.folder.place_of(path) {
     Unreachable => self.ask_about(path.value(), NotAFile)
-    Taken(place) =>
-      match self.contents.state_of(place) {
-        // Nobody else can say it: what is ignored is not looked at.
-        _ if self.contents.ignored.covers(place) =>
-          self.ask_about(place, PathTaken)
-        Unusable(NotAFile | AFolder as reason) => self.ask_about(place, reason)
-        _ => return false
-      }
+    Taken(place) => return self.is_blocked(place)
     Free(place) => {
       if self.document_at(place) is Some(_) {
         return false
@@ -253,9 +281,7 @@ async fn Pass::open_ring(
     let document = self.documents[id]
     guard self.is_in_ring(document, waiting) else { continue }
     for number in 2..<100 {
-      let name = path_of_file(
-        numbered(without_extension(document.path), number),
-      )
+      let name = path_of_file(numbered(extensible(document.path), number))
       guard name is Some(name) && self.owner(name) is None else { continue }
       if self.folder.place_of(name) is Free(place) &&
         !self.contents.ignored.covers(place) &&

@@ -267,6 +267,9 @@ async test "a file whose name no document can have is not sent" {
     let (_, code) = desk.run(start=true)
     assert_eq(code, "ok")
     assert_eq(desk.attention(), ["unsupported_name a\\b.md"])
+    assert_eq(desk.states(), [
+      "a\\b.md blocked unsupported_name", "ok.md synced",
+    ])
     @fs.rename("\{desk.folder}/ok.md", "\{desk.folder}/not\\ok.md")
     desk.write("not\\ok.md", "# Ok, edited\n# Ok")
     assert_eq(desk.attention(), [
@@ -764,5 +767,23 @@ async test "reading a folder tells what the next sync does" {
       "big.md blocked too_large", "dos.md blocked carriage_return", "linked.md blocked carriage_return",
       "new.md synced", "other.md synced", "renamed.md synced",
     ])
+  })
+}
+
+///|
+async test "a file that is no Markdown file only by the case of its name" {
+  at_desk(desk => {
+    desk.write("a.md", "one")
+    desk.begin()
+    desk.write("Plan.MD", "mine")
+    desk.write("Note.MD", "mine")
+    desk.add("theirs", path="plan.md")
+    let id = desk.cloud.live()[0]
+    desk.cloud.documents[id] = (revision(2), Some("one"))
+    desk.cloud.paths[id] = @protocol.DocumentPath::parse("note.md")
+    let asked = ["path_taken Note.MD", "path_taken Plan.MD"]
+    assert_eq(desk.attention(), asked)
+    assert_eq(desk.attention(), asked)
+    assert_eq(desk.text_of("Plan.MD"), "mine")
   })
 }

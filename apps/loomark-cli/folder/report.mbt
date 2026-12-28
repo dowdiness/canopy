@@ -109,11 +109,14 @@ fn Obstacle::next(self : Obstacle) -> String {
 
 ///|
 fn Pass::ask_about(self : Pass, path : String, obstacle : Obstacle) -> Unit {
-  self.report.attention.push({
+  let asked : Json = {
     "code": Json(obstacle.code()),
     "path": Json(path),
     "next": Json(obstacle.next()),
-  })
+  }
+  if !self.report.attention.contains(asked) {
+    self.report.attention.push(asked)
+  }
 }
 
 ///|

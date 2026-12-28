@@ -543,11 +543,14 @@ fn People::make_room(
   device : FakeFolder,
   report : Report,
 ) -> Unit raise {
+  // A file that appeared during the run can be there in two spellings.
+  let renamed = @set.Set([])
   for asked in report.attention {
-    if asked is { "code": "path_taken", "path": String(path), .. } {
-      assert_true(device.files.contains(path), msg="\{path} is no file")
-      let text = device.files[path]
-      device.files.remove(path)
+    if asked is { "code": "path_taken", "path": String(path), .. } &&
+      renamed.insert_and_check(path.to_lower()) {
+      guard device.found(path) is Some(name) else { fail("\{path} is no file") }
+      let text = device.files[name]
+      device.files.remove(name)
       device.files[self.name()] = text
     }
   }
