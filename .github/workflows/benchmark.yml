@@ -32,7 +32,6 @@ jobs:
               - '**/*.mbt'
               - '**/moon.pkg'
               - '**/moon.mod'
-              - '**/moon.mod.json'
               - 'moon.work'
               - 'deps/alga/**'
               - 'deps/event-graph-walker/**'

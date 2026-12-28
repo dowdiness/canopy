@@ -72,18 +72,15 @@ def is-generated-interface [path: string] {
 }
 
 def is-package-manifest [path: string] {
-  let name = ($path | path basename)
-  $name == "moon.pkg" or $name == "moon.pkg.json"
+  ($path | path basename) == "moon.pkg"
 }
 
 def is-module-manifest [path: string] {
-  let name = ($path | path basename)
-  $name in ["moon.mod" "moon.mod.json"]
+  ($path | path basename) == "moon.mod"
 }
 
 def is-workspace-manifest [path: string] {
-  let name = ($path | path basename)
-  $name in ["moon.work" "moon.work.json"]
+  ($path | path basename) == "moon.work"
 }
 
 def report-workspace-manifests [changes: list<any>] {
@@ -119,13 +116,11 @@ def parent-directory [path: string] {
   if $directory == "" { "." } else { $directory }
 }
 
-def owner-for-path [root: string, path: string, manifests: list<string>] {
+def owner-for-path [root: string, path: string, manifest: string] {
   let absolute_root = ($root | path expand)
   mut current = ($absolute_root | path join ($path | path dirname) | path expand)
   loop {
-    let current_path = $current
-    let owns_path = ($manifests | any {|manifest| ($current_path | path join $manifest) | path exists })
-    if $owns_path {
+    if ($current | path join $manifest | path exists) {
       let relative = ($current | path relative-to $absolute_root)
       return (if $relative == "" { "." } else { $relative })
     }
@@ -141,12 +136,12 @@ def owner-for-path [root: string, path: string, manifests: list<string>] {
 }
 
 def package-for-path [root: string, path: string] {
-  owner-for-path $root $path ["moon.pkg" "moon.pkg.json"]
+  owner-for-path $root $path "moon.pkg"
 }
 
 def module-for-package [root: string, package: string] {
   let package_manifest = if $package == "." { "moon.pkg" } else { $"($package)/moon.pkg" }
-  owner-for-path $root $package_manifest ["moon.mod" "moon.mod.json"]
+  owner-for-path $root $package_manifest "moon.mod"
 }
 
 def change-paths [change: record] {

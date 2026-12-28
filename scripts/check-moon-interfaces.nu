@@ -23,7 +23,7 @@ def git-result [root: string args: list<string>] {
 
 def module-root [root: string package_dir: string] {
   let current = ($root | path join $package_dir | path expand)
-  if (($current | path join "moon.mod" | path exists) or ($current | path join "moon.mod.json" | path exists)) {
+  if ($current | path join "moon.mod" | path exists) {
     return $current
   }
   let parent = ($current | path dirname)
@@ -44,7 +44,7 @@ def package-record [root: string package_file: string] {
 }
 
 def package-files [root: string] {
-  let output = (git-result $root ["ls-files" "-z" "--" "moon.pkg" "moon.pkg.json" "*/moon.pkg" "*/moon.pkg.json"])
+  let output = (git-result $root ["ls-files" "-z" "--" "moon.pkg" "*/moon.pkg"])
   $output
   | split row (char nul)
   | where {|path| not ($path | is-empty) }

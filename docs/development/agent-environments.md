@@ -20,7 +20,7 @@ Use these roles in pi. Other hosts use their own available agent roles:
   exact-pattern changes.
 - `scout`: broad non-MoonBit reconnaissance or unfamiliar non-MoonBit areas.
 - `moonbit-scout`: MoonBit/Canopy reconnaissance involving `.mbt`, `.mbti`,
-  `moon.pkg`, `moon.mod` (`moon.mod.json` in legacy submodules), package roots, or `moon ide`.
+  `moon.pkg`, `moon.mod`, package roots, or `moon ide`.
 - `planner`: non-MoonBit implementation planning after reconnaissance.
 - `moonbit-planner`: MoonBit implementation planning requiring Existing API
   First, package-root validation, `.mbti` drift checks, proof/docs/TS/submodule

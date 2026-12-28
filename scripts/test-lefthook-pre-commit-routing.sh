@@ -122,24 +122,12 @@ test_package_manifest() {
   stage_file moon.pkg 'package manifest'
 }
 
-test_package_manifest_json() {
-  stage_file moon.pkg.json '{}'
-}
-
 test_module_manifest() {
   stage_file moon.mod 'module manifest'
 }
 
-test_module_manifest_json() {
-  stage_file moon.mod.json '{}'
-}
-
 test_workspace_manifest() {
   stage_file moon.work 'workspace manifest'
-}
-
-test_workspace_manifest_json() {
-  stage_file moon.work.json '{}'
 }
 
 test_moonbit_documentation() {
@@ -233,11 +221,8 @@ run_case 'AGENTS.md only' test_agent_docs
 run_case 'root MoonBit file' test_root_moonbit
 run_case 'nested MoonBit file' test_nested_moonbit
 run_case 'Moon package manifest' test_package_manifest
-run_case 'Moon package JSON manifest' test_package_manifest_json
 run_case 'Moon module manifest' test_module_manifest
-run_case 'Moon module JSON manifest' test_module_manifest_json
 run_case 'Moon workspace manifest' test_workspace_manifest
-run_case 'Moon workspace JSON manifest' test_workspace_manifest_json
 run_case 'MoonBit documentation' test_moonbit_documentation
 run_case 'generated interface' test_generated_interface
 run_case 'modules zone' test_modules_zone

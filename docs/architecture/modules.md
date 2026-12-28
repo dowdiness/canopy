@@ -35,8 +35,8 @@ becoming part of the `dowdiness/canopy` module or the Canopy Git repository.
 
 | Question | Source |
 | --- | --- |
-| Which module owns a package? | Nearest `moon.mod` or `moon.mod.json`. |
-| Which compilation unit owns source files? | Nearest `moon.pkg` or `moon.pkg.json` within that module. |
+| Which module owns a package? | Nearest `moon.mod`. |
+| Which compilation unit owns source files? | Nearest `moon.pkg` within that module. |
 | Which modules do root commands cover? | Root `moon.work`. |
 | Which repository owns a directory? | `.gitmodules` and the nearest Git root. |
 | What does a module import? | Its module manifest and package manifests. |

@@ -49,8 +49,7 @@ than duplicating its globs.
 
 The local `setup-moonbit` composite action owns MoonBit registry bootstrap for
 CI. Its registry cache is keyed by a schema version, runner platform, exact
-MoonBit toolchain/core pair, `moon.work`, and every workspace `moon.mod` or
-`moon.mod.json`. An exact cache hit performs no registry refresh; a cold or
+MoonBit toolchain/core pair, `moon.work`, and every workspace `moon.mod`. An exact cache hit performs no registry refresh; a cold or
 partial restore invokes the bounded-retry wrapper once, and the resulting state
 is saved under the exact key. Build, test, benchmark, proof, release, and deploy
 operations in prepared CI environments do not refresh the registry themselves.

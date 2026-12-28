@@ -47,7 +47,7 @@ runs:
           ${{ steps.moonbit-toolchain.outputs.registry-root }}/index
           ${{ steps.moonbit-toolchain.outputs.registry-root }}/cache
           ${{ steps.moonbit-toolchain.outputs.registry-root }}/symbols
-        key: moonbit-registry-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles(format('{0}/.moonbit-toolchain', inputs.repository-root)) }}-${{ hashFiles(format('{0}/moon.work', inputs.repository-root), format('{0}/**/moon.mod', inputs.repository-root), format('{0}/**/moon.mod.json', inputs.repository-root)) }}
+        key: moonbit-registry-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles(format('{0}/.moonbit-toolchain', inputs.repository-root)) }}-${{ hashFiles(format('{0}/moon.work', inputs.repository-root), format('{0}/**/moon.mod', inputs.repository-root)) }}
         restore-keys: |
           moonbit-registry-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles(format('{0}/.moonbit-toolchain', inputs.repository-root)) }}-
 
