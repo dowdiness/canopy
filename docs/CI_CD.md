@@ -30,8 +30,8 @@ than duplicating its globs.
 
 | Job | What it runs |
 |-----|--------------|
-| `dep-check` | `./scripts/check-deps.sh` (module-scope rules [A]–[E] + canopy package-layering rules [F]–[I]; the rules table lives in the script header), `./scripts/check-shared-substrate.sh`, `./scripts/check-egw-resolver-identity.sh`, `nu ./scripts/check-moon-registry-bootstrap.nu` (registry cache/bootstrap, manifest, benchmark, and deploy contracts), `node ./scripts/check-export-manifest.mjs`, `./scripts/test-moon-update-wrapper.sh` |
-| `tooling-validation` | Path-filtered Ubuntu validation for GitHub Actions YAML, the pinned justfile, Cursor bootstrap shell, registry-bootstrap contract, Cloudflare build bootstrap scripts, Nushell installer script, and Lefthook configuration |
+| `dep-check` | `./scripts/check-deps.sh` (module-scope rules [A]–[E] + canopy package-layering rules [F]–[I]; the rules table lives in the script header), `./scripts/check-workspace-versions.py`, `node ./scripts/check-export-manifest.mjs`, `./scripts/test-moon-update-wrapper.sh` |
+| `tooling-validation` | Path-filtered Ubuntu validation for GitHub Actions YAML, the pinned justfile, Cursor bootstrap shell, Cloudflare build bootstrap scripts, Nushell installer script, and Lefthook configuration |
 | `release-version-validation` | Path-filtered Ubuntu release-contract syntax and regression tests for version resolution, changelog ranges, and remote target resolution |
 | `test-main` | `./scripts/check-agent-doc-links.sh`, `./scripts/check-documentation-lifecycle.sh`, `./scripts/check-strict.sh`, a `moon fmt` diff check, `moon test --release`, `moon build --release` |
 | `test-workspaces` | Matrix over the directories with their own `moon.work`: `deps/event-graph-walker`, `deps/loom`, `apps/canvas`. Each runs `./scripts/check-strict.sh` and `moon test --release` |

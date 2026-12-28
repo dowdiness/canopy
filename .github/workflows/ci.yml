@@ -149,7 +149,6 @@ jobs:
               - 'scripts/install-hooks.sh'
               - 'scripts/test-install-hooks.sh'
               - 'scripts/test-lefthook-pre-commit-routing.sh'
-              - 'scripts/check-moon-registry-bootstrap.nu'
               - 'scripts/check-moon-interfaces.nu'
               - 'scripts/validate-ci-yaml.sh'
               - 'scripts/moon-update.sh'
@@ -196,14 +195,8 @@ jobs:
       - name: Run check-deps
         run: ./scripts/check-deps.sh
 
-      - name: Check shared-substrate version drift
-        run: ./scripts/check-shared-substrate.sh
-
-      - name: Check egw resolver identity
-        run: ./scripts/check-egw-resolver-identity.sh
-
-      - name: Check MoonBit registry bootstrap contract
-        run: nu ./scripts/check-moon-registry-bootstrap.nu
+      - name: Check versions between workspace members
+        run: ./scripts/check-workspace-versions.py
 
       - name: Check FFI export manifest (lambda app seam)
         run: node ./scripts/check-export-manifest.mjs
@@ -229,7 +222,6 @@ jobs:
           just --dry-run pre-commit
           just --dry-run registry-refresh
           just --dry-run release-artifacts v0.2.0
-          nu --ide-check 100 scripts/check-moon-registry-bootstrap.nu
           nu --ide-check 100 scripts/check-submodule-reachability.nu
           nu --ide-check 100 scripts/install-hooks.nu
           nu --ide-check 100 scripts/local-validation.nu

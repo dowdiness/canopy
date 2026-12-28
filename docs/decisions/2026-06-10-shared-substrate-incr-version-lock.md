@@ -12,7 +12,7 @@ deferred cross-repo extension point below remain authoritative here)
 [Ecosystem vision §5.2 / §5.7 / §7.3](../research/2026-06-01-moondsp-canopy-ecosystem-vision.md) ·
 [BAND 1–2 execution spec, PR B1/B2](../plans/2026-06-01-band1-2-ecosystem-foundation.md) ·
 canopy-internal drift guard PR [#574](https://github.com/dowdiness/canopy/pull/574)
-(`scripts/check-shared-substrate.sh`) ·
+(now `scripts/check-workspace-versions.py`) ·
 bump precedent PRs: incr#237, egglog#12, loom#277, canopy#575
 
 ## Why this record exists
@@ -41,8 +41,8 @@ the BAND 1–2 spec).
 ## Live pin authority
 
 Exact current versions live in the consumer manifests. Within Canopy, run
-`scripts/check-shared-substrate.sh` to enumerate current consumers and verify
-that they agree on one major/minor. This ADR remains authoritative for alignment
+`scripts/check-workspace-versions.py` to verify that every consumer declares the
+version in the workspace. This ADR remains authoritative for alignment
 policy, bump order, paired-repository coordination, and compatibility-handle
 removal—not for a mutable exact version copied into prose.
 
@@ -87,8 +87,9 @@ Two facts from this topology shape the enforcement decision below:
    and moondsp. Version 0.9.0 was the initial acceptance baseline; current exact
    versions are read from manifests and checked within Canopy by the drift guard.
 
-2. **Enforce the canopy-internal invariant per-PR** via `scripts/check-shared-substrate.sh`
-   (shipped in #574): canopy CI fails when its members disagree on the incr major.minor.
+2. **Enforce the canopy-internal invariant per-PR** via `scripts/check-workspace-versions.py`
+   (first shipped in #574): canopy CI fails when a member declares another incr version
+   than the workspace has.
    This is the *required-per-PR* form — the simplest of the three options the vision
    §7.3 left open — chosen because canopy's four-pin / two-format surface is where
    skew has actually occurred.
