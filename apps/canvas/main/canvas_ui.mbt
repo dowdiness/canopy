@@ -2,6 +2,7 @@
 /// Mount the fixed-page UI once. Each receiver is installed by its receiving
 /// host's subscription and queues only on that host's scheduler.
 #cfg(target="js")
+#export_name("mount_canvas_ui")
 pub fn mount_canvas_ui(
   handle : Int32,
   render_target : @dom.Element,

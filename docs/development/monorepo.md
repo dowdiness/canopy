@@ -84,7 +84,7 @@ git submodule update --init --recursive
 
 ### Compiler and core upgrades
 
-The compatibility pair in [`.moonbit-toolchain`](../../.moonbit-toolchain) is
+The version in [`.moonbit-toolchain`](../../.moonbit-toolchain) is
 authoritative. Update dependencies, source, generated `.mbti` interfaces, and
 JavaScript callers together with that pin; changing only the pin is not a
 completed migration. A version containing `-rc` is a release candidate, not a
@@ -97,9 +97,9 @@ the browser workspace.
 
 Functions that intentionally return `Result` as data retain that contract.
 Their function-scoped `result_error_return` exemptions do not suppress other
-diagnostics. Legacy `link.js.exports` declarations remain supported but emit
-a planner deprecation notice; the FFI export-manifest contract still checks
-those declarations.
+diagnostics. Export JavaScript functions with `#export_name` from a
+`foreign_library` package; `link.js.exports` is deprecated and fails the
+warning check.
 
 The standalone `deps/rabbita/doc` module is also in scope. Check it from its
 own module root with `MOON_WORK=off`; it is not covered by the Canopy root

@@ -549,6 +549,7 @@ fn dispatch_canvas_render_state(target : @dom.Element, json : String) -> Unit {
 /// consumers. The custom event is only an app-private transport seam; the
 /// returned string is the same snapshot consumed by the TypeScript shell.
 #cfg(target="js")
+#export_name("publish_render_state")
 pub fn publish_render_state(handle : Int32, target : @dom.Element) -> String {
   let json = match canvas_backing(handle) {
     Some(backing) => backing.render_state_json()

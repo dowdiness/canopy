@@ -77,7 +77,7 @@ fn source_editor_extension(cm : @js.Value) -> @cm_js.Extension {
 }
 
 ///|
-struct SourceDemoModel {
+priv struct SourceDemoModel {
   handle : Int32
   editor : String
   // `dirty` is true while the editor's current text is not graph-valid. The
@@ -118,7 +118,7 @@ impl Eq for SourceDemoModel with fn equal(self, other) {
 const SOURCE_CM_EDITOR_ID = "source-editor-cm"
 
 ///|
-enum SourceNoticeOperation {
+priv enum SourceNoticeOperation {
   Renamed
   ParameterUpdated(String)
   Inserted(String)
@@ -127,7 +127,7 @@ enum SourceNoticeOperation {
 }
 
 ///|
-enum SourceDemoMsg {
+priv enum SourceDemoMsg {
   // Full post-change CodeMirror document; tracks the editor's text so `Apply`
   // and `SyncFromGraph` reason against what the user actually sees, even when
   // a change was rolled back by the graph.

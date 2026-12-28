@@ -66,7 +66,7 @@ git push
 ```
 
 - [ ] The branch contains the fetched `origin/main`, and the normal push
-      completed without bypassing Lefthook's affected local checks.
+      completed without bypassing the pre-push hook.
 - [ ] The committed `.mbti` diff against `origin/main` was reviewed for
       unintended API or trait-bound changes.
 - [ ] Any changed submodule commit is pushed and reachable from its remote.

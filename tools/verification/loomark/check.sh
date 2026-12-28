@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export LC_ALL=C NEW_MOON_MOD=0
+export LC_ALL=C
 [[ $# == 0 || ( $# == 1 && ( $1 == --update || $1 == --verify ) ) ]] || {
   echo "Usage: $0 [--update|--verify]" >&2; exit 2
 }
