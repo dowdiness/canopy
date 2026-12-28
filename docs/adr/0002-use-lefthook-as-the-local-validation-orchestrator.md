@@ -14,8 +14,8 @@ gates; this decision defines how the local one is run.
 Until 2026-12-28 a Nushell adapter mapped changed paths to packages and checked
 and tested only those. That was removed because:
 
-- checking the whole workspace takes a few seconds once built, so selecting
-  packages saved little;
+- checking the whole workspace is affordable: `just check` took 45 to 75 seconds
+  on a heavily loaded machine;
 - it checked the changed packages but not the packages that import them;
 - the adapter, its submodule counterpart and their tests came to about 1,700
   lines.
