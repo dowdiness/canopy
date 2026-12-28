@@ -184,6 +184,8 @@ pub enum SyncPhase {
 #derive(Eq, Debug)
 pub(all) enum OpenFailure {
   StorageUnavailable
+  /// Nothing opens then, so that nothing is written over what is stored.
+  UnreadableDocument
 }
 
 ///|

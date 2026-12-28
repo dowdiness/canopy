@@ -63,7 +63,9 @@ pub impl @core.StorageDriver for IndexedDbStorage with fn open(self) {
   let stored = open_database(self.db_name).wait().read_all().wait() catch {
       _ => return Err(StorageUnavailable)
     }
-  Ok(stored.iter().filter_map(@core.Record::decode).collect())
+  Ok([ for raw in stored => @core.Record::decode(raw) ]) catch {
+    _ => Err(UnreadableDocument)
+  }
 }
 
 ///|

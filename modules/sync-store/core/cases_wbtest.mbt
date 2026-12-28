@@ -997,7 +997,7 @@ test "a stored record survives its JSON" {
       { ..record, replica: Some(replica), },
       { ..record, replica: Some({ ..replica, pending: Some(operation), }), },
     ] {
-    assert_eq(Record::decode(record.encode()), Some(record))
+    assert_eq(Record::decode(record.encode()), record)
   }
   inspect(
     { ..record, replica: Some({ ..replica, pending: Some(operation), }), }.encode(),
@@ -1005,6 +1005,8 @@ test "a stored record survives its JSON" {
       #|{"id":"11111111-1111-4111-8111-111111111111","text":"text\n\u0000\"","changed_at":5,"deleting":true,"replica":{"account":"user-1","baseline":"Missing","pending":{"id":"20000000-0000-4000-8000-000000000001","change":["Create","t",5,{}]}}}
     ),
   )
-  assert_eq(Record::decode("{}"), None)
-  assert_eq(Record::decode("not JSON"), None)
+  for unreadable in ["{}", "not JSON"] {
+    let record = Some(Record::decode(unreadable)) catch { _ => None }
+    assert_eq(record, None)
+  }
 }

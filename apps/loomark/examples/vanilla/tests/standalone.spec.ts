@@ -78,7 +78,6 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
   })
 }
 
-const LEGACY_ACTIVE_KEY = "active"
 const EDITING_DOCUMENT_KEY = "loomark:editing-document"
 
 async function readEditingHint(page: Page): Promise<string | null> {
@@ -88,7 +87,7 @@ async function readEditingHint(page: Page): Promise<string | null> {
 async function writeEditingHint(page: Page, value: string): Promise<void> {
   await page.evaluate(([key, v]) => localStorage.setItem(key, v), [EDITING_DOCUMENT_KEY, value])
 }
-const CATALOG_KEY = "catalog/v1"
+
 const WELCOME_PATTERN = /^# Welcome to Loomark\n/
 
 // Startup/reload is closed at either side of the 720 px presentation boundary;
@@ -4011,56 +4010,6 @@ test("Document switch does not wait for the active Source to save", async ({ pag
   await expectStoredDocument(page, { ...documentA, text: "# A\nx" })
 })
 
-test("active remains unknown and does not hide valid Documents", async ({ page }) => {
-  await openApp(page)
-  await waitForRepositoryOpen(page)
-  const valid = { document_id: fixtureDocumentId("valid-document"), text: "# Valid\n" }
-  const legacy = JSON.stringify({ document_id: "legacy-document", text: "# Legacy\n", change_order: 1 })
-  await replaceStoreRecords(page, [
-    { key: LEGACY_ACTIVE_KEY, value: legacy },
-    { key: valid.document_id, value: encodeStoredDocument(valid) },
-  ])
-
-  await page.reload()
-  await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(valid.text)
-  expect(await readStoredDocumentRaw(page, LEGACY_ACTIVE_KEY)).toBe(legacy)
-})
-
-test("old three-field Source records remain preserved and unreadable", async ({ page }) => {
-  await openApp(page)
-  await waitForRepositoryOpen(page)
-  const valid = { document_id: fixtureDocumentId("valid-document"), text: "# Valid\n" }
-  const legacyKey = "legacy-document"
-  const legacy = JSON.stringify({ document_id: "legacy-document", text: "# Legacy\n", change_order: 7 })
-  await replaceStoreRecords(page, [
-    { key: legacyKey, value: legacy },
-    { key: valid.document_id, value: encodeStoredDocument(valid) },
-  ])
-
-  await page.reload()
-  await openDocuments(page)
-  await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(valid.text)
-  await expect(page.getByRole("button", { name: "Legacy", exact: true })).toHaveCount(0)
-  expect(await readStoredDocumentRaw(page, legacyKey)).toBe(legacy)
-})
-
-test("unknown metadata is preserved and cannot override a Source", async ({ page }) => {
-  await openApp(page)
-  await waitForRepositoryOpen(page)
-  const document = { document_id: fixtureDocumentId("document-a"), text: "# Current\n" }
-  const metadata = JSON.stringify({
-    entries: [{ document_id: document.document_id, name: "Stale" }],
-  })
-  await replaceStoreRecords(page, [
-    { key: document.document_id, value: encodeStoredDocument(document) },
-    { key: CATALOG_KEY, value: metadata },
-  ])
-
-  await page.reload()
-  await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(document.text)
-  expect(await readStoredDocumentRaw(page, CATALOG_KEY)).toBe(metadata)
-})
-
 test("Preview prepares after its status paints and refreshes typed Markdown", async ({ page }) => {
   await openApp(page)
 
@@ -5439,19 +5388,15 @@ test("active failure after acknowledged revert restores truthful Saved", async (
     .toBe("# Untitled\n")
 })
 
-test("saving one Source preserves unrelated Sources and unknown metadata", async ({ page }) => {
+test("saving one Source preserves unrelated Sources", async ({ page }) => {
   await openApp(page)
   await waitForRepositoryOpen(page)
   const documentA = { document_id: fixtureDocumentId("document-a"), text: "# A\n" }
   const documentB = { document_id: fixtureDocumentId("document-b"), text: "# B\n" }
   const encodedB = encodeStoredDocument(documentB)
-  const catalogMetadata = "opaque-catalog"
-  const futureMetadata = "opaque-future"
   await replaceStoreRecords(page, [
     { key: documentA.document_id, value: encodeStoredDocument(documentA) },
     { key: documentB.document_id, value: encodedB },
-    { key: CATALOG_KEY, value: catalogMetadata },
-    { key: "metadata/v2/future", value: futureMetadata },
   ])
 
   await reloadIntoFirstCard(page)
@@ -5462,29 +5407,24 @@ test("saving one Source preserves unrelated Sources and unknown metadata", async
   await page.reload()
   await expect(text).toHaveValue("# Updated A\n")
   expect(await readStoredDocumentRaw(page, documentB.document_id)).toBe(encodedB)
-  expect(await readStoredDocumentRaw(page, CATALOG_KEY)).toBe(catalogMetadata)
-  expect(await readStoredDocumentRaw(page, "metadata/v2/future")).toBe(futureMetadata)
   expect((await scanStoreRecords(page)).map(record => record.key)).toEqual([
-    CATALOG_KEY,
     documentA.document_id,
     documentB.document_id,
-    "metadata/v2/future",
   ].sort())
 })
 
-test("valid and corrupt Source records coexist without overwriting corruption", async ({ page }) => {
-  const invalidDocument = "not-json"
-  const corruptKey = "corrupt-document"
+test("one unreadable Source opens nothing and changes nothing", async ({ page }) => {
   await openApp(page)
   await waitForRepositoryOpen(page)
-  const baseline = await readStoredDocument(page)
-  if (!baseline) throw new Error("baseline Source missing")
-  await writeStoredDocumentRaw(page, corruptKey, invalidDocument)
+  await writeStoredDocumentRaw(page, fixtureDocumentId("unreadable"), "not-json")
+  const before = await scanStoreRecords(page)
+  expect(before).toHaveLength(2)
 
   await page.reload()
-  await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(baseline.text)
-  await expect(page.getByRole("heading", { name: "Document recovery" })).toHaveCount(0)
-  expect(await readStoredDocumentRaw(page, corruptKey)).toBe(invalidDocument)
+  await expect(page.getByRole("heading", { name: "Document recovery" })).toBeVisible()
+  await expect(page.getByText("A document in this browser can’t be read.")).toBeVisible()
+  await expect(page.getByRole("textbox", { name: "Text" })).toHaveCount(0)
+  expect(await scanStoreRecords(page)).toEqual(before)
 })
 
 test("native range edits preserve exact text and Undo across Unicode input", async ({ page }) => {

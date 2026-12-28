@@ -102,6 +102,7 @@ pub struct ListedDoc {
 #derive(Eq, @debug.Debug)
 pub(all) enum OpenFailure {
   StorageUnavailable
+  UnreadableDocument
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
@@ -112,7 +113,7 @@ pub(all) struct Record {
   deleting : Bool
   replica : Replica?
 }
-pub fn Record::decode(String) -> Self?
+pub fn Record::decode(String) -> Self raise
 pub fn Record::encode(Self) -> String
 
 #derive(Eq, @debug.Debug)

@@ -40,9 +40,8 @@ fn Device::start(
   }
   let docs = []
   for id, stored in disk {
-    guard Record::decode(stored) is Some(record) && record.id.value() == id else {
-      fail("stored document does not decode")
-    }
+    let record = Record::decode(stored)
+    assert_eq(record.id.value(), id)
     docs.push(record)
   }
   device.respond(Opened(Ok(docs)))
