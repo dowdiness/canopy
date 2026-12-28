@@ -43,7 +43,11 @@ fn opening_base_model() -> (Model, DocumentId, DocumentId, DocumentId) {
   )
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(Opened(Ok(stored.0)))),
+    Sync(
+      @sync_store.Msg::from_response(
+        Opened(Some({ records: stored.0, unreadable: {}, })),
+      ),
+    ),
     emit,
     editor,
   )

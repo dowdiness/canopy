@@ -101,7 +101,11 @@ fn replay_navigation(
   )
   let (booted, _) = update(
     booted,
-    Sync(@sync_store.Msg::from_response(Opened(Ok(stored.0)))),
+    Sync(
+      @sync_store.Msg::from_response(
+        Opened(Some({ records: stored.0, unreadable: {}, })),
+      ),
+    ),
     emit,
     editor,
   )
@@ -185,7 +189,13 @@ fn replay_navigation(
           initial_hint=stored.1,
         )
         model = cold
-        send(Sync(@sync_store.Msg::from_response(Opened(Ok(stored.0)))))
+        send(
+          Sync(
+            @sync_store.Msg::from_response(
+              Opened(Some({ records: stored.0, unreadable: {}, })),
+            ),
+          ),
+        )
         send(
           Sync(
             @sync_store.Msg::from_response(

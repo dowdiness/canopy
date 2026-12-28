@@ -6,13 +6,13 @@ pub fn Workspace::apply_response(
   ids~ : IdGen,
 ) -> Transition {
   let transition = match response {
-    Opened(Ok(records)) => {
+    Opened(Some({ records, unreadable, })) => {
       let transition = self
         .load(records, ids~)
         .and_then(state => state.check_account())
-      { ..transition, events: [Opened(Ok(())), ..transition.events], }
+      { ..transition, events: [Opened(unreadable), ..transition.events], }
     }
-    Opened(Err(failure)) => Transition::of(self, events=[Opened(Err(failure))])
+    Opened(None) => Transition::of(self, events=[StorageUnavailable])
     Written(id, ok) => self.written(id, ok, ids~)
     AutosaveElapsed(id, timer) => self.autosave_elapsed(id, timer, ids~)
     AccountResolved(check, result) => self.account_resolved(check, result, ids~)

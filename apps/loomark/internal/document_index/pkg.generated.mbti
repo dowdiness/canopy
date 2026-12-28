@@ -13,7 +13,7 @@ import {
 // Values
 pub fn[K : Show] card_delete_dom_id(K) -> String
 
-pub fn[K : Eq + Hash + Show] view(@rabbita.Val[DocumentIndex[K]], on_delete~ : @cmd.Emit[K], @cmd.Emit[Msg[K]]) -> @rabbita.Val[@html.Html]
+pub fn[K : Eq + Hash + Show] view(@rabbita.Val[DocumentIndex[K]], notice~ : @rabbita.Val[@html.Html], on_delete~ : @cmd.Emit[K], @cmd.Emit[Msg[K]]) -> @rabbita.Val[@html.Html]
 
 // Errors
 

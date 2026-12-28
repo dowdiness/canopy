@@ -181,14 +181,6 @@ pub enum SyncPhase {
 }
 
 ///|
-#derive(Eq, Debug)
-pub(all) enum OpenFailure {
-  StorageUnavailable
-  /// Nothing opens then, so that nothing is written over what is stored.
-  UnreadableDocument
-}
-
-///|
 /// Self-contained I/O instruction emitted by the pure state machine.
 /// Drivers can execute every variant without inspecting `Workspace`.
 #derive(Eq, Debug)
@@ -207,7 +199,9 @@ pub(all) enum IoEffect {
 /// UI-facing domain event emitted by the pure state machine.
 #derive(Eq, Debug)
 pub enum Event {
-  Opened(Result[Unit, OpenFailure])
+  /// With what is stored but unreadable.
+  Opened(Map[String, String])
+  StorageUnavailable
   Forked(DocumentId, DocumentId)
   /// A deletion that was asked for here took the document from the list.
   Deleted(DocumentId)
@@ -220,7 +214,7 @@ pub enum Event {
 /// Completed I/O or timer result fed back into the pure state machine.
 #derive(Eq, Debug)
 pub(all) enum Response {
-  Opened(Result[Array[Record], OpenFailure])
+  Opened(Stored?)
   Written(DocumentId, Bool)
   AutosaveElapsed(DocumentId, Int32)
   AccountResolved(Int32, AccountResult)

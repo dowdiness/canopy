@@ -27,6 +27,7 @@ import {
   "moonbit-community/rabbita/url",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/immut/vector",
+  "moonbitlang/core/json",
   "moonbit-community/rui",
 }
 
