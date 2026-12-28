@@ -46,9 +46,6 @@ pub fn app() -> Val[Html] {
     ),
     autosave_delay_ms=AUTOSAVE_IDLE_MS,
   )
-  let remember_hint : (DocumentId) -> Cmd = id => {
-    @cmd.effect(() => ffi_local_storage_set(EDITING_HINT_KEY, id.value()))
-  }
   // Loomark opens on the Document index, or on the document its URL names; a
   // page that embeds it opens the Editor.
   let place = if embedded {
@@ -101,16 +98,19 @@ pub fn app() -> Val[Html] {
                   _ => none
                 },
               )
-            _ => {
-              let (next, cmd, io) = update_with_io(
-                model,
-                msg,
+            _ =>
+              model.update(msg, {
                 emit,
                 editor,
-                remember_hint~,
-              )
-              (next, batch([cmd, store.run(io, emit.map(m => Sync(m)))]))
-            }
+                now: @sync_browser.now_change_time,
+                ids: @sync_browser.browser_ids(),
+                run: io => store.run(io, emit.map(m => Sync(m))),
+                remember: id => {
+                  @cmd.effect(() => {
+                    ffi_local_storage_set(EDITING_HINT_KEY, id.value())
+                  })
+                },
+              })
           }
         },
         subscriptions=(current, emit) => {

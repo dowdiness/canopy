@@ -166,6 +166,19 @@ priv enum CreationIntent {
 }
 
 ///|
+/// What the application uses of the world around it.
+priv struct Host {
+  emit : Emit[Msg]
+  editor : MarkdownEditor
+  now : () -> ChangeTime
+  ids : @sync_core.IdGen
+  /// Do what the documents need from storage, the cloud, and timers.
+  run : (Array[@sync_core.IoEffect]) -> Cmd
+  /// Remember which document is being edited, for the next start.
+  remember : (DocumentId) -> Cmd
+}
+
+///|
 priv enum Msg {
   Notify(String)
   Sync(@sync_store.Msg)
