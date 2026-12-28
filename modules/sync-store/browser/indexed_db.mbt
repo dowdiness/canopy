@@ -34,12 +34,13 @@ extern "js" fn open_database(name : String) -> @js_async.Promise[Database] =
   #| })
 
 ///|
+/// What is not a text becomes one that does not decode.
 extern "js" fn Database::read_all(
   db : Database,
 ) -> @js_async.Promise[FixedArray[String]] =
   #| db => new Promise((resolve, reject) => {
   #|   const reading = db.transaction("documents").objectStore("documents").getAll();
-  #|   reading.onsuccess = () => resolve(reading.result);
+  #|   reading.onsuccess = () => resolve(reading.result.map(String));
   #|   reading.onerror = () => reject(reading.error);
   #| }).finally(() => db.close())
 

@@ -834,7 +834,7 @@ async function readStoredDocument(page: Page): Promise<StoredDocument | null> {
 async function writeStoredDocumentRaw(
   page: Page,
   key: string | number,
-  value: string,
+  value: unknown,
 ): Promise<void> {
   await page.evaluate(({ databaseName, databaseVersion, storeName, key, value }) => (
     new Promise<void>((resolve, reject) => {
@@ -5413,19 +5413,21 @@ test("saving one Source preserves unrelated Sources", async ({ page }) => {
   ].sort())
 })
 
-test("one unreadable Source opens nothing and changes nothing", async ({ page }) => {
-  await openApp(page)
-  await waitForRepositoryOpen(page)
-  await writeStoredDocumentRaw(page, fixtureDocumentId("unreadable"), "not-json")
-  const before = await scanStoreRecords(page)
-  expect(before).toHaveLength(2)
+for (const unreadable of ["not-json", null, { text: "not a string" }]) {
+  test(`an unreadable Source opens nothing and changes nothing: ${JSON.stringify(unreadable)}`, async ({ page }) => {
+    await openApp(page)
+    await waitForRepositoryOpen(page)
+    await writeStoredDocumentRaw(page, fixtureDocumentId("unreadable"), unreadable)
+    const before = await scanStoreRecords(page)
+    expect(before).toHaveLength(2)
 
-  await page.reload()
-  await expect(page.getByRole("heading", { name: "Document recovery" })).toBeVisible()
-  await expect(page.getByText("A document in this browser can’t be read.")).toBeVisible()
-  await expect(page.getByRole("textbox", { name: "Text" })).toHaveCount(0)
-  expect(await scanStoreRecords(page)).toEqual(before)
-})
+    await page.reload()
+    await expect(page.getByRole("heading", { name: "Document recovery" })).toBeVisible()
+    await expect(page.getByText("A document in this browser can’t be read.")).toBeVisible()
+    await expect(page.getByRole("textbox", { name: "Text" })).toHaveCount(0)
+    expect(await scanStoreRecords(page)).toEqual(before)
+  })
+}
 
 test("native range edits preserve exact text and Undo across Unicode input", async ({ page }) => {
   await openEmptyNew(page)
