@@ -93,7 +93,7 @@ These Vite adapters are not browser entry dependencies. Production Worker bundle
 - `server/waku/request-policy.test.mjs` — request classifier tests.
 - `scripts/smoke-waku-worker.sh` — built Worker/static-asset smoke under local workerd with multi-worker signaling.
 - `tests/fixtures/pi-session-v3.jsonl` belongs to Resume import and relay tests.
-- `spike-block-input.html`, `test-ast-bug.js`, and `test-ast-comprehensive.js` are not current test-runner inputs.
+- `spike-block-input.html` is not a current test-runner input.
 
 ## Deployment compatibility
 
