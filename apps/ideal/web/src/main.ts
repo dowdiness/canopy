@@ -77,13 +77,16 @@ function loadCrdtModule(): Promise<CrdtModule> {
       createPeerCursorExtension: peerCursors,
     };
     canopyGlobal.__canopy_codemirror = { ...cmState, ...cmView, ...cmCommands };
-    // Loading the MoonBit module also runs Rabbita's main(), which renders <canopy-editor>.
-    crdtPromise = import('@moonbit/ideal-editor').then((raw) => adaptMoonBitModule(raw, {
-      createFunctions: ['create_editor_with_undo'],
-      destroyFunctions: ['destroy_editor'],
-      tryDestroyFunctions: ['try_destroy_editor'],
-      initialHandles: [0],
-    }));
+    crdtPromise = import('@moonbit/ideal-editor').then((raw) => {
+      // Renders <canopy-editor>.
+      raw.mount_ideal_editor();
+      return adaptMoonBitModule(raw, {
+        createFunctions: ['create_editor_with_undo'],
+        destroyFunctions: ['destroy_editor'],
+        tryDestroyFunctions: ['try_destroy_editor'],
+        initialHandles: [0],
+      });
+    });
   }
   return crdtPromise;
 }

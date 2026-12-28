@@ -1,4 +1,5 @@
 ///|
+#export_name("create_canvas")
 pub fn create_canvas() -> Int32 {
   let handle = canvas_instances.length()
   canvas_instances.push(Some(Runtime(CanvasRuntime::CanvasRuntime())))
@@ -161,6 +162,7 @@ impl ToJson for RenderStateJson with fn to_json(self) {
 extend RenderStateJson with ToJson::{to_json}
 
 ///|
+#export_name("get_render_state")
 pub fn get_render_state(handle : Int32) -> String {
   match canvas_runtime_for_public(handle) {
     Some(runtime) => runtime.render_state().to_json().stringify()
@@ -169,6 +171,7 @@ pub fn get_render_state(handle : Int32) -> String {
 }
 
 ///|
+#export_name("get_action_log")
 pub fn get_action_log(handle : Int32) -> String {
   match canvas_runtime_for_public(handle) {
     Some(runtime) => runtime.action_log_json()

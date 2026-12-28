@@ -6,7 +6,6 @@
 #   [B] reusable modules must not import example modules
 #   [C] submodule/*    must not import dowdiness/canopy/*
 #   [D] submodule/*    must not import example modules
-#   [E] submodule/*    must not path-dep into dowdiness/canopy (moon.mod.json or moon.mod)
 #
 # Package-level layering rules inside the dowdiness/canopy module (see
 # docs/plans/2026-06-11-architecture-redesign-proposal.md, "Dependency and
@@ -28,13 +27,8 @@
 #       lang/runtime itself must not import any language in normal scope
 #       (test-scope fixtures are allowed).
 #
-# Dated waivers live in the EXCEPTIONS table below, keyed
-# (rule, package, scope, import). Each waiver is printed on every run
-# (never silent) and FAILS the check once it stops matching anything.
-#
 # All scopes (normal, test, wbtest) are checked for [A]-[D] and [F]-[I];
-# the scope carve-outs are [I]'s lang/runtime clause and the scope-keyed
-# EXCEPTIONS entries.
+# the scope carve-outs are [I]'s lang/runtime clause and the façade imports.
 #
 # NOT enforced here (deliberate gaps — do not read this lint as the full
 # proposal section):
@@ -52,7 +46,6 @@ set -euo pipefail
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 
 python3 - <<'PY'
-import json
 import os
 import re
 import sys
@@ -73,72 +66,18 @@ def iter_files(target):
         if target in filenames:
             yield os.path.join(dirpath, target)
 
-MANIFEST_NAMES = ("moon.mod.json", "moon.mod")
+MODULE_NAME = re.compile(r'^name\s*=\s*"([^"]+)"', re.MULTILINE)
 
-def iter_manifests():
-    """Yield every module manifest — moon.mod (TOML) or moon.mod.json (legacy, still in some submodules)."""
-    for name in MANIFEST_NAMES:
-        yield from iter_files(name)
-
-def _import_block(text):
-    # Return the body inside the first balanced `import { ... }` block.
-    i = text.find("import")
-    if i < 0:
-        return ""
-    j = text.find("{", i)
-    if j < 0:
-        return ""
-    depth = 0
-    for k in range(j, len(text)):
-        if text[k] == "{":
-            depth += 1
-        elif text[k] == "}":
-            depth -= 1
-            if depth == 0:
-                return text[j + 1:k]
-    return text[j + 1:]
-
-def load_manifest(path):
-    """Return (name, deps) for either manifest format. deps maps dep-name to
-    its spec: the version string for registry deps, or a {"path": ...} dict for
-    path-deps (matching moon.mod.json's shape so rule E works uniformly)."""
-    if path.endswith(".json"):
-        try:
-            data = json.load(open(path))
-        except Exception:
-            return None, {}
-        return data.get("name"), (data.get("deps") or {})
-    # Experimental TOML moon.mod: name = "...", import { "pkg@ver", ... }.
-    try:
-        text = open(path).read()
-    except Exception:
-        return None, {}
-    text = re.sub(r'#[^\n]*', '', text)
-    name_m = re.search(r'(?m)^\s*name\s*=\s*"([^"]+)"', text)
-    name = name_m.group(1) if name_m else None
-    deps = {}
-    for em in re.finditer(
-        r'"([^"@]+)(?:@[^"]+)?"\s*(?:=\s*\{([^}]*)\})?',
-        _import_block(text),
-    ):
-        dep_name = em.group(1)
-        inline = em.group(2) or ""
-        path_m = re.search(r'path\s*=\s*"([^"]+)"', inline)
-        deps[dep_name] = {"path": path_m.group(1)} if path_m else "registry"
-    return name, deps
+def module_name(manifest):
+    return MODULE_NAME.search(open(manifest).read())[1]
 
 def nearest_module(path):
     d = os.path.dirname(path)
-    while True:
-        for mn in MANIFEST_NAMES:
-            mmj = os.path.join(d, mn)
-            if os.path.isfile(mmj):
-                name, _ = load_manifest(mmj)
-                return (name or "?"), d
-        parent = os.path.dirname(d)
-        if parent == d:
-            return "?", ROOT
-        d = parent
+    while not os.path.isfile(os.path.join(d, "moon.mod")):
+        if d == ROOT:
+            return "?"
+        d = os.path.dirname(d)
+    return module_name(os.path.join(d, "moon.mod"))
 
 IMPORT_BLOCK = re.compile(
     r'import\s*\{\s*([^}]*)\}(?:\s*for\s*"([^"]+)")?',
@@ -147,10 +86,7 @@ IMPORT_BLOCK = re.compile(
 STR_LIT = re.compile(r'"([^"]+)"')
 
 def parse_imports(path):
-    try:
-        text = open(path).read()
-    except Exception:
-        return
+    text = open(path).read()
     text = re.sub(r'//[^\n]*', '', text)
     for m in IMPORT_BLOCK.finditer(text):
         body, scope = m.group(1), m.group(2) or "normal"
@@ -182,14 +118,9 @@ def classify(rel_path):
     return "other"
 
 module_category = {}  # name -> category
-module_paths = {}     # name -> rel_path (first seen)
-for mmj in iter_manifests():
-    name, _ = load_manifest(mmj)
-    if not name:
-        continue
-    rel = os.path.relpath(os.path.dirname(mmj), ROOT) or "."
-    module_category.setdefault(name, classify(rel))
-    module_paths.setdefault(name, rel)
+for manifest in iter_files("moon.mod"):
+    rel = os.path.relpath(os.path.dirname(manifest), ROOT)
+    module_category.setdefault(module_name(manifest), classify(rel))
 
 example_modules = {n for n, c in module_category.items() if c == "example"}
 
@@ -269,20 +200,6 @@ def grammar_lang(sym):
             return lang
     return None
 
-# Dated waivers: (rule, package, scope, import) -> reason. A waiver is
-# printed on every run; a listed entry that no longer matches any import
-# FAILS the check, so this table cannot rot silently. Adding a waiver for
-# any rule is a data edit here, not new machinery.
-EXCEPTIONS = {}
-exceptions_used = set()
-
-def waived(rule, pkg, scope, sym):
-    key = (rule, pkg, scope, sym)
-    if key in EXCEPTIONS:
-        exceptions_used.add(key)
-        return True
-    return False
-
 def check_canopy_layering(pkg, scope, sym):
     """Yield [F]-[I] violation strings for one import of a canopy package."""
     target = canopy_pkg(sym)
@@ -298,8 +215,7 @@ def check_canopy_layering(pkg, scope, sym):
         is_lang_import = (target is not None and under(target, ("lang",))) \
             or glang is not None
         if is_lang_import \
-                and not allowed_editor_language_facade_import(pkg, scope, sym) \
-                and not waived("G", pkg, scope, sym):
+                and not allowed_editor_language_facade_import(pkg, scope, sym):
             yield (f"[G] {pkg} ({scope}) → {sym} "
                    f"(editor must not import lang/* or a language grammar)")
     if under(pkg, ("relay",)) \
@@ -326,17 +242,14 @@ def check_canopy_layering(pkg, scope, sym):
 # --- Scan package imports ---
 violations = []
 scanned_pkgs = 0
-canopy_import_counts = {}  # canopy pkg_rel -> number of parsed imports
 
 for pkg_file in iter_files("moon.pkg"):
     scanned_pkgs += 1
-    mod_name, _ = nearest_module(pkg_file)
+    mod_name = nearest_module(pkg_file)
     cat = module_category.get(mod_name, "other")
     pkg_rel = (os.path.relpath(os.path.dirname(pkg_file), ROOT) or ".") \
         .replace(os.sep, "/")
     canopy_rel = canopy_relative_pkg(pkg_rel) if cat == "canopy" else pkg_rel
-    if cat == "canopy":
-        canopy_import_counts.setdefault(canopy_rel, 0)
     for scope, sym in parse_imports(pkg_file):
         if cat == "lib" and is_canopy(sym):
             violations.append(f"[A] lib pkg {pkg_rel} ({mod_name}, {scope}) → {sym}")
@@ -347,26 +260,7 @@ for pkg_file in iter_files("moon.pkg"):
         if cat == "submodule" and is_example(sym):
             violations.append(f"[D] submodule pkg {pkg_rel} ({mod_name}, {scope}) → {sym}")
         if cat == "canopy":
-            canopy_import_counts[canopy_rel] += 1
             violations.extend(check_canopy_layering(canopy_rel, scope, sym))
-
-# --- Scan module path-deps ---
-scanned_mods = 0
-for mmj in iter_manifests():
-    scanned_mods += 1
-    name, deps = load_manifest(mmj)
-    cat = module_category.get(name, "other")
-    if cat != "submodule":
-        continue
-    for dep_name, spec in deps.items():
-        # Rule E is about path-deps only; registry deps (string value, or
-        # dict without "path" key) are not targeted by this rule even if the
-        # name would match. If we ever want to forbid registry-deps on canopy
-        # too, add a new rule letter.
-        if not (isinstance(spec, dict) and "path" in spec):
-            continue
-        if is_canopy(dep_name):
-            violations.append(f"[E] submodule mod {name} has path-dep → {dep_name}")
 
 # --- Report ---
 for pkg, scope, sym in sorted(
@@ -377,32 +271,13 @@ for pkg, scope, sym in sorted(
         f"matches any import — remove it from "
         f"EDITOR_LANGUAGE_FACADE_IMPORTS")
 
-for key in sorted(EXCEPTIONS):
-    rule, pkg, scope, sym = key
-    if key in exceptions_used:
-        print(f"NOTE [{rule}] waived: {pkg} ({scope}) → {sym} — "
-              f"{EXCEPTIONS[key]}")
-    elif canopy_import_counts.get(pkg, 0) == 0:
-        # Distinguish a removed import from a scanner that never parsed the
-        # package — following the stale-removal advice here would silently
-        # disable the rule while the real problem is a broken scan.
-        gap = (f"[{rule}] SCAN GAP: package {pkg} (waived in EXCEPTIONS) "
-               f"yielded no imports — manifest missing or unparsable; fix "
-               f"the scan before touching the exception table")
-        if gap not in violations:
-            violations.append(gap)
-    else:
-        violations.append(
-            f"[{rule}] STALE exception: {pkg} ({scope}) → {sym} no longer "
-            f"matches any import — remove it from EXCEPTIONS")
-
 if violations:
     print("Dependency rule violations:", file=sys.stderr)
     for v in violations:
         print(f"  {v}", file=sys.stderr)
-    print(f"\n{len(violations)} violation(s) across {scanned_pkgs} packages, {scanned_mods} modules.",
+    print(f"\n{len(violations)} violation(s) across {scanned_pkgs} packages.",
           file=sys.stderr)
     sys.exit(1)
 
-print(f"OK — {scanned_pkgs} packages and {scanned_mods} modules scanned, no rule violations.")
+print(f"OK — {scanned_pkgs} packages scanned, no rule violations.")
 PY

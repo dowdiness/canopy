@@ -20,5 +20,5 @@ rm -rf "$SIDEBAR_DIST"
 )
 (
   cd "$PROJECT_ROOT"
-  NEW_MOON_MOD=0 moon build --release --target native apps/loomark-cli/main
+  moon build --release --target native apps/loomark-cli/main
 )

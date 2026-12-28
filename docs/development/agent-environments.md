@@ -20,7 +20,7 @@ Use these roles in pi. Other hosts use their own available agent roles:
   exact-pattern changes.
 - `scout`: broad non-MoonBit reconnaissance or unfamiliar non-MoonBit areas.
 - `moonbit-scout`: MoonBit/Canopy reconnaissance involving `.mbt`, `.mbti`,
-  `moon.pkg`, `moon.mod` (`moon.mod.json` in legacy submodules), package roots, or `moon ide`.
+  `moon.pkg`, `moon.mod`, package roots, or `moon ide`.
 - `planner`: non-MoonBit implementation planning after reconnaissance.
 - `moonbit-planner`: MoonBit implementation planning requiring Existing API
   First, package-root validation, `.mbti` drift checks, proof/docs/TS/submodule
@@ -47,10 +47,6 @@ re-run the MoonBit installer; it is pinned in the snapshot.
 
 Non-obvious caveats for this environment:
 
-- **`NEW_MOON_MOD=0` is exported in `~/.bashrc`** (matches
-  `.github/actions/setup-moonbit`). Every `moon` command relies on it — without
-  it the `rr_moon_mod` TOML migration drops path fields from cross-repo deps.
-  Login shells already have it; a bare non-login shell may not.
 - **Node version:** use a version satisfying `apps/web/package.json`'s
   `engines.node`. Login and daemon shells may resolve different installations;
   verify the version in the shell that runs the web command.

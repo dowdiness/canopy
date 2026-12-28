@@ -3,7 +3,7 @@
 **Purpose:** Task-first index for agents. When you need to do X, look here before defining new code.
 This is a lookup table, not documentation. If this disagrees with the code, the code wins.
 
-Refresh with: `NEW_MOON_MOD=0 moon ide outline <pkg>` or `NEW_MOON_MOD=0 moon ide doc "<keyword>"`.
+Refresh with: `moon ide outline <pkg>` or `moon ide doc "<keyword>"`.
 
 ---
 
@@ -208,16 +208,16 @@ See `/moonbit-error-handling` skill for full conventions.
 
 ```bash
 # Find a type or function by name
-NEW_MOON_MOD=0 moon ide doc "TypeName::*method*"
-NEW_MOON_MOD=0 moon ide peek-def SymbolName
+moon ide doc "TypeName::*method*"
+moon ide peek-def SymbolName
 
 # See all public APIs in a package
-NEW_MOON_MOD=0 moon ide outline core
-NEW_MOON_MOD=0 moon ide outline editor
-NEW_MOON_MOD=0 moon ide outline protocol
-NEW_MOON_MOD=0 moon ide outline projection
-NEW_MOON_MOD=0 moon ide outline relay
+moon ide outline core
+moon ide outline editor
+moon ide outline protocol
+moon ide outline projection
+moon ide outline relay
 
 # Find all usages of a symbol
-NEW_MOON_MOD=0 moon ide find-references SymbolName
+moon ide find-references SymbolName
 ```

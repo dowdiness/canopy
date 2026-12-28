@@ -37,7 +37,7 @@ issue, stop and report what you've tried.
 
 ## Guardrails
 
-- Never bypass the pre-commit preparation or pre-push validation hooks
+- Never bypass the pre-push hook
 - Never commit with failing tests
 - Never represent CI as green if any checks are skipped or failed
 - Archive the plan to `docs/archive/` only after the PR is merged (via `/merge-cleanup`)

@@ -11,7 +11,7 @@ fn default_source_graph_viewport() -> Viewport {
 }
 
 ///|
-struct SourceNodePosition {
+priv struct SourceNodePosition {
   binding : String
   position : WorldPoint
 }
@@ -24,7 +24,7 @@ priv enum ParserState {
 }
 
 ///|
-struct SourceBackedGraph {
+priv struct SourceBackedGraph {
   source_id : @diagnostic.SourceId
   live : @graph_dsl.LiveGraph
   mut parser : ParserState
@@ -84,7 +84,7 @@ priv struct SourceGraphListener {
 ///|
 /// Handle returned by `SourceBackedGraph::subscribe`. `unsubscribe` detaches
 /// the listener; it is idempotent and safe after the graph is disposed.
-struct SourceGraphSubscription {
+priv struct SourceGraphSubscription {
   graph : SourceBackedGraph
   id : Int32
 }
@@ -1338,11 +1338,13 @@ pub fn source_graph_insert_unique(
 }
 
 ///|
+#export_name("sample_graph_dsl_source")
 pub fn sample_graph_dsl_source() -> String {
   "osc = sine(freq: 440Hz)\nmeter = scope()"
 }
 
 ///|
+#export_name("create_source_graph")
 pub fn create_source_graph(source : String) -> Int32 {
   let handle = canvas_instances.length()
   let source_id = source_graph_source_id(handle)
@@ -1351,6 +1353,7 @@ pub fn create_source_graph(source : String) -> Int32 {
 }
 
 ///|
+#export_name("try_destroy_source_graph")
 pub fn try_destroy_source_graph(handle : Int32) -> Bool {
   match canvas_backing(handle) {
     Some(Source(graph)) => {
@@ -1364,11 +1367,13 @@ pub fn try_destroy_source_graph(handle : Int32) -> Bool {
 }
 
 ///|
+#export_name("destroy_source_graph")
 pub fn destroy_source_graph(handle : Int32) -> Unit {
   ignore(try_destroy_source_graph(handle))
 }
 
 ///|
+#export_name("get_source_graph_source")
 pub fn get_source_graph_source(handle : Int32) -> String {
   match source_graph_by_handle(handle) {
     Some(graph) => graph.source()
@@ -1529,6 +1534,7 @@ fn SourceBackedGraph::render_state_json(self : SourceBackedGraph) -> String {
 }
 
 ///|
+#export_name("get_source_graph_render_state")
 pub fn get_source_graph_render_state(handle : Int32) -> String {
   match source_graph_by_handle(handle) {
     Some(graph) => graph.render_state_json()
@@ -1544,6 +1550,7 @@ pub fn get_source_graph_render_state(handle : Int32) -> String {
 }
 
 ///|
+#export_name("get_source_graph_action_log")
 pub fn get_source_graph_action_log(handle : Int32) -> String {
   match source_graph_by_handle(handle) {
     Some(graph) => Json(graph.action_log).stringify()

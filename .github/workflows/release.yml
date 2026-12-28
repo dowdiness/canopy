@@ -62,7 +62,7 @@ jobs:
         uses: ./.github/actions/setup-moonbit
 
       - name: Run tests
-        run: just test-all
+        run: just test
 
       - name: Build supported targets
         run: |

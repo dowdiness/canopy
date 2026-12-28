@@ -59,6 +59,8 @@ pub fn insert_at(Int32, Int32, String, Int32) -> Unit raise
 
 pub fn load_file(Int32) -> Unit
 
+pub fn mount_ideal_editor() -> Unit
+
 pub fn register_file_host(@js_ffi.Any) -> Unit
 
 pub fn save_file(Int32, String) -> Unit raise Failure
@@ -100,10 +102,6 @@ pub enum EditorMode {
   Structure
 }
 
-type HistoryDirection
-
-type IncrCanvasMsg
-
 #derive(Eq)
 type IncrCanvasState
 
@@ -135,10 +133,6 @@ pub struct Model {
   // private fields
 }
 
-type Msg
-
-type OverlayEvent
-
 #derive(Eq)
 pub enum PanelId {
   Outline
@@ -151,8 +145,6 @@ pub(all) struct PatchEntry {
   edits : Array[@core.SpanEdit]
   changes : Array[@core.StructuredChange]
 }
-
-type RootState
 
 #derive(Eq)
 pub enum SyncStatus {

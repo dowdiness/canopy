@@ -63,7 +63,7 @@ and review both generated `*_cases_wbtest.mbt` files in `apps/loomark/app`.
 Ordinary tests replay the checked-in cases without Quint or Java:
 
 ```sh
-NEW_MOON_MOD=0 moon test --target js --release apps/loomark/app/{opening,navigation}_cases_wbtest.mbt
+moon test --target js --release apps/loomark/app/{opening,navigation}_cases_wbtest.mbt
 ```
 
 ## Index navigation and import

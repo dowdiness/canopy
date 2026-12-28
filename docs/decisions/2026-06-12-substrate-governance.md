@@ -8,8 +8,8 @@ does not replace it — the incr lock value, bump protocol, and deferred
 cross-repo extension point remain authoritative there)
 **Related:** architecture redesign proposal §6 S5a
 ([docs/plans/2026-06-11-architecture-redesign-proposal.md](../plans/2026-06-11-architecture-redesign-proposal.md)) ·
-resolver-identity guard `scripts/check-egw-resolver-identity.sh` (this PR) ·
-incr drift guard `scripts/check-shared-substrate.sh` ([#574](https://github.com/dowdiness/canopy/pull/574))
+version guard `scripts/check-workspace-versions.py`, which replaced the separate
+event-graph-walker (this PR) and incr ([#574](https://github.com/dowdiness/canopy/pull/574)) guards
 
 ## Why this record exists
 
@@ -54,7 +54,7 @@ never matters.
    mechanism for an existing dependency requires amending this record with a
 2. **`event-graph-walker` was the sole dual-source exception**, resolved by
    S5b (2026-07-05). Its two sources (direct submodule + loom's nested copy)
-   were guarded by `scripts/check-egw-resolver-identity.sh`. After S5b, loom's
+   were guarded by a resolver-identity script. After S5b, loom's
    nested copy was removed; canopy's direct submodule is the single source
    within the canopy workspace (its path-dep shadowing loom's registry pin —
    normal override semantics). The guard was updated in the same PR to compare
@@ -79,8 +79,8 @@ workspace directory) · `submodule` (path-dep into a vendored submodule) ·
 
 | Dependency | Mechanism | Policy notes |
 |------------|-----------|--------------|
-| `dowdiness/incr` | registry (version in manifests) | Governed by the 2026-06-10 version-lock ADR; intra-repo drift guard `check-shared-substrate.sh` |
-| `dowdiness/event-graph-walker` | submodule (`./event-graph-walker`) | Former dual-source exception, resolved by S5b (2026-07-05). Guard `check-egw-resolver-identity.sh` now checks version consistency across workspace members. |
+| `dowdiness/incr` | registry (version in manifests) | Governed by the 2026-06-10 version-lock ADR; intra-repo drift guard `check-workspace-versions.py` |
+| `dowdiness/event-graph-walker` | submodule (`./event-graph-walker`) | Former dual-source exception, resolved by S5b (2026-07-05). Guard `check-workspace-versions.py` checks version consistency across workspace members. |
 | loom family: `loom`, `seam`, `pretty`, `text_change`, `moji`, `lambda`, `json`, `markdown`, `egglog`, `egraph`, `graph-dsl` | submodule (`./loom/...`) | Single mechanism — every consumer path-deps into the one vendored loom tree |
 | in-repo libs: `byte_codec`, `zipper`, `btree`, `visualizer`, `dom_boundary`, `canopy-canvas-graph`, `canvas-spatial`, `rabbita_codemirror`, `rabbita-menu`, `rabbita-tabs`, `rabbita-treeview`, `rabbita-resizable`, `rabbita-status`, `rabbita-context-menu` | in-repo | Single mechanism — workspace members path-dep'ing each other |
 | `dowdiness/order-tree` | submodule (`./order-tree`) | canopy's path-dep shadows egw's registry pin 0.1.0 inside the workspace build — normal moon override semantics, one declared source per build context, not a dual-source exception |

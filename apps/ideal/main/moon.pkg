@@ -44,48 +44,8 @@ import {
 
 supported_targets = "js"
 
-pkgtype(kind: "executable")
+pkgtype(kind: "foreign_library")
 
 import {
   "moonbitlang/core/debug",
 } for "wbtest"
-
-options(
-  link: {
-    "js": {
-      "exports": [
-        "create_editor_with_undo",
-        "destroy_editor",
-        "try_destroy_editor",
-        "get_text",
-        "set_text",
-        "set_text_and_record",
-        "get_proj_node_json",
-        "get_source_map_json",
-        "get_errors_json",
-        "get_version_json",
-        "insert_at",
-        "delete_at",
-        "export_all_json",
-        "export_since_json",
-        "apply_sync_json",
-        "undo_manager_undo",
-        "undo_manager_redo",
-        "undo_manager_can_undo",
-        "undo_manager_can_redo",
-        "ephemeral_encode_all",
-        "ephemeral_apply",
-        "ephemeral_set_presence",
-        "ephemeral_set_presence_with_selection",
-        "ephemeral_delete_presence",
-        "ephemeral_get_peer_cursors_json",
-        "ephemeral_remove_outdated",
-        "handle_text_intent",
-        "handle_text_intent_checked",
-        "register_file_host",
-        "load_file",
-        "save_file",
-      ],
-    },
-  },
-)

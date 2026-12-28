@@ -223,7 +223,7 @@ npm run test:server
 npm run typecheck:server
 
 # Run targeted MoonBit package tests
-NEW_MOON_MOD=0 moon test --target js \
+moon test --target js \
   -p dowdiness/loomark/server/internal/access \
   dowdiness/loomark_doc/cli_token \
   dowdiness/sync_store/protocol
@@ -233,7 +233,7 @@ The CLI has its own tests, and `./scripts/test-loomark-sync-e2e.sh` runs the
 built CLI with a browser and two folders:
 
 ```bash
-NEW_MOON_MOD=0 moon test --target native apps/loomark-cli/folder
+moon test --target native apps/loomark-cli/folder
 ```
 
 Integration tests verify Worker lifecycle, request replay, conflict branching, and multi-account isolation against local D1 and Better Auth mock sessions without requiring live Google credentials.

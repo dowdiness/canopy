@@ -44,7 +44,7 @@ Every Agent prompt uses these sections (omit irrelevant ones):
 
 ## Constraints
 - Run the focused failing test after behavioral changes
-- Do not bypass Lefthook's pre-commit or pre-push gates
+- Do not bypass the pre-push hook
 - [Additional project-specific constraints]
 
 ## Unknowns

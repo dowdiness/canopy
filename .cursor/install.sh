@@ -11,16 +11,12 @@
 # `terminals` field of .cursor/environment.json so they start each session.
 set -euo pipefail
 
-# Canopy requires NEW_MOON_MOD=0 for every `moon` command (matches
-# .github/actions/setup-moonbit); without it the rr_moon_mod TOML migration
-# drops path fields from cross-repo deps.
-export NEW_MOON_MOD=0
 export PATH="$HOME/.moon/bin:$PATH"
 
 # MoonBit toolchain, pinned to the same pair as CI. Normally already present in
 # the base image; the helper makes a fresh base self-heal instead of failing.
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
-"$SCRIPT_DIR/../scripts/moon-toolchain.sh" ensure
+"$SCRIPT_DIR/../scripts/moon-toolchain.sh"
 
 # Submodules live under deps/ and are wiped by the per-Build re-clone.
 git submodule update --init --recursive

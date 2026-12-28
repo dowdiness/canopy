@@ -274,7 +274,7 @@ project/
 ├── moonbit-module/         # MoonBit module
 │   ├── src/
 │   │   └── lib.mbt
-│   ├── moon.mod.json
+│   ├── moon.mod
 │   └── _build/
 │       └── js/
 │           └── release/
@@ -394,7 +394,7 @@ When you edit a `.mbt` file:
 
 **Solution**:
 1. Run `moon build --target js` manually in module directory to see detailed errors
-2. Check `moon.mod.json` configuration
+2. Check `moon.mod` configuration
 3. Verify all dependencies are installed
 
 ## Advanced Usage
