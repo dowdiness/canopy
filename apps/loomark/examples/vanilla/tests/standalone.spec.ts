@@ -5375,8 +5375,7 @@ test("what cannot be read stays, can be saved, and keeps no document from openin
     { key: `source/v1/${fixtureDocumentId("earlier")}`, value: "{}" },
     { key: "editing-document", value: "earlier" },
   ]
-  await openApp(page)
-  await waitForRepositoryOpen(page)
+  await page.goto("/about/index.html")
   await replaceStoreRecords(page, [
     { key: document.document_id, value: encodeStoredDocument(document) },
     ...unreadable,
