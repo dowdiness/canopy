@@ -46,7 +46,6 @@ pub(all) enum DeliveryResult {
   RevisionConflict
   AccountChanged
   DocumentTooLarge
-  OperationRejected
   Unavailable
 }
 
@@ -165,14 +164,6 @@ pub(all) enum SaveState {
 }
 
 ///|
-/// Reason why synchronization is paused without retrying.
-#derive(Eq, Debug)
-pub enum PauseReason {
-  DocumentTooLarge
-  RevisionLimitReached
-}
-
-///|
 /// How far a document of an account is synchronized.
 #derive(Eq, Debug)
 pub enum SyncPhase {
@@ -181,8 +172,8 @@ pub enum SyncPhase {
   Sending
   /// The last attempt to reach the cloud got no answer.
   RetryWait
-  /// The change cannot be sent (HTTP 413 or the highest revision).
-  Paused(PauseReason)
+  /// The server refused this text as too large.
+  TooLarge
   /// The cloud has a newer text, and nothing changed here.
   UpdateAvailable
   /// The cloud does not have the document any more.
@@ -193,6 +184,8 @@ pub enum SyncPhase {
 #derive(Eq, Debug)
 pub(all) enum OpenFailure {
   StorageUnavailable
+  /// Nothing opens then, so that nothing is written over what is stored.
+  UnreadableDocument
 }
 
 ///|

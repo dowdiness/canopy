@@ -308,10 +308,6 @@ test "a card says what its document is doing, deletion first" {
     notice({ ..unsaved, opening: Loading, deletion: Pending, })
     is Progress("Deleting"),
   )
-  assert_true(
-    notice({ ..unsaved, deletion: Failed(AllDevices), })
-    is Problem("Delete failed"),
-  )
 }
 
 ///|
@@ -326,10 +322,6 @@ test "a card being deleted stays in place and cannot be chosen or deleted again"
   assert_true(
     Card::of({ ..seed("b", "# Beta"), deletion: Blocked, }, None).actions
     is ChooseOnly,
-  )
-  assert_true(
-    Card::of({ ..seed("b", "# Beta"), deletion: Failed(ThisBrowser), }, None).actions
-    is ChooseOrDelete,
   )
   // States are drawn over cards, so nothing is measured again and every
   // card keeps its slot.

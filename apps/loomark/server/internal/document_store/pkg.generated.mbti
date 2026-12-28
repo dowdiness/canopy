@@ -22,7 +22,6 @@ pub async fn AccountDocuments::page(Self, after~ : @protocol.DocumentId?) -> @pr
 pub enum ChangeOutcome {
   Accepted(@protocol.SavedRevision)
   RevisionConflict
-  OperationIdReused
 }
 
 // Type aliases

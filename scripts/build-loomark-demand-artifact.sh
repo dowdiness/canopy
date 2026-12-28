@@ -12,7 +12,7 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/loomark-demand.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/apps"
 cp -a "$ROOT/apps/loomark" "$TMP/apps/loomark"
-for name in ideal block-editor; do ln -s "$ROOT/apps/$name" "$TMP/apps/$name"; done
+for name in ideal block-editor loomark-cli; do ln -s "$ROOT/apps/$name" "$TMP/apps/$name"; done
 for name in examples tools; do ln -s "$ROOT/$name" "$TMP/$name"; done
 cp "$ROOT/moon.work" "$ROOT/.moonbit-toolchain" "$TMP/"
 mkdir -p "$TMP/modules"

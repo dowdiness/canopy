@@ -59,59 +59,6 @@ Upload Inactive Version ──> Apply D1 Migrations ──> Promote to 100% Traf
 > [!WARNING]
 > A failed health check may leave production changed; the script performs no automatic Worker-code or D1 rollback. Rolling back Worker code does **not** roll back applied D1 database migrations. Always author backward-compatible migrations (expand-contract pattern): add columns or tables in one release, migrate consumers in the next, and drop obsolete schemas only after verification.
 
-### Change time release (migration `0004`)
-
-Change time arrives in one ordinary release that ships the server and the
-client together. Existing data is rewritten once, outside the application
-code, so neither the Worker nor the client knows the old formats:
-
-- **Server.** `0004_document_change_time.sql` rebuilds `loomark_document`
-  with `changed_at`, required for present documents and absent for
-  tombstones. Existing present documents get the epoch, which keeps their
-  current (Document ID) order until they next change.
-- **Browsers.** The client opens IndexedDB at version 2. The upgrade from
-  version 1 rewrites every Source and Replica record once, in the upgrade
-  transaction, giving each saved text the epoch as its Change time.
-
-Expect temporary sync failure around the release; it is accepted rather than
-staged, and nothing is lost or overwritten:
-
-- Between the migration and the new Worker serving traffic, the previous
-  Worker cannot store present documents. Its saves fail, and clients keep them
-  pending and retry.
-- Tabs still running the previous client lose their IndexedDB connection when
-  another tab upgrades the database, so their saves report "Not saved". Their
-  syncs fail too, because the new Worker requires `changedAt` and they reject
-  its replies. Reloading the tab loads the new client.
-- A save that the previous Worker accepted but whose reply was lost is
-  retried at the epoch and refused as a reused operation. The client then
-  finds the same text on the server and settles without a conflict.
-
-### Document path release (migration `0006`)
-
-`0006_document_path.sql` adds a nullable column and a unique index, so the
-previous Worker keeps working during the migration. Stored documents have no
-path until a synced folder sends one.
-
-Clients from before the release cannot read the new answers. An open tab fails
-to sync until it is reloaded, and an older CLI until it is updated. Both keep
-their local text. The formats stored in browsers and folders do not change.
-
-Do not go back to the previous Worker once clients send paths: it leaves the
-path on a document it deletes, and that place then stays taken.
-
-### Record release (IndexedDB version 4)
-
-The browser keeps each document under its ID in one form. The upgrade from
-version 3 converts every stored document once, in the upgrade transaction. What
-it cannot read stays under its old key.
-
-- Tabs still running the previous client can no longer open the database, so
-  their saves report "Not saved" until they are reloaded. Reloading loads the new
-  client; text typed in such a tab since then has to be copied first.
-- **Do not go back to the previous Worker.** Its client cannot open version 4, so
-  nobody could reach the documents on their device. Fix forward instead.
-
 ### Running a Manual Release
 
 Outside Workers Builds, the script requires a clean checkout, including submodules, but does not check the branch. Verify the intended release commit before running an authorized manual release:

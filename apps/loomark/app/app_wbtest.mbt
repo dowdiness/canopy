@@ -871,6 +871,45 @@ test "a link to a document that nobody has goes to the index once the list says 
 }
 
 ///|
+/// One event through the application, and what the documents asked for then.
+/// All of it has to be in the command, or a browser would never do it.
+fn update_with_io(
+  model : Model,
+  msg : Msg,
+  emit : Emit[Msg],
+  editor : MarkdownEditor,
+  now~ : () -> ChangeTime = @sync_browser.now_change_time,
+  ids~ : @sync_core.IdGen = @sync_browser.browser_ids(),
+) -> (Model, Cmd, Array[@sync_core.IoEffect]) {
+  let io : Array[@sync_core.IoEffect] = []
+  let runs : Array[Cmd] = []
+  let (model, command) = model.update(msg, {
+    emit,
+    editor,
+    now,
+    ids,
+    run: effects => {
+      if effects.is_empty() {
+        return none
+      }
+      io.append(effects)
+      // It stands for them, as commands can only be told apart by their text.
+      let run = @dialog.show("io \{runs.length()}")
+      runs.push(run)
+      run
+    },
+    remember: _ => none,
+  })
+  let commands = @debug.to_string(command)
+  for run in runs {
+    guard commands.contains(@debug.to_string(run)) else {
+      abort("the documents asked for something that is not done")
+    }
+  }
+  (model, command, io)
+}
+
+///|
 fn update(
   model : Model,
   msg : Msg,

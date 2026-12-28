@@ -38,28 +38,63 @@ fn next_local_doc(
 fn apply_ws(
   model : Model,
   transition : @sync_core.Transition,
-  io : Array[@sync_core.IoEffect],
-  remember_hint : (DocumentId) -> Cmd,
+  host : Host,
 ) -> (Model, Cmd) {
-  let { workspace, io: next_io, events, } = transition
-  io.append(next_io)
-  let mut next = { ..model, workspace, }
-  let hints : Array[Cmd] = []
+  let { workspace, io, events, } = transition
+  let mut model = { ..model, workspace, }
+  let commands = [(host.run)(io)]
   for event in events {
-    match event {
-      Forked(original_id, recovery_id) if next.page is Editing(editing) &&
-        editing.target == Registered(original_id) => {
-        hints.push(remember_hint(recovery_id))
-        next = {
-          ..next,
-          page: Editing({ ..editing, target: Registered(recovery_id), }),
-        }
-      }
-      Deleted(id) => next = next.with_deleted_card(id)
-      _ => ()
+    let (next, command) = match event {
+      Opened(Ok(_)) if model.page is Loading(first_document, hint) =>
+        open_first_document(model, first_document, hint, host)
+      Opened(Err(failure)) if model.page is Loading(_, _) =>
+        ({ ..model, page: Recovery(failure), }, none)
+      Forked(original_id, recovery_id) if model.page is Editing(editing) &&
+        editing.target == Registered(original_id) =>
+        (
+          {
+            ..model,
+            page: Editing({ ..editing, target: Registered(recovery_id), }),
+          },
+          (host.remember)(recovery_id),
+        )
+      Deleted(id) => (model.with_deleted_card(id), none)
+      NotRemoved(_) =>
+        (model, (host.emit)(Notify("The document was not deleted.")))
+      LogoutCompleted(false) =>
+        (
+          model,
+          (host.emit)(Notify("Couldn’t confirm sign-out. Retry sign-out.")),
+        )
+      Opened(_) | Forked(_, _) | LogoutCompleted(true) => (model, none)
     }
+    model = next
+    commands.push(command)
   }
-  (next, batch(hints))
+  (model, batch(commands))
+}
+
+///|
+fn open_first_document(
+  model : Model,
+  first_document : CreationIntent,
+  hint : DocumentId?,
+  host : Host,
+) -> (Model, Cmd) {
+  let workspace = model.workspace
+  if initial_doc(workspace, hint) is Some(id) && workspace.find(id) is Some(doc) {
+    return mount_doc(model, Registered(id), doc.text(), Text, 0, host)
+  }
+  let is_first_visit = workspace.docs().next() is None
+  create_document(
+    model,
+    if is_first_visit {
+      first_document
+    } else {
+      NewDocument
+    },
+    host,
+  )
 }
 
 ///|
@@ -92,14 +127,13 @@ fn mount_doc(
   text : String,
   mode : EditorMode,
   generation : Int32,
-  emit : Emit[Msg],
-  editor : MarkdownEditor,
+  host : Host,
 ) -> (Model, Cmd) {
-  let (preview, surface) = editor.activate(
+  let (preview, surface) = host.editor.activate(
     generation,
     text,
     mode.kind(),
-    emit.map(event => PreviewEvent(event)),
+    host.emit.map(event => PreviewEvent(event)),
   )
   let editing : EditingDocument = {
     target,
@@ -118,9 +152,7 @@ fn activate_doc(
   model : Model,
   editing : EditingDocument,
   id : DocumentId,
-  emit : Emit[Msg],
-  editor : MarkdownEditor,
-  remember_hint : (DocumentId) -> Cmd,
+  host : Host,
 ) -> (Model, Cmd) {
   guard model.workspace.find(id) is Some(doc) else { return (model, none) }
   let (next, surface) = mount_doc(
@@ -129,10 +161,9 @@ fn activate_doc(
     doc.text(),
     editing.mode,
     editing.generation + 1,
-    emit,
-    editor,
+    host,
   )
-  (next, batch([surface, remember_hint(id)]))
+  (next, batch([surface, (host.remember)(id)]))
 }
 
 ///|
@@ -173,11 +204,7 @@ fn initial_state(
 fn create_document(
   model : Model,
   intent : CreationIntent,
-  emit : Emit[Msg],
-  editor : MarkdownEditor,
-  now~ : () -> ChangeTime,
-  ids~ : @sync_core.IdGen,
-  io : Array[@sync_core.IoEffect],
+  host : Host,
 ) -> (Model, Cmd) {
   let (mode, generation, place) = match model.page {
     Loading(_, _) => (EditorMode::Text, 0, model.place)
@@ -189,40 +216,37 @@ fn create_document(
       )
     Editing(_) | Recovery(_) => return (model, none)
   }
-  let id = (ids.document_id)()
-  let (workspace, text, target, caret) = match intent {
-    NewDocument => (model.workspace, "", EditingTarget::Draft(id), none)
-    Example(content) => {
-      let transition = model.workspace.create_doc(id, content, now())
-      io.append(transition.io)
-      (
-        transition.workspace,
-        content,
-        Registered(id),
-        caret_at_start_after_render(),
+  let id = (host.ids.document_id)()
+  let model = { ..model.navigated(), place, }
+  match intent {
+    NewDocument => mount_doc(model, Draft(id), "", mode, generation, host)
+    Example(text) => {
+      let (model, save_cmd) = apply_ws(
+        model,
+        model.workspace.create_doc(id, text, (host.now)()),
+        host,
       )
+      let (model, surface) = mount_doc(
+        model,
+        Registered(id),
+        text,
+        mode,
+        generation,
+        host,
+      )
+      (model, batch([save_cmd, surface, caret_at_start_after_render()]))
     }
   }
-  let (next, surface) = mount_doc(
-    { ..model.navigated(), workspace, place, },
-    target,
-    text,
-    mode,
-    generation,
-    emit,
-    editor,
-  )
-  (next, batch([surface, caret]))
 }
 
 ///|
 fn Model::change_editor_mode(
   self : Self,
   kind : @editor.Mode,
-  emit : Emit[Msg],
-  editor : MarkdownEditor,
+  host : Host,
 ) -> (Self, Cmd) {
   guard self.page is Editing(editing) else { return (self, none) }
+  let { emit, editor, .. } = host
   let previous = editing.mode
   let mode = previous.chosen(kind)
   guard mode != previous else { return (self, none) }
@@ -268,7 +292,8 @@ fn confirm_deletion(model : Model, asked : Confirmation) -> (Model, Cmd) {
 }
 
 ///|
-fn is_user_mutating(msg : Msg) -> Bool {
+/// The person does something else than signing in.
+fn interrupts_sign_in(msg : Msg) -> Bool {
   match msg {
     InputChanged(_, _, _)
     | TextChanged(_, _, _)
@@ -285,27 +310,45 @@ fn is_user_mutating(msg : Msg) -> Bool {
     | IndexDeleteRequested(_)
     | NotesRequested(_)
     | LogoutRequested => true
-    _ => false
+    Notify(_)
+    | Sync(_)
+    | NotificationFocusReturn
+    | AuthenticationReturned(_)
+    | CompositionEnded(_)
+    | ModeSelected(_)
+    | FocusModeToggled
+    | ReadingAnchored(_, _)
+    | MenuToggled
+    | EscapePressed
+    | ImportReadCompleted(_, _)
+    | ExportRequested
+    | PreviewEvent(_)
+    | PaneEngaged(_)
+    | ViewportChanged(_)
+    | VisibilityChanged(_)
+    | PageRestored
+    | RetryAccount
+    | RecheckAccount
+    | RetryDocument(_)
+    | DownloadRequested(_)
+    | SignIn(_)
+    | CliTokens(_)
+    | IndexMsg(_)
+    | UrlRequested(_)
+    // It interrupts by itself, if the URL is not the one that Loomark set.
+    | UrlChanged(_) => false
   }
 }
 
 ///|
-fn reduce(
-  model : Model,
-  msg : Msg,
-  emit : Emit[Msg],
-  editor : MarkdownEditor,
-  now~ : () -> ChangeTime = @sync_browser.now_change_time,
-  ids~ : @sync_core.IdGen = @sync_browser.browser_ids(),
-  remember_hint~ : (DocumentId) -> Cmd = _ => none,
-  io : Array[@sync_core.IoEffect],
-) -> (Model, Cmd) {
+fn reduce(model : Model, msg : Msg, host : Host) -> (Model, Cmd) {
+  let { emit, editor, ids, now, .. } = host
   let msg = match msg {
     UrlRequested(Internal(url)) if model.place is Index(_) &&
       Route::parse(url) is Some(AtDocument(id)) => DocumentSelected(id)
     _ => msg
   }
-  let model = if is_user_mutating(msg) {
+  let model = if interrupts_sign_in(msg) {
     interrupt_sign_in(model)
   } else {
     model
@@ -319,61 +362,12 @@ fn reduce(
     _ => msg
   }
   match msg {
-    Sync(sync_msg) => {
-      let resp = sync_msg.response()
-      let transition = model.workspace.apply_response(resp, ids~)
-      let events = transition.events
-      let (model, ws_cmd) = apply_ws(model, transition, io, remember_hint)
-      for event in events {
-        match event {
-          Opened(Ok(_)) if model.page is Loading(first_document, hint) => {
-            let workspace = model.workspace
-            let (model, page_cmd) = match initial_doc(workspace, hint) {
-              Some(id) =>
-                mount_doc(
-                  model,
-                  Registered(id),
-                  workspace.find(id).map_or("", Doc::text),
-                  Text,
-                  0,
-                  emit,
-                  editor,
-                )
-              None => {
-                let intent = if workspace.docs().any(_ => true) {
-                  NewDocument
-                } else {
-                  first_document
-                }
-                create_document(model, intent, emit, editor, now~, ids~, io)
-              }
-            }
-            return (model, batch([page_cmd, ws_cmd]))
-          }
-          Opened(Err(failure)) if model.page is Loading(_, _) =>
-            return ({ ..model, page: Recovery(failure), }, ws_cmd)
-          NotRemoved(_) =>
-            return (
-              model,
-              batch([ws_cmd, emit(Notify("The document was not deleted."))]),
-            )
-          LogoutCompleted(confirmed) =>
-            return (
-              model,
-              batch([
-                ws_cmd,
-                if confirmed {
-                  none
-                } else {
-                  emit(Notify("Couldn’t confirm sign-out. Retry sign-out."))
-                },
-              ]),
-            )
-          _ => ()
-        }
-      }
-      (model, ws_cmd)
-    }
+    Sync(sync_msg) =>
+      apply_ws(
+        model,
+        model.workspace.apply_response(sync_msg.response(), ids~),
+        host,
+      )
     TextChanged(generation, change, time) if model.page is Editing(editing) => {
       guard generation == editing.generation else { return (model, none) }
       let before = model.active_text()
@@ -384,11 +378,11 @@ fn reduce(
         return (model, none)
       }
       let id = editing.id()
-      let { workspace, io: next_io, .. } = match editing.target {
+      let transition = match editing.target {
         Draft(_) => model.workspace.create_doc(id, text, time)
         Registered(_) => model.workspace.edit(id, text, time)
       }
-      io.append(next_io)
+      let (model, save_cmd) = apply_ws(model, transition, host)
       let (preview, render) = editor.accepted(
         editing.preview,
         generation,
@@ -399,10 +393,9 @@ fn reduce(
       (
         {
           ..model,
-          workspace,
           page: Editing({ ..editing, target: Registered(id), preview, }),
         },
-        render,
+        batch([save_cmd, render]),
       )
     }
     CompositionStarted(generation) if model.page is Editing(editing) &&
@@ -416,10 +409,10 @@ fn reduce(
       generation == editing.generation =>
       ({ ..model, page: Editing({ ..editing, composing: false, }), }, none)
     CreateRequested if model.page is Editing(_) =>
-      create_document(model, NewDocument, emit, editor, now~, ids~, io)
+      create_document(model, NewDocument, host)
     ExampleSelected(generation, text) if model.page is Editing(editing) &&
       generation == editing.generation =>
-      create_document(model, Example(text), emit, editor, now~, ids~, io)
+      create_document(model, Example(text), host)
     ImportFilesSelected(files) if model.page is Editing(_) &&
       files.get(0) is Some(file) => {
       let epoch = model.navigation_epoch
@@ -448,8 +441,7 @@ fn reduce(
       let (model, save_cmd) = apply_ws(
         model,
         model.workspace.import_doc(id, text, now(), ids~),
-        io,
-        remember_hint,
+        host,
       )
       guard epoch == model.navigation_epoch &&
         model.page is Editing(editing) &&
@@ -457,21 +449,14 @@ fn reduce(
         return (model, save_cmd)
       }
       let place = model.place.with_document_in_front()
-      let (next, surface) = activate_doc(
-        { ..model, place, },
-        editing,
-        id,
-        emit,
-        editor,
-        remember_hint,
-      )
+      let (next, surface) = activate_doc({ ..model, place, }, editing, id, host)
       (next, batch([save_cmd, surface]))
     }
     ExportRequested if model.page is Editing(_) => {
       let (filename, text) = export_payload(model)
       (model, @browser.download(filename, text))
     }
-    ModeSelected(kind) => model.change_editor_mode(kind, emit, editor)
+    ModeSelected(kind) => model.change_editor_mode(kind, host)
     FocusModeToggled | EscapePressed if msg is FocusModeToggled ||
       model.focus_mode => {
       guard model.page is Editing(editing) &&
@@ -569,33 +554,26 @@ fn reduce(
       apply_ws(
         { ..model, confirming: None, },
         model.workspace.delete(id, ids~),
-        io,
-        remember_hint,
+        host,
       )
     VisibilityChanged(true) =>
-      apply_ws(model, model.workspace.flush_all(ids~), io, remember_hint)
+      apply_ws(model, model.workspace.flush_all(ids~), host)
     VisibilityChanged(false) | RecheckAccount =>
-      apply_ws(model, model.workspace.recheck_account(), io, remember_hint)
-    RetryAccount =>
-      apply_ws(model, model.workspace.retry_account(), io, remember_hint)
-    AuthenticationReturned(_) | PageRestored | SignIn(_) =>
-      update_sign_in(model, msg, emit, io, remember_hint)
+      apply_ws(model, model.workspace.recheck_account(), host)
+    RetryAccount => apply_ws(model, model.workspace.retry_account(), host)
+    AuthenticationReturned(true) =>
+      update_sign_in(model, AuthenticationFailed, host)
+    PageRestored => update_sign_in(model, PageRestored, host)
+    SignIn(event) => update_sign_in(model, event, host)
     CliTokens(event) => update_cli_tokens(model, event, emit)
-    LogoutRequested =>
-      apply_ws(model, model.workspace.begin_logout(), io, remember_hint)
+    LogoutRequested => apply_ws(model, model.workspace.begin_logout(), host)
     StartSync(id) =>
-      apply_ws(
-        model,
-        model.workspace.link_to_account(id, ids~),
-        io,
-        remember_hint,
-      )
+      apply_ws(model, model.workspace.link_to_account(id, ids~), host)
     AcceptRemote(id) => {
       let (model, ws_cmd) = apply_ws(
         model,
         model.workspace.accept_remote(id, ids~),
-        io,
-        remember_hint,
+        host,
       )
       guard model.page is Editing(editing) && editing.id() == id else {
         return (model, ws_cmd)
@@ -603,15 +581,12 @@ fn reduce(
       guard model.workspace.find(id) is Some(doc) && !doc.is_deleting() else {
         return (model, ws_cmd)
       }
-      let (next, surface) = activate_doc(
-        model, editing, id, emit, editor, remember_hint,
-      )
+      let (next, surface) = activate_doc(model, editing, id, host)
       (next, batch([ws_cmd, surface]))
     }
-    RetryDocument(id) =>
-      apply_ws(model, model.workspace.retry(id, ids~), io, remember_hint)
+    RetryDocument(id) => apply_ws(model, model.workspace.retry(id, ids~), host)
     DownloadRequested(id) if model.place.waits_for() == Some(id) =>
-      apply_ws(model, model.workspace.download(id), io, remember_hint)
+      apply_ws(model, model.workspace.download(id), host)
     DocumentSelected(id) if model.can_change_document() => {
       let place : Place = match model.place {
         Embedded(_) => Embedded(Some(id))
@@ -622,9 +597,9 @@ fn reduce(
         Editor(_) => Editor(Chosen(id))
       }
       let model = { ..model.navigated(), place, }
-      apply_ws(model, model.workspace.download(id), io, remember_hint)
+      apply_ws(model, model.workspace.download(id), host)
     }
-    UrlChanged(url) => follow_url(model, url, io, remember_hint)
+    UrlChanged(url) => follow_url(model, url, host)
     UrlRequested(Internal(url)) if model.place is Index(_) =>
       (model, @nav.push_url("#" + url.fragment.unwrap_or("/")))
     UrlRequested(External(href)) if model.place is Index(_) =>
@@ -663,50 +638,24 @@ fn release_anchor_on_text_change(previous : Model, model : Model) -> Model {
 }
 
 ///|
-fn update_with_io(
-  model : Model,
-  msg : Msg,
-  emit : Emit[Msg],
-  editor : MarkdownEditor,
-  now~ : () -> ChangeTime = @sync_browser.now_change_time,
-  ids~ : @sync_core.IdGen = @sync_browser.browser_ids(),
-  remember_hint~ : (DocumentId) -> Cmd = _ => none,
-) -> (Model, Cmd, Array[@sync_core.IoEffect]) {
-  let io : Array[@sync_core.IoEffect] = []
+fn Model::update(self : Self, msg : Msg, host : Host) -> (Self, Cmd) {
+  let model = self
   if msg is IndexMsg(event) {
     let (index, command) = model.index.update(
       event,
-      on_new=if model.place is Index(_) { emit(CreateRequested) } else { none },
+      on_new=if model.place is Index(_) {
+        (host.emit)(CreateRequested)
+      } else {
+        none
+      },
     )
-    return ({ ..model, index, }, command, io)
+    return ({ ..model, index, }, command)
   }
   let previous = model
-  let (model, command) = reduce(
-    model,
-    msg,
-    emit,
-    editor,
-    now~,
-    ids~,
-    remember_hint~,
-    io,
-  )
-  let (model, settle_command) = settle(
-    model,
-    emit,
-    editor,
-    io,
-    remember_hint,
-    ids~,
-  )
+  let (model, command) = reduce(model, msg, host)
+  let (model, settle_command) = settle(model, host)
   let model = release_anchor_on_text_change(previous, model)
-  let (model, sign_in_command) = update_sign_in(
-    model,
-    SignIn(@sign_in.Refresh),
-    emit,
-    io,
-    remember_hint,
-  )
+  let (model, sign_in_command) = update_sign_in(model, Refresh, host)
   let model = { ..model, index: settle_index(previous, model), }
   let model = settle_cli_tokens(model, msg)
   let focus = match (model.place, model.page) {
@@ -734,6 +683,5 @@ fn update_with_io(
       history(shown, model.route()),
       focus,
     ]),
-    io,
   )
 }

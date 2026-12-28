@@ -52,6 +52,5 @@ async fn change_document(
         @protocol.encode_receipt({ id, operation_id: operation.id, revision, }),
       )
     RevisionConflict => raise @access.Refused(RevisionConflict)
-    OperationIdReused => raise @access.Refused(OperationIdReused)
   }
 }

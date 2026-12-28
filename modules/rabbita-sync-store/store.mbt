@@ -28,7 +28,7 @@ pub struct Store[S, T] {
 pub fn[S, T] Store::Store(
   storage~ : S,
   transport~ : T,
-  autosave_delay_ms~ : Int32 = 300,
+  autosave_delay_ms~ : Int32,
 ) -> Store[S, T] {
   { storage, transport, autosave_delay_ms, }
 }
@@ -52,9 +52,6 @@ pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::run(
   effects : Array[@core.IoEffect],
   emit : @cmd.Emit[Msg],
 ) -> @cmd.Cmd {
-  if effects.is_empty() {
-    return @cmd.none
-  }
   let cmds : Array[@cmd.Cmd] = []
   let storage = self.storage
   let transport = self.transport
@@ -108,9 +105,5 @@ pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::run(
         )
     }
   }
-  if cmds.length() == 1 {
-    cmds[0]
-  } else {
-    @cmd.batch(cmds)
-  }
+  @cmd.batch(cmds)
 }

@@ -198,16 +198,10 @@ fn Doc::to_store(self : Doc) -> Record? {
 }
 
 ///|
-/// Why what the person wants cannot be sent, however often it is tried.
-fn Doc::pause(self : Doc) -> PauseReason? {
-  if self.baseline().next_base_revision() is None {
-    Some(RevisionLimitReached)
-  } else if self.wanted is Some({ deleting: false, text, .. }) &&
-    self.refused_text == Some(text) {
-    Some(DocumentTooLarge)
-  } else {
-    None
-  }
+/// What the person wants cannot be sent, however often it is tried.
+fn Doc::is_refused(self : Doc) -> Bool {
+  self.wanted is Some({ deleting: false, text, .. }) &&
+  self.refused_text == Some(text)
 }
 
 ///|
@@ -216,10 +210,10 @@ fn Doc::next_change(self : Doc) -> Change? {
   guard self.wanted is Some(record) &&
     record.is_unsent() &&
     !self.is_behind() &&
-    self.pause() is None &&
-    self.baseline().next_base_revision() is Some(base) else {
+    !self.is_refused() else {
     return None
   }
+  let base = self.baseline().next_base_revision()
   Some(
     if record.deleting {
       Delete(base)
@@ -255,10 +249,12 @@ pub fn Doc::sync_phase(self : Self) -> SyncPhase? {
     RetryWait
   } else if pending is Some(_) || self.is_behind() {
     Sending
-  } else if record.is_unsent() {
-    self.pause().map_or(Sending, reason => Paused(reason))
-  } else {
+  } else if !record.is_unsent() {
     Ready
+  } else if self.is_refused() {
+    TooLarge
+  } else {
+    Sending
   }
   Some(phase)
 }

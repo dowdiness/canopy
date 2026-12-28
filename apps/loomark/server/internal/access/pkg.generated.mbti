@@ -81,7 +81,6 @@ pub(all) enum Refusal {
   OriginNotAllowed
   TokenLimitReached
   RevisionConflict
-  OperationIdReused
   InvalidCursor
   InvalidRequest
   JsonRequired

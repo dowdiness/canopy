@@ -25,8 +25,7 @@ priv enum Sending {
 fn Sending::change(self : Sending, agreed : Agreed?) -> @protocol.Change {
   let base = match agreed {
     None => @protocol.BaseRevision::zero()
-    Some({ revision, .. }) =>
-      @protocol.BaseRevision::from_saved(revision).unwrap()
+    Some({ revision, .. }) => @protocol.BaseRevision::from_saved(revision)
   }
   match (self, agreed) {
     (Save(text, time), None) => Create(text, time, path=None)

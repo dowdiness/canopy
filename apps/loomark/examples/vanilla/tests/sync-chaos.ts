@@ -438,8 +438,8 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
     }
   })
 
-  test("session expiry (401) preserves local edits and 422 rotates operationId", async () => {
-    const { context, page, account, monitor } = await openChaosPage(harness, "chaos-auth-401-422")
+  test("session expiry (401) preserves local edits", async () => {
+    const { context, page, account, monitor } = await openChaosPage(harness, "chaos-auth-401")
     const id = await createSynced(page, "# Auth chaos baseline\n")
     const docUrl = new RegExp(`/api/documents/${id}$`)
 
@@ -477,32 +477,10 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(editDuring401)
       await expectSynced(page, id)
 
-      // 422 OperationRejected retires the rejected operationId and rotates to a fresh one.
-      const opIdsAfter422: string[] = []
-      captureMutationOperationIds(page, opIdsAfter422, { method: "PUT", documentId: id })
-      await swapFault({
-        network: [
-          faults.status(422, {
-            urlPattern: docUrl,
-            methods: ["PUT"],
-            body: JSON.stringify({ error: "invalid_operation" }),
-            contentType: "application/json",
-            schedule: { decisions: ["inject", "pass"] },
-            name: "put-422-once",
-          }),
-        ],
-      })
-      const editDuring422 = "# Rotated operationId after 422\n"
-      await page.getByRole("textbox", { name: "Text" }).fill(editDuring422)
-      await expect.poll(() => activeFault!.stats()[0]?.injected ?? 0, { timeout: 15_000 }).toBe(1)
-      await expectSynced(page, id)
-      expect(opIdsAfter422.length).toBe(2)
-      expect(new Set(opIdsAfter422).size).toBe(2)
-
       const remote = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
         headers: { "X-Loomark-Account": account.id },
       })
-      expect(await remote.json()).toMatchObject({ id, text: editDuring422 })
+      expect(await remote.json()).toMatchObject({ id, text: editDuring401 })
       await monitor.assertClean()
     } finally {
       await swapFault()

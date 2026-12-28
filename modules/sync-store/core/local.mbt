@@ -136,13 +136,25 @@ fn Workspace::want_deleted(
   record : Record,
   ids~ : IdGen,
 ) -> Transition {
-  let doc = { ..doc, wanted: Some({ ..record, deleting: true, }), }
-  // The document came back after an earlier deletion, and that is what is
-  // still stored.
-  let events = if doc.is_tombstone() { [Event::Deleted(doc.id)] } else { [] }
-  Transition::of(self.with_doc(doc), events~).and_then(state => {
-    state.retry(doc.id, ids~)
-  })
+  let wanted = Some({ ..record, deleting: true, })
+  self.with_doc({ ..doc, wanted, }).retry(doc.id, ids~).telling_deletions(self)
+}
+
+///|
+/// Tell which documents a deletion took from the list. An account that is left
+/// takes its documents along without deleting them.
+fn Transition::telling_deletions(
+  self : Transition,
+  before : Workspace,
+) -> Transition {
+  let deleted = before
+    .docs()
+    .filter(doc => {
+      before.shows(doc) &&
+      self.workspace.find(doc.id).map_or(true, Doc::is_tombstone)
+    })
+    .map(doc => Event::Deleted(doc.id))
+  { ..self, events: [..self.events, ..deleted], }
 }
 
 ///|
@@ -164,13 +176,7 @@ fn Workspace::written(
         written
       },
     )
-    let transition = state.advance_each([id, ..state.waiting_for(id)], ids~)
-    // Storing takes a document from the list only if it was deleted.
-    return if self.is_listed(id) && !transition.workspace.is_listed(id) {
-      { ..transition, events: [..transition.events, Deleted(id)], }
-    } else {
-      transition
-    }
+    return state.advance_each([id, ..state.waiting_for(id)], ids~)
   }
   let (failed, events) = doc.with_failed_write(record)
   Transition::of(self.with_doc(failed), events~).and_then(state => {

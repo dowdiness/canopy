@@ -190,7 +190,6 @@ pub impl @core.TransportDriver for FetchTransport with fn deliver(
       409 if @protocol.decode_error_code(r.body()) == Some("revision_conflict") =>
         RevisionConflict
       413 => DocumentTooLarge
-      422 => OperationRejected
       _ => Unavailable
     }
   }

@@ -95,7 +95,6 @@ test "delete controls reflect availability in SSR" {
   let source = "# Document"
   let deletion_states = [
     (DeletionAvailability::Available(ThisBrowser), true),
-    (DeletionAvailability::Failed(ThisBrowser), true),
     (DeletionAvailability::Blocked, false),
     (DeletionAvailability::Pending, false),
   ]
