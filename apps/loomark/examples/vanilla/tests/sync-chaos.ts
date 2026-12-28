@@ -438,7 +438,7 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
     }
   })
 
-  test("session expiry (401) preserves local edits and 422 rotates operationId", async () => {
+  test("session expiry (401) preserves local edits and a change that arrived is found after a 422", async () => {
     const { context, page, account, monitor } = await openChaosPage(harness, "chaos-auth-401-422")
     const id = await createSynced(page, "# Auth chaos baseline\n")
     const docUrl = new RegExp(`/api/documents/${id}$`)
@@ -477,27 +477,21 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(editDuring401)
       await expectSynced(page, id)
 
-      // 422 OperationRejected retires the rejected operationId and rotates to a fresh one.
-      const opIdsAfter422: string[] = []
-      captureMutationOperationIds(page, opIdsAfter422, { method: "PUT", documentId: id })
-      await swapFault({
-        network: [
-          faults.status(422, {
-            urlPattern: docUrl,
-            methods: ["PUT"],
-            body: JSON.stringify({ error: "invalid_operation" }),
-            contentType: "application/json",
-            schedule: { decisions: ["inject", "pass"] },
-            name: "put-422-once",
-          }),
-        ],
+      // The server has the change, but no longer reads the receipt of it.
+      const sent: string[] = []
+      captureMutationOperationIds(page, sent, { method: "PUT", documentId: id })
+      let arrived = false
+      const editDuring422 = "# Arrived before the 422\n"
+      await page.route(docUrl, async route => {
+        if (route.request().method() !== "PUT" || arrived) return route.fallback()
+        arrived = true
+        expect((await route.fetch()).status()).toBe(200)
+        await route.fulfill({ status: 422, json: { error: "operation_id_reused" } })
       })
-      const editDuring422 = "# Rotated operationId after 422\n"
       await page.getByRole("textbox", { name: "Text" }).fill(editDuring422)
-      await expect.poll(() => activeFault!.stats()[0]?.injected ?? 0, { timeout: 15_000 }).toBe(1)
+      await expect.poll(() => sent.length).toBe(1)
       await expectSynced(page, id)
-      expect(opIdsAfter422.length).toBe(2)
-      expect(new Set(opIdsAfter422).size).toBe(2)
+      expect(sent).toHaveLength(1)
 
       const remote = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
         headers: { "X-Loomark-Account": account.id },

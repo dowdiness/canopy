@@ -190,7 +190,8 @@ pub impl @core.TransportDriver for FetchTransport with fn deliver(
       409 if @protocol.decode_error_code(r.body()) == Some("revision_conflict") =>
         Refused
       // Its receipt has another form, so an earlier attempt may have arrived.
-      422 => Refused
+      422 if @protocol.decode_error_code(r.body()) ==
+        Some("operation_id_reused") => Refused
       413 => DocumentTooLarge
       _ => Unavailable
     }
