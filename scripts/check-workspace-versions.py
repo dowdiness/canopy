@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
-members = re.findall(r'^  "(.+)",$', (root / "moon.work").read_text(), re.M)
+members = re.findall(r'"(\./[^"]+)"', (root / "moon.work").read_text())
 manifests = {m: (root / m / "moon.mod").read_text() for m in members}
 
 
@@ -23,7 +23,7 @@ checked, stale = 0, []
 for member, text in manifests.items():
     if member.startswith("./deps/rabbita/"):
         continue
-    for name, declared in re.findall(r'^\s*"([^"@]+)@([^"]+)"', text, re.M):
+    for name, declared in re.findall(r'"([^"@\s]+)@([^"\s]+)"', text):
         if name in versions:
             checked += 1
             if declared != versions[name]:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fail on any error, and on any warning outside deps/.
+# Fail on any error, and on any warning located in a file outside deps/.
 # Usage: check-strict.sh [moon-check-args...]
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd -P)"

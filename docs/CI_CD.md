@@ -30,11 +30,9 @@ than duplicating its globs.
 
 | Job | What it runs |
 |-----|--------------|
-| `dep-check` | `./scripts/check-deps.sh` (module-scope rules [A]–[D] + canopy package-layering rules [F]–[I]; the rules table lives in the script header), `./scripts/check-workspace-versions.py`, `node ./scripts/check-export-manifest.mjs`, `./scripts/test-moon-update-wrapper.sh` |
-| `tooling-validation` | Path-filtered Ubuntu validation for GitHub Actions YAML, the pinned justfile, Cursor bootstrap shell, Cloudflare build bootstrap scripts, and Lefthook configuration |
-| `release-version-validation` | Path-filtered Ubuntu release-contract syntax and regression tests for version resolution, changelog ranges, and remote target resolution |
+| `repo-checks` | Dependency rules (`./scripts/check-deps.sh`; its header lists them), `./scripts/check-workspace-versions.py`, `node ./scripts/check-export-manifest.mjs`, `./scripts/test-moon-update-wrapper.sh`. When their inputs change, also the tooling and Lefthook tests and the release contract tests |
 | `test-main` | `./scripts/check-agent-doc-links.sh`, `./scripts/check-documentation-lifecycle.sh`, `./scripts/check-strict.sh`, a `moon fmt` diff check, `moon test --release`, `moon build --release` |
-| `test-workspaces` | Matrix over the directories with their own `moon.work`: `deps/event-graph-walker`, `deps/loom`, `apps/canvas`. Each runs `./scripts/check-strict.sh` and `moon test --release` |
+| `test-workspaces` | Matrix over the directories with their own `moon.work`: `deps/event-graph-walker`, `deps/loom`, `apps/canvas`. Each runs `./scripts/check-strict.sh` and `moon test --release`. Warnings under `deps/` do not fail; the submodules' own CI owns them |
 | `prove` | `moon prove` in `modules/semantic/proof` after installing Why3 1.7.2 + Z3 via opam (cached) |
 | `benchmark` | PR only: selected Canopy package benchmarks on the PR and base branches, plus the editor-response performance gate when affected |
 | `build-js` | setup-moonbit registry bootstrap, `./scripts/build-js.sh`; uploads the generated JS/d.ts/mbti artifacts listed below |
@@ -209,16 +207,15 @@ refs, and deduplicates shared commits across refs. The shared checker materializ
 `.gitmodules` and recursively checks its submodule graph, so non-checked-out
 branch pushes and reverted intermediate gitlinks are covered. It invokes the
 shared recipe only for relevant updates and does not run workspace-wide MoonBit
-checks. If you need to bypass the hook
-(e.g. during a rebase you understand), `git commit --no-verify` is available,
-but the applicable CI jobs, including `tooling-validation` for hook and task
-changes, will still run on push.
+checks. If you need to bypass the hook (e.g. during a rebase you understand),
+`git commit --no-verify` is available, but the applicable CI jobs will still run
+on push.
 
 ## Adding new gating checks
 
 Add the job to `ci.yml`, then add its name to the `needs:` list and status
 predicate under `all-checks-passed`. For path-filtered jobs such as
-`tooling-validation`, the aggregate accepts `success`, or `skipped` only when
+`canvas-e2e`, the aggregate accepts `success`, or `skipped` only when
 the corresponding filter output is exactly `false`;
 unexpected skips fail the aggregate. A missing entry there silently lets
 failures through.
