@@ -3171,53 +3171,25 @@ test("canceling a prepared sign-in during account lookup restores editor focus",
   expect(redirects).toBe(0)
 })
 
-test("documents that an earlier release stored are taken over with their edits", async ({ page }) => {
-  const accountId = "account-a"
-  const local = fixtureDocumentId("old-local"), synced = fixtureDocumentId("old-synced")
-  const operationId = "20000000-0000-4000-8000-000000000001"
-  const sent: unknown[] = []
-  await page.route("**/api/account", route => route.fulfill({
-    contentType: "application/json",
-    body: JSON.stringify({ id: accountId, name: "Account A" }),
-  }))
-  await page.route("**/api/documents**", route => {
-    if (route.request().method() === "PUT") sent.push(route.request().postDataJSON())
-    return route.fulfill({ status: 503 })
-  })
+test("documents of an earlier database version stay where they are", async ({ page }) => {
+  const [key, value] = ["doc/old", "an earlier form"]
   await page.goto("/about/index.html")
-  await page.evaluate(records => new Promise<void>((resolve, reject) => {
+  await page.evaluate(([key, value]) => new Promise<void>((resolve, reject) => {
     const opening = indexedDB.open("loomark", 3)
-    opening.onupgradeneeded = () => opening.result.createObjectStore("documents")
+    opening.onupgradeneeded = () => opening.result.createObjectStore("documents").put(value, key)
+    opening.onerror = () => reject(opening.error)
+    opening.onsuccess = () => { opening.result.close(); resolve() }
+  }), [key, value])
+  await page.goto("/")
+  await expect(page.getByRole("heading", { name: "Document recovery" })).toBeVisible()
+  expect(await page.evaluate(key => new Promise<unknown>((resolve, reject) => {
+    const opening = indexedDB.open("loomark", 3)
     opening.onerror = () => reject(opening.error)
     opening.onsuccess = () => {
-      const database = opening.result
-      const writing = database.transaction("documents", "readwrite")
-      for (const [key, value] of records) writing.objectStore("documents").put(value, key)
-      writing.oncomplete = () => { database.close(); resolve() }
-      writing.onabort = () => reject(writing.error)
+      const reading = opening.result.transaction("documents").objectStore("documents").get(key)
+      reading.onsuccess = () => { opening.result.close(); resolve(reading.result) }
     }
-  }), [
-    [`doc/${local}`, JSON.stringify(["Local", { id: local, text: "# Local\n", changed_at: 1 }])],
-    [`replica/9/${accountId}/${synced}`, JSON.stringify(["Synced", {
-      id: synced, text: "# Edited\n", changed_at: 2, deleting: false,
-      replica: {
-        account: accountId,
-        baseline: ["Present", 3, "# Before\n", 1],
-        pending: { id: operationId, base_revision: 3, content: ["Save", "# Edited\n", 2] },
-      },
-    }])],
-    ["catalog/v1", "not a document"],
-  ])
-  await page.goto("/")
-  await openDocuments(page)
-  const documents = page.getByRole("complementary", { name: "Documents" })
-  await expect(documents.getByRole("button", { name: "Local", exact: true })).toBeVisible()
-  await expect(documents.getByRole("button", { name: "Edited", exact: true })).toBeVisible()
-  // The change that was under way is sent again as the same operation.
-  await expect.poll(() => sent).toMatchObject([{ operationId, baseRevision: 3, text: "# Edited\n" }])
-  const records = await scanStoreRecords(page)
-  expect(records.map(record => record.key).sort()).toEqual([local, synced, "catalog/v1"].sort())
-  expect(records.find(record => record.key === "catalog/v1")?.value).toBe("not a document")
+  }), key)).toBe(value)
 })
 
 test("account replica edits persist without creating a Source copy", async ({ page }) => {

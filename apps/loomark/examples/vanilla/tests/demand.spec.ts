@@ -1,4 +1,10 @@
 import { expect, test, type Page } from "@playwright/test"
+import {
+  decodeDocumentRecord,
+  encodeStoredDocument,
+  readStoredDocumentRaw,
+  replaceStoreRecords,
+} from "./document-store"
 
 type Document = { document_id: string; text: string }
 const docs: Document[] = [
@@ -28,30 +34,10 @@ async function seed(page: Page, documents: Document[]) {
   // Replace storage from a page of the same origin without Loomark running,
   // so the app cannot write its first-visit Welcome back before it reloads.
   await page.goto("/about/index.html")
-  await page.evaluate(async documents => {
-    const request = indexedDB.open("loomark", 2)
-    await new Promise<void>((resolve, reject) => {
-      request.onupgradeneeded = () => {
-        if (!request.result.objectStoreNames.contains("documents")) request.result.createObjectStore("documents")
-      }
-      request.onsuccess = () => resolve()
-      request.onerror = () => reject(request.error)
-    })
-    const db = request.result
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction("documents", "readwrite")
-      tx.objectStore("documents").clear()
-      for (const document of documents) {
-        tx.objectStore("documents").put(
-          JSON.stringify({ ...document, changed_at: 0 }),
-          `doc/${document.document_id}`,
-        )
-      }
-      tx.oncomplete = () => resolve()
-      tx.onerror = () => reject(tx.error)
-    })
-    db.close()
-  }, documents)
+  await replaceStoreRecords(page, documents.map(document => ({
+    key: document.document_id,
+    value: encodeStoredDocument(document),
+  })))
   await page.goto("/")
   await openEditor(page)
 }
@@ -61,47 +47,7 @@ async function count(page: Page): Promise<number> {
 }
 
 async function waitForSavedText(page: Page, documentId: string, text: string): Promise<void> {
-  await expect.poll(() => page.evaluate(async ({ documentId }) => {
-    const request = indexedDB.open("loomark", 2)
-    return await new Promise<string | null>(resolve => {
-      request.onsuccess = () => {
-        const db = request.result
-        const get = db.transaction("documents", "readonly").objectStore("documents")
-          .get(`doc/${documentId}`)
-        get.onsuccess = () => {
-          db.close()
-          const value = typeof get.result === "string" ? JSON.parse(get.result) : null
-          resolve(value?.text ?? null)
-        }
-        get.onerror = () => resolve(null)
-      }
-      request.onerror = () => resolve(null)
-    })
-  }, { documentId })).toBe(text)
-}
-
-async function readStoredDocument(page: Page, documentId: string): Promise<unknown> {
-  return page.evaluate(async documentId => {
-    const request = indexedDB.open("loomark", 2)
-    return await new Promise<unknown>((resolve, reject) => {
-      request.onsuccess = () => {
-        const db = request.result
-        const transaction = db.transaction("documents", "readonly")
-        const get = transaction.objectStore("documents").get(`doc/${documentId}`)
-        let value: unknown
-        get.onsuccess = () => { value = get.result }
-        transaction.oncomplete = () => {
-          db.close()
-          resolve(value)
-        }
-        transaction.onabort = () => {
-          db.close()
-          reject(transaction.error)
-        }
-      }
-      request.onerror = () => reject(request.error)
-    })
-  }, documentId)
+  await expect.poll(async () => decodeDocumentRecord(await readStoredDocumentRaw(page, documentId))?.text).toBe(text)
 }
 
 async function closeAndReopen(page: Page): Promise<void> {
@@ -226,7 +172,7 @@ test("pending deletion survives hiding Recent documents and does not resurrect B
   await expect(page.locator(".loomark-document-row")).toHaveCount(0)
 
   await page.evaluate(() => (window as any).releasePendingDelete())
-  await expect.poll(() => readStoredDocument(page, docs[1].document_id)).toBeUndefined()
+  await expect.poll(() => readStoredDocumentRaw(page, docs[1].document_id)).toBeUndefined()
   await expect(page.locator(".loomark-document-row")).toHaveCount(0)
   await expect.poll(() => count(page)).toBe(indexLeads + 3)
 

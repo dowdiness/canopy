@@ -102,9 +102,10 @@ path on a document it deletes, and that place then stays taken.
 
 ### Record release (IndexedDB version 4)
 
-The browser keeps each document under its ID in one form. The upgrade from
-version 3 converts every stored document once, in the upgrade transaction. What
-it cannot read stays under its old key.
+The browser keeps each document under its ID in one form. Documents of version 3
+are not converted. A browser that still has them says that its storage is
+unavailable and leaves them there. After its site data is deleted, it starts
+empty and lists the synchronized documents again.
 
 - Tabs still running the previous client can no longer open the database, so
   their saves report "Not saved" until they are reloaded. Reloading loads the new
