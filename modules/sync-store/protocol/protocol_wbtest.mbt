@@ -240,6 +240,8 @@ test "a document path stays inside the folder and names a Markdown file" {
       "x.txt",
       "x.MD",
       "notes",
+      "a.recovery.md",
+      "b/a.Recovery-12.md",
       "a\{longest_name}",
       "a\{longest_name}/x.md",
       "\{folders}ab.md",

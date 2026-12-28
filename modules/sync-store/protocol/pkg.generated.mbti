@@ -31,6 +31,8 @@ pub fn encode_remote_document(DocumentId, RemoteDocument) -> @json.Json?
 
 pub fn encode_remote_entry(RemoteEntry) -> @json.Json
 
+pub fn is_recovery(String) -> Bool
+
 // Errors
 pub(all) suberror InvalidValue {
   InvalidDocumentId

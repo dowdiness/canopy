@@ -256,14 +256,23 @@ pub struct DocumentPath(String)
 
 ///|
 /// Names separated by `/`, the last one ending in `.md`. A name does not start
-/// with a dot, which excludes `..` as well as hidden files.
+/// with a dot, which excludes `..` as well as hidden files. A Recovery belongs to
+/// one device, so its name is no path either.
 pub fn DocumentPath::parse(value : String) -> DocumentPath raise InvalidValue {
   guard @utf8.encode(value).length() <= 1024 &&
     value.has_suffix(".md") &&
+    !is_recovery(value) &&
     value.split("/").all(is_visible_name) else {
     raise InvalidDocumentPath
   }
   DocumentPath(value)
+}
+
+///|
+/// Whether a file has the name of a Recovery, which keeps the text of a device
+/// beside the one from the cloud.
+pub fn is_recovery(path : String) -> Bool {
+  path =~ re"(?i:\.recovery(-[0-9]+)?\.md)$"
 }
 
 ///|
