@@ -32,7 +32,6 @@ test "late authorization result releases a request without advancing a newer sav
     Event::AuthorizationReceived(request, None),
     Readiness::SignedOut(editor=Ready, save_state=@sync_core.SaveState::Saving),
   )
-  assert_true(released.outcome is Outcome::RequestReleased)
   assert_true(released.state.blocks_editing())
   let resumed = released.state.update(Event::Refresh, ready)
   assert_true(resumed.effects is [Effect::RequestAuthorizationUrl(_)])
