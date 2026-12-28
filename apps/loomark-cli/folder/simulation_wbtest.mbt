@@ -45,6 +45,8 @@ priv enum Fault {
 ///|
 priv struct FakeCloud {
   documents : Map[@protocol.DocumentId, (@protocol.SavedRevision, String?)]
+  /// Of the documents that have one.
+  paths : Map[@protocol.DocumentId, @protocol.DocumentPath]
   answers : Map[@protocol.OperationId, @protocol.SavedRevision]
   deleted : Array[String]
   mut after_each_change : () -> Unit raise
@@ -69,6 +71,15 @@ fn FakeCloud::live(self : FakeCloud) -> Array[@protocol.DocumentId] {
 }
 
 ///|
+fn FakeCloud::is_taken(
+  self : FakeCloud,
+  path : @protocol.DocumentPath,
+  by_other_than~ : @protocol.DocumentId,
+) -> Bool {
+  self.paths.iter().any(entry => entry.0 != by_other_than && entry.1 == path)
+}
+
+///|
 impl Cloud for FakeCloud with fn list(self) {
   let time = @protocol.ChangeTime::parse(0.0)
   let entries = self.documents
@@ -82,7 +93,7 @@ impl Cloud for FakeCloud with fn list(self) {
             revision,
             heading(text),
             time,
-            path=None,
+            path=self.paths.get(id),
           )
         None => Deleted(id, revision)
       }
@@ -98,7 +109,8 @@ impl Cloud for FakeCloud with fn open(self, id) {
   let time = @protocol.ChangeTime::parse(0.0)
   let answer : @protocol.RemoteDocument = match self.documents.get(id) {
     None => Missing
-    Some((revision, Some(text))) => Present(revision, text, time, path=None)
+    Some((revision, Some(text))) =>
+      Present(revision, text, time, path=self.paths.get(id))
     Some((revision, None)) => Deleted(revision)
   }
   (self.after_each_change)()
@@ -115,7 +127,13 @@ impl Cloud for FakeCloud with fn send(self, id, operation) {
       Some((revision, Some(_))) => revision.value()
       None => 0.0
     }
-    if current != operation.change.base_revision().value() {
+    let path = match operation.change {
+      Create(_, _, path~) => path
+      Move(_, path) => Some(path)
+      Save(_, _, _) | Delete(_) => None
+    }
+    if current != operation.change.base_revision().value() ||
+      (path is Some(path) && self.is_taken(path, by_other_than=id)) {
       None
     } else {
       let revision = @protocol.SavedRevision::parse(current + 1.0)
@@ -124,10 +142,14 @@ impl Cloud for FakeCloud with fn send(self, id, operation) {
         Move(_, _) => self.documents[id].1
         Delete(_) => {
           self.deleted.push(self.documents[id].1.unwrap())
+          self.paths.remove(id)
           None
         }
       }
       self.documents[id] = (revision, text)
+      if path is Some(path) {
+        self.paths[id] = path
+      }
       self.answers[operation.id] = revision
       Some(revision)
     }
@@ -158,6 +180,47 @@ fn FakeFolder::found(self : FakeFolder, path : String) -> String? {
 }
 
 ///|
+/// Folders keep the spelling they were made with.
+fn FakeFolder::spelled(self : FakeFolder, path : String) -> String {
+  guard self.ignores_case && path.rev_find("/") is Some(at) else { return path }
+  let folder = path[:at + 1]
+  for name in self.files.keys() {
+    if name.length() > at && name[:at + 1].to_lower() == folder.to_lower() {
+      return "\{name[:at + 1]}\{path[at + 1:]}"
+    }
+  }
+  path
+}
+
+///|
+impl Folder for FakeFolder with fn names_in(self, inside) {
+  let names = @set.Set([])
+  for path in self.files.keys() {
+    if path.strip_prefix(inside) is Some(rest) {
+      names.insert(rest.split("/").next().unwrap().to_owned())
+    }
+  }
+  names.iter().collect()
+}
+
+///|
+impl Folder for FakeFolder with fn is_folder(self, path) {
+  self.files.keys().any(name => name.has_prefix("\{path}/"))
+}
+
+///|
+impl Folder for FakeFolder with fn rename(self, from, to) {
+  if self.found(to) is Some(_) || !self.files.contains(from) {
+    return false
+  }
+  let text = self.files[from]
+  self.files.remove(from)
+  self.files[self.spelled(to)] = text
+  (self.after_each_change)()
+  true
+}
+
+///|
 impl Folder for FakeFolder with fn contents(self) {
   let files = self.files.iter().collect()
   files.sort()
@@ -179,8 +242,8 @@ impl Folder for FakeFolder with fn create(self, path, text) {
   if self.found(path) is Some(_) {
     return false
   }
-  if !(self.fault == LosesRecoveries && is_recovery(path)) {
-    self.files[path] = text
+  if !(self.fault == LosesRecoveries && @protocol.is_recovery(path)) {
+    self.files[self.spelled(path)] = text
   }
   (self.after_each_change)()
   true
@@ -232,6 +295,9 @@ priv struct People {
   chance : Chance
   cloud : FakeCloud
   devices : Array[FakeFolder]
+  /// Nobody deletes or renames a file, or deletes a document. So no document may
+  /// go away.
+  careful : Bool
   mut words : Int32
   written : @set.Set[String]
   deleted : @set.Set[String]
@@ -269,6 +335,67 @@ fn People::name(self : People) -> String {
 }
 
 ///|
+/// Now and then a name that others use, too.
+fn People::place(self : People) -> String {
+  if self.chance.in_hundred(40) {
+    return self.name()
+  }
+  let places = [
+    "a.md", "b.md", "c.md", "A.md", "notes/a.md", "notes/b.md", "Notes/b.md", "notes/deep/a.md",
+  ]
+  self.chance.pick(places).unwrap()
+}
+
+///|
+/// Somebody else moves a document.
+fn People::move_in_cloud(self : People) -> Unit raise {
+  let path = @protocol.DocumentPath::parse(self.place())
+  if self.chance.pick(self.cloud.live()) is Some(id) &&
+    !self.cloud.is_taken(path, by_other_than=id) {
+    let (revision, text) = self.cloud.documents[id]
+    self.cloud.documents[id] = (after(revision), text)
+    self.cloud.paths[id] = path
+  }
+}
+
+///|
+/// Two documents change places.
+fn People::swap_in_cloud(self : People) -> Unit raise {
+  let placed = self.cloud.paths.keys().collect()
+  guard self.chance.pick(placed) is Some(a) &&
+    self.chance.pick(placed) is Some(b) &&
+    a != b else {
+    return
+  }
+  let path = self.cloud.paths[a]
+  self.cloud.paths[a] = self.cloud.paths[b]
+  self.cloud.paths[b] = path
+  for id in [a, b] {
+    let (revision, text) = self.cloud.documents[id]
+    self.cloud.documents[id] = (after(revision), text)
+  }
+}
+
+///|
+fn People::add_file(self : People, device : FakeFolder) -> Unit {
+  let place = self.place()
+  if device.found(place) is None {
+    device.files[device.spelled(place)] = self.new_text()
+  }
+}
+
+///|
+/// What git does: the files of one folder appear in another one.
+fn People::copy_files(self : People, to : FakeFolder) -> Unit {
+  let from = self.chance.pick(self.devices).unwrap()
+  for path in from.notes() {
+    if to.found(path) is None && self.chance.in_hundred(60) {
+      to.files[to.spelled(path)] = from.files[path]
+    }
+  }
+}
+
+///|
 fn People::new_text(self : People) -> String {
   // Two people may start from the same template.
   if self.chance.in_hundred(40) {
@@ -286,14 +413,18 @@ fn People::new_text(self : People) -> String {
 fn People::edited(self : People, text : String) -> String {
   let lines = text.split("\n").map(line => line.to_owned()).to_array()
   let at = self.chance.below(lines.length())
-  match self.chance.below(20) {
+  match self.chance.below(22) {
     0..<10 => lines[at] = "\{lines[at]} \{self.word()}".trim().to_owned()
     10..<13 => lines[at] = self.word()
     13..<17 => {
       lines.insert(at + 1, "\{self.word()} x")
       lines.insert(at + 1, "")
     }
-    _ => if lines.length() > 3 { ignore(lines.remove(at)) }
+    17..<20 => if lines.length() > 3 { ignore(lines.remove(at)) }
+    _ => {
+      lines.clear()
+      lines.push("# \{self.word()}")
+    }
   }
   let edited = lines.join("\n")
   let left = @set.Set::from_iter(unique_words(edited))
@@ -318,7 +449,7 @@ fn People::edit_in_browser(self : People) -> Unit raise {
 
 ///|
 fn FakeFolder::notes(self : FakeFolder) -> Array[String] {
-  self.files.keys().filter(path => !is_recovery(path)).collect()
+  self.files.keys().filter(path => !@protocol.is_recovery(path)).collect()
 }
 
 ///|
@@ -336,15 +467,24 @@ async fn People::sync(
   cut_off_after~ : Int32?,
   quiet~ : Bool = false,
   can_send~ : Bool = true,
-) -> Unit {
+) -> Report {
+  let mut report = Report()
   let mut changes = 0
   let after_each_change = () => {
     changes += 1
     if cut_off_after == Some(changes) {
       raise CutOff
     }
-    if !quiet && self.chance.in_hundred(3) {
-      if self.devices.length() > 1 && self.chance.in_hundred(50) {
+    if !quiet && self.chance.in_hundred(6) {
+      if self.chance.in_hundred(30) {
+        self.add_file(device)
+      } else if self.devices.length() > 1 && self.chance.in_hundred(30) {
+        if self.chance.in_hundred(50) {
+          self.move_in_cloud()
+        } else {
+          self.swap_in_cloud()
+        }
+      } else if self.devices.length() > 1 && self.chance.in_hundred(50) {
         self.edit_in_browser()
       } else {
         self.edit_file(device)
@@ -356,11 +496,15 @@ async fn People::sync(
   self.cloud.deleted.clear()
   let answers = self.cloud.answers.length()
   try {
+    let mut done = false
     for _ in 0..<3 {
-      if synchronize(device, self.cloud, can_send~, Report()) {
+      report = Report()
+      done = synchronize(device, self.cloud, can_send~, report)
+      if done {
         break
       }
     }
+    assert_true(done || !quiet, msg="a run never ends")
   } catch {
     CutOff => ()
     error => raise error
@@ -374,6 +518,42 @@ async fn People::sync(
       msg="a cloud text is gone without a copy",
     )
   }
+  if self.careful {
+    assert_eq(self.cloud.deleted, [], msg="a document went away by itself")
+  }
+  for path in self.cloud.paths.values() {
+    assert_false(
+      path.value() =~ re"(?i:(^|/)([abc]|file[0-9]+)-[0-9]+\.md)$",
+      msg="a name for a moment reached the cloud",
+    )
+  }
+  let places = device.records.values().map(document => document.path).collect()
+  assert_eq(
+    places.length(),
+    @set.Set::from_iter(places.iter()).length(),
+    msg="two documents have one file",
+  )
+  report
+}
+
+///|
+/// Give the files that another document leaves no room for a name of their own.
+fn People::make_room(
+  self : People,
+  device : FakeFolder,
+  report : Report,
+) -> Unit raise {
+  // A file that appeared during the run can be there in two spellings.
+  let renamed = @set.Set([])
+  for asked in report.attention {
+    if asked is { "code": "path_taken", "path": String(path), .. } &&
+      renamed.insert_and_check(path.to_lower()) {
+      guard device.found(path) is Some(name) else { fail("\{path} is no file") }
+      let text = device.files[name]
+      device.files.remove(name)
+      device.files[self.name()] = text
+    }
+  }
 }
 
 ///|
@@ -381,8 +561,21 @@ async fn People::act(self : People) -> Unit {
   let device = self.chance.pick(self.devices).unwrap()
   let others = self.devices.length() > 1
   let file = self.chance.pick(device.notes())
-  match self.chance.below(19) {
-    0 => device.files[self.name()] = self.new_text()
+  match self.chance.below(24) {
+    7 | 8 | 9 | 10 | 11 | 12 | 22 if self.careful => self.edit_file(device)
+    0 => self.add_file(device)
+    23 if others => self.swap_in_cloud()
+    19 | 20 if others => self.move_in_cloud()
+    21 if others => self.copy_files(device)
+    22 =>
+      if file is Some(path) {
+        let place = self.place()
+        if device.found(place) is None {
+          let text = device.files[path]
+          device.files.remove(path)
+          device.files[device.spelled(place)] = text
+        }
+      }
     1 | 2 | 3 => self.edit_file(device)
     4 | 5 if others => self.edit_in_browser()
     6 if others =>
@@ -395,6 +588,7 @@ async fn People::act(self : People) -> Unit {
         let (revision, text) = self.cloud.documents[id]
         insert_all(self.deleted, unique_words(text.unwrap()))
         self.cloud.documents[id] = (after(revision), None)
+        self.cloud.paths.remove(id)
       }
     8 | 9 as kind =>
       if file is Some(path) {
@@ -420,10 +614,10 @@ async fn People::act(self : People) -> Unit {
         device.files[path] = text
       }
     12 if others => device.records.clear()
-    13 => self.sync(device, cut_off_after=None, can_send=false)
+    13 => ignore(self.sync(device, cut_off_after=None, can_send=false))
     14 | 15 | 16 =>
-      self.sync(device, cut_off_after=Some(1 + self.chance.below(12)))
-    _ => self.sync(device, cut_off_after=None)
+      ignore(self.sync(device, cut_off_after=Some(1 + self.chance.below(12))))
+    _ => self.make_room(device, self.sync(device, cut_off_after=None))
   }
 }
 
@@ -439,6 +633,7 @@ async fn simulate(
     chance: Chance({ val: seed.to_uint64() * 2654435761 + 1, }),
     cloud: {
       documents: Map([]),
+      paths: Map([]),
       answers: Map([]),
       deleted: [],
       after_each_change: still,
@@ -451,6 +646,7 @@ async fn simulate(
       ignores_case: seed % 2 == 0,
       after_each_change: still,
     }),
+    careful: seed % 3 == 0,
     words: 0,
     written: @set.Set([]),
     deleted: @set.Set([]),
@@ -462,10 +658,23 @@ async fn simulate(
   let wanted = sorted(
     people.devices[0].notes().map(path => people.devices[0].files[path]),
   )
-  for _ in 0..<4 {
+  for _ in 0..<8 {
     for device in people.devices {
-      people.sync(device, cut_off_after=None, quiet=true)
+      people.make_room(
+        device,
+        people.sync(device, cut_off_after=None, quiet=true),
+      )
     }
+  }
+  for device in people.devices {
+    let report = people.sync(device, cut_off_after=None, quiet=true)
+    let left = report.found()
+    left.remove("attention")
+    assert_eq(Json::object(left), {}, msg="there is always more to do")
+    assert_false(
+      report.attention.any(asked => !(asked is { "code": "conflict", .. })),
+      msg="a person has to do something again and again",
+    )
   }
   let live = sorted(
     people.cloud.live().map(id => people.cloud.documents[id].1.unwrap()),
@@ -480,14 +689,24 @@ async fn simulate(
       msg="doubled in \{text}",
     )
   }
+  let at_paths = sorted(
+    people.cloud
+    .live()
+    .map(id => {
+      let path = people.cloud.paths[id].value().to_lower()
+      "\{path}: \{people.cloud.documents[id].1.unwrap()}"
+    }),
+  )
   for device in people.devices {
     assert_eq(
-      sorted(device.notes().map(path => device.files[path])),
-      live,
+      sorted(
+        device.notes().map(path => "\{path.to_lower()}: \{device.files[path]}"),
+      ),
+      at_paths,
       msg="a folder and the cloud differ",
     )
     for path, text in device.files {
-      if is_recovery(path) {
+      if @protocol.is_recovery(path) {
         insert_all(kept, unique_words(text))
       }
     }

@@ -43,8 +43,7 @@ pub fn Baseline::text(self : Self) -> String? {
 /// What the server is asked to do with a document. Only what changed is sent;
 /// the server keeps the rest.
 ///
-/// A device stores the operation that it sends, so the JSON of the cases that it
-/// sends cannot change. What goes over the wire is `encode_operation`.
+/// Devices store the operation that they send, so its JSON cannot change.
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) enum Change {
   Create(String, ChangeTime, path~ : DocumentPath?)

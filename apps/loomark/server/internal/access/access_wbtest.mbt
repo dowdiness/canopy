@@ -48,11 +48,7 @@ test "who may do what" {
     (ReadDocuments(List), ["ok", "ok", "ok", "ok"]),
     (ReadDocuments(Open(document)), ["ok", "ok", "ok", "ok"]),
     (
-      ChangeDocument(document, Save),
-      ["ok", "origin_not_allowed", "ok", "read_only_token"],
-    ),
-    (
-      ChangeDocument(document, Delete),
+      ChangeDocument(document),
       ["ok", "origin_not_allowed", "ok", "read_only_token"],
     ),
     (
@@ -153,8 +149,7 @@ test "what each request asks for" {
         ("GET", "/api/account", ShowAccount),
         ("GET", "/api/documents", ReadDocuments(List)),
         ("GET", "/api/documents/\{id}", ReadDocuments(Open(document))),
-        ("PUT", "/api/documents/\{id}", ChangeDocument(document, Save)),
-        ("DELETE", "/api/documents/\{id}", ChangeDocument(document, Delete)),
+        ("PUT", "/api/documents/\{id}", ChangeDocument(document)),
         ("GET", "/api/cli-tokens", ListCliTokens),
         ("POST", "/api/cli-tokens", ChangeCliTokens(Create)),
         ("DELETE", "/api/cli-tokens/t", ChangeCliTokens(Revoke(id="t"))),
@@ -166,8 +161,8 @@ test "what each request asks for" {
     request in [
       ("POST", "/api/account", "GET"),
       ("PUT", "/api/documents", "GET"),
-      ("POST", "/api/documents/\{id}", "GET, PUT, DELETE"),
-      ("HEAD", "/api/documents/\{id}", "GET, PUT, DELETE"),
+      ("DELETE", "/api/documents/\{id}", "GET, PUT"),
+      ("HEAD", "/api/documents/\{id}", "GET, PUT"),
       ("DELETE", "/api/cli-tokens", "GET, POST"),
       ("GET", "/api/cli-tokens/t", "DELETE"),
     ] {

@@ -13,8 +13,8 @@ function resolveInternedText(index, texts) {
   return texts[index]
 }
 
-/** The JSON of a stored change: the text, if it has one, and what it is based on. */
-function decodeChange(change) {
+/** The JSON of a change, sent or stored: the text, if it has one, and what it is based on. */
+export function decodeChange(change) {
   if (!Array.isArray(change)) return null
   const [name, ...rest] = change
   const [baseRevision, text, changedAt] = name === "Create" ? [0, rest[0], rest[1]] : rest

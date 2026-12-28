@@ -25,7 +25,7 @@ pub(all) struct Account {
 pub(all) enum Action {
   ShowAccount
   ReadDocuments(DocumentQuery)
-  ChangeDocument(@protocol.DocumentId, DocumentChange)
+  ChangeDocument(@protocol.DocumentId)
   ListCliTokens
   ChangeCliTokens(CliTokenChange)
 }
@@ -56,12 +56,6 @@ pub enum Credential {
   Unrecognized
 }
 pub fn Credential::shown_in(String?) -> Self
-
-#derive(Eq, @debug.Debug)
-pub(all) enum DocumentChange {
-  Save
-  Delete
-}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum DocumentQuery {

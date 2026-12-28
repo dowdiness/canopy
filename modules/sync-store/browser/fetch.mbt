@@ -168,13 +168,12 @@ pub impl @core.TransportDriver for FetchTransport with fn deliver(
   doc_id,
   operation,
 ) {
-  let verb = if operation.change is Delete(_) { "DELETE" } else { "PUT" }
   let r = ffi_fetch(
     self.origin + "/api/documents/" + doc_id.value(),
-    verb,
+    "PUT",
     self.account_header,
     Some(account.value()),
-    Some(@protocol.encode_operation(operation).stringify()),
+    Some(@json.to_json(operation).stringify()),
   ).wait() catch {
     _ => return Unavailable
   }

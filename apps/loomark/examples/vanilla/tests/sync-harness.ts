@@ -65,17 +65,16 @@ export async function watchChaosPage(page: Page) {
 export function captureMutationOperationIds(
   page: Page,
   operationIds: string[],
-  options?: { method?: "PUT" | "DELETE"; documentId?: string },
+  options?: { kind?: "Delete"; documentId?: string },
 ): void {
   page.on("request", request => {
-    const method = request.method()
-    if (options?.method ? method !== options.method : method !== "PUT" && method !== "DELETE") return
+    if (request.method() !== "PUT") return
     const matchesUrl = options?.documentId
       ? request.url().endsWith(`/api/documents/${options.documentId}`)
       : request.url().startsWith(`${ORIGIN}/api/documents/`)
     if (!matchesUrl) return
-    const body = JSON.parse(request.postData() ?? "{}") as { operationId?: string }
-    if (body.operationId) operationIds.push(body.operationId)
+    const { id, change } = request.postDataJSON() as { id: string; change: [string, ...unknown[]] }
+    if (!options?.kind || change[0] === options.kind) operationIds.push(id)
   })
 }
 

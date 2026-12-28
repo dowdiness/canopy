@@ -5,7 +5,7 @@
 pub(all) enum Action {
   ShowAccount
   ReadDocuments(DocumentQuery)
-  ChangeDocument(@protocol.DocumentId, DocumentChange)
+  ChangeDocument(@protocol.DocumentId)
   ListCliTokens
   ChangeCliTokens(CliTokenChange)
 }
@@ -15,13 +15,6 @@ pub(all) enum Action {
 pub(all) enum DocumentQuery {
   List
   Open(@protocol.DocumentId)
-}
-
-///|
-#derive(Eq, Debug)
-pub(all) enum DocumentChange {
-  Save
-  Delete
 }
 
 ///|
@@ -43,11 +36,9 @@ pub fn Action::requested_by(
     ("documents", "GET") => ReadDocuments(List)
     ("documents", _) => raise Refused(MethodNotAllowed(allow="GET"))
     ([.. "documents/", .. id], "GET") => ReadDocuments(Open(document_id(id)))
-    ([.. "documents/", .. id], "PUT") => ChangeDocument(document_id(id), Save)
-    ([.. "documents/", .. id], "DELETE") =>
-      ChangeDocument(document_id(id), Delete)
+    ([.. "documents/", .. id], "PUT") => ChangeDocument(document_id(id))
     ([.. "documents/", ..], _) =>
-      raise Refused(MethodNotAllowed(allow="GET, PUT, DELETE"))
+      raise Refused(MethodNotAllowed(allow="GET, PUT"))
     ("cli-tokens", "GET") => ListCliTokens
     ("cli-tokens", "POST") => ChangeCliTokens(Create)
     ("cli-tokens", _) => raise Refused(MethodNotAllowed(allow="GET, POST"))

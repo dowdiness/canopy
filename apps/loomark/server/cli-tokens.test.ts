@@ -49,9 +49,11 @@ async function person() {
   };
 }
 
-const saving = (text: string, baseRevision = 0) =>
-  ({ operationId: crypto.randomUUID(), baseRevision, changedAt: 1, text });
-const deleting = (baseRevision: number) => ({ operationId: crypto.randomUUID(), baseRevision });
+const saving = (text: string, baseRevision = 0) => ({
+  id: crypto.randomUUID(),
+  change: baseRevision === 0 ? ["Create", text, 1, {}] : ["Save", baseRevision, text, 1],
+});
+const deleting = (baseRevision: number) => ({ id: crypto.randomUUID(), change: ["Delete", baseRevision] });
 
 /** Every stored document, receipt and token, except when a token was last used. */
 async function storedState() {
@@ -97,9 +99,9 @@ test("a read_write token syncs without an Origin and a read token only reads", a
   // A browser sign-in sent along must not lend the token its authority.
   for (const headers of [reader, { ...user.browser, ...reader }]) {
     await expectRefusal(path, { method: "PUT", headers, body: saving("x", 1) }, 403, "read_only_token");
-    await expectRefusal(path, { method: "DELETE", headers, body: deleting(1) }, 403, "read_only_token");
+    await expectRefusal(path, { method: "PUT", headers, body: deleting(1) }, 403, "read_only_token");
   }
-  expect((await send(path, { method: "DELETE", headers: writer, body: deleting(1) })).status).toBe(200);
+  expect((await send(path, { method: "PUT", headers: writer, body: deleting(1) })).status).toBe(200);
 });
 
 test("a bad credential is refused even beside a valid sign-in", async () => {
@@ -183,7 +185,7 @@ test("a signed-in browser changes things only from our own site", async () => {
   ]) {
     const code = "origin_not_allowed";
     await expectRefusal(document, { method: "PUT", headers, body: saving("x") }, 403, code);
-    await expectRefusal(document, { method: "DELETE", headers, body: deleting(1) }, 403, code);
+    await expectRefusal(document, { method: "PUT", headers, body: deleting(1) }, 403, code);
     await expectRefusal("/api/cli-tokens", { method: "POST", headers, body: NEW_TOKEN }, 403, code);
     await expectRefusal(`/api/cli-tokens/${token.id}`, { method: "DELETE", headers }, 403, code);
   }

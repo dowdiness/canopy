@@ -83,8 +83,7 @@ async fn perform(
     ShowAccount => @http.Response::json(account_json(authorized.caller))
     ReadDocuments(List) => list_documents(documents, request)
     ReadDocuments(Open(id)) => open_document(documents, id)
-    ChangeDocument(id, change) =>
-      change_document(documents, id, change, request)
+    ChangeDocument(id) => change_document(documents, id, request)
     ListCliTokens => list_cli_tokens(tokens)
     ChangeCliTokens(Create) => create_cli_token(tokens, request)
     ChangeCliTokens(Revoke(id~)) => revoke_cli_token(tokens, id)

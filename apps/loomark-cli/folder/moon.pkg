@@ -4,7 +4,6 @@ import {
   "dowdiness/sync_store/protocol",
   "moonbitlang/async",
   "moonbitlang/async/fs",
-  "moonbitlang/async/http",
   "moonbitlang/async/os_error",
   "moonbitlang/core/debug",
   "moonbitlang/core/diff",
@@ -17,5 +16,6 @@ import {
 }
 
 import {
+  "moonbitlang/async/http",
   "moonbitlang/async/socket",
 } for "wbtest"

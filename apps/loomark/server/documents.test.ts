@@ -6,6 +6,9 @@ import { createAuth } from "./auth";
 import { respondToApiRequest } from "./api";
 import worker from "./index";
 
+/** A change as its JSON, with the ID that stands for it. */
+const operation = (change: unknown[], id: string = crypto.randomUUID()) => ({ id, change });
+
 async function account() {
   const { test: helpers } = await betterAuth({
     ...createAuth(env).options, plugins: [testUtils()],
@@ -29,9 +32,7 @@ async function account() {
 test("a newly signed-in device can list and reopen a committed document", async () => {
   const phone = await account();
   const id = crypto.randomUUID();
-  const write = await phone.request(`/${id}`, "PUT", {
-    operationId: crypto.randomUUID(), baseRevision: 0, changedAt: 1000, text: "# スマホ\n続き 🌳",
-  });
+  const write = await phone.request(`/${id}`, "PUT", operation(["Create", "# スマホ\n続き 🌳", 1000, {}]));
   expect(write.status).toBe(200);
   expect(await write.json()).toMatchObject({ id, revision: 1 });
   const list = await phone.request("");
@@ -41,7 +42,7 @@ test("a newly signed-in device can list and reopen a committed document", async 
   // Every request constructs a new auth instance; no live peer or in-memory room.
   const opened = await phone.request(`/${id}`);
   expect(await opened.json()).toEqual({
-    id, revision: 1, text: "# スマホ\n続き 🌳", deleted: false, changedAt: 1000, path: null,
+    id, revision: 1, text: "# スマホ\n続き 🌳", deleted: false, changedAt: 1000,
   });
 });
 
@@ -51,20 +52,16 @@ test("document discovery returns bounded previews and tombstones without text", 
   const deleted = crypto.randomUUID();
   const heading = "界".repeat(100);
   for (const id of [present, deleted]) {
-    await client.request(`/${id}`, "PUT", {
-      operationId: crypto.randomUUID(), baseRevision: 0, changedAt: 1000, text: `# ${heading}\nbody`,
-    });
+    await client.request(`/${id}`, "PUT", operation(["Create", `# ${heading}\nbody`, 1000, {}]));
   }
-  await client.request(`/${deleted}`, "DELETE", {
-    operationId: crypto.randomUUID(), baseRevision: 1,
-  });
+  await client.request(`/${deleted}`, "PUT", operation(["Delete", 1]));
 
   const response = await client.request("");
   const body = await response.json() as {
     documents: Array<Record<string, unknown>>;
   };
   expect(body.documents.find(document => document.id === present)).toEqual({
-    id: present, revision: 1, deleted: false, preview: "界".repeat(80), changedAt: 1000, path: null,
+    id: present, revision: 1, deleted: false, preview: "界".repeat(80), changedAt: 1000,
   });
   expect(body.documents.find(document => document.id === deleted)).toEqual({
     id: deleted, revision: 2, deleted: true,
@@ -74,12 +71,10 @@ test("document discovery returns bounded previews and tombstones without text", 
 test("a lost response retry cannot overwrite a later PC edit", async () => {
   const client = await account();
   const id = crypto.randomUUID();
-  const first = { operationId: crypto.randomUUID(), baseRevision: 0, changedAt: 1000, text: "phone" };
+  const first = operation(["Create", "phone", 1000, {}]);
   const accepted = await client.request(`/${id}`, "PUT", first);
   expect(accepted.status).toBe(200);
-  const second = await client.request(`/${id}`, "PUT", {
-    operationId: crypto.randomUUID(), baseRevision: 1, changedAt: 1000, text: "phone + PC",
-  });
+  const second = await client.request(`/${id}`, "PUT", operation(["Save", 1, "phone + PC", 1000]));
   expect(second.status).toBe(200);
   const replay = await client.request(`/${id}`, "PUT", first);
   expect(await replay.json()).toEqual(await accepted.json());
@@ -89,9 +84,9 @@ test("a lost response retry cannot overwrite a later PC edit", async () => {
 test("a receipt allows only the change that it is for", async () => {
   const client = await account();
   const id = crypto.randomUUID();
-  const first = { operationId: crypto.randomUUID(), baseRevision: 0, changedAt: 1000, text: "first" };
+  const first = operation(["Create", "first", 1000, {}]);
   await client.request(`/${id}`, "PUT", first);
-  await client.request(`/${id}`, "PUT", { ...first, baseRevision: 1, text: "second" });
+  await client.request(`/${id}`, "PUT", { ...first, change: ["Save", 1, "second", 1000] });
   expect(await (await client.request(`/${id}`)).json()).toMatchObject({ revision: 1, text: "first" });
 });
 
@@ -99,13 +94,9 @@ test("the server keeps each save's client Change time instead of its own clock",
   const client = await account();
   const id = crypto.randomUUID();
   // An old device clock is kept as sent: ordering follows the device that edited.
-  await client.request(`/${id}`, "PUT", {
-    operationId: crypto.randomUUID(), baseRevision: 0, changedAt: 5, text: "first",
-  });
+  await client.request(`/${id}`, "PUT", operation(["Create", "first", 5, {}]));
   expect(await (await client.request(`/${id}`)).json()).toMatchObject({ revision: 1, changedAt: 5 });
-  await client.request(`/${id}`, "PUT", {
-    operationId: crypto.randomUUID(), baseRevision: 1, changedAt: 1_700_000_000_123, text: "second",
-  });
+  await client.request(`/${id}`, "PUT", operation(["Save", 1, "second", 1_700_000_000_123]));
   expect(await (await client.request(`/${id}`)).json()).toMatchObject({
     revision: 2, text: "second", changedAt: 1_700_000_000_123,
   });
@@ -113,43 +104,33 @@ test("the server keeps each save's client Change time instead of its own clock",
     documents: [{ id, revision: 2, changedAt: 1_700_000_000_123 }],
   });
   for (const changedAt of [undefined, -1, 1.5, "1000"]) {
-    expect((await client.request(`/${id}`, "PUT", {
-      operationId: crypto.randomUUID(), baseRevision: 2, changedAt, text: "invalid",
-    })).status).toBe(400);
+    expect((await client.request(`/${id}`, "PUT", operation(["Save", 2, "invalid", changedAt]))).status).toBe(400);
   }
 });
 
 test("concurrent saves accept one version and preserve it against stale writes/deletes", async () => {
   const client = await account();
   const id = crypto.randomUUID();
-  expect((await client.request(`/${id}`, "PUT", {
-    operationId: crypto.randomUUID(), baseRevision: 0, changedAt: 1000, text: "base",
-  })).status).toBe(200);
-  const edits = await Promise.all(["phone", "PC"].map(text => client.request(`/${id}`, "PUT", {
-    operationId: crypto.randomUUID(), baseRevision: 1, changedAt: 1000, text,
-  })));
+  expect((await client.request(`/${id}`, "PUT", operation(["Create", "base", 1000, {}]))).status).toBe(200);
+  const edits = await Promise.all(["phone", "PC"].map(text => client.request(`/${id}`, "PUT", operation(["Save", 1, text, 1000]))));
   expect(edits.map(response => response.status).sort()).toEqual([200, 409]);
   expect(await edits.find(response => response.status === 409)!.json()).toEqual({ error: "revision_conflict" });
-  expect((await client.request(`/${id}`, "DELETE", {
-    operationId: crypto.randomUUID(), baseRevision: 1,
-  })).status).toBe(409);
+  expect((await client.request(`/${id}`, "PUT", operation(["Delete", 1]))).status).toBe(409);
   expect(await (await client.request(`/${id}`)).json()).toMatchObject({ revision: 2, deleted: false });
 });
 
 test("a tombstone survives repeated deletion and cannot be recreated by an offline device", async () => {
   const client = await account();
   const id = crypto.randomUUID();
-  await client.request(`/${id}`, "PUT", {
-    operationId: crypto.randomUUID(), baseRevision: 0, changedAt: 1000, text: "original",
-  });
-  const deletion = { operationId: crypto.randomUUID(), baseRevision: 1 };
-  const deleted = await client.request(`/${id}`, "DELETE", deletion);
+  await client.request(`/${id}`, "PUT", operation(["Create", "original", 1000, {}]));
+  const deletion = operation(["Delete", 1]);
+  const deleted = await client.request(`/${id}`, "PUT", deletion);
   expect(deleted.status).toBe(200);
-  expect(await (await client.request(`/${id}`, "DELETE", deletion)).json()).toEqual(await deleted.json());
-  for (const baseRevision of [0, 1, 2]) {
-    expect((await client.request(`/${id}`, "PUT", {
-      operationId: crypto.randomUUID(), baseRevision, changedAt: 1000, text: "offline edit",
-    })).status).toBe(409);
+  expect(await (await client.request(`/${id}`, "PUT", deletion)).json()).toEqual(await deleted.json());
+  for (const change of [
+    ["Create", "offline edit", 1000, {}], ["Save", 1, "offline edit", 1000], ["Save", 2, "offline edit", 1000], ["Move", 2, "a.md"],
+  ]) {
+    expect((await client.request(`/${id}`, "PUT", operation(change))).status).toBe(409);
   }
   expect(await (await client.request(`/${id}`)).json()).toEqual({ id, revision: 2, text: null, deleted: true });
 });
@@ -158,14 +139,10 @@ test("another account cannot read or mutate a guessed document identity", async 
   const owner = await account();
   const other = await account();
   const id = crypto.randomUUID();
-  await owner.request(`/${id}`, "PUT", {
-    operationId: crypto.randomUUID(), baseRevision: 0, changedAt: 1000, text: "private",
-  });
+  await owner.request(`/${id}`, "PUT", operation(["Create", "private", 1000, {}]));
   expect((await other.request(`/${id}`)).status).toBe(404);
   expect(await (await other.request("")).json()).toMatchObject({ documents: [] });
-  expect((await other.request(`/${id}`, "PUT", {
-    operationId: crypto.randomUUID(), baseRevision: 1, changedAt: 1000, text: "attack",
-  })).status).toBe(409);
+  expect((await other.request(`/${id}`, "PUT", operation(["Save", 1, "attack", 1000]))).status).toBe(409);
   other.headers.set("X-Loomark-Account", owner.id);
   expect((await other.request(`/${id}`)).status).toBe(409);
   expect(await (await owner.request(`/${id}`)).json()).toMatchObject({ text: "private" });
@@ -174,8 +151,10 @@ test("another account cannot read or mutate a guessed document identity", async 
 test("document mutations reject cross-origin requests and malformed data", async () => {
   const client = await account();
   const id = crypto.randomUUID();
-  const body = { operationId: crypto.randomUUID(), baseRevision: 0, changedAt: 1000, text: "valid" };
-  expect((await client.request(`/${id}`, "PUT", { ...body, owner: "forged" })).status).toBe(400);
+  const body = operation(["Create", "valid", 1000, {}]);
+  for (const forged of [{ id: body.id }, { change: body.change }, { ...body, change: ["Save", 1, "no time"] }]) {
+    expect((await client.request(`/${id}`, "PUT", forged)).status).toBe(400);
+  }
   client.headers.set("Origin", "https://attacker.test");
   expect((await client.request(`/${id}`, "PUT", body)).status).toBe(403);
   expect((await client.request(`/${id}`)).status).toBe(404);
@@ -187,7 +166,7 @@ test.each(["prepare", "batch"])("synchronous D1 %s exceptions reject the FFI pro
     headers: {
       "X-Loomark-Account": "account", Origin: "https://loomark.test", "Content-Type": "application/json",
     },
-    body: JSON.stringify({ operationId: crypto.randomUUID(), baseRevision: 0, changedAt: 1000, text: "retained locally" }),
+    body: JSON.stringify(operation(["Create", "retained locally", 1000, {}])),
   });
   const brokenDb = new Proxy(env.AUTH_DB, {
     get(target, key, receiver) {
@@ -209,12 +188,8 @@ test("Unicode byte limits and invalid UTF-8 reject without replacing saved text"
   const client = await account();
   const id = crypto.randomUUID();
   const text = "界".repeat(349525) + "a"; // exactly 1 MiB, not 1 Mi characters
-  expect((await client.request(`/${id}`, "PUT", {
-    operationId: crypto.randomUUID(), baseRevision: 0, changedAt: 1000, text,
-  })).status).toBe(200);
-  const tooLarge = await client.request(`/${id}`, "PUT", {
-    operationId: crypto.randomUUID(), baseRevision: 1, changedAt: 1000, text: text + "a",
-  });
+  expect((await client.request(`/${id}`, "PUT", operation(["Create", text, 1000, {}]))).status).toBe(200);
+  const tooLarge = await client.request(`/${id}`, "PUT", operation(["Save", 1, text + "a", 1000]));
   expect([tooLarge.status, await tooLarge.json()]).toEqual([413, { error: "document_too_large" }]);
   const invalid = await worker.fetch(new Request(`https://loomark.test/api/documents/${id}`, {
     method: "PUT", headers: client.headers, body: new Uint8Array([0xff]),
@@ -226,7 +201,7 @@ test("Unicode byte limits and invalid UTF-8 reject without replacing saved text"
 test("failed D1 document write rolls back its receipt and permits the same retry", async () => {
   const client = await account();
   const id = crypto.randomUUID();
-  const body = { operationId: crypto.randomUUID(), baseRevision: 0, changedAt: 1000, text: "recoverable" };
+  const body = operation(["Create", "recoverable", 1000, {}]);
   // Make the real session refresh-due without expiring it.
   const oldExpiry = Date.now() + 60_000;
   await env.AUTH_DB.prepare('UPDATE "session" SET "expiresAt" = ? WHERE "userId" = ?')
@@ -245,7 +220,7 @@ test("failed D1 document write rolls back its receipt and permits the same retry
     expect(cookies[0]).toContain("HttpOnly");
     expect(failed.headers.get("cache-control")).toBe("no-store");
     expect(await env.AUTH_DB.prepare("SELECT revision FROM loomark_receipt WHERE owner = ? AND operation_id = ?")
-      .bind(client.id, body.operationId).first()).toBeNull();
+      .bind(client.id, body.id).first()).toBeNull();
     expect((await client.request(`/${id}`)).status).toBe(404);
   } finally {
     await env.AUTH_DB.exec("DROP TRIGGER loomark_test_fail_write");
@@ -259,24 +234,18 @@ test("a retry may spell the IDs in another case", async () => {
   const id = crypto.randomUUID();
   const operationId = crypto.randomUUID();
   for (const spelled of [(value: string) => value, (value: string) => value.toUpperCase()]) {
-    const answer = await client.request(`/${spelled(id)}`, "PUT", {
-      operationId: spelled(operationId), baseRevision: 0, changedAt: 1000, text: "旧",
-    });
+    const answer = await client.request(`/${spelled(id)}`, "PUT", operation(["Create", "旧", 1000, {}], spelled(operationId)));
     expect(await answer.json()).toEqual({ id, operationId, revision: 1 });
   }
 });
 
-const operation = () => ({ operationId: crypto.randomUUID() });
-
 test("a new document takes its path along, and later saves keep it", async () => {
   const client = await account();
   const id = crypto.randomUUID();
-  const created = { ...operation(), baseRevision: 0, changedAt: 1000, text: "v1", path: "notes/Plan.md" };
+  const created = operation(["Create", "v1", 1000, { path: "notes/Plan.md" }]);
   const answer = await client.request(`/${id}`, "PUT", created);
-  expect([answer.status, await answer.json()]).toEqual([200, { id, operationId: created.operationId, revision: 1 }]);
-  expect((await client.request(`/${id}`, "PUT", {
-    ...operation(), baseRevision: 1, changedAt: 2000, text: "v2",
-  })).status).toBe(200);
+  expect([answer.status, await answer.json()]).toEqual([200, { id, operationId: created.id, revision: 1 }]);
+  expect((await client.request(`/${id}`, "PUT", operation(["Save", 1, "v2", 2000]))).status).toBe(200);
   expect(await (await client.request(`/${id}`)).json()).toEqual({
     id, revision: 2, text: "v2", deleted: false, changedAt: 2000, path: "notes/Plan.md",
   });
@@ -289,30 +258,26 @@ test("a new document takes its path along, and later saves keep it", async () =>
 test("a move changes the revision and the path, and nothing else", async () => {
   const client = await account();
   const id = crypto.randomUUID();
-  await client.request(`/${id}`, "PUT", { ...operation(), baseRevision: 0, changedAt: 1000, text: "# 本文" });
-  const move = { ...operation(), baseRevision: 1, path: "a.md" };
+  await client.request(`/${id}`, "PUT", operation(["Create", "# 本文", 1000, {}]));
+  const move = operation(["Move", 1, "a.md"]);
   const answer = await client.request(`/${id}`, "PUT", move);
-  expect([answer.status, await answer.json()]).toEqual([200, { id, operationId: move.operationId, revision: 2 }]);
+  expect([answer.status, await answer.json()]).toEqual([200, { id, operationId: move.id, revision: 2 }]);
   expect(await (await client.request("")).json()).toMatchObject({
     documents: [{ id, revision: 2, preview: "本文", changedAt: 1000, path: "a.md" }],
   });
-  expect((await client.request(`/${id}`, "PUT", { ...operation(), baseRevision: 1, path: "stale.md" })).status).toBe(409);
+  expect((await client.request(`/${id}`, "PUT", operation(["Move", 1, "stale.md"]))).status).toBe(409);
   // Its own place is not taken, whatever the case.
-  expect((await client.request(`/${id}`, "PUT", { ...operation(), baseRevision: 2, path: "A.md" })).status).toBe(200);
+  expect((await client.request(`/${id}`, "PUT", operation(["Move", 2, "A.md"]))).status).toBe(200);
   expect(await (await client.request(`/${id}`)).json()).toEqual({
     id, revision: 3, text: "# 本文", deleted: false, changedAt: 1000, path: "A.md",
   });
-  expect((await client.request(`/${crypto.randomUUID()}`, "PUT", {
-    ...operation(), baseRevision: 0, path: "unknown.md",
-  })).status).toBe(409);
+  expect((await client.request(`/${crypto.randomUUID()}`, "PUT", operation(["Move", 0, "unknown.md"]))).status).toBe(409);
 });
 
 test("one place holds one document of an account", async () => {
   const [client, other] = [await account(), await account()];
   const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
-  const create = (id: string, path: string, by = client) => by.request(`/${id}`, "PUT", {
-    ...operation(), baseRevision: 0, changedAt: 1000, text: "text", path,
-  });
+  const create = (id: string, path: string, by = client) => by.request(`/${id}`, "PUT", operation(["Create", "text", 1000, { path }]));
   expect((await create(first, "notes/É.md")).status).toBe(200);
   const taken = await create(second, "NOTES/É.md");
   expect([taken.status, await taken.json()]).toEqual([409, { error: "revision_conflict" }]);
@@ -320,34 +285,30 @@ test("one place holds one document of an account", async () => {
   // Only the case of ASCII letters is ignored, and only within the account.
   expect((await create(second, "notes/é.md")).status).toBe(200);
   expect((await create(crypto.randomUUID(), "notes/É.md", other)).status).toBe(200);
-  expect((await client.request(`/${second}`, "PUT", {
-    ...operation(), baseRevision: 1, path: "Notes/É.md",
-  })).status).toBe(409);
+  expect((await client.request(`/${second}`, "PUT", operation(["Move", 1, "Notes/É.md"]))).status).toBe(409);
   expect(await (await client.request(`/${second}`)).json()).toMatchObject({ revision: 1, path: "notes/é.md" });
 });
 
 test("two documents that claim one place at once leave it to one of them", async () => {
   const client = await account();
   const answers = await Promise.all(["Plan.md", "plan.md"].map(path =>
-    client.request(`/${crypto.randomUUID()}`, "PUT", {
-      ...operation(), baseRevision: 0, changedAt: 1000, text: path, path,
-    })));
+    client.request(`/${crypto.randomUUID()}`, "PUT", operation(["Create", path, 1000, { path }]))));
   expect(answers.map(answer => answer.status).sort()).toEqual([200, 409]);
 });
 
 test("a deleted document gives its place up, and a retry does not take it back", async () => {
   const client = await account();
   const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
-  const created = { ...operation(), baseRevision: 0, changedAt: 1000, text: "first", path: "a.md" };
+  const created = operation(["Create", "first", 1000, { path: "a.md" }]);
   const accepted = await (await client.request(`/${first}`, "PUT", created)).json();
-  const deletion = { ...operation(), baseRevision: 1 };
-  expect((await client.request(`/${first}`, "DELETE", deletion)).status).toBe(200);
-  const successor = { ...created, ...operation(), text: "second" };
+  const deletion = operation(["Delete", 1]);
+  expect((await client.request(`/${first}`, "PUT", deletion)).status).toBe(200);
+  const successor = operation(["Create", "second", 1000, { path: "a.md" }]);
   expect((await client.request(`/${second}`, "PUT", successor)).status).toBe(200);
 
   const retry = await client.request(`/${first}`, "PUT", created);
   expect([retry.status, await retry.json()]).toEqual([200, accepted]);
-  expect((await client.request(`/${first}`, "DELETE", deletion)).status).toBe(200);
+  expect((await client.request(`/${first}`, "PUT", deletion)).status).toBe(200);
   expect(await (await client.request(`/${first}`)).json()).toEqual({ id: first, revision: 2, text: null, deleted: true });
   expect(await (await client.request(`/${second}`)).json()).toMatchObject({ revision: 1, text: "second", path: "a.md" });
 });
@@ -355,37 +316,31 @@ test("a deleted document gives its place up, and a retry does not take it back",
 test("a retried move does not undo a later one", async () => {
   const client = await account();
   const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
-  await client.request(`/${first}`, "PUT", { ...operation(), baseRevision: 0, changedAt: 1000, text: "first" });
-  const move = { ...operation(), baseRevision: 1, path: "a.md" };
+  await client.request(`/${first}`, "PUT", operation(["Create", "first", 1000, {}]));
+  const move = operation(["Move", 1, "a.md"]);
   const accepted = await (await client.request(`/${first}`, "PUT", move)).json();
-  await client.request(`/${first}`, "PUT", { ...operation(), baseRevision: 2, path: "b.md" });
-  await client.request(`/${second}`, "PUT", {
-    ...operation(), baseRevision: 0, changedAt: 1000, text: "second", path: "a.md",
-  });
+  await client.request(`/${first}`, "PUT", operation(["Move", 2, "b.md"]));
+  await client.request(`/${second}`, "PUT", operation(["Create", "second", 1000, { path: "a.md" }]));
   const retry = await client.request(`/${first}`, "PUT", move);
   expect([retry.status, await retry.json()]).toEqual([200, accepted]);
   expect(await (await client.request(`/${first}`)).json()).toMatchObject({ revision: 3, path: "b.md" });
 });
 
 test.each([
-  "../x.md", "/x.md", ".x.md", "a//x.md", "a\\x.md", "x.txt", `${"a".repeat(253)}.md`, "", null, 1,
+  "../x.md", "/x.md", ".x.md", "a//x.md", "a\\x.md", "x.txt", "x.recovery.md", `${"a".repeat(253)}.md`, "", null, 1,
 ])("the path %j is refused", async path => {
   const client = await account();
   const id = crypto.randomUUID();
-  expect((await client.request(`/${id}`, "PUT", {
-    ...operation(), baseRevision: 0, changedAt: 1000, text: "text", path,
-  })).status).toBe(400);
-  await client.request(`/${id}`, "PUT", { ...operation(), baseRevision: 0, changedAt: 1000, text: "text" });
-  expect((await client.request(`/${id}`, "PUT", { ...operation(), baseRevision: 1, path })).status).toBe(400);
+  expect((await client.request(`/${id}`, "PUT", operation(["Create", "text", 1000, { path }]))).status).toBe(400);
+  await client.request(`/${id}`, "PUT", operation(["Create", "text", 1000, {}]));
+  expect((await client.request(`/${id}`, "PUT", operation(["Move", 1, path]))).status).toBe(400);
 });
 
 test("only a new document sends its text and its path together", async () => {
   const client = await account();
   const id = crypto.randomUUID();
-  await client.request(`/${id}`, "PUT", { ...operation(), baseRevision: 0, changedAt: 1000, text: "text" });
-  expect((await client.request(`/${id}`, "PUT", {
-    ...operation(), baseRevision: 1, changedAt: 1000, text: "text", path: "a.md",
-  })).status).toBe(400);
+  await client.request(`/${id}`, "PUT", operation(["Create", "text", 1000, {}]));
+  expect((await client.request(`/${id}`, "PUT", operation(["Save", 1, "text", 1000, { path: "a.md" }]))).status).toBe(400);
 });
 
 test("the largest text and path fit in one request, however JSON spells them", async () => {
@@ -393,9 +348,7 @@ test("the largest text and path fit in one request, however JSON spells them", a
   const id = crypto.randomUUID();
   const path = `${`${"a".repeat(254)}/`.repeat(4)}a.md`;
   const spell = (value: string) => value.replace(/[a-z.]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
-  const body = JSON.stringify({
-    ...operation(), baseRevision: 0, changedAt: 1000, text: "TEXT", path: "PATH",
-  }).replace("TEXT", spell("a".repeat(1024 * 1024))).replace("PATH", spell(path));
+  const body = JSON.stringify(operation(["Create", "TEXT", 1000, { path: "PATH" }])).replace("TEXT", spell("a".repeat(1024 * 1024))).replace("PATH", spell(path));
   const answer = await worker.fetch(new Request(`https://loomark.test/api/documents/${id}`, {
     method: "PUT", headers: client.headers, body,
   }), env);
@@ -442,8 +395,6 @@ test("a stored receipt with a fractional revision is a server error", async () =
   await env.AUTH_DB.prepare(
     "INSERT INTO loomark_receipt (owner, operation_id, document_id, revision) VALUES (?, ?, ?, 1.5)",
   ).bind(client.id, operationId, id).run();
-  const response = await client.request(`/${id}`, "PUT", {
-    operationId, baseRevision: 0, changedAt: 1000, text: "text",
-  });
+  const response = await client.request(`/${id}`, "PUT", operation(["Create", "text", 1000, {}], operationId));
   expect(response.status).toBe(503);
 });

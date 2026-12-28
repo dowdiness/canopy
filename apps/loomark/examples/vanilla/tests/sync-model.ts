@@ -13,6 +13,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { scanStoreRecords } from "./document-store"
 import {
+  decodeChange,
   projectSyncState,
   type ObservedPut,
   type WorkerStateSnapshot,
@@ -199,13 +200,11 @@ export function registerSyncModelTests(): void {
             if (request.method() !== "PUT") return
             if (!request.url().startsWith(`${ORIGIN}/api/documents/`)) return
             const documentId = new URL(request.url()).pathname.slice("/api/documents/".length)
-            const body = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>
+            const { id, change } = request.postDataJSON() as { id: string; change: unknown }
             observedPuts.push({
               documentId,
-              operationId: body.operationId as string,
-              baseRevision: body.baseRevision as number,
-              text: body.text as string,
-              changedAt: body.changedAt as number,
+              operationId: id,
+              ...decodeChange(change)!,
             })
           })
 

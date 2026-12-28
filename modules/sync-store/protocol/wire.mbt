@@ -18,67 +18,6 @@ pub fn decode_error_code(body : String) -> String? {
 }
 
 ///|
-pub fn encode_operation(operation : Operation) -> Json {
-  let change = operation.change
-  let fields : Map[String, Json] = {
-    "operationId": Json(operation.id.value()),
-    "baseRevision": Json(change.base_revision().value()),
-  }
-  if change is (Create(text, changed_at, ..) | Save(_, text, changed_at)) {
-    fields["text"] = Json(text)
-    fields["changedAt"] = Json(changed_at.value())
-  }
-  if change is (Create(_, _, path=Some(path)) | Move(_, path)) {
-    fields["path"] = Json(path.value())
-  }
-  Json(fields)
-}
-
-///|
-pub fn decode_operation(value : Json, deleting~ : Bool) -> Operation? {
-  try {
-    guard value is Object(f) &&
-      f is { "operationId": String(id), "baseRevision": Number(base, ..), .. } else {
-      return None
-    }
-    let base = BaseRevision::parse(base)
-    let is_new = base == BaseRevision::zero()
-    let change : Change = match f {
-      _ if deleting => {
-        guard f.length() == 2 else { return None }
-        Delete(base)
-      }
-      { "text": String(text), "changedAt": Number(changed_at, ..), .. } if f.length() ==
-        4 => {
-        let changed_at = ChangeTime::parse(changed_at)
-        if is_new {
-          Create(text, changed_at, path=None)
-        } else {
-          Save(base, text, changed_at)
-        }
-      }
-      {
-        "text": String(text),
-        "changedAt": Number(changed_at, ..),
-        "path": String(path),
-        ..
-      } if is_new && f.length() == 5 =>
-        Create(
-          text,
-          ChangeTime::parse(changed_at),
-          path=Some(DocumentPath::parse(path)),
-        )
-      { "path": String(path), .. } if f.length() == 3 =>
-        Move(base, DocumentPath::parse(path))
-      _ => return None
-    }
-    Some({ id: OperationId::parse(id), change, })
-  } catch {
-    _ => None
-  }
-}
-
-///|
 pub fn encode_receipt(receipt : Receipt) -> Json {
   {
     "id": Json(receipt.id.value()),
@@ -119,18 +58,17 @@ pub fn decode_receipt(
 }
 
 ///|
-fn encode_path(path : DocumentPath?) -> Json {
-  path.map_or(Json::null(), path => Json(path.value()))
+/// A document without a path says nothing about it.
+fn with_path(fields : Map[String, Json], path : DocumentPath?) -> Json {
+  if path is Some(path) {
+    fields["path"] = Json(path)
+  }
+  Json(fields)
 }
 
 ///|
-/// A path, or `null` for a document that has none.
-pub fn decode_path(value : Json) -> DocumentPath? raise InvalidValue {
-  match value {
-    Null => None
-    String(path) => Some(DocumentPath::parse(path))
-    _ => raise InvalidDocumentPath
-  }
+fn path_in(fields : Map[String, Json]) -> DocumentPath? raise {
+  fields.get("path").map(path => @json.from_json(path))
 }
 
 ///|
@@ -138,14 +76,18 @@ pub fn encode_remote_document(id : DocumentId, doc : RemoteDocument) -> Json? {
   match doc {
     Missing => None
     Present(revision, text, changed_at, path~) =>
-      Some({
-        "id": Json(id.value()),
-        "revision": Json(revision.value()),
-        "deleted": false,
-        "text": Json(text),
-        "changedAt": Json(changed_at.value()),
-        "path": encode_path(path),
-      })
+      Some(
+        with_path(
+          {
+            "id": Json(id.value()),
+            "revision": Json(revision.value()),
+            "deleted": false,
+            "text": Json(text),
+            "changedAt": Json(changed_at.value()),
+          },
+          path,
+        ),
+      )
     Deleted(revision) =>
       Some({
         "id": Json(id.value()),
@@ -170,15 +112,14 @@ pub fn decode_remote_document(
         "deleted": False,
         "text": String(text),
         "changedAt": Number(t, ..),
-        "path": path,
         ..
-      } if f.length() == 6 && id == doc_id.value() =>
+      } if id == doc_id.value() =>
         Some(
           Present(
             SavedRevision::parse(rev),
             text,
             ChangeTime::parse(t),
-            path=decode_path(path),
+            path=path_in(f),
           ),
         )
       {
@@ -187,8 +128,7 @@ pub fn decode_remote_document(
         "deleted": True,
         "text": Null,
         ..
-      } if f.length() == 4 && id == doc_id.value() =>
-        Some(Deleted(SavedRevision::parse(rev)))
+      } if id == doc_id.value() => Some(Deleted(SavedRevision::parse(rev)))
       _ => None
     }
   } catch {
@@ -200,14 +140,16 @@ pub fn decode_remote_document(
 pub fn encode_remote_entry(entry : RemoteEntry) -> Json {
   match entry {
     Present(id, revision, preview, changed_at, path~) =>
-      {
-        "id": Json(id.value()),
-        "revision": Json(revision.value()),
-        "deleted": false,
-        "preview": Json(preview),
-        "changedAt": Json(changed_at.value()),
-        "path": encode_path(path),
-      }
+      with_path(
+        {
+          "id": Json(id.value()),
+          "revision": Json(revision.value()),
+          "deleted": false,
+          "preview": Json(preview),
+          "changedAt": Json(changed_at.value()),
+        },
+        path,
+      )
     Deleted(id, revision) =>
       {
         "id": Json(id.value()),
@@ -245,18 +187,16 @@ pub fn decode_discovery_page(body : String, after : String?) -> DiscoveryPage? {
           "deleted": False,
           "preview": String(preview),
           "changedAt": Number(t, ..),
-          "path": path,
           ..
-        } if e.length() == 6 && preview.char_length() <= MAX_PREVIEW_CHARS =>
+        } if preview.char_length() <= MAX_PREVIEW_CHARS =>
           RemoteEntry::Present(
             DocumentId::parse(id),
             SavedRevision::parse(rev),
             preview,
             ChangeTime::parse(t),
-            path=decode_path(path),
+            path=path_in(e),
           )
-        { "id": String(id), "revision": Number(rev, ..), "deleted": True, .. } if e.length() ==
-          3 =>
+        { "id": String(id), "revision": Number(rev, ..), "deleted": True, .. } =>
           RemoteEntry::Deleted(DocumentId::parse(id), SavedRevision::parse(rev))
         _ => return None
       }

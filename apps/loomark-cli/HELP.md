@@ -27,8 +27,9 @@ as the documents of a Loomark account.
           Reads the document, and prints the result, when the path is -.
           Any other editor works as well.
   sync    Makes the whole synced folder around the given or current folder the
-          same as the account. Edits, new files and deletions go both ways: to
-          delete or rename a document, delete or rename its file.
+          same as the account. Edits, new files, moves and deletions go both
+          ways: to move or delete a document, move or delete its file. A document
+          has the same path in every synced folder.
           Run it before you read and after you edit. When it ends with exit 0,
           both sides are the same and nothing is left to do.
           In a folder that is not synced yet, it only reports what would be sent.
@@ -43,9 +44,33 @@ as the documents of a Loomark account.
   path of a copy that stays on this device. To restore it, copy it back into the
   folder and run sync again.
 
+  "moved" lists documents that got another path in the "cloud" or the "folder". If
+  two devices moved a document, the one that synced first decides. A change of only
+  upper and lower case is no move. Documents that no folder has named yet get their
+  paths from the folder that syncs first: start with the one whose names you want.
+
+  In a new folder, "same_path" lists files whose path a document of the account has
+  already. Such a file becomes that document. If the texts differ, note.md gets the
+  text of the cloud and note.recovery.md keeps yours.
+
+  "path_taken" asks for another name for the file here, because another document of
+  the account has its path. If the file is only a copy, delete it instead. "unsupported_name" means that no document can have the
+  name of this file.
+
   .loomarkignore in the folder keeps files out, one pattern a line:
   README.md, private/, **/draft-*.md. A synced document that is added stays as
   it is on both sides.
+
+## With Git
+
+  loomark does not use git. If you keep the folder in git, let sync carry the
+  files between devices, and leave .loomark.json out of the repository. When git
+  brings the same files, the order matters:
+
+  git pull, then sync          works.
+  sync, commit, then git pull  works: git sees the same content on both sides.
+  sync, then git pull          git refuses to overwrite files that are not committed.
+                               Nothing is lost: commit, then pull.
 
 ## Account
 

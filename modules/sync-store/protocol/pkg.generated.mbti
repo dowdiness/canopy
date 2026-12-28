@@ -17,10 +17,6 @@ pub fn decode_discovery_page(String, String?) -> DiscoveryPage?
 
 pub fn decode_error_code(String) -> String?
 
-pub fn decode_operation(@json.Json, deleting~ : Bool) -> Operation?
-
-pub fn decode_path(@json.Json) -> DocumentPath? raise InvalidValue
-
 pub fn decode_receipt(String, DocumentId, Operation) -> SavedRevision?
 
 pub fn decode_remote_document(String, DocumentId) -> RemoteDocument?
@@ -29,13 +25,13 @@ pub fn encode_discovery_page(DiscoveryPage) -> @json.Json
 
 pub fn encode_error_code(String) -> @json.Json
 
-pub fn encode_operation(Operation) -> @json.Json
-
 pub fn encode_receipt(Receipt) -> @json.Json
 
 pub fn encode_remote_document(DocumentId, RemoteDocument) -> @json.Json?
 
 pub fn encode_remote_entry(RemoteEntry) -> @json.Json
+
+pub fn is_recovery(String) -> Bool
 
 // Errors
 pub(all) suberror InvalidValue {

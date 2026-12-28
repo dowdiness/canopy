@@ -149,6 +149,30 @@ impl Folder for LocalFolder with fn replace(self, path, text) {
 }
 
 ///|
+impl Folder for LocalFolder with fn names_in(self, inside) {
+  @fs.readdir(self.full(inside), include_hidden=false)
+}
+
+///|
+impl Folder for LocalFolder with fn is_folder(self, path) {
+  @fs.kind(self.full(path), follow_symlink=false) is Directory
+}
+
+///|
+impl Folder for LocalFolder with fn rename(self, from, to) {
+  let (from, to) = (self.full(from), self.full(to))
+  @fs.mkdir(folder_of(to), permission=0o700, recursive=true, allow_exist=true)
+  @fs.rename(from, to, replace=false) catch {
+    @os_error.OSError(_) as error if error.is_EEXIST() || error.is_ENOENT() =>
+      return false
+    error => raise error
+  }
+  @files.settle(folder_of(to))
+  @files.settle(folder_of(from))
+  true
+}
+
+///|
 impl Folder for LocalFolder with fn remove(self, path) {
   let path = self.full(path)
   @fs.remove(path)

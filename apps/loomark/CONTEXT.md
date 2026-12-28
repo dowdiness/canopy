@@ -469,7 +469,9 @@ _Avoid_: merged document, conflict marker, backup
 **Synced folder**:
 A folder of Markdown files that `loomark sync` keeps the same as the documents
 of one account, on one device. It is started once with `--start`, by a person
-who has seen what would be sent. It differs from the browser in three ways.
+who has seen what would be sent. A document has the same path in every Synced
+folder of the account, so moving its file moves it everywhere. A Synced folder
+differs from the browser in three ways.
 Every `.md` file in it is synced unless `.loomarkignore` names it, so there is
 no choice per document. Deleting a file deletes the Synced document. A document
 deleted elsewhere takes its unchanged file with it, without `Remove deleted

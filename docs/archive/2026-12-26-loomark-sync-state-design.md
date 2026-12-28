@@ -6,7 +6,7 @@
 
 正本: <https://github.com/dowdiness/canopy/issues/1596>
 
-関連: [文書のパスの設計](../plans/2026-12-26-loomark-document-path-design.md)（#1592）。CLI の実装より先に行う。
+関連: [文書のパスの設計](2026-12-26-loomark-document-path-design.md)（#1592）。CLI の実装より先に行う。
 
 ## 1. 目的
 

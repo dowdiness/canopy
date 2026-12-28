@@ -190,8 +190,7 @@ export default {
       )
     }
 
-    const mutation = url.pathname.startsWith("/api/documents/") &&
-      (request.method === "PUT" || request.method === "DELETE")
+    const mutation = url.pathname.startsWith("/api/documents/") && request.method === "PUT"
     const fault = mutation ? takeNextMutationFault() : null
     if (fault === "d1-error" && mutationFaultQueue) {
       mutationFaultQueue.fired["d1-error"] += 1

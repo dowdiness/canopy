@@ -92,20 +92,32 @@ async fn introduce(
   synced : Array[(SyncedFolder, String)],
 ) -> Json {
   let contents = (LocalFolder::{ path: place, records: "", } : &Folder).contents()
-  let files = contents.texts.keys().filter(path => !is_recovery(path)).collect()
-  let documents = cloud
-    .list()
-    .iter()
-    .filter(entry => entry is Present(_, _, _, _, ..))
-    .count()
+  let documents = cloud.list().filter(entry => entry is Present(_, _, _, _, ..))
+  let paths = documents.filter_map(entry => {
+    if entry is Present(_, _, _, _, path~) {
+      path
+    } else {
+      None
+    }
+  })
+  let same_path = []
+  let files = []
+  for file in contents.unknown_files([]).keys() {
+    if path_of_file(file) is Some(path) && paths.contains(path) {
+      same_path.push(file)
+    } else {
+      files.push(file)
+    }
+  }
   {
     "code": "new_folder",
     "path": Json(place),
     "files_to_send": Json(files),
-    "documents_to_receive": Json(documents),
+    "same_path": Json(same_path),
+    "documents_to_receive": Json(documents.length()),
     "synced_folders": Json(synced.map(folder => folder.0.path)),
     "next": Json(
-      "nothing was sent or received. Show this to the person, and only if they agree run \{start_command(place)}. .loomarkignore in the folder keeps files out",
+      "nothing was sent or received. Show this to the person, and only if they agree run \{start_command(place)}. A file in same_path becomes the document that has this path in the account; if the texts differ, yours is kept beside it as a .recovery.md. .loomarkignore in the folder keeps files out",
     ),
   }
 }
@@ -204,15 +216,23 @@ fn FileReport::describe(self : FileReport) -> Json {
 /// belongs together, and what cannot be sent, is judged as `sync` does.
 async fn states(folder : LocalFolder) -> Array[FileReport] {
   let contents = (folder : &Folder).contents()
-  let documents = (folder : &Folder).documents()
+  let documents = [
+    for document in (folder : &Folder).documents() => {
+      (folder : &Folder).finish_move(document)
+    }
+  ]
   // Nobody knows yet whether the cloud has these.
   documents.retain(document => document.agreed is Some(_))
   for pair in contents.renamed(documents) {
     let (at, path) = pair
     documents[at] = { ..documents[at], path, }
   }
-  let state_of_text = (text, otherwise) => {
-    unsendable(text).map_or(otherwise, obstacle => Blocked(obstacle))
+  let state_of_text = (path, text, otherwise) => {
+    if path_of_file(path) is None {
+      Blocked(UnsupportedName)
+    } else {
+      unsendable(text).map_or(otherwise, obstacle => Blocked(obstacle))
+    }
   }
   let states : Map[String, FileReport] = Map([])
   for path, reason in contents.unusable {
@@ -221,13 +241,17 @@ async fn states(folder : LocalFolder) -> Array[FileReport] {
     }
   }
   for path, text in contents.texts {
-    if is_recovery(path) {
+    if @protocol.is_recovery(path) {
       let state = Recovery(Conflict::of(path, contents, documents))
       states[path] = { path, state, text: Some(text), }
     }
   }
   for path, text in contents.unknown_files(documents) {
-    states[path] = { path, state: state_of_text(text, New), text: Some(text), }
+    states[path] = {
+      path,
+      state: state_of_text(path, text, New),
+      text: Some(text),
+    }
   }
   for document in documents {
     let path = document.path
@@ -239,10 +263,12 @@ async fn states(folder : LocalFolder) -> Array[FileReport] {
         Unusable(obstacle) => (Blocked(obstacle), None)
         Text(text) =>
           if document is { agreed: Some(agreed), sending: None, .. } &&
-            agreed.text == text {
+            agreed.text == text &&
+            path_of_file(path) is Some(here) &&
+            (document.agreed_path is None || document.agreed_path == Some(here)) {
             (Synced, Some(text))
           } else {
-            (state_of_text(text, Changed), Some(text))
+            (state_of_text(path, text, Changed), Some(text))
           }
       }
     }
