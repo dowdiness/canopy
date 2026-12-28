@@ -85,7 +85,6 @@ case ":$PATH:" in
   *":$HOME/.moon/bin:"*) ;;
   *) export PATH="$HOME/.moon/bin:$PATH" ;;
 esac
-export NEW_MOON_MOD=0
 EOF
   if ! grep -Fqx "$profile_line" "$HOME/.bash_profile" 2>/dev/null; then
     printf '\n%s\n' "$profile_line" >> "$HOME/.bash_profile"
@@ -114,7 +113,6 @@ install_npm_dependencies() {
 
 mkdir -p "$LOCAL_BIN"
 export PATH="$LOCAL_BIN:$HOME/.moon/bin:$PATH"
-export NEW_MOON_MOD=0
 
 step "Install Node.js ${NODE_VERSION}" install_node
 step "Install repository CLI tools" install_cli_tools

@@ -38,7 +38,7 @@ than duplicating its globs.
 | `test-examples` | Matrix over `apps/ideal`, `apps/block-editor`, `apps/canvas`, `examples/codemirror` — each runs `./scripts/run-moon-module.sh ci-lenient <path>` from its own module root |
 | `prove` | `moon prove` in `modules/semantic/proof` after installing Why3 1.7.2 + Z3 via opam (cached) |
 | `benchmark` | PR only: selected Canopy package benchmarks on the PR and base branches, plus the editor-response performance gate when affected |
-| `format-check` | `./scripts/check-agent-doc-links.sh`, `./scripts/check-documentation-lifecycle.sh`, `NEW_MOON_MOD=0 moon fmt`, and a diff check that rejects Canopy-owned formatting changes |
+| `format-check` | `./scripts/check-agent-doc-links.sh`, `./scripts/check-documentation-lifecycle.sh`, `moon fmt`, and a diff check that rejects Canopy-owned formatting changes |
 | `build-js` | setup-moonbit registry bootstrap, `./scripts/build-js.sh`; uploads the generated JS/d.ts/mbti artifacts listed below |
 | `web-build` | Default Waku build plus TypeScript/boundary checks for `apps/web`, then the ProseMirror typecheck |
 | `waku-build` | Builds the production Worker from downloaded MoonBit artifacts, verifies bundle/type boundaries, runs preview/production Wrangler dry-runs and startup analysis, and uploads the release artifacts |

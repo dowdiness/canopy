@@ -45,8 +45,8 @@ only when another concrete caller needs them, rather than copying an SDK.
 From the Canopy workspace root:
 
 ```sh
-NEW_MOON_MOD=0 moon test --target js -p dowdiness/worker_platform/http dowdiness/worker_platform/d1 dowdiness/worker_platform/crypto
-NEW_MOON_MOD=0 moon info --target js -p dowdiness/worker_platform
+moon test --target js -p dowdiness/worker_platform/http dowdiness/worker_platform/d1 dowdiness/worker_platform/crypto
+moon info --target js -p dowdiness/worker_platform
 npm --prefix apps/loomark run test:server
 ```
 

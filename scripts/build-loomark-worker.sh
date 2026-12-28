@@ -5,7 +5,6 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
 WARREN_BIN_DIR="$PROJECT_ROOT/_build/tools/bin"
 
-export NEW_MOON_MOD=0
 export PATH="$HOME/.moon/bin:$PATH"
 
 # Production builds bootstrap pinned dependencies; local development deliberately

@@ -292,7 +292,7 @@ jobs:
 
       - name: Check formatting
         run: |
-          NEW_MOON_MOD=0 moon fmt
+          moon fmt
           VENDORED='^(deps/(alga|event-graph-walker|graphviz|loom|order-tree|rabbita|svg-dsl)|rle)(/.*)?$'
           CHANGED=$(git diff --name-only)
           if [ -z "$CHANGED" ]; then

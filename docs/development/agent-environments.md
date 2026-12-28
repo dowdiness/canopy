@@ -47,10 +47,6 @@ re-run the MoonBit installer; it is pinned in the snapshot.
 
 Non-obvious caveats for this environment:
 
-- **`NEW_MOON_MOD=0` is exported in `~/.bashrc`** (matches
-  `.github/actions/setup-moonbit`). Every `moon` command relies on it — without
-  it the `rr_moon_mod` TOML migration drops path fields from cross-repo deps.
-  Login shells already have it; a bare non-login shell may not.
 - **Node version:** use a version satisfying `apps/web/package.json`'s
   `engines.node`. Login and daemon shells may resolve different installations;
   verify the version in the shell that runs the web command.

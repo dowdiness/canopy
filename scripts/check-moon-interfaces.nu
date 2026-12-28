@@ -82,7 +82,6 @@ def restore-base-interface-drift [root: string base_ref: string] {
 }
 
 def main [--base: string = "origin/main"] {
-  $env.NEW_MOON_MOD = "0"
   let root = ($env.FILE_PWD | path dirname | path expand)
   let packages = (package-files $root | each {|path| package-record $root $path })
   let groups = ($packages | group-by module_root)

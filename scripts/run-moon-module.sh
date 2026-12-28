@@ -19,7 +19,6 @@ MODULE_DIR="$2"
 TARGETS=("${@:3}")
 
 # Accept either manifest format: moon.mod (TOML) or moon.mod.json (legacy).
-# moon reads both under NEW_MOON_MOD=0.
 if [ ! -f "$PROJECT_ROOT/$MODULE_DIR/moon.mod.json" ] &&
    [ ! -f "$PROJECT_ROOT/$MODULE_DIR/moon.mod" ]; then
     echo "Module root not found: $MODULE_DIR (expected moon.mod.json or moon.mod at $PROJECT_ROOT/$MODULE_DIR)" >&2
@@ -27,10 +26,6 @@ if [ ! -f "$PROJECT_ROOT/$MODULE_DIR/moon.mod.json" ] &&
 fi
 
 cd "$PROJECT_ROOT/$MODULE_DIR"
-
-# Keep both manifest formats buildable. NEW_MOON_MOD=0 accepts both moon.mod and
-# moon.mod.json so local path-deps in moon.mod.json still resolve.
-export NEW_MOON_MOD="${NEW_MOON_MOD:-0}"
 
 DENY_WARN_FLAGS=(--deny-warn)
 

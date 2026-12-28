@@ -75,7 +75,7 @@ check: hook-repository-contract hook-moonbit-check
 check-all:
     @bash ./scripts/check-agent-doc-links.sh
     @./scripts/check-strict.sh
-    @env NEW_MOON_MOD=0 moon fmt --check
+    @moon fmt --check
 
 # Format code with moon fmt
 fmt:
