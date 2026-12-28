@@ -168,9 +168,9 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       runtime: [
         faults.rejectBody({
           urlPattern: /\/api\/documents\//,
-          methods: ["DELETE"],
+          methods: ["PUT"],
           consumers: ["arrayBuffer"],
-          schedule: { decisions: ["inject", "pass"] },
+          schedule: { decisions: ["pass", "inject", "pass"] },
           name: "delete-reject-body-once",
         }),
       ],
@@ -179,7 +179,7 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
     try {
       const id = await createSynced(page, "# Delete reject-body proof\n")
       const deleteOperationIds: string[] = []
-      captureMutationOperationIds(page, deleteOperationIds, { method: "DELETE", documentId: id })
+      captureMutationOperationIds(page, deleteOperationIds, { kind: "Delete", documentId: id })
 
       await openDocuments(page)
       const row = page.getByRole("button", { name: "Delete reject-body proof", exact: true }).locator("..")
@@ -536,7 +536,7 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
     const failedResponsePromise = page.waitForResponse(response =>
       response.request().method() === "PUT" &&
       response.url().endsWith(`/api/documents/${id}`) &&
-      (JSON.parse(response.request().postData() ?? "{}") as { text?: string }).text === updated)
+      (response.request().postDataJSON() as { change: unknown[] }).change[2] === updated)
 
     await page.getByRole("textbox", { name: "Text" }).fill(updated)
 

@@ -50,6 +50,7 @@ export type ProjectedSyncState = {
   distinctOperationIds: number
 }
 
+export function decodeChange(change: unknown): Omit<ObservedPut, "documentId" | "operationId"> | null
 export function decodeStoredReplica(key: string, value: unknown): StoredReplica | null
 export function selectLocalDocument(
   records: readonly StoreRecord[],

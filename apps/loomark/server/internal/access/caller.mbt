@@ -45,12 +45,12 @@ pub fn Caller::authorize(
   match (self, action) {
     (SignedIn(_) | TokenHolder(_, _), ShowAccount | ReadDocuments(_)) => ()
     (SignedIn(_), ListCliTokens) => ()
-    (SignedIn(_), ChangeDocument(_, _) | ChangeCliTokens(_)) if from_same_origin =>
+    (SignedIn(_), ChangeDocument(_) | ChangeCliTokens(_)) if from_same_origin =>
       ()
-    (SignedIn(_), ChangeDocument(_, _) | ChangeCliTokens(_)) =>
+    (SignedIn(_), ChangeDocument(_) | ChangeCliTokens(_)) =>
       raise Refused(OriginNotAllowed)
-    (TokenHolder(_, { scope: ReadWrite, .. }), ChangeDocument(_, _)) => ()
-    (TokenHolder(_, { scope: Read, .. }), ChangeDocument(_, _)) =>
+    (TokenHolder(_, { scope: ReadWrite, .. }), ChangeDocument(_)) => ()
+    (TokenHolder(_, { scope: Read, .. }), ChangeDocument(_)) =>
       raise Refused(ReadOnlyToken)
     // A token may end its own life, and touch no other token.
     (TokenHolder(_, token), ChangeCliTokens(Revoke(id~))) if id == token.id =>

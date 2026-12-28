@@ -2288,7 +2288,7 @@ test("failed document discovery can be retried without reloading or signing out"
       body: JSON.stringify({
         documents: [{
           id: fixtureDocumentId("recovered"), revision: 1,
-          deleted: false, preview: "Recovered remote", changedAt: 1, path: null,
+          deleted: false, preview: "Recovered remote", changedAt: 1,
         }],
         next: null,
       }),
@@ -2311,10 +2311,10 @@ async function remoteCard(page: Page) {
   const id = fixtureDocumentId("pending")
   await page.route("**/api/account", route => route.fulfill({ json: { id: "account-a", name: "Account A" } }))
   await page.route("**/api/documents", route => route.fulfill({ json: {
-    documents: [{ id, revision: 1, deleted: false, preview: "Remote A", changedAt: 1, path: null }], next: null,
+    documents: [{ id, revision: 1, deleted: false, preview: "Remote A", changedAt: 1 }], next: null,
   } }))
   await page.route(`**/api/documents/${id}`, route => route.fulfill({ json: {
-    id, revision: 1, deleted: false, text: "Remote A", changedAt: 1, path: null,
+    id, revision: 1, deleted: false, text: "Remote A", changedAt: 1,
   } }))
   return { id, card: page.getByRole("link", { name: "Remote A" }) }
 }
@@ -2520,7 +2520,7 @@ test("a missing document URL cancels an in-flight sidebar selection", async ({ p
   const gate = new Promise<void>(resolve => { release = resolve })
   await page.route(`**/api/documents/${id}`, async route => {
     await gate
-    await route.fulfill({ json: { id, revision: 1, deleted: false, text: "Remote A", changedAt: 1, path: null } })
+    await route.fulfill({ json: { id, revision: 1, deleted: false, text: "Remote A", changedAt: 1 } })
   })
   await page.goto("/")
   await page.getByRole("button", { name: "Toggle documents" }).click()
@@ -2546,7 +2546,7 @@ test("the document list shows that a document chosen beside the text is loading"
   await page.route(`**/api/documents/${id}`, async route => {
     if (++reads === 1) return route.fulfill({ status: 503 })
     await gate
-    await route.fulfill({ json: { id, revision: 1, deleted: false, text: "Remote A", changedAt: 1, path: null } })
+    await route.fulfill({ json: { id, revision: 1, deleted: false, text: "Remote A", changedAt: 1 } })
   })
   await page.goto("/")
   await page.getByRole("link", { name: /Welcome to Loomark/ }).click()
@@ -2613,7 +2613,7 @@ test("a failed download retries from the same card and opens only the newer text
     const revision = ++discoveries
     if (revision === 2) await update
     await route.fulfill({ json: {
-      documents: [{ id, revision, deleted: false, preview: `Journal ${revision}`, changedAt: revision, path: null }],
+      documents: [{ id, revision, deleted: false, preview: `Journal ${revision}`, changedAt: revision }],
       next: null,
     } })
   })
@@ -2622,7 +2622,7 @@ test("a failed download retries from the same card and opens only the newer text
     if (read === 2) return route.fulfill({ status: 503 })
     await (read === 1 ? first : retry)
     const revision = read === 1 ? 1 : 2
-    return route.fulfill({ json: { id, revision, deleted: false, text: `Journal ${revision}`, changedAt: revision, path: null } })
+    return route.fulfill({ json: { id, revision, deleted: false, text: `Journal ${revision}`, changedAt: revision } })
   })
   await page.goto("/")
   const card = page.getByRole("link", { name: /^Journal/ })

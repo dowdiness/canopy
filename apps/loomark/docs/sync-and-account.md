@@ -116,6 +116,7 @@ Deleting a synced document only changes what the person wants. The same steps th
 
 ## 5. Network Protocol and Invariants
 
+- **One form of a change:** An [`Operation`](../../../modules/sync-store/protocol/types.mbt) creates, saves, moves or deletes a document. Its JSON is the same in the storage of the browser and in the `PUT` that sends it.
 - **Idempotent Operations:** Every change carries an operation ID, which the server answers in the same way however often it is sent. A document has at most one request on its way, and an answer nobody waits for is ignored. A `401` or `account_changed` says nothing about an earlier attempt, so the operation keeps its ID.
 - **Decoupled Catalog:** The remote catalog (document listing) is transient and stored in memory, not in IndexedDB. It stores a lightweight 80-character Markdown lead rather than full document bodies.
 - **Lazy Remote Reads:** Clicking a remote-only document downloads its text (`Workspace::download`). From the moment the text arrives, it is a document of this device like every other: the editor opens it, and it is saved. If the list shows a newer revision before that, the newer one is read instead. A failed download is tried again only by the person, or when the account is found again after it could not be checked.
@@ -125,7 +126,7 @@ Deleting a synced document only changes what the person wants. The same steps th
 - **Contradictions:** A read that is older than the list, or that shows nothing new after a 409, counts as no answer. So a server that contradicts itself is not asked in a loop.
 - **Oversized text (HTTP 413):** Sync of the document pauses while it has the refused text. A different text is sent. A deletion can always proceed.
 - **Interrupted delivery:** When the outcome is uncertain, Loomark retries the same operation ID with the same text on reconnection. Text typed since then follows once the answer is known.
-- **Paths:** A document can have a path, such as `notes/plan.md`: where its file is in the synced folders. The list and the document carry it, as `null` when there is none. A `PUT` sends the text, the path, or, for a new document only, both; the server keeps what is not sent. A move raises the revision but not the Change time. Two documents of an account cannot have the same path, ignoring the case of ASCII letters. The server answers 409 `revision_conflict` to a taken path, and a deleted document gives its path up. [`DocumentPath`](../../../modules/sync-store/protocol/ids.mbt) is the only place that decides which paths are valid. The browser ignores paths, and nothing sends one yet.
+- **Paths:** A document can have a path, such as `notes/plan.md`: where its file is in the synced folders. The list and the document carry it, if there is one. A change sends the text, the path, or, for a new document only, both; the server keeps what is not sent. A move raises the revision but not the Change time. Two documents of an account cannot have the same path, ignoring the case of ASCII letters. The server answers 409 `revision_conflict` to a taken path, and a deleted document gives its path up. [`DocumentPath`](../../../modules/sync-store/protocol/ids.mbt) is the only place that decides which paths are valid. The browser ignores paths, and nothing sends one yet.
 
 ---
 

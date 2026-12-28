@@ -1,24 +1,4 @@
 ///|
-test "an operation keeps its meaning on the way to the server" {
-  let op_id = OperationId::parse("20000000-0000-4000-8000-000000000001")
-  let t = ChangeTime::parse(1700000000000.0)
-  let save_op : Operation = {
-    id: op_id,
-    change: Create("hello", t, path=None),
-  }
-  let encoded_save = encode_operation(save_op)
-  assert_eq(decode_operation(encoded_save, deleting=false), Some(save_op))
-  assert_eq(decode_operation(encoded_save, deleting=true), None)
-  let del_op : Operation = {
-    id: op_id,
-    change: Delete(BaseRevision::parse(2.0)),
-  }
-  let encoded_del = encode_operation(del_op)
-  assert_eq(decode_operation(encoded_del, deleting=true), Some(del_op))
-  assert_eq(decode_operation(encoded_del, deleting=false), None)
-}
-
-///|
 test "wire receipt, document, and discovery page round-trip" {
   let doc_id = DocumentId::parse("10000000-0000-4000-8000-000000000001")
   let op_id = OperationId::parse("20000000-0000-4000-8000-000000000001")
@@ -122,7 +102,7 @@ test "remote parser distinguishes present documents, tombstones, and malformed t
   let doc_id = DocumentId::parse("10000000-0000-4000-8000-000000000001")
   assert_true(
     decode_remote_document(
-      "{\"id\":\"10000000-0000-4000-8000-000000000001\",\"revision\":3,\"deleted\":false,\"text\":\"remote\",\"changedAt\":5,\"path\":null}",
+      "{\"id\":\"10000000-0000-4000-8000-000000000001\",\"revision\":3,\"deleted\":false,\"text\":\"remote\",\"changedAt\":5}",
       doc_id,
     )
     is Some(RemoteDocument::Present(revision, "remote", _, ..)) &&
@@ -149,7 +129,7 @@ test "remote parser distinguishes present documents, tombstones, and malformed t
 test "discovery parser rejects duplicate IDs and mismatched cursors" {
   let first = "10000000-0000-4000-8000-000000000001"
   let second = "10000000-0000-4000-8000-000000000002"
-  let body = "{\"documents\":[{\"id\":\"\{first}\",\"revision\":1,\"deleted\":false,\"preview\":\"First\",\"changedAt\":1,\"path\":null},{\"id\":\"\{second}\",\"revision\":2,\"deleted\":true}],\"next\":\"\{second}\"}"
+  let body = "{\"documents\":[{\"id\":\"\{first}\",\"revision\":1,\"deleted\":false,\"preview\":\"First\",\"changedAt\":1},{\"id\":\"\{second}\",\"revision\":2,\"deleted\":true}],\"next\":\"\{second}\"}"
   guard decode_discovery_page(body, None) is Some(page) else {
     fail("valid discovery page")
   }
@@ -220,54 +200,6 @@ test "revisions are whole numbers that JavaScript represents exactly" {
 }
 
 ///|
-test "a mutation has exactly the fields its kind needs" {
-  let id = "a2000000-0000-4000-8000-000000000001"
-  let empty_save : Json = {
-    "operationId": Json(id),
-    "baseRevision": 0,
-    "text": "",
-    "changedAt": 1700000000000,
-  }
-  assert_true(
-    decode_operation(empty_save, deleting=false)
-    is Some({ change: Create("", _, path=None), .. }),
-  )
-  let without_time : Json = {
-    "operationId": Json(id),
-    "baseRevision": 0,
-    "text": "text",
-  }
-  assert_true(decode_operation(without_time, deleting=false) is None)
-  let forged : Json = {
-    "operationId": Json(id),
-    "baseRevision": 0,
-    "owner": "forged",
-  }
-  assert_true(decode_operation(forged, deleting=false) is None)
-  assert_true(decode_operation(forged, deleting=true) is None)
-}
-
-///|
-test "a save needs a Change time in whole milliseconds since the epoch" {
-  let changed_at = (value : Json) => {
-    decode_operation(
-      {
-        "operationId": "a2000000-0000-4000-8000-000000000001",
-        "baseRevision": 0,
-        "text": "text",
-        "changedAt": value,
-      },
-      deleting=false,
-    )
-    is Some(_)
-  }
-  assert_true(changed_at(0))
-  assert_false(changed_at(-1))
-  assert_false(changed_at(1.5))
-  assert_false(changed_at("1"))
-}
-
-///|
 fn path_of(value : String) -> DocumentPath? {
   Some(DocumentPath::parse(value)) catch {
     _ => None
@@ -324,74 +256,37 @@ test "only the case of ASCII letters is ignored between paths" {
 }
 
 ///|
-test "a change sends only what changed" {
-  let id = OperationId::parse("20000000-0000-4000-8000-000000000001")
-  let time = ChangeTime::parse(5.0)
-  let path = DocumentPath::parse("notes/plan.md")
-  let create : Operation = {
-    id,
-    change: Create("hello", time, path=Some(path)),
-  }
-  let rename : Operation = { id, change: Move(BaseRevision::parse(2.0), path), }
-  let save : Operation = {
-    id,
-    change: Save(BaseRevision::parse(2.0), "hello", time),
-  }
-  assert_eq(
-    encode_operation(create).stringify(),
-    (
-      #|{"operationId":"20000000-0000-4000-8000-000000000001","baseRevision":0,"text":"hello","changedAt":5,"path":"notes/plan.md"}
-    ),
-  )
-  assert_eq(
-    encode_operation(rename).stringify(),
-    (
-      #|{"operationId":"20000000-0000-4000-8000-000000000001","baseRevision":2,"path":"notes/plan.md"}
-    ),
-  )
-  for operation in [create, rename, save] {
-    let encoded = encode_operation(operation)
-    assert_eq(decode_operation(encoded, deleting=false), Some(operation))
-    assert_eq(decode_operation(encoded, deleting=true), None)
-  }
-  // Text and path go together only for a new document.
-  let both : Json = {
-    "operationId": Json(id.value()),
-    "baseRevision": 1,
-    "text": "hello",
-    "changedAt": 5,
-    "path": "notes/plan.md",
-  }
-  assert_eq(decode_operation(both, deleting=false), None)
-}
-
-///|
 test "a path a server sent is checked like any other" {
   let id = DocumentId::parse("10000000-0000-4000-8000-000000000001")
   let document = path => {
-    "{\"id\":\"\{id}\",\"revision\":1,\"deleted\":false,\"text\":\"t\",\"changedAt\":1,\"path\":\{path}}"
+    "{\"id\":\"\{id}\",\"revision\":1,\"deleted\":false,\"text\":\"t\",\"changedAt\":1\{path}}"
   }
   let page = path => {
-    "{\"documents\":[{\"id\":\"\{id}\",\"revision\":1,\"deleted\":false,\"preview\":\"p\",\"changedAt\":1,\"path\":\{path}}],\"next\":null}"
+    "{\"documents\":[{\"id\":\"\{id}\",\"revision\":1,\"deleted\":false,\"preview\":\"p\",\"changedAt\":1\{path}}],\"next\":null}"
   }
-  for path in ["null", "\"a/b.md\""] {
+  for path in ["", ",\"path\":\"a/b.md\""] {
     assert_true(decode_remote_document(document(path), id) is Some(_))
     assert_true(decode_discovery_page(page(path), None) is Some(_))
   }
-  for path in ["\"../b.md\"", "\"/b.md\"", "1"] {
+  for
+    path in [
+      ",\"path\":\"../b.md\"", ",\"path\":\"/b.md\"", ",\"path\":1", ",\"path\":null",
+    ] {
     assert_eq(decode_remote_document(document(path), id), None)
     assert_eq(decode_discovery_page(page(path), None), None)
   }
 }
 
 ///|
-test "the JSON of a stored operation" {
+test "the JSON of an operation, sent and stored" {
   let id = OperationId::parse("20000000-0000-4000-8000-000000000001")
   let time = ChangeTime::parse(5.0)
   let base = BaseRevision::parse(3.0)
   let changes : Array[Change] = [
     Create("t", time, path=None),
+    Create("t", time, path=Some(DocumentPath::parse("a/b.md"))),
     Save(base, "t", time),
+    Move(base, DocumentPath::parse("a/b.md")),
     Delete(base),
   ]
   let json = changes.map(change => {
@@ -404,8 +299,44 @@ test "the JSON of a stored operation" {
     json.join("\n"),
     content=(
       #|{"id":"20000000-0000-4000-8000-000000000001","change":["Create","t",5,{}]}
+      #|{"id":"20000000-0000-4000-8000-000000000001","change":["Create","t",5,{"path":"a/b.md"}]}
       #|{"id":"20000000-0000-4000-8000-000000000001","change":["Save",3,"t",5]}
+      #|{"id":"20000000-0000-4000-8000-000000000001","change":["Move",3,"a/b.md"]}
       #|{"id":"20000000-0000-4000-8000-000000000001","change":["Delete",3]}
     ),
   )
+}
+
+///|
+test "an operation that says something impossible is refused" {
+  let accepted = (change : Json) => {
+    let json : Json = {
+      "id": "20000000-0000-4000-8000-000000000001",
+      "change": change,
+    }
+    try (@json.from_json(json) : Operation) catch {
+      _ => false
+    } noraise {
+      _ => true
+    }
+  }
+  assert_true(accepted(["Create", "", 0, {}]))
+  let refused : Array[Json] = [
+    ["Create", "t", {}],
+    ["Create", "t", -1, {}],
+    ["Create", "t", 1.5, {}],
+    ["Create", "t", "1", {}],
+    ["Create", "t", 1, { "path": "../a.md" }],
+    ["Save", 1, "t"],
+    ["Save", 1.5, "t", 1],
+    ["Save", 1, "t", 1, { "path": "a.md" }],
+    ["Move", 1, "/a.md"],
+    ["Move", 1, null],
+    ["Delete"],
+    ["Rename", 1, "a.md"],
+    {},
+  ]
+  for change in refused {
+    assert_false(accepted(change), msg=change.stringify())
+  }
 }

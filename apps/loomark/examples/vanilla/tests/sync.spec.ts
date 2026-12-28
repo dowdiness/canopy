@@ -210,7 +210,7 @@ test("synchronized deletion survives a lost response and restart", async () => {
   const account = await signIn(context, "primary", { reset: true })
   let page = context.pages()[0] ?? await context.newPage()
   const id = await createSynced(page, "# Delete proof\n")
-  captureMutationOperationIds(page, operationIds, { method: "DELETE" })
+  captureMutationOperationIds(page, operationIds, { kind: "Delete" })
 
   expect((await page.request.post(`${ORIGIN}/__e2e__/mutation-faults`, {
     data: { faults: ["lose-response"] },
@@ -236,7 +236,7 @@ test("synchronized deletion survives a lost response and restart", async () => {
   context = await openProfile("deletion")
   await signIn(context, "primary")
   page = context.pages()[0] ?? await context.newPage()
-  captureMutationOperationIds(page, operationIds, { method: "DELETE" })
+  captureMutationOperationIds(page, operationIds, { kind: "Delete" })
   await page.goto("/")
   await openDocuments(page)
   await expect(page.getByRole("button", { name: "Delete proof", exact: true })).toHaveCount(0)
@@ -262,7 +262,7 @@ test("a file moved elsewhere disturbs neither typing nor deletion", async () => 
   const read = async () => (await page.request.get(`${ORIGIN}/api/documents/${id}`, { headers })).json()
   const move = async (baseRevision: number, path: string) => {
     const answer = await page.request.put(`${ORIGIN}/api/documents/${id}`, {
-      headers, data: { operationId: crypto.randomUUID(), baseRevision, path },
+      headers, data: { id: crypto.randomUUID(), change: ["Move", baseRevision, path] },
     })
     expect(answer.status()).toBe(200)
   }
@@ -368,13 +368,13 @@ test("switching accounts hides retained replicas and isolates guessed identities
     headers: { "X-Loomark-Account": secondary.id },
   })
   expect(guessed.status()).toBe(404)
-  const guessedMutation = await page.request.delete(`${ORIGIN}/api/documents/${firstId}`, {
+  const guessedMutation = await page.request.put(`${ORIGIN}/api/documents/${firstId}`, {
     headers: {
       "X-Loomark-Account": secondary.id,
       "Content-Type": "application/json",
       Origin: ORIGIN,
     },
-    data: { operationId: crypto.randomUUID(), baseRevision: 1 },
+    data: { id: crypto.randomUUID(), change: ["Delete", 1] },
   })
   expect(guessedMutation.status()).toBe(409)
 
@@ -387,7 +387,7 @@ test("switching accounts hides retained replicas and isolates guessed identities
   const mutation = page.waitForRequest(request =>
     request.method() === "PUT" &&
     request.url().startsWith(`${ORIGIN}/api/documents/`) &&
-    (JSON.parse(request.postData() ?? "{}") as { text?: string }).text === "# Private B\n")
+    (request.postDataJSON() as { change: unknown[] }).change[1] === "# Private B\n")
   await page.locator("#loomark-more-actions-content").getByRole("button", { name: "Sync", exact: true }).click()
   const otherId = (await mutation).url().slice(`${ORIGIN}/api/documents/`.length)
   await expectSynced(page, otherId)

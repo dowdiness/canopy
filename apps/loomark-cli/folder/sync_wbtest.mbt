@@ -36,10 +36,7 @@ async fn Desk::answer(
         None => (404, "{\"error\":\"not_found\"}")
       }
     }
-    let operation = @protocol.decode_operation(
-      @json.parse(body),
-      deleting=verb is Delete,
-    ).unwrap()
+    let operation : @protocol.Operation = @json.from_json(@json.parse(body))
     return match (self.cloud : &Cloud).send(id, operation) {
       Some(revision) =>
         (
@@ -352,7 +349,7 @@ async test "every answer that is not the server's own is a failure" {
       request in [
         (@http.RequestMethod::Get, "/api/documents"),
         (Get, "/api/documents/\{id.value()}"),
-        (Delete, "/api/documents/\{id.value()}"),
+        (Put, "/api/documents/\{id.value()}"),
       ] {
       for
         row in [

@@ -13,7 +13,7 @@ fn read_document(row : Json) -> @protocol.RemoteDocument raise {
         @protocol.SavedRevision::parse(revision),
         text,
         @protocol.ChangeTime::parse(changed_at),
-        path=@protocol.decode_path(path),
+        path=read_path(path),
       )
     {
       "deleted": 1,
@@ -43,7 +43,7 @@ fn read_entry(row : Json) -> @protocol.RemoteEntry raise {
         @protocol.SavedRevision::parse(revision),
         preview,
         @protocol.ChangeTime::parse(changed_at),
-        path=@protocol.decode_path(path),
+        path=read_path(path),
       )
     {
       "deleted": 1,
@@ -57,6 +57,15 @@ fn read_entry(row : Json) -> @protocol.RemoteEntry raise {
         @protocol.DocumentId::parse(id),
         @protocol.SavedRevision::parse(revision),
       )
+    _ => raise @d1.InvalidResult
+  }
+}
+
+///|
+fn read_path(value : Json) -> @protocol.DocumentPath? raise {
+  match value {
+    Null => None
+    String(path) => Some(@protocol.DocumentPath::parse(path))
     _ => raise @d1.InvalidResult
   }
 }
