@@ -102,8 +102,6 @@ priv struct CloudDocument {
 
 ///|
 priv struct Simulation {
-  /// Whether the server may forget what it accepted.
-  mut forgets : Bool
   random : (Int32) -> Int32
   ids : IdGen
   account : AccountId
@@ -178,7 +176,6 @@ fn Simulation::start(seed : Int32, browsers~ : Int32) -> Simulation raise {
     ]),
     cloud_texts: ["v1", "far"],
     receipts: Map([]),
-    forgets: false,
     browsers: [],
     log: [],
   }
@@ -480,7 +477,7 @@ fn Simulation::accept(
     Some({ text: None, .. }) => false
     None => operation.change is Create(_, _, ..)
   }
-  guard known else { return Refused }
+  guard known else { return RevisionConflict }
   self.change_cloud(
     owner,
     id,
@@ -610,16 +607,13 @@ fn Simulation::answer(
           (match answered {
             Some(true) => 0
             Some(false) => 1
-            None => (self.random)(4)
+            None => (self.random)(3)
           }) {
           1 => Unavailable
           2 => {
             ignore(self.accept(account, id, operation))
             Unavailable
           }
-          // It arrived before a release that reads no earlier receipts. Then only
-          // the person knows whose text is in the cloud.
-          3 if self.forgets && self.receipts.contains(operation.id) => Refused
           _ => self.accept(account, id, operation)
         }
       }
@@ -944,7 +938,6 @@ fn Simulation::step(
 
 ///|
 fn Simulation::run(self : Simulation, others_edit~ : Bool) -> Unit raise {
-  self.forgets = others_edit
   for step in 0..<(50 * self.browsers.length()) {
     let browser = self.browsers[(self.random)(self.browsers.length())]
     self.step(browser, step, others_edit~)

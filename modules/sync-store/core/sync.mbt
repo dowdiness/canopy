@@ -239,7 +239,7 @@ fn Workspace::send_completed(
       settled.learn(Read(Deleted(revision)))
     // The text stays the same, but only a read tells it.
     (Acknowledged(_), Move(_, _)) => { ..settled, cloud: Unknown, }
-    (Refused, _) =>
+    (RevisionConflict, _) =>
       if settled.is_behind() {
         settled
       } else {

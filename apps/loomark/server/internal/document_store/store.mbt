@@ -18,7 +18,6 @@ pub fn AccountDocuments::AccountDocuments(
 pub enum ChangeOutcome {
   Accepted(@protocol.SavedRevision)
   RevisionConflict
-  OperationIdReused
 }
 
 ///|
@@ -70,29 +69,23 @@ pub async fn AccountDocuments::open(
 
 ///|
 /// Apply a change if it was made against the current revision and no other
-/// document has its path. D1, not a pre-read here, decides that. The receipt, the document and the answer are
-/// one transaction, so a retry of the same operation gets the same answer.
+/// document has its path. D1, not a pre-read here, decides that. The receipt,
+/// the document and the answer are one transaction. An operation ID stands for
+/// one change, so whoever has a receipt gets the same answer again.
 pub async fn AccountDocuments::commit(
   self : AccountDocuments,
   id : @protocol.DocumentId,
   operation : @protocol.Operation,
 ) -> ChangeOutcome {
-  let request_hash = fingerprint(id, operation)
   let results = self.db.batch([
-    self.accept_if_current(id, operation, request_hash~),
-    self.write_if_accepted(id, operation, request_hash~),
-    self.receipt_for(operation),
+    self.accept_if_current(id, operation),
+    self.write_if_accepted(id, operation),
+    self.receipt_for(id, operation),
   ])
   match results[2][:] {
     [] => RevisionConflict
-    [{ "request_hash": String(accepted), "revision": Number(revision, ..), .. }] => {
-      let revision = @protocol.SavedRevision::parse(revision)
-      if accepted == request_hash {
-        Accepted(revision)
-      } else {
-        OperationIdReused
-      }
-    }
+    [{ "revision": Number(revision, ..), .. }] =>
+      Accepted(@protocol.SavedRevision::parse(revision))
     _ => raise @d1.InvalidResult
   }
 }
@@ -104,7 +97,6 @@ fn AccountDocuments::accept_if_current(
   self : AccountDocuments,
   id : @protocol.DocumentId,
   operation : @protocol.Operation,
-  request_hash~ : String,
 ) -> @d1.Statement raise {
   let path = match operation.change {
     Create(_, _, path~) => path
@@ -113,15 +105,15 @@ fn AccountDocuments::accept_if_current(
   }
   self.db.prepare(
     (
-      #|INSERT INTO loomark_receipt (owner, operation_id, document_id, request_hash, revision)
-      #|SELECT ?1, ?2, ?3, ?4, ?5 + 1
-      #|WHERE CASE WHEN ?6 THEN NOT EXISTS (
+      #|INSERT INTO loomark_receipt (owner, operation_id, document_id, revision)
+      #|SELECT ?1, ?2, ?3, ?4 + 1
+      #|WHERE CASE WHEN ?5 THEN NOT EXISTS (
       #|  SELECT 1 FROM loomark_document WHERE owner = ?1 AND id = ?3
       #|) ELSE EXISTS (
       #|  SELECT 1 FROM loomark_document
-      #|  WHERE owner = ?1 AND id = ?3 AND revision = ?5 AND deleted = 0
+      #|  WHERE owner = ?1 AND id = ?3 AND revision = ?4 AND deleted = 0
       #|) END AND NOT EXISTS (
-      #|  SELECT 1 FROM loomark_document WHERE owner = ?1 AND path = ?7 AND id <> ?3
+      #|  SELECT 1 FROM loomark_document WHERE owner = ?1 AND path = ?6 AND id <> ?3
       #|)
       #|ON CONFLICT (owner, operation_id) DO NOTHING
     ),
@@ -129,7 +121,6 @@ fn AccountDocuments::accept_if_current(
       self.owner,
       Text(operation.id.value()),
       Text(id.value()),
-      Text(request_hash),
       Number(operation.change.base_revision().value()),
       sql_bool(operation.change is Create(_, _, ..)),
       path_value(path),
@@ -144,22 +135,20 @@ fn AccountDocuments::write_if_accepted(
   self : AccountDocuments,
   id : @protocol.DocumentId,
   operation : @protocol.Operation,
-  request_hash~ : String,
 ) -> @d1.Statement raise {
   let common : Array[@d1.Value] = [
     self.owner,
     Text(id.value()),
     Number(operation.change.base_revision().value()),
     Text(operation.id.value()),
-    Text(request_hash),
   ]
   match operation.change {
     Create(text, changed_at, path~) =>
       self.db.prepare(
         (
           #|INSERT INTO loomark_document (owner, id, revision, text, preview, changed_at, path, deleted)
-          #|SELECT ?1, ?2, ?3 + 1, ?6, ?7, ?8, ?9, 0 FROM loomark_receipt
-          #|WHERE owner = ?1 AND operation_id = ?4 AND request_hash = ?5 AND NOT EXISTS (
+          #|SELECT ?1, ?2, ?3 + 1, ?5, ?6, ?7, ?8, 0 FROM loomark_receipt
+          #|WHERE owner = ?1 AND operation_id = ?4 AND document_id = ?2 AND NOT EXISTS (
           #|  SELECT 1 FROM loomark_document WHERE owner = ?1 AND id = ?2
           #|)
         ),
@@ -167,12 +156,12 @@ fn AccountDocuments::write_if_accepted(
       )
     Save(_, text, changed_at) =>
       self.db.prepare(
-        update_if_accepted("text = ?6, preview = ?7, changed_at = ?8"),
+        update_if_accepted("text = ?5, preview = ?6, changed_at = ?7"),
         [..common, ..text_columns(text, changed_at)],
       )
     Move(_, path) =>
       self.db.prepare(
-        update_if_accepted("path = ?6"),
+        update_if_accepted("path = ?5"),
         [..common, path_value(Some(path))],
       )
     // A deleted document gives its place up.
@@ -205,7 +194,7 @@ fn update_if_accepted(columns : String) -> String {
     $|UPDATE loomark_document SET revision = ?3 + 1, \{columns}
     $|WHERE owner = ?1 AND id = ?2 AND revision = ?3 AND deleted = 0 AND EXISTS (
     $|  SELECT 1 FROM loomark_receipt
-    $|  WHERE owner = ?1 AND operation_id = ?4 AND request_hash = ?5
+    $|  WHERE owner = ?1 AND operation_id = ?4 AND document_id = ?2
     $|)
   )
 }
@@ -213,22 +202,13 @@ fn update_if_accepted(columns : String) -> String {
 ///|
 fn AccountDocuments::receipt_for(
   self : AccountDocuments,
+  id : @protocol.DocumentId,
   operation : @protocol.Operation,
 ) -> @d1.Statement raise {
   self.db.prepare(
-    "SELECT request_hash, revision FROM loomark_receipt WHERE owner = ?1 AND operation_id = ?2",
-    [self.owner, Text(operation.id.value())],
+    "SELECT revision FROM loomark_receipt WHERE owner = ?1 AND operation_id = ?2 AND document_id = ?3",
+    [self.owner, Text(operation.id.value()), Text(id.value())],
   )
-}
-
-///|
-/// Identifies the whole request, Change time included.
-async fn fingerprint(
-  id : @protocol.DocumentId,
-  operation : @protocol.Operation,
-) -> String {
-  let request = [Json(id.value()), @protocol.encode_operation(operation)]
-  @crypto.sha256(Json(request).stringify())
 }
 
 ///|

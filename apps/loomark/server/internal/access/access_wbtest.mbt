@@ -207,7 +207,6 @@ test "each refusal keeps its status and code" {
     (OriginNotAllowed, 403, "origin_not_allowed"),
     (TokenLimitReached, 409, "token_limit_reached"),
     (RevisionConflict, 409, "revision_conflict"),
-    (OperationIdReused, 422, "operation_id_reused"),
     (InvalidCursor, 400, "invalid_cursor"),
     (InvalidRequest, 400, "invalid_request"),
     (JsonRequired, 415, "json_required"),

@@ -326,7 +326,7 @@ fn Walk::reply(self : Walk, index : Int32, works~ : Bool) -> Unit raise {
         } else if account is Some(n) && test_account(n) == asked {
           let current = self.cloud.get(id).map_or(0.0, state => state.1)
           if operation.change.base_revision().value() != current {
-            Refused
+            RevisionConflict
           } else {
             let text = match operation.change {
               Create(text, _, ..) | Save(_, text, _) => Some(text)

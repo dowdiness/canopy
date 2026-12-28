@@ -53,8 +53,7 @@ impl Cloud for Server with fn send(self, id, operation) {
   match (status, @protocol.decode_error_code(body)) {
     (200, _) if @protocol.decode_receipt(body, id, operation) is Some(revision) =>
       Some(revision)
-    (409, Some("revision_conflict")) | (422, Some("operation_id_reused")) =>
-      None
+    (409, Some("revision_conflict")) => None
     _ => raise self.misunderstood(status)
   }
 }

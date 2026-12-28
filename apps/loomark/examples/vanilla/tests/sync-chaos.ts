@@ -438,7 +438,7 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
     }
   })
 
-  test("session expiry (401) preserves local edits and a change that arrived is found after a 422", async () => {
+  test("session expiry (401) preserves local edits", async () => {
     const { context, page, account, monitor } = await openChaosPage(harness, "chaos-auth-401-422")
     const id = await createSynced(page, "# Auth chaos baseline\n")
     const docUrl = new RegExp(`/api/documents/${id}$`)
@@ -477,26 +477,10 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(editDuring401)
       await expectSynced(page, id)
 
-      // The server has the change, but no longer reads the receipt of it.
-      const sent: string[] = []
-      captureMutationOperationIds(page, sent, { method: "PUT", documentId: id })
-      let arrived = false
-      const editDuring422 = "# Arrived before the 422\n"
-      await page.route(docUrl, async route => {
-        if (route.request().method() !== "PUT" || arrived) return route.fallback()
-        arrived = true
-        expect((await route.fetch()).status()).toBe(200)
-        await route.fulfill({ status: 422, json: { error: "operation_id_reused" } })
-      })
-      await page.getByRole("textbox", { name: "Text" }).fill(editDuring422)
-      await expect.poll(() => sent.length).toBe(1)
-      await expectSynced(page, id)
-      expect(sent).toHaveLength(1)
-
       const remote = await page.request.get(`${ORIGIN}/api/documents/${id}`, {
         headers: { "X-Loomark-Account": account.id },
       })
-      expect(await remote.json()).toMatchObject({ id, text: editDuring422 })
+      expect(await remote.json()).toMatchObject({ id, text: editDuring401 })
       await monitor.assertClean()
     } finally {
       await swapFault()
