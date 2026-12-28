@@ -32,20 +32,6 @@ impl Show for TestToken with fn output(self, logger) {
 }
 
 ///|
-impl @seam.ToRawKind for TestToken with fn to_raw(self) {
-  @seam.RawKind(
-    match self {
-      Ident => 0
-      LParen => 1
-      RParen => 2
-      Whitespace => 3
-      Error => 4
-      Eof => 5
-    },
-  )
-}
-
-///|
 impl @loom.TokenKinds for TestToken with fn eof() {
   Eof
 }
@@ -53,11 +39,6 @@ impl @loom.TokenKinds for TestToken with fn eof() {
 ///|
 impl @loom.TokenKinds for TestToken with fn error() {
   Error
-}
-
-///|
-impl @loom.TokenKinds for TestToken with fn trivia() {
-  [Whitespace]
 }
 
 // === Syntax kinds ===
@@ -121,6 +102,23 @@ impl @loom.SyntaxKinds for TestKind with fn error() {
   ErrorNode
 }
 
+///|
+impl @loom.SyntaxKinds for TestKind with fn trivia_kinds() {
+  [WhitespaceToken]
+}
+
+///|
+fn test_token_kind(token : TestToken) -> TestKind {
+  match token {
+    Ident => IdentToken
+    LParen => LParenToken
+    RParen => RParenToken
+    Whitespace => WhitespaceToken
+    Error => ErrorToken
+    Eof => EofToken
+  }
+}
+
 // === Lexer (total over arbitrary input) ===
 
 ///|
@@ -134,27 +132,21 @@ fn is_blank_unit(unit : UInt16) -> Bool {
 }
 
 ///|
-/// One token from the front of `rest`. A run of blanks is trivia and a run of
+/// One token at the cursor. A run of blanks is trivia and a run of
 /// anything else that is neither an identifier nor a paren is one silent
 /// Error token, so the lexer reports no diagnostic of its own.
-fn lex_test_step(rest : StringView) -> @loom.LexStep[TestToken] {
-  guard rest.length() > 0 else { return Done }
-  let run = (matches : (UInt16) -> Bool) => {
-    let mut len = 1
-    while len < rest.length() && matches(rest[len]) {
-      len += 1
-    }
-    len
-  }
-  match rest[0] {
+fn lex_test_step(cursor : @loom.LexCursor) -> @loom.LexStep[TestToken] {
+  match cursor.at(0).to_uint16() {
     '(' => Token(LParen, len=1)
     ')' => Token(RParen, len=1)
-    unit if is_ident_unit(unit) => Token(Ident, len=run(is_ident_unit))
-    unit if is_blank_unit(unit) => Token(Whitespace, len=run(is_blank_unit))
+    unit if is_ident_unit(unit) =>
+      Token(Ident, len=cursor.skip_while(1, is_ident_unit))
+    unit if is_blank_unit(unit) =>
+      Token(Whitespace, len=cursor.skip_while(1, is_blank_unit))
     _ =>
       Token(
         Error,
-        len=run(unit => {
+        len=cursor.skip_while(1, unit => {
           !(unit is ('(' | ')')) && !is_ident_unit(unit) && !is_blank_unit(unit)
         }),
       )
@@ -197,8 +189,8 @@ fn parse_test_expr(
   if ctx.peek_ahead(1) is LParen {
     ignore(
       ctx.node(BranchNode, () => {
-        ctx.bump(IdentToken)
-        ctx.bump(LParenToken)
+        ctx.bump()
+        ctx.bump()
         while !ctx.at_eof() && !ctx.at(RParen) {
           if ctx.at(Ident) {
             parse_test_expr(ctx)
@@ -207,7 +199,7 @@ fn parse_test_expr(
           }
         }
         if ctx.at(RParen) {
-          ctx.bump(RParenToken)
+          ctx.bump()
         } else {
           // Unclosed '(' is the one structural error TestExpr reports, so the
           // editor's generic "get_errors reflects diagnostics / clears on fix"
@@ -218,7 +210,7 @@ fn parse_test_expr(
       }),
     )
   } else {
-    ignore(ctx.node(LeafNode, () => ctx.bump(IdentToken)))
+    ignore(ctx.node(LeafNode, () => ctx.bump()))
   }
 }
 
@@ -256,14 +248,16 @@ fn test_fold_node(
 
 ///|
 let test_language : @loom.Language[TestToken, TestKind] = @loom.Language(
-  lexer=@loom.Lexer::Stateless(lex_test_step),
+  lexer=@loom.Lexer::stateless(lex_test_step),
+  token_kind=test_token_kind,
   parse=test_parse_root,
   reuse_threshold=0,
 )
 
 ///|
 let empty_diagnostic_test_language : @loom.Language[TestToken, TestKind] = @loom.Language(
-  lexer=@loom.Lexer::Stateless(lex_test_step),
+  lexer=@loom.Lexer::stateless(lex_test_step),
+  token_kind=test_token_kind,
   parse=test_parse_empty_diagnostic_root,
   reuse_threshold=0,
 )
