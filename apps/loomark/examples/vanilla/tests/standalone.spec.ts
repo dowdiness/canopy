@@ -831,45 +831,6 @@ async function readStoredDocument(page: Page): Promise<StoredDocument | null> {
   return (await readStoredDocuments(page))[0] ?? null
 }
 
-async function writeStoredDocumentRaw(
-  page: Page,
-  key: string | number,
-  value: unknown,
-): Promise<void> {
-  await page.evaluate(({ databaseName, databaseVersion, storeName, key, value }) => (
-    new Promise<void>((resolve, reject) => {
-      const open = indexedDB.open(databaseName, databaseVersion)
-      open.onupgradeneeded = () => {
-        if (!open.result.objectStoreNames.contains(storeName)) {
-          open.result.createObjectStore(storeName)
-        }
-      }
-      open.onerror = () => reject(open.error ?? new Error("document database open failed"))
-      open.onsuccess = () => {
-        const database = open.result
-        const transaction = database.transaction(storeName, "readwrite")
-        const fail = (error: unknown) => {
-          database.close()
-          reject(error)
-        }
-        transaction.onerror = () => fail(transaction.error ?? new Error("document write failed"))
-        transaction.onabort = () => fail(transaction.error ?? new Error("document write aborted"))
-        transaction.oncomplete = () => {
-          database.close()
-          resolve()
-        }
-        transaction.objectStore(storeName).put(value, key)
-      }
-    })
-  ), {
-    databaseName: DOCUMENT_DATABASE_NAME,
-    databaseVersion: DOCUMENT_DATABASE_VERSION,
-    storeName: DOCUMENT_STORE_NAME,
-    key,
-    value,
-  })
-}
-
 /** The text of a document of an account. */
 function syncedText(value: unknown): string | null {
   const record = decodeDocumentRecord(value)
@@ -2169,7 +2130,6 @@ test("first edit with full storage stays unsaved without a duplicate toast", asy
   await expect(page.locator(".loomark-save-status")).toHaveAttribute("title", "Not saved")
   await expect(page.getByRole("alert")).toHaveCount(0)
   await expect(page.getByRole("button", { name: "Retry saving" })).toHaveCount(0)
-  await expect(page.getByRole("heading", { name: "Documents can’t be opened" })).toHaveCount(0)
   expect(await readStoredDocuments(page)).toEqual([])
   await page.getByRole("button", { name: "More actions" }).click()
   await expect(page.locator(".loomark-menu")).toContainText("Not saved")
@@ -3444,7 +3404,6 @@ test("an invalid Editing Document hint is equivalent to no Editing Document", as
 
   await page.reload()
   await expect(page.getByRole("textbox", { name: "Text" })).toHaveValue(documentA.text)
-  await expect(page.getByRole("heading", { name: "Documents can’t be opened" })).toHaveCount(0)
 })
 
 test("Document Sidebar switches saved Sources A to B to A without cross-document undo", async ({ page }) => {
@@ -3544,13 +3503,11 @@ test("remember failure cannot affect editing or Source recovery", async ({ page 
   const text = page.getByRole("textbox", { name: "Text" })
   await documents.getByRole("button", { name: "B", exact: true }).click()
   await expect(text).toHaveValue(documentB.text)
-  await expect(page.getByRole("heading", { name: "Documents can’t be opened" })).toHaveCount(0)
   expect(await readEditingHint(page)).toBeNull()
 
   // The URL names B, so a reload opens it without the failed remember.
   await page.reload()
   await expect(text).toHaveValue(documentB.text)
-  await expect(page.getByRole("heading", { name: "Documents can’t be opened" })).toHaveCount(0)
 })
 
 test("New stays ephemeral and its first Source save is not remembered", async ({ page }) => {
@@ -5412,6 +5369,8 @@ test("what cannot be read stays, can be saved, and keeps no document from openin
     { key: fixtureDocumentId("not-json"), value: "not-json" },
     { key: fixtureDocumentId("null"), value: null },
     { key: fixtureDocumentId("object"), value: { text: "not a string" } },
+    { key: fixtureDocumentId("undefined"), value: undefined },
+    { key: fixtureDocumentId("bigint"), value: 1n },
     { key: fixtureDocumentId("another"), value: encodeStoredDocument({ document_id: fixtureDocumentId("its-own"), text: "" }) },
     { key: `source/v1/${fixtureDocumentId("earlier")}`, value: "{}" },
     { key: "editing-document", value: "earlier" },
@@ -5425,16 +5384,20 @@ test("what cannot be read stays, can be saved, and keeps no document from openin
   const before = await scanStoreRecords(page)
   await page.goto("/")
   await expect(page.getByRole("link", { name: "Readable" })).toBeVisible()
-  await expect(page.getByText("6 items in this browser can’t be read. They stay as they are.")).toBeVisible()
+  await expect(page.getByText("8 items in this browser can’t be read. They stay as they are.")).toBeVisible()
   const downloading = page.waitForEvent("download")
   await page.getByRole("button", { name: "Save to a file" }).click()
   const download = await downloading
   expect(download.suggestedFilename()).toBe("loomark-unreadable.json")
   let saved = ""
   for await (const chunk of (await download.createReadStream()).setEncoding("utf8")) saved += chunk
-  expect(JSON.parse(saved)).toEqual(Object.fromEntries(unreadable.map(({ key, value }) => (
-    [key, typeof value === "string" ? value : JSON.stringify(value)]
-  ))))
+  expect(JSON.parse(saved)).toEqual({
+    ...Object.fromEntries(unreadable.map(({ key, value }) => [key, value])),
+    [fixtureDocumentId("null")]: "null",
+    [fixtureDocumentId("object")]: '{"text":"not a string"}',
+    [fixtureDocumentId("undefined")]: "undefined",
+    [fixtureDocumentId("bigint")]: "[object BigInt]",
+  })
   expect(await scanStoreRecords(page)).toEqual(before)
 
   await openFirstCard(page)

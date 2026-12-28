@@ -41,9 +41,13 @@ priv type Entry
 extern "js" fn Entry::key(entry : Entry) -> String = "([key]) => String(key)"
 
 ///|
-/// Every version stored texts. Anything else is told as JSON.
+/// Every version stored texts. For anything else, JSON or else its kind.
 extern "js" fn Entry::text(entry : Entry) -> String =
-  #| ([, value]) => typeof value === "string" ? value : JSON.stringify(value)
+  #| ([, value]) => {
+  #|   if (typeof value === "string") return value;
+  #|   try { return String(JSON.stringify(value)); }
+  #|   catch { return Object.prototype.toString.call(value); }
+  #| }
 
 ///|
 extern "js" fn Database::read_all(
