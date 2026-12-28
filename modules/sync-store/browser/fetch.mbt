@@ -188,9 +188,10 @@ pub impl @core.TransportDriver for FetchTransport with fn deliver(
           rev => @core.DeliveryResult::Acknowledged(rev),
         )
       409 if @protocol.decode_error_code(r.body()) == Some("revision_conflict") =>
-        RevisionConflict
+        Refused
+      // Its receipt has another form, so an earlier attempt may have arrived.
+      422 => Refused
       413 => DocumentTooLarge
-      422 => OperationRejected
       _ => Unavailable
     }
   }

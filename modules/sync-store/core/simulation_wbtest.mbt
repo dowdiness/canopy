@@ -477,7 +477,7 @@ fn Simulation::accept(
     Some({ text: None, .. }) => false
     None => operation.change is Create(_, _, ..)
   }
-  guard known else { return RevisionConflict }
+  guard known else { return Refused }
   self.change_cloud(
     owner,
     id,
@@ -614,8 +614,8 @@ fn Simulation::answer(
             ignore(self.accept(account, id, operation))
             Unavailable
           }
-          // The server never says this about a change it accepted.
-          3 if !self.receipts.contains(operation.id) => OperationRejected
+          // It arrived before a release that reads no earlier receipts.
+          3 if self.receipts.contains(operation.id) => Refused
           _ => self.accept(account, id, operation)
         }
       }

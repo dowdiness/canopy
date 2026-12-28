@@ -180,7 +180,7 @@ fn Scene::news(self : Scene) -> Array[News] {
 fn Scene::in_conflict() -> Scene raise {
   let scene = Scene::start(1.0, 1.0)
   scene.type_and_store("mine")
-  (scene.take_send().1)(RevisionConflict)
+  (scene.take_send().1)(Refused)
   scene.store_all()
   scene.take_read()(found(2.0, "theirs"))
   scene
@@ -340,7 +340,7 @@ test "a server that knows less than its list is not asked again and again" {
 test "a refused change is not sent again and again to a server that has nothing newer" {
   let scene = Scene::start(1.0, 1.0)
   scene.type_and_store("mine")
-  (scene.take_send().1)(RevisionConflict)
+  (scene.take_send().1)(Refused)
   scene.store_all()
   scene.take_read()(found(1.0, "v1"))
   scene.store_all()
@@ -432,7 +432,7 @@ test "a second conflict waits until the first is stored" {
 test "the same edit on both sides is no conflict" {
   let scene = Scene::start(1.0, 1.0)
   scene.type_and_store("same")
-  (scene.take_send().1)(RevisionConflict)
+  (scene.take_send().1)(Refused)
   scene.store_all()
   scene.take_read()(found(2.0, "same"))
   scene.store_all()
@@ -536,11 +536,45 @@ test "a change keeps its ID until the server says something about it" {
   scene.account(Resolved(me, "Alice"))
   let (second, done) = scene.take_send()
   assert_eq(second, first)
-  done(OperationRejected)
+  // Its receipt is one that the server does not read any more.
+  done(Refused)
   scene.store_all()
-  let (third, _) = scene.take_send()
-  assert_eq(third.change, first.change)
-  assert_true(third.id != first.id)
+  scene.take_read()(found(2.0, "mine"))
+  scene.store_all()
+  assert_true(scene.doc(one).sync is Some(InSync))
+  assert_false(scene.asks())
+}
+
+///|
+test "a change that arrived and is refused later does not lose a deletion" {
+  let scene = Scene::start(1.0, 1.0)
+  let id = test_id("3")
+  scene.device.create(id, "mine", test_time(200.0))
+  scene.pause()
+  scene.store_all()
+  scene.device.link_to_account(id)
+  scene.store_all()
+  let (_, done) = scene.take_send()
+  scene.device.delete(id)
+  scene.store_all()
+  done(Refused)
+  scene.store_all()
+  scene.take_read()(found(1.0, "mine"))
+  scene.store_all()
+  assert_true(scene.take_send().0.change is Delete(_))
+}
+
+///|
+test "a change that arrived and is refused later is not in sync with the text before it" {
+  let scene = Scene::start(1.0, 1.0)
+  scene.type_and_store("mine")
+  let (_, done) = scene.take_send()
+  scene.type_and_store("v1")
+  done(Refused)
+  scene.store_all()
+  assert_true(scene.doc(one).sync is Some(Busy))
+  scene.take_read()(found(2.0, "mine"))
+  assert_true(scene.doc(one).sync is Some(Newer(..)))
 }
 
 ///|
@@ -733,7 +767,7 @@ test "what a deletion meets in the cloud" {
     }
     scene.device.delete(one)
     scene.store_all()
-    (scene.take_send().1)(RevisionConflict)
+    (scene.take_send().1)(Refused)
     scene.store_all()
     scene.take_read()(Found(remote))
     scene.store_all()
@@ -904,7 +938,7 @@ test "a change that somebody took back is a conflict with newer typing" {
   // It was accepted as revision 2, and revision 3 is the old text again.
   scene.accept_send(2.0)
   scene.store_all()
-  (scene.take_send().1)(RevisionConflict)
+  (scene.take_send().1)(Refused)
   scene.store_all()
   scene.take_read()(found(3.0, "v1"))
   scene.store_all()
@@ -984,7 +1018,7 @@ test "a document that came back can be deleted before it is stored" {
   scene.device.delete(one)
   ignore(scene.store())
   assert_true(scene.news() is [Deleted(_)])
-  (scene.take_send().1)(RevisionConflict)
+  (scene.take_send().1)(Refused)
   scene.store_all()
   scene.take_read()(found(2.0, "theirs"))
   assert_true(scene.device.workspace.is_listed(one))

@@ -43,10 +43,10 @@ pub(all) enum AccountResult {
 #derive(Eq, Debug)
 pub(all) enum DeliveryResult {
   Acknowledged(SavedRevision)
-  RevisionConflict
+  /// The document may be another one than the change was made for.
+  Refused
   AccountChanged
   DocumentTooLarge
-  OperationRejected
   Unavailable
 }
 

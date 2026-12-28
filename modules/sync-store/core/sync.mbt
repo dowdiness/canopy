@@ -239,7 +239,7 @@ fn Workspace::send_completed(
       settled.learn(Read(Deleted(revision)))
     // The text stays the same, but only a read tells it.
     (Acknowledged(_), Move(_, _)) => { ..settled, cloud: Unknown, }
-    (RevisionConflict, _) =>
+    (Refused, _) =>
       if settled.is_behind() {
         settled
       } else {
@@ -247,7 +247,6 @@ fn Workspace::send_completed(
       }
     (DocumentTooLarge, Create(text, _, ..) | Save(_, text, _)) =>
       { ..settled, refused_text: Some(text), }
-    (OperationRejected, _) => settled
     // It may have been accepted earlier, so it stays the same operation.
     (AccountChanged, _) => { ..doc, asking: Idle, }
     (Unavailable | DocumentTooLarge, _) => { ..doc, asking: Failed(request), }

@@ -30,10 +30,9 @@ pub enum CatalogStatus {
 #derive(Eq, @debug.Debug)
 pub(all) enum DeliveryResult {
   Acknowledged(@protocol.SavedRevision)
-  RevisionConflict
+  Refused
   AccountChanged
   DocumentTooLarge
-  OperationRejected
   Unavailable
 }
 
