@@ -222,28 +222,12 @@ fn AccountDocuments::receipt_for(
 }
 
 ///|
-/// Identifies the whole request, Change time included. Stored receipts depend
-/// on the exact form of each case.
+/// Identifies the whole request, Change time included.
 async fn fingerprint(
   id : @protocol.DocumentId,
   operation : @protocol.Operation,
 ) -> String {
-  let request = [
-    Json(id.value()),
-    Json(operation.change.base_revision().value()),
-  ]
-  match operation.change {
-    Create(text, changed_at, path~) => {
-      request.append([Json(text), Json(changed_at.value())])
-      if path is Some(path) {
-        request.push(Json(path.value()))
-      }
-    }
-    Save(_, text, changed_at) =>
-      request.append([Json(text), Json(changed_at.value())])
-    Move(_, path) => request.push(Json(path.value()))
-    Delete(_) => request.push(Json::null())
-  }
+  let request = [Json(id.value()), @protocol.encode_operation(operation)]
   @crypto.sha256(Json(request).stringify())
 }
 

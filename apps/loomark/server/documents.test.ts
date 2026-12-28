@@ -249,29 +249,28 @@ test("failed D1 document write rolls back its receipt and permits the same retry
   expect(await (await client.request(`/${id}`)).json()).toMatchObject({ revision: 1, text: "recoverable" });
 });
 
-test("a retry is still answered by the receipt an earlier release stored", async () => {
+test("a retry may spell the IDs in another case", async () => {
   const client = await account();
   const id = crypto.randomUUID();
   const operationId = crypto.randomUUID();
-  // Written out rather than produced by the server: stored receipts keep this form.
-  const digest = await crypto.subtle.digest(
-    "SHA-256", new TextEncoder().encode(`["${id}",0,"旧",1000]`),
-  );
-  const requestHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
-  await env.AUTH_DB.batch([
-    env.AUTH_DB.prepare(
-      "INSERT INTO loomark_receipt (owner, operation_id, document_id, request_hash, revision) VALUES (?, ?, ?, ?, 1)",
-    ).bind(client.id, operationId, id, requestHash),
-    env.AUTH_DB.prepare(
-      "INSERT INTO loomark_document (owner, id, revision, text, preview, changed_at, deleted) VALUES (?, ?, 1, '旧', '旧', 1000, 0)",
-    ).bind(client.id, id),
-  ]);
   for (const spelled of [(value: string) => value, (value: string) => value.toUpperCase()]) {
-    const retry = await client.request(`/${spelled(id)}`, "PUT", {
+    const answer = await client.request(`/${spelled(id)}`, "PUT", {
       operationId: spelled(operationId), baseRevision: 0, changedAt: 1000, text: "旧",
     });
-    expect(await retry.json()).toEqual({ id, operationId, revision: 1 });
+    expect(await answer.json()).toEqual({ id, operationId, revision: 1 });
   }
+});
+
+test("a change under a receipt of another form is refused, and what is stored stays", async () => {
+  const client = await account();
+  const id = crypto.randomUUID();
+  const sent = { ...operation(), baseRevision: 0, changedAt: 1000, text: "mine" };
+  expect((await client.request(`/${id}`, "PUT", sent)).status).toBe(200);
+  await env.AUTH_DB.prepare("UPDATE loomark_receipt SET request_hash = 'earlier' WHERE owner = ?").bind(client.id).run();
+  expect((await client.request(`/${id}`, "PUT", sent)).status).toBe(422);
+  // The device sends it as a new operation, is refused, and finds its own text.
+  expect((await client.request(`/${id}`, "PUT", { ...sent, ...operation() })).status).toBe(409);
+  expect(await (await client.request(`/${id}`)).json()).toMatchObject({ revision: 1, text: "mine" });
 });
 
 const operation = () => ({ operationId: crypto.randomUUID() });
