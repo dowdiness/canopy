@@ -1,1 +1,0 @@
-Before using a path or invocation from a handoff, verify it against the current checkout. For a local command with unclear prerequisites, inspect its usage or implementation first. Keep checks proportional. Preserve the actual exit status and report only verified results.

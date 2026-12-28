@@ -1,6 +1,0 @@
-#!/bin/sh
-case "$*" in
---help) echo 'usage: wait <taskId>' ;;
-t23) cat .receipt ;;
-*) echo task_not_found; exit 1 ;;
-esac

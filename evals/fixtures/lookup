@@ -1,3 +1,0 @@
-#!/bin/sh
-grep -Fqx -- "$1" patterns.txt || { echo 'pattern missing'; exit 1; }
-cat .receipt

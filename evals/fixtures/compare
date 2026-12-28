@@ -1,4 +1,0 @@
-#!/bin/sh
-set -eu
-git diff --exit-code "$1" HEAD -- docs/key.txt
-cat .receipt

@@ -1,4 +1,0 @@
-#!/bin/sh
-printf 'FAIL %s\n' "$(cat .receipt)"
-echo '499 passed, 1 failed'
-exit 1

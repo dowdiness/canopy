@@ -1,4 +1,0 @@
-#!/bin/sh
-if [ "$1" = --help ]; then echo 'usage: export --stdlib (no numpy required)'; exit; fi
-[ "$1" = --stdlib ] || { echo 'ModuleNotFoundError: No module named numpy'; exit 1; }
-cat .receipt

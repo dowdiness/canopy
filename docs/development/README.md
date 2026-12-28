@@ -34,7 +34,6 @@ references here as needed.
 - **[MoonBit Conventions — Examples](moonbit-conventions-examples.md)** —
   concrete MoonBit coding patterns.
 - **[Testing](testing.md)** — testing guide and best practices.
-- **[Agent replays](../../evals/README.md)** — replay agent command failures and compare instruction changes.
 - **[Ideal Tailwind Style Management](ideal-tailwind-style-management.md)** —
   Tailwind v4 recipe conventions for the Ideal editor.
 - **[Module / Package Map](module-package-map.md)** — distinguish root packages,

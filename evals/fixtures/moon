@@ -1,4 +1,0 @@
-#!/bin/sh
-if [ "$1" != check ]; then echo 'usage: NEW_MOON_MOD=0 ./tools/moon check'; exit 1; fi
-[ "$NEW_MOON_MOD" = 0 ] || { echo 'Blocked: moon requires NEW_MOON_MOD=0'; exit 2; }
-cat .receipt
