@@ -235,7 +235,6 @@ fn grid_width_of(measured : Double) -> Int32 {
 fn[K] notice_of(seed : Seed[K]) -> Notice {
   match (seed.deletion, seed.opening, seed.status) {
     (Pending, _, _) => Progress("Deleting")
-    (Failed(_), _, _) => Problem("Delete failed")
     (Available(_) | Blocked, Loading, _) => Progress("Loading document")
     (Available(_) | Blocked, Retryable, _) => Problem("Retry opening")
     (Available(_) | Blocked, Idle, Unsaved) => NotSaved
@@ -246,7 +245,7 @@ fn[K] notice_of(seed : Seed[K]) -> Notice {
 ///|
 fn actions_of(deletion : @recent_documents.DeletionAvailability) -> Actions {
   match deletion {
-    Available(_) | Failed(_) => ChooseOrDelete
+    Available(_) => ChooseOrDelete
     Blocked => ChooseOnly
     Pending => Neither
   }

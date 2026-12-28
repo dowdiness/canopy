@@ -26,7 +26,6 @@ pub(all) enum DeletionAvailability {
   Available(DeletionScope)
   Blocked
   Pending
-  Failed(DeletionScope)
 }
 
 ///|
@@ -167,10 +166,9 @@ fn[Id] delete_confirmation_label(row : PresentedRow[Id]) -> String {
 ///|
 fn[Id] delete_confirmation_description(row : PresentedRow[Id]) -> String {
   match row.row.seed.deletion {
-    Available(AllDevices) | Failed(AllDevices) =>
+    Available(AllDevices) =>
       "This deletes the synchronized document on all your devices."
-    Available(ThisBrowser) | Failed(ThisBrowser) =>
-      "This removes the document from this browser."
+    Available(ThisBrowser) => "This removes the document from this browser."
     Blocked | Pending => abort("delete dialog without an available deletion")
   }
 }
@@ -187,12 +185,6 @@ fn status_view(
         class="block text-xs text-lm-muted",
         attrs=@html.Attrs::build().role("status"),
         "Deleting",
-      )
-    Failed(_) =>
-      @html.span(
-        class="block text-xs text-lm-muted",
-        attrs=@html.Attrs::build().role("status"),
-        "Delete failed",
       )
     Available(_) | Blocked if opening is Loading =>
       @html.span(
@@ -264,7 +256,7 @@ fn[Id : Show] render_row(
     ),
     @sidebar.sidebar_menu_action(
       id="loomark-delete-\{key}",
-      disabled=!(seed.deletion is (Available(_) | Failed(_))),
+      disabled=!(seed.deletion is Available(_)),
       aria_label="Delete \"\{label}\"",
       title="Delete \"\{label}\"",
       class="loomark-sidebar-action loomark-delete-action",

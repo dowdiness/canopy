@@ -64,14 +64,6 @@ pub enum View {
 }
 
 ///|
-pub enum Outcome {
-  Applied
-  Unavailable
-  Superseded
-  RequestReleased
-}
-
-///|
 #derive(Eq)
 priv enum Phase {
   Idle
@@ -95,7 +87,6 @@ pub struct SignIn {
 pub struct Transition {
   state : SignIn
   effects : Array[Effect]
-  outcome : Outcome
 }
 
 ///|
@@ -104,30 +95,13 @@ pub fn SignIn::SignIn() -> SignIn {
 }
 
 ///|
-fn SignIn::transition(
-  self : Self,
-  outcome~ : Outcome = Applied,
-  effects~ : Array[Effect] = [],
-) -> Transition {
-  { state: self, effects, outcome, }
+fn SignIn::transition(self : Self, effects~ : Array[Effect] = []) -> Transition {
+  { state: self, effects, }
 }
 
 ///|
 fn SignIn::in_flight(self : Self) -> Bool {
   self.phase is (SavingChanges | Connecting(_) | RedirectPending(_))
-}
-
-///|
-pub fn SignIn::is_saving_changes(self : Self) -> Bool {
-  self.phase is SavingChanges
-}
-
-///|
-pub fn SignIn::connecting_request(self : Self) -> Request? {
-  match self.phase {
-    Connecting(request) => Some(request)
-    _ => None
-  }
 }
 
 ///|
@@ -159,19 +133,17 @@ fn SignIn::invoke(
 ) -> Transition {
   match action {
     Begin =>
-      if self.blocks_editing() {
-        self.transition(outcome=Superseded)
-      } else if readiness is SignedOut(..) {
+      if !self.blocks_editing() && readiness is SignedOut(..) {
         { ..self, generation: self.generation + 1, phase: SavingChanges, }.transition(effects=[
             SaveChanges,
           ],
         )
       } else {
-        self.transition(outcome=Unavailable)
+        self.transition()
       }
     Cancel(obs) if obs == self.generation && self.in_flight() =>
       { ..self, phase: Idle, }.transition(effects=[FocusEditor])
-    Cancel(_) => self.transition(outcome=Superseded)
+    Cancel(_) => self.transition()
   }
 }
 
@@ -185,9 +157,7 @@ fn SignIn::receive(
   match self.phase {
     Connecting(cur) if cur == request =>
       if readiness is (SignedIn | AccountUnavailable) {
-        { ..self, pending: None, phase: Idle, }.transition(
-          outcome=RequestReleased,
-        )
+        { ..self, pending: None, phase: Idle, }.transition()
       } else {
         match url {
           Some(dest) =>
@@ -196,8 +166,8 @@ fn SignIn::receive(
         }
       }
     _ if self.pending == Some(request) =>
-      { ..self, pending: None, }.transition(outcome=RequestReleased)
-    _ => self.transition(outcome=Superseded)
+      { ..self, pending: None, }.transition()
+    _ => self.transition()
   }
 }
 
@@ -242,15 +212,16 @@ pub fn SignIn::update(
   event : Event,
   readiness : Readiness,
 ) -> Transition {
-  let result = match event {
+  let { state, effects, } = match event {
     Invoke(action) => {
-      let r = self.invoke(action, readiness)
-      if r.effects is [SaveChanges] {
-        return r
+      let next = self.invoke(action, readiness)
+      // The changes are saved before anything else follows.
+      if next.effects is [SaveChanges] {
+        return next
       }
-      r
+      next
     }
-    AuthorizationReceived(req, url) => self.receive(req, url, readiness)
+    AuthorizationReceived(request, url) => self.receive(request, url, readiness)
     Interrupted =>
       if self.in_flight() {
         { ..self, phase: Idle, }.transition()
@@ -268,6 +239,6 @@ pub fn SignIn::update(
       }
     AuthenticationFailed => { ..self, phase: AuthFailed, }.transition()
   }
-  let next = result.state.advance(readiness)
-  { ..next, outcome: result.outcome, effects: result.effects + next.effects, }
+  let next = state.advance(readiness)
+  { ..next, effects: effects + next.effects, }
 }

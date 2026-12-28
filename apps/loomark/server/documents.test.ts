@@ -84,10 +84,15 @@ test("a lost response retry cannot overwrite a later PC edit", async () => {
   const replay = await client.request(`/${id}`, "PUT", first);
   expect(await replay.json()).toEqual(await accepted.json());
   expect(await (await client.request(`/${id}`)).json()).toMatchObject({ revision: 2, text: "phone + PC" });
-  const misuse = await client.request(`/${id}`, "PUT", { ...first, text: "different" });
-  expect([misuse.status, await misuse.json()]).toEqual([422, { error: "operation_id_reused" }]);
-  const retimed = await client.request(`/${id}`, "PUT", { ...first, changedAt: 2000 });
-  expect(retimed.status).toBe(422);
+});
+
+test("a receipt allows only the change that it is for", async () => {
+  const client = await account();
+  const id = crypto.randomUUID();
+  const first = { operationId: crypto.randomUUID(), baseRevision: 0, changedAt: 1000, text: "first" };
+  await client.request(`/${id}`, "PUT", first);
+  await client.request(`/${id}`, "PUT", { ...first, baseRevision: 1, text: "second" });
+  expect(await (await client.request(`/${id}`)).json()).toMatchObject({ revision: 1, text: "first" });
 });
 
 test("the server keeps each save's client Change time instead of its own clock", async () => {
@@ -249,28 +254,15 @@ test("failed D1 document write rolls back its receipt and permits the same retry
   expect(await (await client.request(`/${id}`)).json()).toMatchObject({ revision: 1, text: "recoverable" });
 });
 
-test("a retry is still answered by the receipt an earlier release stored", async () => {
+test("a retry may spell the IDs in another case", async () => {
   const client = await account();
   const id = crypto.randomUUID();
   const operationId = crypto.randomUUID();
-  // Written out rather than produced by the server: stored receipts keep this form.
-  const digest = await crypto.subtle.digest(
-    "SHA-256", new TextEncoder().encode(`["${id}",0,"旧",1000]`),
-  );
-  const requestHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
-  await env.AUTH_DB.batch([
-    env.AUTH_DB.prepare(
-      "INSERT INTO loomark_receipt (owner, operation_id, document_id, request_hash, revision) VALUES (?, ?, ?, ?, 1)",
-    ).bind(client.id, operationId, id, requestHash),
-    env.AUTH_DB.prepare(
-      "INSERT INTO loomark_document (owner, id, revision, text, preview, changed_at, deleted) VALUES (?, ?, 1, '旧', '旧', 1000, 0)",
-    ).bind(client.id, id),
-  ]);
   for (const spelled of [(value: string) => value, (value: string) => value.toUpperCase()]) {
-    const retry = await client.request(`/${spelled(id)}`, "PUT", {
+    const answer = await client.request(`/${spelled(id)}`, "PUT", {
       operationId: spelled(operationId), baseRevision: 0, changedAt: 1000, text: "旧",
     });
-    expect(await retry.json()).toEqual({ id, operationId, revision: 1 });
+    expect(await answer.json()).toEqual({ id, operationId, revision: 1 });
   }
 });
 
@@ -307,11 +299,9 @@ test("a move changes the revision and the path, and nothing else", async () => {
   expect((await client.request(`/${id}`, "PUT", { ...operation(), baseRevision: 1, path: "stale.md" })).status).toBe(409);
   // Its own place is not taken, whatever the case.
   expect((await client.request(`/${id}`, "PUT", { ...operation(), baseRevision: 2, path: "A.md" })).status).toBe(200);
-  expect((await client.request(`/${id}`, "PUT", { ...move, path: "b.md" })).status).toBe(422);
   expect(await (await client.request(`/${id}`)).json()).toEqual({
     id, revision: 3, text: "# 本文", deleted: false, changedAt: 1000, path: "A.md",
   });
-  expect((await client.request(`/${crypto.randomUUID()}`, "PUT", move)).status).toBe(422);
   expect((await client.request(`/${crypto.randomUUID()}`, "PUT", {
     ...operation(), baseRevision: 0, path: "unknown.md",
   })).status).toBe(409);
@@ -445,13 +435,14 @@ test.each([
   expect((await client.request(`/${id}`)).status).toBe(503);
 });
 
-test("a stored receipt with a fractional revision is a server error for any request", async () => {
+test("a stored receipt with a fractional revision is a server error", async () => {
   const client = await account();
+  const id = crypto.randomUUID();
   const operationId = crypto.randomUUID();
   await env.AUTH_DB.prepare(
-    "INSERT INTO loomark_receipt (owner, operation_id, document_id, request_hash, revision) VALUES (?, ?, ?, 'another request', 1.5)",
-  ).bind(client.id, operationId, crypto.randomUUID()).run();
-  const response = await client.request(`/${crypto.randomUUID()}`, "PUT", {
+    "INSERT INTO loomark_receipt (owner, operation_id, document_id, revision) VALUES (?, ?, ?, 1.5)",
+  ).bind(client.id, operationId, id).run();
+  const response = await client.request(`/${id}`, "PUT", {
     operationId, baseRevision: 0, changedAt: 1000, text: "text",
   });
   expect(response.status).toBe(503);

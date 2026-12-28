@@ -527,20 +527,14 @@ test "nothing is written or sent while the person is typing" {
 }
 
 ///|
-test "a change keeps its ID until the server says something about it" {
+test "a change keeps its ID while nobody answers it" {
   let scene = Scene::start(1.0, 1.0)
   scene.type_and_store("mine")
   let (first, done) = scene.take_send()
   // An earlier attempt may have been accepted.
   done(AccountChanged)
   scene.account(Resolved(me, "Alice"))
-  let (second, done) = scene.take_send()
-  assert_eq(second, first)
-  done(OperationRejected)
-  scene.store_all()
-  let (third, _) = scene.take_send()
-  assert_eq(third.change, first.change)
-  assert_true(third.id != first.id)
+  assert_eq(scene.take_send().0, first)
 }
 
 ///|
@@ -644,16 +638,6 @@ test "a text that is too large waits for another text, but not a deletion" {
   scene.device.delete(one)
   scene.store_all()
   assert_true(scene.take_send().0.change is Delete(_))
-}
-
-///|
-test "the highest revision ends the sync without a loop" {
-  let scene = Scene::start(9007199254740991.0, 1.0)
-  scene.take_read()(found(9007199254740991.0, "v1"))
-  scene.type_and_store("mine")
-  assert_false(scene.asks())
-  assert_true(scene.doc(one).sync is Some(TooLarge))
-  assert_eq(scene.kept(), ["mine"])
 }
 
 ///|
@@ -1013,7 +997,7 @@ test "a stored record survives its JSON" {
       { ..record, replica: Some(replica), },
       { ..record, replica: Some({ ..replica, pending: Some(operation), }), },
     ] {
-    assert_eq(Record::decode(record.encode()), Some(record))
+    assert_eq(Record::decode(record.encode()), record)
   }
   inspect(
     { ..record, replica: Some({ ..replica, pending: Some(operation), }), }.encode(),
@@ -1021,6 +1005,8 @@ test "a stored record survives its JSON" {
       #|{"id":"11111111-1111-4111-8111-111111111111","text":"text\n\u0000\"","changed_at":5,"deleting":true,"replica":{"account":"user-1","baseline":"Missing","pending":{"id":"20000000-0000-4000-8000-000000000001","change":["Create","t",5,{}]}}}
     ),
   )
-  assert_eq(Record::decode("{}"), None)
-  assert_eq(Record::decode("not JSON"), None)
+  for unreadable in ["{}", "not JSON"] {
+    let record = Some(Record::decode(unreadable)) catch { _ => None }
+    assert_eq(record, None)
+  }
 }

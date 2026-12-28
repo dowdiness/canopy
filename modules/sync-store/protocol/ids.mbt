@@ -23,18 +23,14 @@ pub fn BaseRevision::zero() -> BaseRevision {
 }
 
 ///|
-pub fn BaseRevision::from_saved(rev : SavedRevision) -> BaseRevision? {
-  if rev.value() <= 9007199254740990.0 {
-    Some(BaseRevision(rev.value()))
-  } else {
-    None
-  }
+pub fn BaseRevision::from_saved(rev : SavedRevision) -> BaseRevision {
+  BaseRevision(rev.value())
 }
 
 ///|
 pub fn BaseRevision::parse(value : Double) -> BaseRevision raise InvalidValue {
   guard value >= 0.0 &&
-    value <= 9007199254740990.0 &&
+    value <= 9007199254740991.0 &&
     @double.floor(value) == value else {
     raise InvalidRevision
   }

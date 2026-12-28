@@ -33,5 +33,6 @@ import {
 supported_targets = "js"
 
 import {
+  "moonbit-community/rabbita/dialog",
   "moonbitlang/core/debug",
 } for "wbtest"

@@ -43,6 +43,8 @@ fn screen_layout(sidebar : @sidebar.SidebarScope, input : LayoutInput) -> Html {
         RecoveryScreen(failure) => {
           let message = match failure {
             StorageUnavailable => "Browser storage is unavailable."
+            UnreadableDocument =>
+              "A document in this browser can’t be read. Nothing was changed."
           }
           @html.div(
             class="mx-auto w-[min(calc(100%-2rem),36rem)] pt-[max(4rem,20vh)] pb-8 [&_h1]:mt-0 [&_h1]:mb-3 [&_h1]:text-xl [&_h1]:leading-[1.3] [&_p]:m-0 [&_p]:leading-[1.6] [&_p]:text-lm-muted",

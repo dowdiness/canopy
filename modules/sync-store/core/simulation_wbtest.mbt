@@ -607,15 +607,13 @@ fn Simulation::answer(
           (match answered {
             Some(true) => 0
             Some(false) => 1
-            None => (self.random)(4)
+            None => (self.random)(3)
           }) {
           1 => Unavailable
           2 => {
             ignore(self.accept(account, id, operation))
             Unavailable
           }
-          // The server never says this about a change it accepted.
-          3 if !self.receipts.contains(operation.id) => OperationRejected
           _ => self.accept(account, id, operation)
         }
       }

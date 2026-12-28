@@ -21,7 +21,6 @@ pub(all) enum DeletionAvailability {
   Available(DeletionScope)
   Blocked
   Pending
-  Failed(DeletionScope)
 }
 
 #derive(Eq)

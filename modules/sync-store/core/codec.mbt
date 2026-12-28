@@ -4,8 +4,6 @@ pub fn Record::encode(self : Self) -> String {
 }
 
 ///|
-pub fn Record::decode(raw : String) -> Record? {
-  Some(@json.from_json(@json.parse(raw))) catch {
-    _ => None
-  }
+pub fn Record::decode(raw : String) -> Record raise {
+  @json.from_json(@json.parse(raw))
 }

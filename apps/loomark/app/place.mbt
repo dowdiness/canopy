@@ -178,12 +178,7 @@ fn resolve_route(model : Model, id : DocumentId) -> RouteResolution {
 ///|
 /// The URL that the browser shows now, whoever changed it. An embedded Loomark
 /// does not hear of it.
-fn follow_url(
-  model : Model,
-  url : @url.Url,
-  io : Array[@sync_core.IoEffect],
-  remember_hint : (DocumentId) -> Cmd,
-) -> (Model, Cmd) {
+fn follow_url(model : Model, url : @url.Url, host : Host) -> (Model, Cmd) {
   let (route, correction) = match Route::parse(url) {
     Some(route) => (route, none)
     None => (Route::AtIndex, @nav.replace_url("#/"))
@@ -196,7 +191,7 @@ fn follow_url(
   }
   let model = interrupt_sign_in({ ..model.navigated(), place, })
   guard route is AtDocument(id) else { return (model, correction) }
-  apply_ws(model, model.workspace.download(id), io, remember_hint)
+  apply_ws(model, model.workspace.download(id), host)
 }
 
 ///|
@@ -218,23 +213,10 @@ fn history(before : Route?, after : Route?) -> Cmd {
 /// Answers arrive late, so what they change for the person is decided after
 /// every event. The order of the three rules matters: a document that is ready
 /// is opened directly, and not after a blank one.
-fn settle(
-  model : Model,
-  emit : Emit[Msg],
-  editor : MarkdownEditor,
-  io : Array[@sync_core.IoEffect],
-  remember_hint : (DocumentId) -> Cmd,
-  ids~ : @sync_core.IdGen,
-) -> (Model, Cmd) {
+fn settle(model : Model, host : Host) -> (Model, Cmd) {
   let model = model.without_pointless_confirmation().without_lost_holds()
-  let (model, opened) = continue_waiting(model, emit, editor, io, remember_hint)
-  let (model, left) = leave_lost_document(
-    model,
-    emit,
-    editor,
-    remember_hint,
-    ids~,
-  )
+  let (model, opened) = continue_waiting(model, host)
+  let (model, left) = leave_lost_document(model, host)
   (model, batch([opened, left]))
 }
 
@@ -287,13 +269,7 @@ fn Model::without_lost_holds(self : Self) -> Self {
 
 ///|
 /// Continue with what the person waits for, as far as possible now.
-fn continue_waiting(
-  model : Model,
-  emit : Emit[Msg],
-  editor : MarkdownEditor,
-  io : Array[@sync_core.IoEffect],
-  remember_hint : (DocumentId) -> Cmd,
-) -> (Model, Cmd) {
+fn continue_waiting(model : Model, host : Host) -> (Model, Cmd) {
   guard model.page is Editing(editing) &&
     model.can_change_document() &&
     !model.expects_import() else {
@@ -317,13 +293,13 @@ fn continue_waiting(
     (Unavailable, _) =>
       ({ ..model, place: model.place.without_choice(), }, none)
     (Found, Some(NotStarted)) =>
-      apply_ws(model, model.workspace.download(id), io, remember_hint)
+      apply_ws(model, model.workspace.download(id), host)
     (Found, None) if model.workspace.find(id) is Some(doc) && !doc.is_deleting() => {
       let model = { ..model, place: model.place.with_document_in_front(), }
       if id == editing.id() {
         (model, none)
       } else {
-        activate_doc(model, editing, id, emit, editor, remember_hint)
+        activate_doc(model, editing, id, host)
       }
     }
     _ => (model, none)
@@ -332,27 +308,20 @@ fn continue_waiting(
 
 ///|
 /// Something else takes the place of a document that is lost.
-fn leave_lost_document(
-  model : Model,
-  emit : Emit[Msg],
-  editor : MarkdownEditor,
-  remember_hint : (DocumentId) -> Cmd,
-  ids~ : @sync_core.IdGen,
-) -> (Model, Cmd) {
+fn leave_lost_document(model : Model, host : Host) -> (Model, Cmd) {
   guard model.has_lost_document() && model.page is Editing(editing) else {
     return (model, none)
   }
   let id = editing.id()
   if next_local_doc(model.workspace, excluding=id) is Some(next) {
-    return activate_doc(model, editing, next, emit, editor, remember_hint)
+    return activate_doc(model, editing, next, host)
   }
   mount_doc(
     model,
-    Draft((ids.document_id)()),
+    Draft((host.ids.document_id)()),
     "",
     editing.mode,
     editing.generation + 1,
-    emit,
-    editor,
+    host,
   )
 }

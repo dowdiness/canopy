@@ -24,9 +24,9 @@ pub fn Baseline::revision(self : Self) -> SavedRevision? {
 }
 
 ///|
-pub fn Baseline::next_base_revision(self : Self) -> BaseRevision? {
+pub fn Baseline::next_base_revision(self : Self) -> BaseRevision {
   match self {
-    Missing => Some(BaseRevision::zero())
+    Missing => BaseRevision::zero()
     Present(rev, _, _) => BaseRevision::from_saved(rev)
   }
 }
