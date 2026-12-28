@@ -18,6 +18,7 @@ interface Result {
   status: keyof typeof EXIT_CODES
   sent?: string[]
   received?: string[]
+  moved?: { from: string; to: string; in: string }[]
   deleted?: { path: string; in: string; copy: string }[]
   attention?: Record<string, unknown>[]
   documents?: Record<string, unknown>[]
@@ -134,8 +135,8 @@ export function registerCliTests(harness: SyncHarness): void {
       expect(await a.notes()).toEqual(["plan.md", "private/x.md"])
       expect(await a.succeed(["sync", "--start", a.folder]))
         .toMatchObject({ sent: ["plan.md"], received: ["Ideas.md"] })
-      expect((await b.succeed(["sync", "--start", "."])).received?.sort()).toEqual(["Ideas.md", "Plan.md"])
-      expect(await b.notes()).toEqual(["Ideas.md", "Plan.md"])
+      expect((await b.succeed(["sync", "--start", "."])).received?.sort()).toEqual(["Ideas.md", "plan.md"])
+      expect(await b.notes()).toEqual(["Ideas.md", "plan.md"])
 
       await test.step("an edit in the browser reaches both folders", async () => {
         const text = "# Ideas\n\nfrom the browser, twice"
@@ -155,12 +156,12 @@ export function registerCliTests(harness: SyncHarness): void {
         ])
         expect((await a.succeed(["sync"])).sent).toEqual(["plan.md"])
         await openRemote(page, "Plan", "# Plan\n\none\ntwo\n")
-        expect((await b.succeed(["sync"])).received).toEqual(["Plan.md"])
+        expect((await b.succeed(["sync"])).received).toEqual(["plan.md"])
       })
 
       await test.step("a conflict keeps both texts until a person merges them", async () => {
         await a.write("plan.md", "# Plan\n\none on Friday\ntwo\n")
-        await b.write("Plan.md", "# Plan\n\none\ntwo\nthree\n")
+        await b.write("plan.md", "# Plan\n\none\ntwo\nthree\n")
         await b.succeed(["sync"])
         const conflict = {
           code: "conflict", path: "plan.md", recovery: "plan.recovery.md",
@@ -174,17 +175,31 @@ export function registerCliTests(harness: SyncHarness): void {
         await rm(join(a.folder, "plan.recovery.md"))
         await a.succeed(["sync"])
         await b.succeed(["sync"])
-        expect(await b.read("Plan.md")).toBe("# Plan\n\none on Friday\ntwo\nthree\n")
+        expect(await b.read("plan.md")).toBe("# Plan\n\none on Friday\ntwo\nthree\n")
+      })
+
+      await test.step("a move reaches the other folder, with an edit made there", async () => {
+        await mkdir(join(a.folder, "work"))
+        await rename(join(a.folder, "plan.md"), join(a.folder, "work/kept.md"))
+        const text = "# Plan\n\none on Friday\ntwo\nthree\nfour\n"
+        await b.write("plan.md", text)
+        expect((await a.succeed(["sync"])).moved).toEqual([{ from: "plan.md", to: "work/kept.md", in: "cloud" }])
+        expect(await b.succeed(["sync"])).toMatchObject({
+          moved: [{ from: "plan.md", to: "work/kept.md", in: "folder" }],
+          sent: ["work/kept.md"],
+        })
+        expect(await b.notes()).toEqual(["Ideas.md", "work/kept.md"])
+        expect((await a.succeed(["sync"])).received).toEqual(["work/kept.md"])
+        expect(await a.read("work/kept.md")).toBe(text)
       })
 
       await test.step("a deletion reaches every side and leaves a copy", async () => {
-        await rename(join(a.folder, "plan.md"), join(a.folder, "kept.md"))
         await rm(join(a.folder, "Ideas.md"))
         const [deletion] = (await a.succeed(["sync"])).deleted ?? []
         expect(deletion).toMatchObject({ path: "Ideas.md", in: "cloud" })
         expect(await readFile(deletion.copy, "utf8")).toBe("# Ideas\n\nfrom the browser, twice")
         expect((await b.succeed(["sync"])).deleted).toMatchObject([{ path: "Ideas.md", in: "folder" }])
-        expect(await b.notes()).toEqual(["Plan.md"])
+        expect(await b.notes()).toEqual(["work/kept.md"])
         await page.goto("/")
         await expect(page.getByRole("button", { name: "Ideas", exact: true })).toHaveCount(0)
       })
@@ -212,11 +227,11 @@ export function registerCliTests(harness: SyncHarness): void {
       await mkdir(a.folder)
       await a.write(".loomark.json", mark)
       expect((await a.run(["sync"])).error).toMatchObject({ code: "folder_remade" })
-      expect((await a.succeed(["sync", "--start", "."])).received).toEqual(["Note.md"])
+      expect((await a.succeed(["sync", "--start", "."])).received).toEqual(["note.md"])
 
       await logIn(a, await token("read"))
-      await a.write("Note.md", "# Note\n\nmine")
-      expect((await a.run(["sync"])).attention).toMatchObject([{ code: "read_only_token", path: "Note.md" }])
+      await a.write("note.md", "# Note\n\nmine")
+      expect((await a.run(["sync"])).attention).toMatchObject([{ code: "read_only_token", path: "note.md" }])
       await openRemote(page, "Note", "# Note\n\nlost, then more")
       expect((await a.succeed(["whoami"])).folders).toMatchObject([{ path: a.folder, unsent: 1 }])
       expect((await a.succeed(["logout"])).folders).toMatchObject([{ path: a.folder, unsent: 1 }])
@@ -224,6 +239,80 @@ export function registerCliTests(harness: SyncHarness): void {
       expect(await a.run(["whoami"])).toMatchObject({
         status: "failed", folders: [{ path: a.folder }], error: { code: "not_logged_in" },
       })
+    })
+
+    test("folders that also share files with git keep one document", async () => {
+      const { token } = await openAccount()
+      const a = await Device.create(top, "a")
+      const b = await Device.create(top, "b")
+      const hub = join(top, "hub.git")
+      const git = (device: Device, ...command: string[]) => {
+        const person = ["-c", "user.name=E2E", "-c", "user.email=e2e@example.invalid"]
+        return execFileSync("git", [...person, ...command], {
+          cwd: device.folder, env: device.environment, encoding: "utf8", stdio: "pipe",
+        })
+      }
+      const commit = (device: Device) => {
+        git(device, "add", "--all")
+        git(device, "commit", "--message", "notes")
+      }
+      const pull = (device: Device) => git(device, "pull", "--no-rebase", "--no-edit", "origin", "main")
+      const share = async (device: Device) => {
+        commit(device)
+        git(device, "push", "origin", "main")
+        return device.succeed(["sync"])
+      }
+      const nothing = { status: "ok", folder: b.folder }
+
+      await logIn(a, await token())
+      await logIn(b, await token())
+      git(a, "init", "--bare", "--initial-branch=main", hub)
+      for (const device of [a, b]) {
+        git(device, "init", "--initial-branch=main")
+        git(device, "remote", "add", "origin", hub)
+      }
+      await a.write(".gitignore", ".loomark.json\n")
+      await mkdir(join(a.folder, "notes"))
+      await a.write("notes/plan.md", "# Our Plan\n\none\n")
+      await a.succeed(["sync", "--start", "."])
+      await share(a)
+
+      await test.step("pull, then sync", async () => {
+        pull(b)
+        expect((await b.run(["sync"])).attention).toMatchObject([
+          { code: "new_folder", files_to_send: [], same_path: ["notes/plan.md"], documents_to_receive: 1 },
+        ])
+        const started = await b.succeed(["sync", "--start", "."])
+        expect([started.sent, started.received]).toEqual([undefined, undefined])
+      })
+
+      await test.step("sync, commit, then pull", async () => {
+        await a.write("notes/plan.md", "# Our Plan\n\none\ntwo\n")
+        await share(a)
+        expect((await b.succeed(["sync"])).received).toEqual(["notes/plan.md"])
+        commit(b)
+        pull(b)
+        expect(await b.succeed(["sync"])).toEqual(nothing)
+      })
+
+      await test.step("sync, then pull without a commit", async () => {
+        await rename(join(a.folder, "notes/plan.md"), join(a.folder, "plan.md"))
+        await share(a)
+        expect((await b.succeed(["sync"])).moved).toEqual([{ from: "notes/plan.md", to: "plan.md", in: "folder" }])
+        expect(() => pull(b)).toThrow(/would be overwritten/)
+        expect(await b.succeed(["sync"])).toEqual(nothing)
+        commit(b)
+        pull(b)
+        expect(await b.succeed(["sync"])).toEqual(nothing)
+      })
+
+      for (const device of [a, b]) {
+        expect(await device.notes()).toEqual(["plan.md"])
+        expect(await device.read("plan.md")).toBe("# Our Plan\n\none\ntwo\n")
+      }
+      const c = await Device.create(top, "c")
+      await logIn(c, await token("read"))
+      expect((await c.run(["sync"])).attention).toMatchObject([{ code: "new_folder", documents_to_receive: 1 }])
     })
 
     test("a token is kept privately, never shown, and ended by logout", async () => {

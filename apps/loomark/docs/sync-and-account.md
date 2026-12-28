@@ -126,7 +126,7 @@ Deleting a synced document only changes what the person wants. The same steps th
 - **Contradictions:** A read that is older than the list, or that shows nothing new after a 409, counts as no answer. So a server that contradicts itself is not asked in a loop.
 - **Oversized text (HTTP 413):** Sync of the document pauses while it has the refused text. A different text is sent. A deletion can always proceed.
 - **Interrupted delivery:** When the outcome is uncertain, Loomark retries the same operation ID with the same text on reconnection. Text typed since then follows once the answer is known.
-- **Paths:** A document can have a path, such as `notes/plan.md`: where its file is in the synced folders. The list and the document carry it, if there is one. A change sends the text, the path, or, for a new document only, both; the server keeps what is not sent. A move raises the revision but not the Change time. Two documents of an account cannot have the same path, ignoring the case of ASCII letters. The server answers 409 `revision_conflict` to a taken path, and a deleted document gives its path up. [`DocumentPath`](../../../modules/sync-store/protocol/ids.mbt) is the only place that decides which paths are valid. The browser ignores paths, and nothing sends one yet.
+- **Paths:** A document can have a path, such as `notes/plan.md`: where its file is in the synced folders. The list and the document carry it, if there is one. A change sends the text, the path, or, for a new document only, both; the server keeps what is not sent. A move raises the revision but not the Change time. Two documents of an account cannot have the same path, ignoring the case of ASCII letters. The server answers 409 `revision_conflict` to a taken path, and a deleted document gives its path up. [`DocumentPath`](../../../modules/sync-store/protocol/ids.mbt) is the only place that decides which paths are valid. The name of a Recovery is not valid. The browser ignores paths; only synced folders send them (section 7).
 
 ---
 
@@ -188,15 +188,32 @@ Invariants to keep:
 [`apps/loomark-cli`](../../loomark-cli/HELP.md) keeps a folder of Markdown files
 and an account the same. It uses the API above and
 [`sync-store/protocol`](../../../modules/sync-store/protocol), and nothing of the
-browser's replicas. The reasons for its rules are in the
-[design](../../../docs/archive/2026-12-25-loomark-cli-sync-design.md).
+browser's replicas. The reasons for its rules are in the designs of
+[the sync](../../../docs/archive/2026-12-25-loomark-cli-sync-design.md) and of
+[the paths](../../../docs/archive/2026-12-26-loomark-document-path-design.md).
 
 - [`decide`](../../loomark-cli/folder/rules.mbt) compares three texts: the file,
   the cloud, and what both last agreed on. It has no I/O.
-- [`synchronize`](../../loomark-cli/folder/sync.mbt) applies it to every document.
+  `compare_paths` beside it does the same with three paths. When both sides moved
+  a document, the cloud wins, because no text is lost.
+- [`synchronize`](../../loomark-cli/folder/sync.mbt) applies both to every document.
   It knows the disk and the server only as the traits `Folder` and `Cloud`, so
   the [simulation](../../loomark-cli/folder/simulation_wbtest.mbt) runs the same
   code against made-up ones, cut off after any change.
+
+A run goes in this order:
+
+1. Finish what an earlier run left: a move of a file, or a change without an answer.
+2. Documents whose file is gone, or that were deleted in the cloud, by text alone.
+   This frees places. A file that comes back is written where it was.
+3. The paths of the other documents, then their texts. A document waits until the
+   place it goes to is free. If documents wait for each other in a ring, one file
+   gets another name for a moment, which is never sent.
+4. Cloud documents that have no file here yet. A file at the path of one becomes
+   that document, and a different text is kept as a Recovery. Those without a path
+   come last. They are linked to a file with the same text, or named after their
+   heading.
+5. The files that are left, as new documents.
 
 Invariants to keep:
 
@@ -207,6 +224,15 @@ Invariants to keep:
 - A change is recorded before it is sent. If its answer is lost, the next run
   does not send it again. The text in the cloud tells whether it arrived. If it
   did not, the current file counts.
+- Where a file goes is recorded before it is moved. Otherwise, after a run that was
+  cut short, an edited file would look deleted.
+- A move says nothing about the text, so the agreed revision stays. Taking the new
+  one would hide an edit from another device.
+- [`place_of`](../../loomark-cli/folder/places.mbt) finds every place for a file
+  that comes from the cloud. It takes the spelling that the disk has and follows no
+  links, so nothing is written outside the folder. A move never overwrites a file.
+- Sync never adds a number to a path that is taken. It reports the file here that
+  is in the way as `path_taken`, and the texts go on.
 - Only the folder itself holds `.loomark.json`; everything else that a device
   remembers is under `${XDG_DATA_HOME:-~/.local/share}/loomark`. A folder whose
   `.loomark.json` is missing or has another ctime is refused, because its missing
