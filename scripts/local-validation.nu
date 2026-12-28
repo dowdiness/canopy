@@ -364,18 +364,12 @@ def validate-push [base: string] {
   report-removed-module-manifests $changes
   let packages = (affected-validation-packages $root $changes)
   let strict_checker = ($root | path join "scripts/check-strict.sh")
-  let module_runner = ($root | path join "scripts/run-moon-module.sh")
   for package in $packages {
     let target = (module-package-target $root $package)
-    # Match the example jobs' existing CI policy; the module runner owns its flags.
-    if $target.module in ["apps/ideal" "apps/block-editor" "apps/canvas" "examples/codemirror"] {
-      ^$module_runner ci-lenient $target.module $target.package
-    } else {
-      do {
-        cd $target.directory
-        ^$strict_checker $target.package
-        ^moon test --release $target.package
-      }
+    do {
+      cd $target.directory
+      ^$strict_checker $target.package
+      ^moon test --release $target.package
     }
   }
   ^git diff --check $"($base_sha)...($head)"

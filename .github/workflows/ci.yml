@@ -145,8 +145,6 @@ jobs:
               - 'scripts/test-lefthook-pre-push-routing.sh'
               - 'scripts/local-validation.nu'
               - 'scripts/test-local-validation.sh'
-              - 'scripts/check-test-baseline.sh'
-              - 'scripts/test-check-test-baseline.sh'
               - 'scripts/install-hooks.nu'
               - 'scripts/install-hooks.sh'
               - 'scripts/test-install-hooks.sh'
@@ -228,7 +226,6 @@ jobs:
           ./scripts/validate-ci-yaml.sh
           just --list
           just --dry-run check
-          just --dry-run fmt-check
           just --dry-run pre-commit
           just --dry-run registry-refresh
           just --dry-run release-artifacts v0.2.0
@@ -238,7 +235,6 @@ jobs:
           nu --ide-check 100 scripts/local-validation.nu
           bash scripts/test-install-hooks.sh
           bash scripts/test-local-validation.sh
-          bash scripts/test-check-test-baseline.sh
           node -e 'JSON.parse(require("fs").readFileSync(".claude/settings.json", "utf8"))'
           bash -n .cursor/install.sh apps/web/scripts/build-deploy.sh apps/ideal/scripts/build-deploy.sh .githooks/pre-commit .githooks/pre-push scripts/run-submodule-reachability.sh scripts/test-local-validation.sh scripts/test-submodule-reachability.sh scripts/test-lefthook-pre-commit-routing.sh scripts/test-lefthook-pre-push-routing.sh scripts/install-hooks.sh
           grep -Fq 'exec just pre-commit' .githooks/pre-commit
@@ -289,23 +285,13 @@ jobs:
           ./scripts/check-documentation-lifecycle.sh
           ./scripts/check-strict.sh
 
-
       - name: Check formatting
         run: |
           moon fmt
-          VENDORED='^(deps/(alga|event-graph-walker|graphviz|loom|order-tree|rabbita|svg-dsl)|rle)(/.*)?$'
-          CHANGED=$(git diff --name-only)
-          if [ -z "$CHANGED" ]; then
-            echo "Format check passed (no changes)."
-          elif echo "$CHANGED" | grep -qvE "$VENDORED"; then
-            echo "Formatting errors in Canopy-owned files:" >&2
-            echo "$CHANGED" | grep -vE "$VENDORED" >&2
-            exit 1
-          fi
-          echo "Format check passed (vendored-only formatting changes accepted)."
+          git diff --exit-code --ignore-submodules
 
       - name: Run tests
-        run: ./scripts/check-test-baseline.sh 0 moon test --release
+        run: moon test --release
 
       - name: Build
         run: moon build --release
@@ -341,23 +327,18 @@ jobs:
           java-version: '21'
       - run: tools/verification/loomark/check.sh --verify
 
-  test-submodules:
-    name: Test Submodules (${{ matrix.name }})
+  # The root workspace covers its own members, so only workspaces with their own
+  # moon.work are listed here.
+  test-workspaces:
+    name: Test Workspace (${{ matrix.path }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: event-graph-walker + svg-dsl
-            paths: |
-              deps/event-graph-walker
-              deps/svg-dsl
-            mode: ci-lenient
-          - name: loom + graphviz
-            paths: |
-              deps/loom/core/loom
-              deps/graphviz
-            mode: ci-lenient
+        path:
+          - deps/event-graph-walker
+          - deps/loom
+          - apps/canvas
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -367,62 +348,11 @@ jobs:
       - name: Set up MoonBit
         uses: ./.github/actions/setup-moonbit
 
-      - name: Verify MoonBit installation
-        run: moon version --all
-
-      - name: Check and test ${{ matrix.name }}
-        env:
-          MODULE_MODE: ${{ matrix.mode }}
-          MODULE_PATHS: ${{ matrix.paths }}
+      - name: Check and test
+        working-directory: ${{ matrix.path }}
         run: |
-          while IFS= read -r module_path; do
-            [ -n "$module_path" ] || continue
-            ./scripts/check-test-baseline.sh 0 ./scripts/run-moon-module.sh "$MODULE_MODE" "$module_path"
-          done <<< "$MODULE_PATHS"
-
-  test-examples:
-    name: Test MoonBit Examples (${{ matrix.name }})
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: ideal + canvas
-            paths: |
-              apps/ideal
-              apps/canvas
-            mode: ci-lenient
-          - name: block-editor
-            paths: |
-              apps/block-editor
-            mode: ci-lenient
-          - name: codemirror_demo
-            paths: |
-              examples/codemirror
-            mode: ci-lenient
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Set up MoonBit
-        uses: ./.github/actions/setup-moonbit
-
-      - name: Verify MoonBit installation
-        run: moon version --all
-
-      - name: Check and test ${{ matrix.name }}
-        env:
-          MODULE_MODE: ${{ matrix.mode }}
-          MODULE_PATHS: ${{ matrix.paths }}
-        run: |
-          while IFS= read -r module_path; do
-            [ -n "$module_path" ] || continue
-            ./scripts/check-test-baseline.sh 0 ./scripts/run-moon-module.sh "$MODULE_MODE" "$module_path"
-          done <<< "$MODULE_PATHS"
+          "$GITHUB_WORKSPACE/scripts/check-strict.sh"
+          moon test --release
 
   prove:
     name: Formal Verification
@@ -1096,8 +1026,7 @@ jobs:
       - test-main
       - loomark-replay
       - loomark-symbolic
-      - test-submodules
-      - test-examples
+      - test-workspaces
       - prove
       - build-js
       - web-build
@@ -1129,8 +1058,7 @@ jobs:
              ! path_filtered_ok \
                "${{ needs.loomark-symbolic.result }}" \
                "${{ needs.changes.outputs.run_loomark_symbolic }}" || \
-             ! ok "${{ needs.test-submodules.result }}" || \
-             ! ok "${{ needs.test-examples.result }}" || \
+             ! ok "${{ needs.test-workspaces.result }}" || \
              ! ok "${{ needs.prove.result }}" || \
              ! ok "${{ needs.build-js.result }}" || \
              ! ok "${{ needs.web-build.result }}" || \

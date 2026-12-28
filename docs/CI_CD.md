@@ -33,12 +33,10 @@ than duplicating its globs.
 | `dep-check` | `./scripts/check-deps.sh` (module-scope rules [A]–[E] + canopy package-layering rules [F]–[I]; the rules table lives in the script header), `./scripts/check-shared-substrate.sh`, `./scripts/check-egw-resolver-identity.sh`, `nu ./scripts/check-moon-registry-bootstrap.nu` (registry cache/bootstrap, manifest, benchmark, and deploy contracts), `node ./scripts/check-export-manifest.mjs`, `./scripts/test-moon-update-wrapper.sh` |
 | `tooling-validation` | Path-filtered Ubuntu validation for GitHub Actions YAML, the pinned justfile, Cursor bootstrap shell, registry-bootstrap contract, Cloudflare build bootstrap scripts, Nushell installer script, and Lefthook configuration |
 | `release-version-validation` | Path-filtered Ubuntu release-contract syntax and regression tests for version resolution, changelog ranges, and remote target resolution |
-| `test-main` | setup-moonbit registry bootstrap, `./scripts/check-agent-doc-links.sh`, `./scripts/run-moon-module.sh check modules/canopy`, `./scripts/run-moon-module.sh test modules/canopy`, `moon build --release` |
-| `test-submodules` | Matrix over `deps/event-graph-walker`, `deps/loom/loom`, `deps/svg-dsl`, `deps/graphviz` — each runs `./scripts/run-moon-module.sh ci <path>` |
-| `test-examples` | Matrix over `apps/ideal`, `apps/block-editor`, `apps/canvas`, `examples/codemirror` — each runs `./scripts/run-moon-module.sh ci-lenient <path>` from its own module root |
+| `test-main` | `./scripts/check-agent-doc-links.sh`, `./scripts/check-documentation-lifecycle.sh`, `./scripts/check-strict.sh`, a `moon fmt` diff check, `moon test --release`, `moon build --release` |
+| `test-workspaces` | Matrix over the directories with their own `moon.work`: `deps/event-graph-walker`, `deps/loom`, `apps/canvas`. Each runs `./scripts/check-strict.sh` and `moon test --release` |
 | `prove` | `moon prove` in `modules/semantic/proof` after installing Why3 1.7.2 + Z3 via opam (cached) |
 | `benchmark` | PR only: selected Canopy package benchmarks on the PR and base branches, plus the editor-response performance gate when affected |
-| `format-check` | `./scripts/check-agent-doc-links.sh`, `./scripts/check-documentation-lifecycle.sh`, `moon fmt`, and a diff check that rejects Canopy-owned formatting changes |
 | `build-js` | setup-moonbit registry bootstrap, `./scripts/build-js.sh`; uploads the generated JS/d.ts/mbti artifacts listed below |
 | `web-build` | Default Waku build plus TypeScript/boundary checks for `apps/web`, then the ProseMirror typecheck |
 | `waku-build` | Builds the production Worker from downloaded MoonBit artifacts, verifies bundle/type boundaries, runs preview/production Wrangler dry-runs and startup analysis, and uploads the release artifacts |
@@ -143,12 +141,9 @@ Common entry points (just recipes that wrap `scripts/`):
 
 ```sh
 just help                  # List all recipes
-just test                  # Tests for the main Canopy module
-just test-all              # Tests for the root workspace
-just check                 # moon check
-just check-all             # check + fmt-check across modules
+just test                  # Tests for the root workspace
+just check                 # moon check, failing on warnings outside deps/
 just fmt                   # moon fmt && moon info
-just fmt-check             # CI's format gate
 just build                 # moon build --release
 just build-js              # Build the FFI JS artifacts CI uploads
 just build-web             # build-js + default Waku build in apps/web
@@ -156,16 +151,12 @@ just test-web-e2e          # canonical Waku and production-preview Playwright su
 just test-demo-react-e2e   # Playwright suite for examples/demo-react
 just test-canvas-e2e       # Playwright suite for apps/canvas/web
 just bench                 # moon bench --release (root + event-graph-walker)
-just ci                    # check-all + test-all
+just ci                    # check + test
 just web-dev               # build-js then start the apps/web Waku dev server
 just install-hooks         # Install the pre-commit hook
 just registry-refresh      # explicitly refresh the local MoonBit registry
 just release-artifacts v0.2.0 # Package release artifacts (positional version)
 ```
-
-The shared module helper is `./scripts/run-moon-module.sh <subcommand> <path>`
-where `<subcommand>` is `check`, `test`, `ci`, `fmt-check`, or `bench`. It
-validates that `<path>` is a real MoonBit module before invoking `moon`.
 
 ### Opening a pull request
 
@@ -203,8 +194,7 @@ changed MoonBit paths to package or module targets and checks and release-tests
 each target once; `moon.mod` uses its module target, while `moon.work` remains an
 explicitly reported full-CI concern.
 
-The public `just check` and `just fmt-check` recipes retain their explicit
-repository-contract plus main-module behavior. The `pre-commit` recipe is the
+The `pre-commit` recipe is the
 single local entry point into Lefthook, and `.githooks/pre-commit` remains a
 compatibility shim that delegates to it. The installer removes the repository's
 legacy direct local `core.hooksPath=.githooks` setting, but refuses to replace
@@ -249,7 +239,7 @@ failures through.
 - **`prove` fails to find Why3 or Z3.** The cache key includes the OS and
   arch; cache misses re-install via opam. If versions ever change, bump the
   cache key in `ci.yml`.
-- **`format-check` fails.** Run `just fmt` locally and commit the result.
+- **`test-main` fails at "Check formatting".** Run `just fmt` locally and commit the result.
 - **The hook does not run.** For the legacy local `.githooks` setting, run
   `just install-hooks`; remove a non-legacy local or global `core.hooksPath`
   setting manually first, then rerun the installer.

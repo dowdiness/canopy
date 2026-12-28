@@ -10,13 +10,9 @@ help:
 check-agent-doc-links:
     @bash ./scripts/check-agent-doc-links.sh
 
-# Run tests for main module
-test:
-    @./scripts/run-moon-module.sh test modules/canopy
-
 # Run tests for the root MoonBit workspace
-test-all:
-    @moon test
+test:
+    @moon test --release
 
 # Verify the repository-level contract used by every pre-commit route
 hook-repository-contract *sentinel:
@@ -41,14 +37,6 @@ hook-web-contract:
     @npm --prefix apps/web run check:boundaries
     @npm --prefix apps/web run test:boundaries
 
-# Run the main module's MoonBit check from Lefthook
-hook-moonbit-check:
-    @./scripts/run-moon-module.sh check modules/canopy
-
-# Run the main module's MoonBit format check from Lefthook
-hook-moonbit-format-check:
-    @./scripts/run-moon-module.sh fmt-check modules/canopy
-
 # Validate configured-origin reachability for the checkout or a pushed gitlink tree
 hook-submodule-reachability commit="":
     @nu scripts/check-submodule-reachability.nu --commit "{{ commit }}"
@@ -68,22 +56,14 @@ hook-tooling-contract:
     @nu --ide-check 100 scripts/local-validation.nu
     @lefthook validate
 
-# Run moon check for main module
-check: hook-repository-contract hook-moonbit-check
-
-# Run strict checks and formatting for the root MoonBit workspace
-check-all:
-    @bash ./scripts/check-agent-doc-links.sh
+# Check the root MoonBit workspace, failing on warnings in Canopy's code
+check: hook-repository-contract
     @./scripts/check-strict.sh
-    @moon fmt --check
 
 # Format code with moon fmt
 fmt:
-    cd modules/canopy; moon fmt
-    cd modules/canopy; moon info
-
-# Check formatting for the main module without keeping changes
-fmt-check: hook-repository-contract hook-moonbit-format-check
+    @moon fmt
+    @moon info
 
 # Build main module (default target)
 build:
@@ -136,7 +116,7 @@ install-hooks:
     @nu scripts/install-hooks.nu
 
 # Run all CI checks locally
-ci: check-all test-all
+ci: check test
 
 # Refresh MoonBit registry dependencies explicitly for local development
 registry-refresh:

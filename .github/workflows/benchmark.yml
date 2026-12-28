@@ -45,7 +45,6 @@ jobs:
               - '.github/actions/setup-moonbit/**'
               - '.github/workflows/benchmark.yml'
               - 'scripts/moon-update.sh'
-              - 'scripts/run-moon-module.sh'
             run_editor_response:
               - 'apps/ideal/**'
               - 'modules/canopy/editor/**'

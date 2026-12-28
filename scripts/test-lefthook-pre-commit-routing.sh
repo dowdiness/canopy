@@ -42,8 +42,6 @@ printf '%s\n' 'baseline' > "$FIXTURE/README.md"
 printf '%s\n' 'baseline' > "$FIXTURE/justfile"
 printf '%s\n' 'baseline' > "$FIXTURE/modules/canopy/core/deleted.mbt"
 printf '%s\n' 'baseline' > "$FIXTURE/modules/canopy/core/rename-before.mbt"
-printf '%s\n' 'baseline' > "$FIXTURE/scripts/run-moon-module.sh"
-printf '%s\n' 'baseline' > "$FIXTURE/scripts/vendored-check-common.sh"
 printf '%s\n' '_build/' > "$FIXTURE/.gitignore"
 
 git -C "$FIXTURE" init --quiet
@@ -172,14 +170,6 @@ test_dependencies_zone() {
   stage_file deps/fixture/config.txt 'dependency change'
 }
 
-test_moonbit_runner_script() {
-  stage_file scripts/run-moon-module.sh 'updated MoonBit runner'
-}
-
-test_vendored_check_script() {
-  stage_file scripts/vendored-check-common.sh 'updated vendored check helper'
-}
-
 test_tooling_config() {
   cp "$REPO_ROOT/lefthook.yml" "$FIXTURE/lefthook.yml"
   printf '%s\n' '# staged tooling configuration change' >> "$FIXTURE/lefthook.yml"
@@ -255,8 +245,6 @@ run_case 'apps zone' test_apps_zone
 run_case 'examples zone' test_examples_zone
 run_case 'adapters zone' test_adapters_zone
 run_case 'dependencies zone' test_dependencies_zone
-run_case 'MoonBit runner script' test_moonbit_runner_script
-run_case 'vendored check script' test_vendored_check_script
 run_case 'tooling configuration' test_tooling_config
 run_case 'Claude settings' test_claude_settings
 run_case 'justfile hook tasks' test_justfile
