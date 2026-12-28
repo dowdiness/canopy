@@ -6,7 +6,7 @@
 canopy [#729](https://github.com/dowdiness/canopy/issues/729) (the L1-A fix in `07-loomgen-design.md`) ·
 [`07-loomgen-design.md`](../design/07-loomgen-design.md) ·
 [2026-06-01 identity-and-reuse-mechanisms](2026-06-01-identity-and-reuse-mechanisms.md) ·
-loom analysis [`2026-06-20-parser-generation-direction.md` §4.5](../../deps/loom/docs/analysis/2026-06-20-parser-generation-direction.md) ·
+loom analysis [`2026-06-20-parser-generation-direction.md` §4.5](https://github.com/dowdiness/loom/blob/56f70246e3847ef7813a82c2525c3cefe0fe2726/docs/analysis/2026-06-20-parser-generation-direction.md) ·
 loom ADR [`2026-03-14-physical-equal-interner`](../../deps/loom/docs/decisions/2026-03-14-physical-equal-interner.md)
 
 ## Why this record exists
