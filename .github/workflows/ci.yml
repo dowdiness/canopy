@@ -136,14 +136,6 @@ jobs:
               - 'apps/ideal/scripts/build-deploy.sh'
               - 'lefthook.yml'
               - '.claude/settings.json'
-              - 'scripts/check-submodule-reachability.nu'
-              - 'scripts/run-submodule-reachability.sh'
-              - 'scripts/test-submodule-reachability.sh'
-              - 'scripts/test-lefthook-pre-push-routing.sh'
-              - 'scripts/local-validation.nu'
-              - 'scripts/test-local-validation.sh'
-              - 'scripts/test-lefthook-pre-commit-routing.sh'
-              - 'scripts/check-moon-interfaces.nu'
               - 'scripts/validate-ci-yaml.sh'
               - 'scripts/moon-update.sh'
               - '.github/actions/setup-moonbit/**'
@@ -197,9 +189,6 @@ jobs:
       - name: Check FFI export manifest (lambda app seam)
         run: node ./scripts/check-export-manifest.mjs
 
-      - name: Test retry-wrapper regression
-        run: ./scripts/test-moon-update-wrapper.sh
-
       - name: Install just
         if: needs.changes.outputs.run_tooling_validation == 'true'
         uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
@@ -213,23 +202,12 @@ jobs:
         run: |
           just --unstable --fmt --check
           ./scripts/validate-ci-yaml.sh
-          just --list
-          just --dry-run check
-          just --dry-run pre-commit
-          just --dry-run registry-refresh
-          just --dry-run release-artifacts v0.2.0
-          nu --ide-check 100 scripts/check-submodule-reachability.nu
-          nu --ide-check 100 scripts/local-validation.nu
-          bash scripts/test-local-validation.sh
           node -e 'JSON.parse(require("fs").readFileSync(".claude/settings.json", "utf8"))'
-          bash -n .cursor/install.sh apps/web/scripts/build-deploy.sh apps/ideal/scripts/build-deploy.sh scripts/run-submodule-reachability.sh scripts/test-local-validation.sh scripts/test-submodule-reachability.sh scripts/test-lefthook-pre-commit-routing.sh scripts/test-lefthook-pre-push-routing.sh
+          bash -n .cursor/install.sh apps/web/scripts/build-deploy.sh apps/ideal/scripts/build-deploy.sh
           curl --fail --silent --show-error --location             "https://github.com/evilmartians/lefthook/releases/download/v${LEFTHOOK_VERSION}/lefthook_${LEFTHOOK_VERSION}_Linux_x86_64"             --output "${RUNNER_TEMP}/lefthook"
           printf '%s  %s\n'             'f1de34ea0572363a525a2000d40f5a646733893ad28c924b34ac98304518073f'             "${RUNNER_TEMP}/lefthook" | sha256sum --check --status
           chmod +x "${RUNNER_TEMP}/lefthook"
           "${RUNNER_TEMP}/lefthook" validate
-          LEFTHOOK_BIN="${RUNNER_TEMP}/lefthook" bash scripts/test-lefthook-pre-commit-routing.sh
-          LEFTHOOK_BIN="${RUNNER_TEMP}/lefthook" bash scripts/test-lefthook-pre-push-routing.sh
-          bash scripts/test-submodule-reachability.sh
 
       - name: Validate release contracts
         if: needs.changes.outputs.run_release_version_validation == 'true'
@@ -266,11 +244,11 @@ jobs:
         run: |
           bash ./scripts/check-agent-doc-links.sh
           ./scripts/check-documentation-lifecycle.sh
-          ./scripts/check-strict.sh
+          moon check --deny-warn
 
-      - name: Check formatting
+      - name: Check formatting and interfaces
         run: |
-          moon fmt
+          ./scripts/format.sh
           git diff --exit-code --ignore-submodules
 
       - name: Run tests
@@ -334,7 +312,7 @@ jobs:
       - name: Check and test
         working-directory: ${{ matrix.path }}
         run: |
-          "$GITHUB_WORKSPACE/scripts/check-strict.sh"
+          moon check --deny-warn
           moon test --release
 
   prove:

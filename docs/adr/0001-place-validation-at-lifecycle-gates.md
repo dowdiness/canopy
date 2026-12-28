@@ -2,21 +2,20 @@
 
 ## Decision
 
-Place repository validation at commit, push, and CI gates, not after individual
+Place repository validation at push and CI gates, not after individual
 edits. GitHub CI validates the exact pull-request commit and remains the only
 full-workspace build, test, and end-to-end gate.
 
 | Gate | Responsibility |
 | --- | --- |
 | After an individual edit | No repository validation. |
-| Before commit | Lefthook runs targeted `moon fmt` and `moon info`; stop for review if they change files. |
-| Before push | Run only checks selected for the pushed file classes. |
+| Before commit | No repository validation. |
+| Before push | Format, regenerate interfaces and type-check the workspace; stop if files change. Run no tests. |
 | GitHub CI | Full-workspace build, test, and end-to-end gate. |
 
 ## Background
 
-The decision separates local, targeted validation from the full-workspace CI
-gate. The original record does not document the motivating incident or measured
+The decision separates fast local checks from the full CI gate. The original record does not document the motivating incident or measured
 cost of per-edit validation: **unconfirmed**.
 
 ## Rejected approaches and non-goals
@@ -30,13 +29,12 @@ is **unconfirmed**.
 ## Impact
 
 This decision governs the repository validation workflow. Formatting or interface
-generation changes require review before committing; local checks do not replace
+generation changes require review before pushing; local checks do not replace
 CI. It does not decide product behaviour, public APIs, or compatibility policy.
 
 ## Implementation references
 
-[Lefthook](../../lefthook.yml), the [local validation adapter](../../scripts/local-validation.nu),
-and the [CI workflow](../../.github/workflows/ci.yml) define the current gates.
+[Lefthook](../../lefthook.yml), the [Justfile](../../justfile) and the [CI workflow](../../.github/workflows/ci.yml) define the current gates.
 Operational steps belong in [Development Workflow](../development/workflow.md#validation-scope).
 The local orchestrator is covered by [ADR 0002](0002-use-lefthook-as-the-local-validation-orchestrator.md).
 

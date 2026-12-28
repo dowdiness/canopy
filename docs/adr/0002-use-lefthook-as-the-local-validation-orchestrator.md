@@ -2,47 +2,38 @@
 
 ## Decision
 
-Use `lefthook.yml` as the local validation orchestrator. Express lifecycle,
-changed-file routing, ordering, and change detection there, reusing commands
-already exposed through the Justfile and existing adapters.
-
-Nushell exposes only `prepare-commit` and `validate-push`, with NUL-safe
-Git-to-MoonBit-target resolution behind that interface.
+`lefthook.yml` defines what runs before a push. Its MoonBit job runs
+`just check` on the whole root workspace; it does not work out which packages a
+push affects. Git's `push.recurseSubmodules=check` guards submodule commits.
 
 ## Background
 
 [ADR 0001](0001-place-validation-at-lifecycle-gates.md) defines the validation
-gates; this decision defines how local validation is orchestrated. The original
-record does not document a separate tool comparison or motivating incident:
-**unconfirmed**.
+gates; this decision defines how the local one is run.
+
+Until 2026-12-28 a Nushell adapter mapped changed paths to packages and checked
+and tested only those. That was removed because:
+
+- checking the whole workspace takes a few seconds once built, so selecting
+  packages saved little;
+- it checked the changed packages but not the packages that import them;
+- the adapter, its submodule counterpart and their tests came to about 1,700
+  lines.
 
 ## Rejected approaches and non-goals
 
-Do not add:
-
-- A generic validation-policy module or profiles.
-- A phase graph.
-- A validation cache or separate local validation state.
-
-These are explicit exclusions in the original decision. Reasons for rejecting
-each alternative individually are **unconfirmed**.
+- Selecting affected packages, a phase graph, or a validation cache.
+- Running tests before a push. A repeated full run took about 45 seconds and a
+  first run about five minutes; failures are found in CI instead.
 
 ## Impact
 
-Local validation configuration reuses existing commands and adapters rather
-than introducing another policy system. The two Nushell operations remain the
-interface for MoonBit preparation and validation; target resolution stays behind
-it. Product APIs and compatibility policy are outside this decision's scope.
+A push that breaks a test is caught by CI, not locally. Git's submodule check
+accepts a commit on any remote of the submodule; CI's recursive checkout fails
+when the configured URL does not have it. The setting is per clone and is
+applied by `just install-hooks`.
 
 ## Implementation references
 
-See [Lefthook](../../lefthook.yml), the [Justfile](../../justfile), and the
-[Nushell adapter](../../scripts/local-validation.nu). The adapter resolves
-NUL-delimited Git paths and detects preparation output changes; Lefthook invokes
-it through the Justfile. This implementation detail does not transfer overall
-orchestration ownership away from Lefthook.
-
-## Unresolved questions and follow-up
-
-The original ADR records no outstanding questions or follow-up tasks. Whether
-any remain is **unconfirmed**; this rewrite adds no implementation work or new policy.
+[Lefthook](../../lefthook.yml), the [Justfile](../../justfile) and
+[`scripts/format.sh`](../../scripts/format.sh).

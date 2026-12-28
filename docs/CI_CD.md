@@ -30,9 +30,9 @@ than duplicating its globs.
 
 | Job | What it runs |
 |-----|--------------|
-| `repo-checks` | Dependency rules (`./scripts/check-deps.sh`; its header lists them), `./scripts/check-workspace-versions.py`, `node ./scripts/check-export-manifest.mjs`, `./scripts/test-moon-update-wrapper.sh`. When their inputs change, also the tooling and Lefthook tests and the release contract tests |
-| `test-main` | `./scripts/check-agent-doc-links.sh`, `./scripts/check-documentation-lifecycle.sh`, `./scripts/check-strict.sh`, a `moon fmt` diff check, `moon test --release`, `moon build --release` |
-| `test-workspaces` | Matrix over the directories with their own `moon.work`: `deps/event-graph-walker`, `deps/loom`, `apps/canvas`. Each runs `./scripts/check-strict.sh` and `moon test --release`. Warnings under `deps/` do not fail; the submodules' own CI owns them |
+| `repo-checks` | Dependency rules (`./scripts/check-deps.sh`; its header lists them), `./scripts/check-workspace-versions.py`, `node ./scripts/check-export-manifest.mjs`. When their inputs change, also validation of the tooling configuration and the release contract tests |
+| `test-main` | `./scripts/check-agent-doc-links.sh`, `./scripts/check-documentation-lifecycle.sh`, `moon check --deny-warn`, a diff check after `./scripts/format.sh`, `moon test --release`, `moon build --release` |
+| `test-workspaces` | Matrix over the directories with their own `moon.work`: `deps/event-graph-walker`, `deps/loom`, `apps/canvas`. Each runs `moon check --deny-warn` and `moon test --release` |
 | `prove` | `moon prove` in `modules/semantic/proof` after installing Why3 1.7.2 + Z3 via opam (cached) |
 | `benchmark` | PR only: selected Canopy package benchmarks on the PR and base branches, plus the editor-response performance gate when affected |
 | `build-js` | setup-moonbit registry bootstrap, `./scripts/build-js.sh`; uploads the generated JS/d.ts/mbti artifacts listed below |
@@ -139,8 +139,8 @@ Common entry points (just recipes that wrap `scripts/`):
 ```sh
 just help                  # List all recipes
 just test                  # Tests for the root workspace
-just check                 # moon check, failing on warnings outside deps/
-just fmt                   # moon fmt && moon info
+just check                 # moon check, format, regenerate interfaces, moon check --deny-warn
+just fmt                   # moon fmt and moon info on Canopy's own packages
 just build                 # moon build --release
 just build-js              # Build the FFI JS artifacts CI uploads
 just build-web             # build-js + default Waku build in apps/web
@@ -158,8 +158,7 @@ just release-artifacts v0.2.0 # Package release artifacts (positional version)
 ### Opening a pull request
 
 After the targeted edit loop and independent review are complete, commit and
-push the candidate normally. Lefthook runs the affected local gate before the
-push, and GitHub CI validates the exact pull-request commit:
+push the candidate normally. The pre-push hook checks it, and GitHub CI validates the exact pull-request commit:
 
 ```sh
 git fetch origin main
@@ -173,43 +172,20 @@ push again. The local gate is a feedback optimization, not durable evidence.
 Workspace builds, complete suites, JavaScript artifact builds, and browser E2E
 remain GitHub CI work, and `All Checks Passed` remains the merge authority.
 
-## Pre-commit hook
+## Pre-push hook
 
-Lefthook is the current hook manager. Run `just install-hooks` to install the
-hooks described by `lefthook.yml`. Pre-commit runs one targeted MoonBit
-preparation job: it formats staged source post-images, regenerates interfaces
-for affected non-test packages using both rename images, and stops when files
-changed so the author can review and stage them. It does not check or test.
-Changing `moon.mod` regenerates every package owned by that module without
-crossing a nested module boundary. A `moon.work` change is reported and left to
-the full CI workspace gate because it changes global membership. Removing or
-moving a module manifest also reports its now-unresolvable old scope to CI.
+`just install-hooks` installs the hook described by `lefthook.yml` and sets
+`push.recurseSubmodules=check` for the clone. A push then:
 
-Pre-push uses Lefthook globs to route documentation, tooling, and web changes
-to existing lightweight contracts. One NUL-safe Nushell adapter resolves all
-changed MoonBit paths to package or module targets and checks and release-tests
-each target once; `moon.mod` uses its module target, while `moon.work` remains an
-explicitly reported full-CI concern.
+- is refused by Git when it needs a submodule commit that is on no remote of
+  that submodule;
+- runs `just check` on the root workspace and formats `apps/canvas`;
+- runs the documentation check when `docs/` changed, and the `apps/web` type and
+  boundary checks when `apps/web` changed.
 
-The `pre-commit` recipe is the
-single local entry point into Lefthook.
-
-The shared `scripts/check-submodule-reachability.nu` command is the sole
-implementation used by the internal
-`hook-submodule-reachability` recipe. Lefthook's pre-push job starts the thin
-`scripts/run-submodule-reachability.sh` adapter unconditionally: Lefthook
-2.1.10 filters gitlinks out of `{push_files}`, so `{all_files}` is retained only
-as an execution sentinel and `use_stdin: true` supplies Git's authoritative
-ref-update stream. The adapter owns the `.gitmodules` and `deps/` routing policy,
-enumerates every newly introduced relevant commit, using the streamed remote
-SHA or authoritative `origin` refs for new refs instead of stale local tracking
-refs, and deduplicates shared commits across refs. The shared checker materializes each pushed commit's
-`.gitmodules` and recursively checks its submodule graph, so non-checked-out
-branch pushes and reverted intermediate gitlinks are covered. It invokes the
-shared recipe only for relevant updates and does not run workspace-wide MoonBit
-checks. If you need to bypass the hook (e.g. during a rebase you understand),
-`git commit --no-verify` is available, but the applicable CI jobs will still run
-on push.
+`just check` writes formatting and interface changes to the working tree and
+then fails if anything is uncommitted; commit the result and push again. It runs
+no tests. Tests, builds and browser E2E are GitHub CI work.
 
 ## Adding new gating checks
 
