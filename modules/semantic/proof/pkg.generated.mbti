@@ -10,17 +10,18 @@ import {
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
 pub(all) enum IntConfidence {
   IUnknown
-  IGuessed(Int, Int)
-  IRuleBased(Int)
-  IConfirmed(Int)
+  IGuessed(Int32, Int32)
+  IRuleBased(Int32)
+  IConfirmed(Int32)
   IConflict
-} derive(Eq, @debug.Debug)
+}
 pub fn IntConfidence::join(Self, Self) -> Self
-pub fn IntConfidence::payload(Self) -> Int
-pub fn IntConfidence::rank(Self) -> Int
-pub fn IntConfidence::score(Self) -> Int
+pub fn IntConfidence::payload(Self) -> Int32
+pub fn IntConfidence::rank(Self) -> Int32
+pub fn IntConfidence::score(Self) -> Int32
 pub impl Show for IntConfidence
 
 // Type aliases

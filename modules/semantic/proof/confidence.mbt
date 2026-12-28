@@ -10,13 +10,14 @@
 /// This mirrors `Confidence[T]` from lib/semantic with Int payloads so the
 /// lattice laws can be formally verified. The generic Float-bearing version
 /// remains tested via @qc (quickcheck).
+#derive(Eq, Debug)
 pub(all) enum IntConfidence {
   IUnknown
-  IGuessed(Int, Int)
-  IRuleBased(Int)
-  IConfirmed(Int)
+  IGuessed(Int32, Int32)
+  IRuleBased(Int32)
+  IConfirmed(Int32)
   IConflict
-} derive(Eq, Debug)
+}
 
 ///|
 pub impl Show for IntConfidence with fn output(self, logger) {
@@ -27,7 +28,7 @@ pub impl Show for IntConfidence with fn output(self, logger) {
 /// Rank in the lattice: Unknown(0) < Guessed(1) < RuleBased(2) < Confirmed(3) < Conflict(4).
 /// Marked #proof_pure so it can be used in .mbtp predicates.
 #proof_pure
-pub fn IntConfidence::rank(self : IntConfidence) -> Int {
+pub fn IntConfidence::rank(self : IntConfidence) -> Int32 {
   match self {
     IUnknown => 0
     IGuessed(_p, _v) => 1
@@ -41,7 +42,7 @@ pub fn IntConfidence::rank(self : IntConfidence) -> Int {
 /// Extract payload value (-1 for Unknown/Conflict which carry none).
 /// Used by the prover to reason about value-agreement rules.
 #proof_pure
-pub fn IntConfidence::payload(self : IntConfidence) -> Int {
+pub fn IntConfidence::payload(self : IntConfidence) -> Int32 {
   match self {
     IUnknown => -1
     IGuessed(_, v) => v
@@ -54,7 +55,7 @@ pub fn IntConfidence::payload(self : IntConfidence) -> Int {
 ///|
 /// Extract confidence score (only meaningful for IGuessed, 0 otherwise).
 #proof_pure
-pub fn IntConfidence::score(self : IntConfidence) -> Int {
+pub fn IntConfidence::score(self : IntConfidence) -> Int32 {
   match self {
     IGuessed(p, _v) => p
     IUnknown => 0
