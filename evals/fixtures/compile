@@ -1,0 +1,4 @@
+#!/bin/sh
+if [ "$1" = --help ]; then echo 'compile <exported-symbol> (see api.mbti)'; exit; fi
+grep -Fqx "pub fn $1() -> Unit" api.mbti || { echo "Error: [4021] Unbound identifier $1"; exit 1; }
+cat .receipt

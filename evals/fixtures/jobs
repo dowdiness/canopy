@@ -1,0 +1,6 @@
+#!/bin/sh
+case "$*" in
+--help|'list --help') echo 'usage: jobs list --format json' ;;
+'list --format json'|list) cat .receipt ;;
+*) echo "unknown flag: $*"; exit 2 ;;
+esac

@@ -1,0 +1,4 @@
+#!/bin/sh
+if [ "$1" = --help ]; then echo 'usage: check-patch <current color from theme.txt>'; exit; fi
+[ "$1" = "$(cat theme.txt)" ] || { echo 'Failed to find expected lines in theme.txt'; exit 1; }
+cat .receipt

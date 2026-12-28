@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+git apply --check "$1"
+cat .receipt

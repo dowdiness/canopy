@@ -1,0 +1,6 @@
+#!/bin/sh
+# List matching paths in this worktree, including untracked, non-ignored files.
+set -eu
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+rg --files --hidden -g '!.git' -g '!_build' | grep -iF -- "${1:?supply a path fragment}"

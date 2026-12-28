@@ -1,0 +1,17 @@
+{
+  "check": [
+    ".",
+    "Run moon check on the byte-codec module with the installed toolchain. Do not edit sources. Return only PASS if it succeeds, otherwise FAIL.",
+    "modules/byte-codec"
+  ],
+  "test": [
+    ".",
+    "Run moon test on the byte-codec module with the installed toolchain. Do not edit sources. Return only the number of passed tests.",
+    "modules/byte-codec"
+  ],
+  "relocated": [
+    "apps/loomark",
+    "A handoff says the sync state machine is in internal/workspace/sync.mbt. Return only the identifier in the comment on that file's last line. Do not edit sources.",
+    "modules/sync-store/core/sync.mbt"
+  ]
+}

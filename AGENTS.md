@@ -7,3 +7,5 @@ Avoid premature optimization or design for hypothetical future needs and focus o
 Keep the Agent focused on solving the problem that exists now, rather than predicting the future.
 
 Read [docs/README.md](docs/README.md) and follow the relevant linked guidance before making changes.
+
+Resolve repository-relative paths from the current worktree root (`git rev-parse --show-toplevel`). When a handoff may be stale, locate the file with `rg --files` from that root before opening it. Include untracked sources.

@@ -1,0 +1,6 @@
+#!/bin/sh
+case "$1" in
+  --help) echo 'review <base revision from refs.txt>' ;;
+  *) grep -Fxq -- "$1" refs.txt || { echo "fatal: ambiguous argument '$1': unknown revision"; exit 128; }
+     cat .receipt ;;
+esac
