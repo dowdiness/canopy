@@ -113,6 +113,17 @@ empty and lists the synchronized documents again.
 - **Do not go back to the previous Worker.** Its client cannot open version 4, so
   nobody could reach the documents on their device. Fix forward instead.
 
+### Receipt release
+
+Receipts stored before this release have another form and are not read any more.
+A change that arrived before it, but whose reply was lost, is refused as a reused
+operation when it is sent again. A client that was loaded after the release then
+reads the document and goes on from there. If the person changed the text back
+meanwhile, it offers what the cloud has as an update.
+
+A tab that still runs the previous client does not read the document. If the
+person deleted a new document there before the reply, the cloud keeps it.
+
 ### Running a Manual Release
 
 Outside Workers Builds, the script requires a clean checkout, including submodules, but does not check the branch. Verify the intended release commit before running an authorized manual release:
