@@ -117,7 +117,7 @@ export PATH="$LOCAL_BIN:$HOME/.moon/bin:$PATH"
 step "Install Node.js ${NODE_VERSION}" install_node
 step "Install repository CLI tools" install_cli_tools
 step "Configure non-interactive login shells" configure_login_shell
-step "Install pinned MoonBit toolchain" scripts/moon-toolchain.sh ensure
+step "Install pinned MoonBit toolchain" scripts/moon-toolchain.sh
 step "Initialize Git submodules" git submodule update --init --recursive
 step "Warm MoonBit registry" scripts/moon-update.sh
 step "Build JavaScript FFI artifacts" just build-js

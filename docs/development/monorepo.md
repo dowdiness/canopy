@@ -84,7 +84,7 @@ git submodule update --init --recursive
 
 ### Compiler and core upgrades
 
-The compatibility pair in [`.moonbit-toolchain`](../../.moonbit-toolchain) is
+The version in [`.moonbit-toolchain`](../../.moonbit-toolchain) is
 authoritative. Update dependencies, source, generated `.mbti` interfaces, and
 JavaScript callers together with that pin; changing only the pin is not a
 completed migration. A version containing `-rc` is a release candidate, not a

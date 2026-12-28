@@ -16,19 +16,15 @@ runs:
     - name: Read MoonBit toolchain manifest
       id: moonbit-toolchain
       shell: bash
-      env:
-        MOONBIT_TOOLCHAIN_MANIFEST: ${{ github.workspace }}/${{ inputs.repository-root }}/.moonbit-toolchain
+      working-directory: ${{ inputs.repository-root }}
       run: |
-        action_root="$(CDPATH= cd -- "$GITHUB_ACTION_PATH/../../.." && pwd)"
-        "$action_root/scripts/moon-toolchain.sh" github-output >> "$GITHUB_OUTPUT"
+        sed -n 's/^compiler=/version=/p' .moonbit-toolchain >> "$GITHUB_OUTPUT"
         printf 'registry-root=%s/.moon/registry\n' "$HOME" >> "$GITHUB_OUTPUT"
-    # MoonBit toolchain and core are pinned as a compatibility pair. The core
-    # CDN publishes matching versioned archives (unlike older releases).
     - name: Install MoonBit
       uses: hustcer/setup-moonbit@9199da0ab63ea0c0bab1dc15f03d76e17ed4f75f
       with:
-        version: ${{ steps.moonbit-toolchain.outputs.compiler }}
-        core-version: ${{ steps.moonbit-toolchain.outputs.core }}
+        version: ${{ steps.moonbit-toolchain.outputs.version }}
+        core-version: ${{ steps.moonbit-toolchain.outputs.version }}
       env:
         GITHUB_TOKEN: ${{ github.token }}
 
@@ -55,6 +51,4 @@ runs:
       if: steps.moonbit-registry-cache.outputs.cache-hit != 'true'
       working-directory: ${{ inputs.repository-root }}
       shell: bash
-      env:
-        MOONBIT_TOOLCHAIN_MANIFEST: ${{ github.workspace }}/${{ inputs.repository-root }}/.moonbit-toolchain
       run: "$GITHUB_WORKSPACE/scripts/moon-update.sh"
