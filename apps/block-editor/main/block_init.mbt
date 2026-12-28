@@ -8,6 +8,7 @@ let replica_ids : Map[Int32, String] = Default::default()
 let next_handle : Ref[Int32] = { val: 1, }
 
 ///|
+#export_name("create_editor")
 pub fn create_editor(replica_id : String) -> Int32 {
   let handle = next_handle.val
   next_handle.val = handle + 1
@@ -17,6 +18,7 @@ pub fn create_editor(replica_id : String) -> Int32 {
 }
 
 ///|
+#export_name("destroy_editor")
 pub fn destroy_editor(handle : Int32) -> Unit {
   docs.remove(handle)
   replica_ids.remove(handle)
@@ -141,6 +143,7 @@ fn emit_blocks(
 
 ///|
 /// Blocks with children appear before their descendants in the array (preorder).
+#export_name("get_render_state")
 pub fn get_render_state(handle : Int32) -> String {
   match docs.get(handle) {
     Some(doc) => {
@@ -207,6 +210,7 @@ fn hex_char(n : Int32) -> Char {
 }
 
 ///|
+#export_name("editor_insert_block_after")
 pub fn editor_insert_block_after(
   handle : Int32,
   after_id_str : String,
@@ -224,6 +228,7 @@ pub fn editor_insert_block_after(
 }
 
 ///|
+#export_name("editor_set_block_text")
 pub fn editor_set_block_text(
   handle : Int32,
   id_str : String,
@@ -236,6 +241,7 @@ pub fn editor_set_block_text(
 }
 
 ///|
+#export_name("editor_delete_block")
 pub fn editor_delete_block(handle : Int32, id_str : String) -> Unit {
   match docs.get(handle) {
     Some(doc) => doc.delete_block(parse_block_id(id_str)) catch { _ => () }
@@ -244,6 +250,7 @@ pub fn editor_delete_block(handle : Int32, id_str : String) -> Unit {
 }
 
 ///|
+#export_name("editor_set_block_type")
 pub fn editor_set_block_type(
   handle : Int32,
   id_str : String,
@@ -272,6 +279,7 @@ pub fn editor_set_block_type(
 /// Move a block relative to a reference block.
 ///
 /// `position_str` is one of "Before", "After", "Inside".
+#export_name("editor_move_block")
 pub fn editor_move_block(
   handle : Int32,
   id_str : String,
@@ -298,6 +306,7 @@ pub fn editor_move_block(
 }
 
 ///|
+#export_name("editor_import_markdown")
 pub fn editor_import_markdown(handle : Int32, md : String) -> Unit {
   match docs.get(handle) {
     Some(_) => {
@@ -312,6 +321,7 @@ pub fn editor_import_markdown(handle : Int32, md : String) -> Unit {
 }
 
 ///|
+#export_name("editor_export_markdown")
 pub fn editor_export_markdown(handle : Int32) -> String {
   match docs.get(handle) {
     Some(doc) => block_doc_to_markdown(doc)

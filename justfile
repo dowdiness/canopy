@@ -10,80 +10,18 @@ help:
 check-agent-doc-links:
     @bash ./scripts/check-agent-doc-links.sh
 
-# Run tests for main module
-test:
-    @./scripts/run-moon-module.sh test modules/canopy
-
 # Run tests for the root MoonBit workspace
-test-all:
-    @moon test
+test:
+    @moon test --release
 
-# Verify the repository-level contract used by every pre-commit route
-hook-repository-contract *sentinel:
-    @bash ./scripts/check-agent-doc-links.sh
+# Fail on unformatted code, stale interfaces, errors, and warnings
+check: check-agent-doc-links
+    @./scripts/format.sh --check
+    @moon check --deny-warn
 
-# Format staged MoonBit sources and regenerate interfaces before commit.
-hook-moonbit-prepare:
-    @nu ./scripts/local-validation.nu prepare-commit
-
-# Check and test changed MoonBit packages before push.
-hook-moonbit-validate *sentinel:
-    @nu ./scripts/local-validation.nu validate-push
-
-# Validate active documentation contracts selected by Lefthook.
-hook-documentation-contract:
-    @bash ./scripts/check-agent-doc-links.sh
-    @./scripts/check-documentation-lifecycle.sh
-
-# Run existing lightweight contracts for the Waku application.
-hook-web-contract:
-    @npm --prefix apps/web run typecheck
-    @npm --prefix apps/web run check:boundaries
-    @npm --prefix apps/web run test:boundaries
-
-# Run the main module's MoonBit check from Lefthook
-hook-moonbit-check:
-    @./scripts/run-moon-module.sh check modules/canopy
-
-# Run the main module's MoonBit format check from Lefthook
-hook-moonbit-format-check:
-    @./scripts/run-moon-module.sh fmt-check modules/canopy
-
-# Validate configured-origin reachability for the checkout or a pushed gitlink tree
-hook-submodule-reachability commit="":
-    @nu scripts/check-submodule-reachability.nu --commit "{{ commit }}"
-
-# Validate tooling files selected by Lefthook
-hook-tooling-contract:
-    @just --unstable --fmt --check
-    @just --dry-run pre-commit
-    @just --dry-run hook-submodule-reachability
-    @node -e 'JSON.parse(require("fs").readFileSync(".claude/settings.json", "utf8"))'
-    @bash -n .cursor/install.sh .githooks/pre-commit .githooks/pre-push scripts/install-hooks.sh scripts/test-install-hooks.sh scripts/test-lefthook-pre-commit-routing.sh scripts/test-lefthook-pre-push-routing.sh scripts/test-local-validation.sh scripts/test-submodule-reachability.sh scripts/run-submodule-reachability.sh scripts/validate-ci-yaml.sh
-    @nu --ide-check 100 scripts/check-moon-registry-bootstrap.nu
-    @nu --ide-check 100 scripts/check-moon-interfaces.nu
-    @nu scripts/check-moon-registry-bootstrap.nu
-    @nu --ide-check 100 scripts/check-submodule-reachability.nu
-    @nu --ide-check 100 scripts/install-hooks.nu
-    @nu --ide-check 100 scripts/local-validation.nu
-    @lefthook validate
-
-# Run moon check for main module
-check: hook-repository-contract hook-moonbit-check
-
-# Run strict checks and formatting for the root MoonBit workspace
-check-all:
-    @bash ./scripts/check-agent-doc-links.sh
-    @./scripts/check-strict.sh
-    @env NEW_MOON_MOD=0 moon fmt --check
-
-# Format code with moon fmt
+# Format Canopy's packages and regenerate their interfaces
 fmt:
-    cd modules/canopy; moon fmt
-    cd modules/canopy; moon info
-
-# Check formatting for the main module without keeping changes
-fmt-check: hook-repository-contract hook-moonbit-format-check
+    @./scripts/format.sh
 
 # Build main module (default target)
 build:
@@ -127,16 +65,13 @@ clean:
     @rm -rf target _build
     @rm -rf apps/web/dist release
 
-# Run the path-aware local pre-commit gate through Lefthook
-pre-commit:
-    @lefthook run pre-commit
-
-# Install git pre-commit hooks through Lefthook
+# Install the pre-push hook, and refuse pushes that need unpushed submodule commits
 install-hooks:
-    @nu scripts/install-hooks.nu
+    @lefthook install
+    @git config push.recurseSubmodules check
 
 # Run all CI checks locally
-ci: check-all test-all
+ci: check test
 
 # Refresh MoonBit registry dependencies explicitly for local development
 registry-refresh:

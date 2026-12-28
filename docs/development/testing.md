@@ -349,7 +349,7 @@ See [performance documentation](../performance/BENCHMARK_REDESIGN.md) for detail
 
 ## Continuous Integration
 
-`lefthook.yml` defines the local affected-package gates, and
+`lefthook.yml` defines the pre-push checks, and
 `.github/workflows/ci.yml` defines repository CI. Follow
 [Development Workflow](workflow.md) for when to run each gate; do not infer
 that every commit runs the complete test suite.

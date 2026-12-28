@@ -29,11 +29,6 @@ and read the nearest `moon.mod` and `moon.pkg`.
 
 ## Manifest formats
 
-MoonBit now supports the newer `moon.mod` manifest format. The older
-`moon.mod.json` format is legacy, and all tracked Canopy-owned module manifests
-use `moon.mod`. Vendored submodules and dependency caches keep whatever manifest
-format their owning repositories use.
-
 Module-local dependencies use versioned imports in `moon.mod` and are resolved
 through the nearest `moon.work`. The Canvas app is a nested workspace:
 `apps/canvas/moon.mod` and `apps/canvas/moon.work` resolve its local
@@ -47,8 +42,8 @@ they define compilation units inside the nearest enclosing module manifest.
 Do not copy exhaustive package, workspace, or submodule lists into
 documentation. Read each identity from its authoritative manifest:
 
-- **Primary-module ownership:** the nearest enclosing `moon.mod` or
-  `moon.mod.json`, plus `moon.pkg` or `moon.pkg.json` for each compilation unit.
+- **Primary-module ownership:** the nearest enclosing `moon.mod`,
+  plus `moon.pkg` for each compilation unit.
 - **Root-workspace membership:** the root `moon.work`, which defines the modules
   covered by repository-root workspace commands.
 - **Repository ownership:** `.gitmodules` and the nearest Git root. A submodule

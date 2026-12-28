@@ -8,7 +8,7 @@ const ROOT_REVISION_MAX : Int32 = 2147483647
 /// Root-only reactive wrapper. `Model` owns mutable editor/FFI state and cannot
 /// provide structural equality. A monotonically advancing generation keeps
 /// adjacent root states unequal even when multiple updates are batched.
-struct RootState(Model, Int32)
+priv struct RootState(Model, Int32)
 
 ///|
 impl Eq for RootState with fn equal(self, other) {
@@ -137,7 +137,8 @@ fn render_view_fallback(error_message : String) -> Html {
 }
 
 ///|
-fn main {
+#export_name("mount_ideal_editor")
+pub fn mount_ideal_editor() -> Unit {
   let app = @rabbita.new(() => {
     let (model, emit) = @rabbita.create_state_with_init(
       init=root_init,

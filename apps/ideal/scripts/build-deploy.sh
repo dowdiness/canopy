@@ -7,6 +7,9 @@ WEB_ROOT="$IDEAL_ROOT/web"
 
 echo "=== Building Canopy Ideal Editor ==="
 
+"$REPO_ROOT/scripts/moon-toolchain.sh"
+export PATH="$HOME/.moon/bin:$PATH"
+
 # 1. Init submodules
 echo "→ Submodules..."
 cd "$REPO_ROOT"

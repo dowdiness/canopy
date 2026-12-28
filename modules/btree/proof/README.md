@@ -58,9 +58,9 @@ The repository pins its MoonBit compiler/core pair in
 
 ```bash
 cd proof
-NEW_MOON_MOD=0 moon check --deny-warn
-NEW_MOON_MOD=0 moon test --release
-NEW_MOON_MOD=0 moon info
-NEW_MOON_MOD=0 moon fmt
-NEW_MOON_MOD=0 moon prove
+moon check --deny-warn
+moon test --release
+moon info
+moon fmt
+moon prove
 ```

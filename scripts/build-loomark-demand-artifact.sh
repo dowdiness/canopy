@@ -6,7 +6,7 @@ set -euo pipefail
 # and a query-selected fixture for the public Recent documents interface.
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 OUT=${1:?usage: $0 OUTPUT_DIR}
-"$ROOT/scripts/moon-toolchain.sh" ensure >/dev/null
+"$ROOT/scripts/moon-toolchain.sh" >/dev/null
 "$ROOT/scripts/install-local-warren.sh" "$ROOT/_build/tools/bin" >/dev/null
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/loomark-demand.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT

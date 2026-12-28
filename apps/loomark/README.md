@@ -108,7 +108,7 @@ documents of an account, so that any editor or agent can work on them. There is
 no packaged release yet. From the repository root, build it and read its help:
 
 ```bash
-NEW_MOON_MOD=0 moon build --release --target native apps/loomark-cli/main
+moon build --release --target native apps/loomark-cli/main
 ./_build/native/release/build/dowdiness/loomark_cli/main/main.exe --help
 ```
 
@@ -118,7 +118,7 @@ NEW_MOON_MOD=0 moon build --release --target native apps/loomark-cli/main
 cd apps/loomark
 npm run test:server
 npm run typecheck:server
-NEW_MOON_MOD=0 moon test --target js -p dowdiness/loomark/server/internal/access dowdiness/loomark_doc/cli_token dowdiness/sync_store/protocol
+moon test --target js -p dowdiness/loomark/server/internal/access dowdiness/loomark_doc/cli_token dowdiness/sync_store/protocol
 ```
 
 ---

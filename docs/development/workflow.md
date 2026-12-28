@@ -6,27 +6,20 @@ to choose how code is written.
 
 ## Validation Scope
 
-Use the affected-package edit/check/test loop. Repository hooks run targeted
-formatting and interface generation before commit, then the affected checks
-and release tests before push. Documentation, tooling, web, and submodule
-changes use their applicable lightweight contracts. See
-`lefthook.yml` and the
-`hook-*` recipes in `justfile` for the local gate.
+Use the affected-package edit/check/test loop, including its tests: the
+[pre-push hook](../CI_CD.md#pre-push-hook) formats, regenerates interfaces and
+checks, but runs no tests.
 
-For compiler, core, or dependency upgrades, check each affected independent
-MoonBit module from its own root, not only the repository workspace. Use
-`./scripts/run-moon-module.sh ci-lenient <module-dir>` for the example modules
-in the [CI matrix](../CI_CD.md#ciyml); it runs `moon check --deny-warn` with the
-documented vendored-warning exemption followed by release tests. For a
-Canopy-owned warning migration, also run `moon check --deny-warn` from the
-affected module root to detect warnings outside the root workspace check.
+For compiler, core, or dependency upgrades, also run
+`moon check --deny-warn` and `moon test --release` from each directory that
+has its own `moon.work`, not only the repository workspace. The
+[CI matrix](../CI_CD.md#ciyml) lists them.
 
 Do not run workspace checks after every file edit or run MoonBit tests for
 pure documentation changes. Repeat validation when changes or failures make
 previous evidence stale. Full workspace builds and browser E2E belong to
 GitHub CI. Run conditional proof checks from the proof package before push.
-If pre-commit `moon fmt` or `moon info` changes files, review and stage them
-before retrying the commit. Review generated `.mbti` changes for unintended
+Review generated `.mbti` changes for unintended
 API or trait-bound changes: widening a bound is an API regression even if
 current consumers satisfy it. For packages with `"proof-enabled": true`, run
 `moon prove` from that proof package directory before push.
@@ -54,7 +47,7 @@ exact commit that is reviewed:
    independent questions that benefit from separate perspectives.
 6. Fetch `origin/main` again. If HEAD no longer contains it, sync the branch and
    repeat the affected targeted checks and review. Commit the candidate result,
-   then push normally; Lefthook runs the affected local gate before the push.
+   then push normally; the pre-push hook checks it.
 7. Immediately before opening, updating, or merging the PR, fetch `origin/main`
    once more. If the base moved, repeat step 6; otherwise verify that the current
    HEAD is pushed and open or update the PR. GitHub CI validates the exact PR

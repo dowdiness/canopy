@@ -12,7 +12,7 @@ REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../../.." && pwd)"
 # Cloudflare Workers Builds is independent from GitHub Actions; self-heal to
 # the repository's MoonBit/compiler pair before building.
 export PATH="$HOME/.moon/bin:$PATH"
-"$REPO_ROOT/scripts/moon-toolchain.sh" ensure
+"$REPO_ROOT/scripts/moon-toolchain.sh"
 moon version --all
 
 # Move to repo root regardless of the caller's current working directory.

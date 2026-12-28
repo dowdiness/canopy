@@ -14,12 +14,12 @@ relevant definitions in the owning package; the code is authoritative.
 Use the discovery tools that answer the question:
 
 ```bash
-NEW_MOON_MOD=0 moon ide doc "<keyword>"
-NEW_MOON_MOD=0 moon ide doc "<CoreType>::*"
-NEW_MOON_MOD=0 moon ide doc "@<core-package>"
-NEW_MOON_MOD=0 moon ide outline <pkg>
-NEW_MOON_MOD=0 moon ide peek-def <symbol>
-NEW_MOON_MOD=0 moon ide find-references <symbol>
+moon ide doc "<keyword>"
+moon ide doc "<CoreType>::*"
+moon ide doc "@<core-package>"
+moon ide outline <pkg>
+moon ide peek-def <symbol>
+moon ide find-references <symbol>
 ```
 
 Consider concrete core APIs such as `Map`/`Set`, `String`/`StringView`,

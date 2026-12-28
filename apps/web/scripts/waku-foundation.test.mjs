@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 import {
   moonbitBuildCoordinator,
@@ -328,12 +326,7 @@ test('gives Cloudflare Workers Builds an explicit Waku production target', () =>
     'utf8',
   );
   assert.match(deployScript, /\$\{1:-waku\}/);
-  const toolchainHelper = new URL('../../../scripts/moon-toolchain.sh', import.meta.url);
-  const helperPath = fileURLToPath(toolchainHelper);
-  const compilerVersion = execFileSync(helperPath, ['get', 'compiler'], { encoding: 'utf8' }).trim();
-  const coreVersion = execFileSync(helperPath, ['get', 'core'], { encoding: 'utf8' }).trim();
-  assert.equal(compilerVersion, coreVersion);
-  assert.match(deployScript, /scripts\/moon-toolchain\.sh"\s+ensure/);
+  assert.match(deployScript, /scripts\/moon-toolchain\.sh"/);
   assert.doesNotMatch(deployScript, /MOONBIT_VERSION|cli\.moonbitlang\.com\/install/);
   assert.equal(
     (deployScript.match(/\$REPO_ROOT\/scripts\/moon-update\.sh/g) ?? []).length,

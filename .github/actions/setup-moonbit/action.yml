@@ -1,9 +1,6 @@
 name: 'Set up MoonBit'
 description: >-
-  Install the pinned MoonBit toolchain and core, and export NEW_MOON_MOD=0 for
-  every downstream step. NEW_MOON_MOD=0 opts out of the rr_moon_mod
-  TOML migration (moonbitlang/moon#1716), which otherwise drops path
-  fields from cross-repo deps that have no valid TOML expression.
+  Install the pinned MoonBit toolchain and core.
   Setup chosen after comparing three candidates on 2026-05-23 (run
   26330483536); see docs/2026-05-22-upstream-moonbit-rr-moon-mod-issue.md.
 
@@ -16,25 +13,18 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Export NEW_MOON_MOD opt-out
-      shell: bash
-      run: echo "NEW_MOON_MOD=0" >> "$GITHUB_ENV"
     - name: Read MoonBit toolchain manifest
       id: moonbit-toolchain
       shell: bash
-      env:
-        MOONBIT_TOOLCHAIN_MANIFEST: ${{ github.workspace }}/${{ inputs.repository-root }}/.moonbit-toolchain
+      working-directory: ${{ inputs.repository-root }}
       run: |
-        action_root="$(CDPATH= cd -- "$GITHUB_ACTION_PATH/../../.." && pwd)"
-        "$action_root/scripts/moon-toolchain.sh" github-output >> "$GITHUB_OUTPUT"
+        sed -n 's/^compiler=/version=/p' .moonbit-toolchain >> "$GITHUB_OUTPUT"
         printf 'registry-root=%s/.moon/registry\n' "$HOME" >> "$GITHUB_OUTPUT"
-    # MoonBit toolchain and core are pinned as a compatibility pair. The core
-    # CDN publishes matching versioned archives (unlike older releases).
     - name: Install MoonBit
       uses: hustcer/setup-moonbit@9199da0ab63ea0c0bab1dc15f03d76e17ed4f75f
       with:
-        version: ${{ steps.moonbit-toolchain.outputs.compiler }}
-        core-version: ${{ steps.moonbit-toolchain.outputs.core }}
+        version: ${{ steps.moonbit-toolchain.outputs.version }}
+        core-version: ${{ steps.moonbit-toolchain.outputs.version }}
       env:
         GITHUB_TOKEN: ${{ github.token }}
 
@@ -53,7 +43,7 @@ runs:
           ${{ steps.moonbit-toolchain.outputs.registry-root }}/index
           ${{ steps.moonbit-toolchain.outputs.registry-root }}/cache
           ${{ steps.moonbit-toolchain.outputs.registry-root }}/symbols
-        key: moonbit-registry-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles(format('{0}/.moonbit-toolchain', inputs.repository-root)) }}-${{ hashFiles(format('{0}/moon.work', inputs.repository-root), format('{0}/**/moon.mod', inputs.repository-root), format('{0}/**/moon.mod.json', inputs.repository-root)) }}
+        key: moonbit-registry-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles(format('{0}/.moonbit-toolchain', inputs.repository-root)) }}-${{ hashFiles(format('{0}/moon.work', inputs.repository-root), format('{0}/**/moon.mod', inputs.repository-root)) }}
         restore-keys: |
           moonbit-registry-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles(format('{0}/.moonbit-toolchain', inputs.repository-root)) }}-
 
@@ -61,6 +51,4 @@ runs:
       if: steps.moonbit-registry-cache.outputs.cache-hit != 'true'
       working-directory: ${{ inputs.repository-root }}
       shell: bash
-      env:
-        MOONBIT_TOOLCHAIN_MANIFEST: ${{ github.workspace }}/${{ inputs.repository-root }}/.moonbit-toolchain
       run: "$GITHUB_WORKSPACE/scripts/moon-update.sh"

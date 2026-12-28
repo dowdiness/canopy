@@ -21,7 +21,7 @@ if [ "${CANOPY_SKIP_LOOMARK_BUILD:-0}" != "1" ]; then
   )
   (
     cd "$PROJECT_ROOT"
-    NEW_MOON_MOD=0 moon build --release --target native apps/loomark-cli/main
+    moon build --release --target native apps/loomark-cli/main
   )
 else
   npm ci --prefix "$LOOMARK_ROOT"
