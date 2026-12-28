@@ -5,7 +5,7 @@ pub fn Workspace::apply_response(
   response : Response,
   ids~ : IdGen,
 ) -> Transition {
-  match response {
+  let transition = match response {
     Opened(Ok(records)) => {
       let transition = self
         .load(records, ids~)
@@ -25,4 +25,5 @@ pub fn Workspace::apply_response(
     SendCompleted(id, request, result) =>
       self.send_completed(id, request, result, ids~)
   }
+  transition.telling_deletions(self)
 }
