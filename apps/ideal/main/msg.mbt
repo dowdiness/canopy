@@ -1,12 +1,12 @@
 ///|
 #warnings("-unused_constructor")
-enum OverlayEvent {
+priv enum OverlayEvent {
   OverlayKeyPressed(String)
   OverlayNameCancel
 }
 
 ///|
-enum IncrCanvasMsg {
+priv enum IncrCanvasMsg {
   PointerDown(Double, Double, Int32?)
   PointerMove(Double, Double, Int32?)
   PointerUp(Int32?)
@@ -16,14 +16,14 @@ enum IncrCanvasMsg {
 }
 
 ///|
-enum HistoryDirection {
+priv enum HistoryDirection {
   UndoHistory
   RedoHistory
 }
 
 ///|
 #warnings("-unused_constructor-unused_field")
-enum Msg {
+priv enum Msg {
   // Mode & layout
   SetMode(EditorMode)
   TogglePanel(PanelId)

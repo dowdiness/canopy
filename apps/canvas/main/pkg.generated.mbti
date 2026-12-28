@@ -76,20 +76,8 @@ type PortCompatibilityJson
 #derive(Eq)
 type RenderStateJson
 
-type SourceBackedGraph
-
-type SourceDemoModel
-
-type SourceDemoMsg
-
 #derive(@json.FromJson, @json.ToJson)
 type SourceGraphOperationResultJson
-
-type SourceGraphSubscription
-
-type SourceNodePosition
-
-type SourceNoticeOperation
 
 #derive(Eq)
 type ValidatedCanvas
