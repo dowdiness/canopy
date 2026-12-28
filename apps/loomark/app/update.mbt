@@ -292,7 +292,8 @@ fn confirm_deletion(model : Model, asked : Confirmation) -> (Model, Cmd) {
 }
 
 ///|
-fn is_user_mutating(msg : Msg) -> Bool {
+/// The person does something else than signing in.
+fn interrupts_sign_in(msg : Msg) -> Bool {
   match msg {
     InputChanged(_, _, _)
     | TextChanged(_, _, _)
@@ -309,7 +310,33 @@ fn is_user_mutating(msg : Msg) -> Bool {
     | IndexDeleteRequested(_)
     | NotesRequested(_)
     | LogoutRequested => true
-    _ => false
+    Notify(_)
+    | Sync(_)
+    | NotificationFocusReturn
+    | AuthenticationReturned(_)
+    | CompositionEnded(_)
+    | ModeSelected(_)
+    | FocusModeToggled
+    | ReadingAnchored(_, _)
+    | MenuToggled
+    | EscapePressed
+    | ImportReadCompleted(_, _)
+    | ExportRequested
+    | PreviewEvent(_)
+    | PaneEngaged(_)
+    | ViewportChanged(_)
+    | VisibilityChanged(_)
+    | PageRestored
+    | RetryAccount
+    | RecheckAccount
+    | RetryDocument(_)
+    | DownloadRequested(_)
+    | SignIn(_)
+    | CliTokens(_)
+    | IndexMsg(_)
+    | UrlRequested(_)
+    // It interrupts by itself, if the URL is not the one that Loomark set.
+    | UrlChanged(_) => false
   }
 }
 
@@ -321,7 +348,7 @@ fn reduce(model : Model, msg : Msg, host : Host) -> (Model, Cmd) {
       Route::parse(url) is Some(AtDocument(id)) => DocumentSelected(id)
     _ => msg
   }
-  let model = if is_user_mutating(msg) {
+  let model = if interrupts_sign_in(msg) {
     interrupt_sign_in(model)
   } else {
     model
