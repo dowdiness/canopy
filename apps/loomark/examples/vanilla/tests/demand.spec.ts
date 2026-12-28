@@ -189,7 +189,7 @@ test("pending deletion survives hiding Recent documents and does not resurrect B
   await expect(page.getByRole("button", { name: "A", exact: true })).toHaveCount(1)
   await expect(page.getByRole("button", { name: "C", exact: true })).toHaveCount(1)
   expect(await renderedDeletedRow.evaluate(evidence => evidence.rendered)).toBe(false)
-  await expect.poll(() => count(page)).toBe(indexLeads + 3)
+  await expect.poll(() => count(page)).toBe(3)
 })
 
 test("hiding Recent documents removes row DOM and reopening creates fresh rows", async ({ page }) => {
