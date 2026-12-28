@@ -31,7 +31,7 @@ than duplicating its globs.
 | Job | What it runs |
 |-----|--------------|
 | `repo-checks` | Dependency rules (`./scripts/check-deps.sh`; its header lists them), `./scripts/check-workspace-versions.py`, `node ./scripts/check-export-manifest.mjs`. When their inputs change, also validation of the tooling configuration and the release contract tests |
-| `test-main` | `./scripts/check-agent-doc-links.sh`, `./scripts/check-documentation-lifecycle.sh`, `moon check --deny-warn`, a diff check after `./scripts/format.sh`, `moon test --release`, `moon build --release` |
+| `test-main` | `./scripts/check-agent-doc-links.sh`, `./scripts/check-documentation-lifecycle.sh`, `moon check --deny-warn`, `./scripts/format.sh --check`, `moon test --release`, `moon build --release` |
 | `test-workspaces` | Matrix over the directories with their own `moon.work`: `deps/event-graph-walker`, `deps/loom`, `apps/canvas`. Each runs `moon check --deny-warn` and `moon test --release` |
 | `prove` | `moon prove` in `modules/semantic/proof` after installing Why3 1.7.2 + Z3 via opam (cached) |
 | `benchmark` | PR only: selected Canopy package benchmarks on the PR and base branches, plus the editor-response performance gate when affected |
@@ -47,7 +47,7 @@ than duplicating its globs.
 
 The local `setup-moonbit` composite action owns MoonBit registry bootstrap for
 CI. Its registry cache is keyed by a schema version, runner platform, exact
-MoonBit toolchain/core pair, `moon.work`, and every workspace `moon.mod`. An exact cache hit performs no registry refresh; a cold or
+MoonBit version, `moon.work`, and every workspace `moon.mod`. An exact cache hit performs no registry refresh; a cold or
 partial restore invokes the bounded-retry wrapper once, and the resulting state
 is saved under the exact key. Build, test, benchmark, proof, release, and deploy
 operations in prepared CI environments do not refresh the registry themselves.
@@ -139,7 +139,7 @@ Common entry points (just recipes that wrap `scripts/`):
 ```sh
 just help                  # List all recipes
 just test                  # Tests for the root workspace
-just check                 # moon check, format, regenerate interfaces, moon check --deny-warn
+just check                 # format, regenerate interfaces, moon check --deny-warn
 just fmt                   # moon fmt and moon info on Canopy's own packages
 just build                 # moon build --release
 just build-js              # Build the FFI JS artifacts CI uploads
@@ -179,13 +179,13 @@ remain GitHub CI work, and `All Checks Passed` remains the merge authority.
 
 - is refused by Git when it needs a submodule commit that is on no remote of
   that submodule;
-- runs `just check` on the root workspace and formats `apps/canvas`;
+- runs `just check`;
 - runs the documentation check when `docs/` changed, and the `apps/web` type and
   boundary checks when `apps/web` changed.
 
-`just check` writes formatting and interface changes to the working tree and
-then fails if anything is uncommitted; commit the result and push again. It runs
-no tests. Tests, builds and browser E2E are GitHub CI work.
+`just check` writes formatting and interface changes to the working tree, fails
+if any MoonBit file is then uncommitted, and type-checks the root workspace.
+Commit the result and push again. It runs no tests. Tests, builds and browser E2E are GitHub CI work.
 
 ## Adding new gating checks
 

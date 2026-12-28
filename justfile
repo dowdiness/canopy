@@ -15,8 +15,8 @@ test:
     @moon test --release
 
 # Fail on unformatted code, stale interfaces, errors, and warnings
-check: check-agent-doc-links fmt
-    @git diff --exit-code --ignore-submodules
+check: check-agent-doc-links
+    @./scripts/format.sh --check
     @moon check --deny-warn
 
 # Format Canopy's packages and regenerate their interfaces

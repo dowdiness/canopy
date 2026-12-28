@@ -247,9 +247,7 @@ jobs:
           moon check --deny-warn
 
       - name: Check formatting and interfaces
-        run: |
-          ./scripts/format.sh
-          git diff --exit-code --ignore-submodules
+        run: ./scripts/format.sh --check
 
       - name: Run tests
         run: moon test --release
