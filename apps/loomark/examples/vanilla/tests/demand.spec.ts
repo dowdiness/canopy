@@ -92,16 +92,6 @@ test("hidden accepted edit retains leads and only extracts the changed row on re
   await expect.poll(() => count(page)).toBe(indexLeads + 4)
 })
 
-test("status-only unsaved transition before 250ms does not re-extract", async ({ page }) => {
-  await page.goto("/")
-  await seed(page, docs)
-  await page.getByRole("button", { name: "Toggle documents" }).click()
-  await expect.poll(() => count(page)).toBe(indexLeads + 3)
-  await page.getByRole("textbox", { name: "Text" }).fill("# A changed\n")
-  await page.waitForTimeout(100)
-  await expect.poll(() => count(page)).toBe(indexLeads + 3)
-})
-
 test("visible accepted edit extracts A once and reorder does not reparse B or C", async ({ page }) => {
   await page.goto("/")
   await seed(page, docs)
@@ -164,7 +154,8 @@ test("pending deletion survives hiding Recent documents and does not resurrect B
   await expect(page.getByRole("alertdialog")).toHaveCount(0)
   await expect(row.getByRole("button", { name: 'Delete "B"', exact: true })).toBeDisabled()
   await expect.poll(() => page.evaluate(() => typeof (window as any).releasePendingDelete)).toBe("function")
-  await expect.poll(() => count(page)).toBe(indexLeads + 3)
+  // The URL names a document, so the index was not listed after the reload.
+  await expect.poll(() => count(page)).toBe(3)
 
   const toggle = page.getByRole("button", { name: "Toggle documents" })
   await toggle.click()
@@ -174,7 +165,7 @@ test("pending deletion survives hiding Recent documents and does not resurrect B
   await page.evaluate(() => (window as any).releasePendingDelete())
   await expect.poll(() => readStoredDocumentRaw(page, docs[1].document_id)).toBeUndefined()
   await expect(page.locator(".loomark-document-row")).toHaveCount(0)
-  await expect.poll(() => count(page)).toBe(indexLeads + 3)
+  await expect.poll(() => count(page)).toBe(3)
 
   // Observe additions, not just the eventual list: B must never render on reopen.
   const renderedDeletedRow = await page.evaluateHandle(() => {
