@@ -23,11 +23,11 @@ pub(all) enum CollisionStrategy {
 ///|
 /// Positioning options for `Model::position_cmd`.
 #derive(Eq)
-pub struct Positioning {
-  priv offset_x : Float
-  priv offset_y : Float
-  priv viewport_margin : Float
-  priv collision : CollisionStrategy
+struct Positioning {
+  offset_x : Float
+  offset_y : Float
+  viewport_margin : Float
+  collision : CollisionStrategy
 }
 
 ///|
@@ -61,10 +61,10 @@ priv enum ModelState[T] {
 
 ///|
 #derive(Eq)
-pub struct Model[T] {
-  priv id : String
-  priv state : ModelState[T]
-  priv close_focus_id : String?
+struct Model[T] {
+  id : String
+  state : ModelState[T]
+  close_focus_id : String?
 }
 
 ///|

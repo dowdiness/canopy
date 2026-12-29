@@ -14,8 +14,8 @@ fn DefinitionIndexEntry::from_let_def(
 ///|
 /// Index of module-level Lambda definitions derived from the current
 /// `ProjNode` root.
-pub struct DefinitionIndex {
-  priv entries : Array[DefinitionIndexEntry]
+struct DefinitionIndex {
+  entries : Array[DefinitionIndexEntry]
 }
 
 ///|

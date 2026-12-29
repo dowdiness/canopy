@@ -10,11 +10,11 @@
 /// deduplicated edge list it registered. `dispose` replays those edges through
 /// `unregister_dep` so register/unregister symmetry is structurally guaranteed
 /// — the consumer never names the edges twice.
-pub struct WorkspaceCellHandle[T] {
-  priv coordinator : Coordinator
-  priv cell_id : @incr.CellId
-  priv watch : @incr.Watch[T]
-  priv deps : Array[(EditorId, @incr.CellId)]
+struct WorkspaceCellHandle[T] {
+  coordinator : Coordinator
+  cell_id : @incr.CellId
+  watch : @incr.Watch[T]
+  deps : Array[(EditorId, @incr.CellId)]
 }
 
 ///|

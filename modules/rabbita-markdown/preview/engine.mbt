@@ -54,14 +54,14 @@ priv enum EngineState {
 
 ///|
 /// Imperative owner of at most one live syntax Parser.
-pub struct PreviewEngine {
-  priv mut state : EngineState
-  priv mut accepted_render : AcceptedMarkdownRender?
-  priv mut pending_render : PendingMarkdownRender?
-  priv acceptance_domain : Ref[Unit]
-  priv mut next_acceptance_sequence : Int32
-  priv mut next_lazy_key : Int32
-  priv mut owner_generation : Int32?
+struct PreviewEngine {
+  mut state : EngineState
+  mut accepted_render : AcceptedMarkdownRender?
+  mut pending_render : PendingMarkdownRender?
+  acceptance_domain : Ref[Unit]
+  mut next_acceptance_sequence : Int32
+  mut next_lazy_key : Int32
+  mut owner_generation : Int32?
 }
 
 ///|

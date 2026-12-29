@@ -90,10 +90,10 @@ fn block_offset(range : SourceRange, fraction : Double) -> Int32 {
 ///|
 /// Viewport geometry of a rendered Preview, read from the live DOM. Source
 /// offsets inside a block are placed in proportion to its height.
-pub struct PreviewGeometry {
-  priv root : @dom.Element
-  priv content : @dom.Element
-  priv ranges : Array[SourceRange]
+struct PreviewGeometry {
+  root : @dom.Element
+  content : @dom.Element
+  ranges : Array[SourceRange]
 }
 
 ///|

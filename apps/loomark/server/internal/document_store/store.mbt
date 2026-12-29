@@ -1,9 +1,9 @@
 ///|
 /// One account's documents. Holding this value is what limits every query to
 /// that account.
-pub struct AccountDocuments {
-  priv db : @d1.Database
-  priv owner : @d1.Value
+struct AccountDocuments {
+  db : @d1.Database
+  owner : @d1.Value
 }
 
 ///|

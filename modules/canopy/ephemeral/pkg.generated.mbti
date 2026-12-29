@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/canopy/ephemeral"
 
 import {
@@ -83,13 +83,7 @@ pub fn EphemeralHub::set_drag(Self, String, target? : (String, DragPosition)?) -
 pub fn EphemeralHub::set_edit_mode(Self, String) -> Unit
 pub fn EphemeralHub::set_presence(Self, String, String, PresenceStatus) -> Unit
 
-type EphemeralLocalEntry
-
-type EphemeralRecord
-
-pub struct EphemeralStore {
-  // private fields
-}
+type EphemeralStore
 pub fn EphemeralStore::apply(Self, Bytes) -> Unit raise EphemeralError
 pub fn EphemeralStore::delete(Self, String) -> Unit raise EphemeralError
 pub fn EphemeralStore::encode(Self, String) -> Bytes
@@ -115,11 +109,7 @@ pub fn EphemeralStoreEvent::by(Self) -> EphemeralEventTrigger
 pub fn EphemeralStoreEvent::removed(Self) -> Array[String]
 pub fn EphemeralStoreEvent::updated(Self) -> Array[String]
 
-type EphemeralSubscriberEntry
-
-pub struct EphemeralSubscription {
-  // private fields
-}
+type EphemeralSubscription
 pub fn EphemeralSubscription::unsubscribe(Self) -> Unit
 
 #derive(Eq, @debug.Debug)

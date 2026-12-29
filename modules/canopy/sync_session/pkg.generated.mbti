@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/canopy/sync_session"
 
 import {
@@ -24,8 +24,6 @@ pub struct InMemoryTransport {
 }
 pub fn InMemoryTransport::new(String, InMemoryRoom) -> Self
 pub impl SyncTransport for InMemoryTransport
-
-type RecoveryContext
 
 #derive(Eq, @debug.Debug)
 pub enum SyncErrorReason {
@@ -53,9 +51,7 @@ pub struct SyncIo {
 }
 pub fn SyncIo::SyncIo(send~ : (Bytes) -> Unit, current_version_json~ : () -> String raise @text.TextError) -> Self
 
-pub struct SyncSession {
-  // private fields
-}
+type SyncSession
 pub fn SyncSession::SyncSession() -> Self
 pub fn SyncSession::get_status(Self) -> SyncStatus
 pub fn SyncSession::note_sync_applied(Self) -> Unit

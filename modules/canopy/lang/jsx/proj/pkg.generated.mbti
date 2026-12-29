@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/canopy/lang/jsx/proj"
 
 import {
@@ -44,9 +44,7 @@ pub(all) enum DomPatch {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct DryRunModel {
-  // private fields
-}
+type DryRunModel
 pub fn DryRunModel::apply(Self, Array[DomPatch]) -> Result[Self, String]
 pub fn DryRunModel::empty() -> Self
 

@@ -23,8 +23,8 @@ pub enum Action {
 
 ///|
 #derive(Eq)
-pub struct Request {
-  priv serial : Int32
+struct Request {
+  serial : Int32
 }
 
 ///|
@@ -77,10 +77,10 @@ priv enum Phase {
 
 ///|
 #derive(Eq)
-pub struct SignIn {
-  priv generation : Int32
-  priv pending : Request?
-  priv phase : Phase
+struct SignIn {
+  generation : Int32
+  pending : Request?
+  phase : Phase
 }
 
 ///|

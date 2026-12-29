@@ -2,9 +2,9 @@
 /// One account's CLI tokens. Holding this value is what limits every query to
 /// that account. A row that has not expired is a usable token; revoking a token
 /// deletes its row.
-pub struct AccountTokens {
-  priv db : @d1.Database
-  priv owner : @d1.Value
+struct AccountTokens {
+  db : @d1.Database
+  owner : @d1.Value
 }
 
 ///|

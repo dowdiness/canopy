@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/canopy/lang/lambda/proj"
 
 import {
@@ -49,9 +49,7 @@ pub fn to_proj_node(@seam.SyntaxNode, @ref.Ref[Int32]) -> @core.ProjNode[@ast.Te
 // Errors
 
 // Types and methods
-pub struct DefinitionIndex {
-  // private fields
-}
+type DefinitionIndex
 pub fn DefinitionIndex::binding_for_node(Self, @core.NodeId) -> (@core.NodeId, Int32)?
 pub fn DefinitionIndex::cutoff_at_node(Self, @core.SourceMap, @core.NodeId) -> Int32
 pub fn DefinitionIndex::from_proj_node(@core.ProjNode[@ast.Term]) -> Self

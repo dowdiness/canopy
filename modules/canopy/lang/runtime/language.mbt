@@ -74,12 +74,12 @@ pub(all) enum EditResult {
 /// `EditContext` the framework builds. `capabilities` builds the view
 /// pipeline closures from the freshly constructed `E` — this ordering (data
 /// before behavior) is what eliminates construction-time Ref side-channels.
-pub struct Language[T, Op, E] {
-  priv parse : (@diagnostic.SourceId, String, @incr.Runtime?) -> (
+struct Language[T, Op, E] {
+  parse : (@diagnostic.SourceId, String, @incr.Runtime?) -> (
     @loom_reactive.Parser,
     @incr.Derived[T],
   )
-  priv project : (
+  project : (
     @loom_reactive.Parser,
     @incr.Derived[T],
     @core.IdentityHintConsumer,
@@ -89,8 +89,8 @@ pub struct Language[T, Op, E] {
     @incr.Derived[@core.SourceMap],
     E,
   )
-  priv edit : (Op, EditContext[T]) -> EditResult raise @core.EditError
-  priv capabilities : (E) -> @editor.LanguageCapabilities[T]
+  edit : (Op, EditContext[T]) -> EditResult raise @core.EditError
+  capabilities : (E) -> @editor.LanguageCapabilities[T]
 }
 
 ///|

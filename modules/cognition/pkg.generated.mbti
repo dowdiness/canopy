@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/cognition"
 
 import {
@@ -45,9 +45,7 @@ pub(all) struct CognitionProvider {
 }
 pub fn CognitionProvider::mock() -> Self
 
-pub struct CognitionStore {
-  // private fields
-}
+type CognitionStore
 pub fn CognitionStore::cancel_provider_request(Self, ProviderRequestId) -> ProviderStatusDescriptor?
 pub fn CognitionStore::complete_provider_request(Self, ProviderResultDescriptor) -> ProviderStatusDescriptor
 pub fn CognitionStore::compute(Self, CognitionKey) -> CognitionValue?
@@ -143,9 +141,7 @@ pub(all) struct ProviderOptionProvenance {
   option_identity : RedactedOptionIdentity
 }
 
-pub struct ProviderPlanningGraph {
-  // private fields
-}
+type ProviderPlanningGraph
 pub fn ProviderPlanningGraph::acknowledge_cancellation(Self, ProviderRequestId) -> Unit
 pub fn ProviderPlanningGraph::acknowledge_start(Self, ProviderRequestId) -> Unit
 pub fn ProviderPlanningGraph::cancel_in_store(Self, CognitionStore, ProviderRequestId) -> ProviderStatusDescriptor?
@@ -162,9 +158,7 @@ pub fn ProviderPlanningGraph::status(Self) -> ProviderStatusDescriptor?
 pub impl Default for ProviderPlanningGraph
 
 #derive(Eq, @debug.Debug)
-pub struct ProviderRequestDescriptor {
-  // private fields
-}
+type ProviderRequestDescriptor
 pub fn ProviderRequestDescriptor::context(Self) -> Array[ContextItem]
 pub fn ProviderRequestDescriptor::dependencies(Self) -> Array[CognitionKey]
 pub fn ProviderRequestDescriptor::dependency_fingerprint(Self) -> ProviderDependencyFingerprint
@@ -195,9 +189,7 @@ pub(all) enum ProviderResult {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct ProviderResultDescriptor {
-  // private fields
-}
+type ProviderResultDescriptor
 pub fn ProviderResultDescriptor::dependency_fingerprint(Self) -> ProviderDependencyFingerprint
 pub fn ProviderResultDescriptor::new(request_id~ : ProviderRequestId, target~ : CognitionKey, options~ : ProviderOptionProvenance, source_revisions~ : ArrayView[ProviderSourceSnapshot], dependency_fingerprint~ : ProviderDependencyFingerprint, result~ : ProviderResult) -> Self
 pub fn ProviderResultDescriptor::options(Self) -> ProviderOptionProvenance
@@ -231,9 +223,7 @@ pub(all) enum ProviderStatusClassification {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct ProviderStatusDescriptor {
-  // private fields
-}
+type ProviderStatusDescriptor
 pub fn ProviderStatusDescriptor::classification(Self) -> ProviderStatusClassification
 pub fn ProviderStatusDescriptor::new(request_id~ : ProviderRequestId, target~ : CognitionKey, status~ : ProviderRequestStatus) -> Self
 pub fn ProviderStatusDescriptor::request_id(Self) -> ProviderRequestId

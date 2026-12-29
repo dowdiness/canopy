@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/canopy/ffi/host"
 
 import {
@@ -11,9 +11,7 @@ import {
 // Errors
 
 // Types and methods
-pub struct HostRegistry[H] {
-  // private fields
-}
+type HostRegistry[H]
 pub fn[H] HostRegistry::HostRegistry() -> Self[H]
 pub fn[H] HostRegistry::clear(Self[H]) -> Unit
 pub fn[H] HostRegistry::contains(Self[H], Int32) -> Bool

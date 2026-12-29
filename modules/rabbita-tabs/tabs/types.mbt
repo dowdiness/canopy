@@ -7,10 +7,10 @@
 /// `(id, tab_count, selected)`. This is automatic-activation (selection follows
 /// focus): keyboard navigation reports the tab index that should become
 /// selected, and the consumer maps that index onto its own domain.
-pub struct Model {
-  priv id : String
-  priv tab_count : Int32
-  priv selected : Int32
+struct Model {
+  id : String
+  tab_count : Int32
+  selected : Int32
 }
 
 ///|

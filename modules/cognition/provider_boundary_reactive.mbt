@@ -4,17 +4,15 @@
 /// Decoupled from `CognitionStore`: callers opt into reactive planning by
 /// driving a `ProviderPlanningGraph` alongside a store, without imposing
 /// duplicate state synchronization on synchronous store operations.
-pub struct ProviderPlanningGraph {
-  priv scope : @incr.Scope
-  priv current_request : @incr.Input[ProviderRequestDescriptor?]
-  priv request_states : @incr.Input[Array[ProviderRequestState]]
-  priv now_ms : @incr.Input[Int32]
-  priv dependency_fingerprint_watch : @incr.Watch[
-    ProviderDependencyFingerprint?,
-  ]
-  priv status_watch : @incr.Watch[ProviderStatusDescriptor?]
-  priv retry_classification_watch : @incr.Watch[ProviderRetryClassification?]
-  priv next_driver_action_watch : @incr.Watch[ProviderDriverAction]
+struct ProviderPlanningGraph {
+  scope : @incr.Scope
+  current_request : @incr.Input[ProviderRequestDescriptor?]
+  request_states : @incr.Input[Array[ProviderRequestState]]
+  now_ms : @incr.Input[Int32]
+  dependency_fingerprint_watch : @incr.Watch[ProviderDependencyFingerprint?]
+  status_watch : @incr.Watch[ProviderStatusDescriptor?]
+  retry_classification_watch : @incr.Watch[ProviderRetryClassification?]
+  next_driver_action_watch : @incr.Watch[ProviderDriverAction]
 }
 
 ///|

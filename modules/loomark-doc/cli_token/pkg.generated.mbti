@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/loomark_doc/cli_token"
 
 import {
@@ -52,9 +52,7 @@ pub fn Scope::name(Self) -> String
 pub fn Scope::parse(String) -> Self?
 
 #derive(Eq)
-pub struct Secret {
-  // private fields
-}
+type Secret
 pub fn Secret::from_random(Bytes) -> Self
 pub fn Secret::parse(String) -> Self?
 pub fn Secret::reveal(Self) -> String

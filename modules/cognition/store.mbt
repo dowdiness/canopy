@@ -5,18 +5,18 @@ priv struct ContextPackSelection {
 
 ///|
 /// Mutable store for cognition values, revisions, dependencies, and dirtiness.
-pub struct CognitionStore {
-  priv values : Map[CognitionKey, CognitionValue]
-  priv workspace_files : Map[String, Bool]
-  priv revisions : Map[CognitionKey, Revision]
-  priv dependencies : Map[CognitionKey, Array[CognitionKey]]
-  priv reverse_dependencies : Map[CognitionKey, Array[CognitionKey]]
-  priv dirty : Map[CognitionKey, Bool]
-  priv recompute_counts : Map[CognitionKey, Int32]
-  priv provider_entries : Map[ProviderRequestId, StoreProviderEntry]
-  priv provider : CognitionProvider
-  priv ranker : ContextRanker
-  priv mut revision : Revision
+struct CognitionStore {
+  values : Map[CognitionKey, CognitionValue]
+  workspace_files : Map[String, Bool]
+  revisions : Map[CognitionKey, Revision]
+  dependencies : Map[CognitionKey, Array[CognitionKey]]
+  reverse_dependencies : Map[CognitionKey, Array[CognitionKey]]
+  dirty : Map[CognitionKey, Bool]
+  recompute_counts : Map[CognitionKey, Int32]
+  provider_entries : Map[ProviderRequestId, StoreProviderEntry]
+  provider : CognitionProvider
+  ranker : ContextRanker
+  mut revision : Revision
 }
 
 ///|

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/ideal-editor/main/action_overlay"
 
 import {
@@ -50,9 +50,7 @@ pub(all) enum OverlayOutput {
   CloseOverlay
 }
 
-pub struct OverlayState {
-  // private fields
-}
+type OverlayState
 pub fn OverlayState::OverlayState(mode~ : OverlayMode, actions~ : Array[@edits.Action], kind~ : @ast.Term, error~ : OverlayError?, anchor_top~ : Int32, anchor_left~ : Int32, menu~ : @menu.Model) -> Self
 pub fn OverlayState::anchor_left_px(Self) -> Int32
 pub fn OverlayState::anchor_top_px(Self) -> Int32

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/loomark/internal/sidebar"
 
 import {
@@ -43,16 +43,12 @@ pub fn[C : @html.IsChildren] sidebar_trigger(SidebarScope, mobile? : Bool, contr
 // Errors
 
 // Types and methods
-pub struct SidebarProviderState {
-  // private fields
-}
+type SidebarProviderState
 pub fn SidebarProviderState::SidebarProviderState(Bool, default_mobile_open? : Bool) -> Self
 pub fn SidebarProviderState::collapse(Self) -> @cmd.Cmd
 pub fn SidebarProviderState::visible(Self) -> @rabbita.Val[Bool]
 
-pub struct SidebarScope {
-  // private fields
-}
+type SidebarScope
 
 // Type aliases
 

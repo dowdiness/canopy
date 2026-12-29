@@ -268,9 +268,9 @@ fn[Id : Show] render_row(
 }
 
 ///|
-pub struct RecentDocumentsFeature {
-  priv navigation : @rabbita.Val[@html.Html]
-  priv dialog : @rabbita.Val[@html.Html]
+struct RecentDocumentsFeature {
+  navigation : @rabbita.Val[@html.Html]
+  dialog : @rabbita.Val[@html.Html]
 }
 
 ///|

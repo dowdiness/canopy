@@ -44,18 +44,18 @@ pub struct RecomputeSnapshot {
 
 ///|
 /// Driver-owned tap that records public `incr` memo events for visualization.
-pub struct RecomputeTap {
-  priv rt : @incr.Runtime
-  priv active : Ref[Bool]
+struct RecomputeTap {
+  rt : @incr.Runtime
+  active : Ref[Bool]
   // Keep-last-per-cell status buffer: bounded by the number of distinct cells
   // that fired events since the last drain, not by the total event count.
   // Status coloring only needs each cell's most recent event, so retaining
   // the latest per cell loses nothing while bounding memory.
-  priv events : @hashmap.HashMap[@incr.CellId, RecomputeRecord]
-  priv cells : Array[@incr.CellId]
+  events : @hashmap.HashMap[@incr.CellId, RecomputeRecord]
+  cells : Array[@incr.CellId]
   // Mirrors `cells` for O(1)-expected dedup as events arrive. It is not
   // drained, because `cells` is the persistent frontier for graph snapshots.
-  priv seen_cells : Set[@incr.CellId]
+  seen_cells : Set[@incr.CellId]
 }
 
 ///|

@@ -13,9 +13,9 @@
 /// coordinator-gated path); `remove`/`clear` deliberately bypass the
 /// gateway and exist for whitebox-test drains after a direct coordinator
 /// destroy.
-pub struct HostRegistry[H] {
-  priv handles : Map[Int32, H]
-  priv view_states : Map[Int32, @editor.ViewUpdateState]
+struct HostRegistry[H] {
+  handles : Map[Int32, H]
+  view_states : Map[Int32, @editor.ViewUpdateState]
 }
 
 ///|

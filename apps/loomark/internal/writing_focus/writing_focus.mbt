@@ -417,9 +417,9 @@ pub struct LineRange {
 }
 
 ///|
-pub struct WritingGroups {
-  priv source : @text_lines.TextLines
-  priv groups : ArrayView[LineRange]
+struct WritingGroups {
+  source : @text_lines.TextLines
+  groups : ArrayView[LineRange]
 }
 
 ///|

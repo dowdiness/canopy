@@ -1,9 +1,9 @@
 ///|
 /// An immutable UTF-16 line index. It knows no Markdown or presentation policy.
-pub struct TextLines {
-  priv text : String
-  priv lines : ReadOnlyArray[String]
-  priv starts : ReadOnlyArray[Int32]
+struct TextLines {
+  text : String
+  lines : ReadOnlyArray[String]
+  starts : ReadOnlyArray[Int32]
 }
 
 ///|

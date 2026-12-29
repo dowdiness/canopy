@@ -14,7 +14,7 @@ pub(all) struct Constraints {
 }
 
 ///|
-struct Drag {
+priv struct Drag {
   edge : Edge
   origin_x : Double
   origin_y : Double
@@ -23,11 +23,11 @@ struct Drag {
 }
 
 ///|
-pub struct Model {
-  priv w : Double
-  priv h : Double
-  priv constraints : Constraints
-  priv drag : Drag?
+struct Model {
+  w : Double
+  h : Double
+  constraints : Constraints
+  drag : Drag?
 }
 
 ///|

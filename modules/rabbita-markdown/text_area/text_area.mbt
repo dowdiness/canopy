@@ -66,10 +66,10 @@ priv enum InputOperation {
 
 ///|
 /// A native edit captured before the host decides whether to accept it.
-pub struct InputEdit {
-  priv owner : String
-  priv version : Int32
-  priv change : TextEdit
+struct InputEdit {
+  owner : String
+  version : Int32
+  change : TextEdit
 }
 
 ///|
@@ -86,12 +86,12 @@ let next_text_area_owner : Ref[Int32] = Ref::Ref(0)
 
 ///|
 /// One browser-owned textarea for a Markdown editor instance.
-pub struct TextArea {
-  priv id : String
-  priv owner : String
-  priv mut state : InputState
-  priv mut restore_version : Int32
-  priv mut pending_restore : String?
+struct TextArea {
+  id : String
+  owner : String
+  mut state : InputState
+  mut restore_version : Int32
+  mut pending_restore : String?
 }
 
 ///|

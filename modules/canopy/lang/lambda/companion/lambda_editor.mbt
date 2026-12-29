@@ -5,22 +5,22 @@
 ///|
 /// Holds lambda-specific companion memos alongside a generic SyncEditor.
 /// The FFI layer stores this alongside the editor.
-pub struct LambdaCompanion {
+struct LambdaCompanion {
   // Standard projection memos and parser are retained privately so the
   // capability closures can be built from this extras value without
   // construction-time Ref side-channels.
-  priv cached_proj_node : @incr.Derived[@core.ProjNode[@ast.Term]?]
-  priv source_map_memo : @incr.Derived[@core.SourceMap]
-  priv parser : @loom_reactive.Parser
+  cached_proj_node : @incr.Derived[@core.ProjNode[@ast.Term]?]
+  source_map_memo : @incr.Derived[@core.SourceMap]
+  parser : @loom_reactive.Parser
   // Escalation memo merges Tier 1 (direct) + Tier 2 (egglog) results.
   // Falls back to Tier 1 results when no definitions are Suppressed.
-  priv escalation_memo : @incr.Derived[Array[@lambda_eval.EvalResult]]
-  priv analysis : @parser.LambdaAnalysis
-  priv analysis_projection : AnalysisProjection
+  escalation_memo : @incr.Derived[Array[@lambda_eval.EvalResult]]
+  analysis : @parser.LambdaAnalysis
+  analysis_projection : AnalysisProjection
   // Reconciliation trace events populated on every reconcile pass. The caller
   // reads this to display structural changes alongside SpanEdits in the Patch
   // panel or to drive custom trace visualizations.
-  priv trace_ref : Ref[Array[@core.ReconcileTraceEvent]]
+  trace_ref : Ref[Array[@core.ReconcileTraceEvent]]
 }
 
 ///|

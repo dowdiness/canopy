@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/skyline"
 
 import {
@@ -27,9 +27,7 @@ pub struct PackResult {
 }
 
 #derive(@debug.Debug)
-pub struct Packer {
-  // private fields
-}
+type Packer
 pub fn Packer::Packer(width~ : Int32, max_height? : Int32) -> Self raise PackError
 pub fn Packer::height(Self) -> Int32
 pub fn Packer::place(Self, Size) -> Placement raise PackError

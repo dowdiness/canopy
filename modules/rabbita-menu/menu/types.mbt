@@ -1,9 +1,9 @@
 ///|
 #derive(Eq)
-pub struct Model {
-  priv id : String
-  priv item_count : Int32
-  priv focused : Int32?
+struct Model {
+  id : String
+  item_count : Int32
+  focused : Int32?
 }
 
 ///|

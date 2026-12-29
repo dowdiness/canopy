@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/canopy-block-editor/main"
 
 import {
@@ -43,9 +43,7 @@ pub let root_block_id : @container.TreeNodeId
 // Errors
 
 // Types and methods
-pub struct BlockDoc {
-  // private fields
-}
+type BlockDoc
 pub fn BlockDoc::children(Self, @container.TreeNodeId) -> Array[@container.TreeNodeId]
 pub fn BlockDoc::create_block(Self, BlockType, parent? : @container.TreeNodeId) -> @container.TreeNodeId raise @container.DocumentError
 pub fn BlockDoc::create_block_after(Self, @container.TreeNodeId, BlockType) -> @container.TreeNodeId raise @container.DocumentError

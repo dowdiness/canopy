@@ -14,8 +14,8 @@ pub struct SourceLineSpan {
 ///|
 #valtype
 #derive(Eq, Hash, Debug)
-pub struct ScopeId {
-  priv value : String
+struct ScopeId {
+  value : String
 }
 
 ///|
@@ -40,8 +40,8 @@ pub fn ScopeId::as_str(self : ScopeId) -> String {
 ///|
 #valtype
 #derive(Eq, Hash, Debug)
-pub struct SourceHash {
-  priv value : String
+struct SourceHash {
+  value : String
 }
 
 ///|
@@ -61,8 +61,8 @@ pub fn SourceHash::as_str(self : SourceHash) -> String {
 ///|
 #valtype
 #derive(Eq, Hash, Debug)
-pub struct MatchPattern {
-  priv value : String
+struct MatchPattern {
+  value : String
 }
 
 ///|
@@ -154,13 +154,13 @@ pub struct EditOutcome {
 }
 
 ///|
-pub struct Snapshot {
-  priv source : String
-  priv source_hash : SourceHash
-  priv document : @markdown.Document
-  priv line_index : @diagnostic.LineIndex
-  priv scopes : ReadOnlyArray[Scope]
-  priv diagnostics : ReadOnlyArray[DiagnosticItem]
+struct Snapshot {
+  source : String
+  source_hash : SourceHash
+  document : @markdown.Document
+  line_index : @diagnostic.LineIndex
+  scopes : ReadOnlyArray[Scope]
+  diagnostics : ReadOnlyArray[DiagnosticItem]
 }
 
 ///|

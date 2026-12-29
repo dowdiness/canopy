@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/loomark/internal/text_search"
 
 import {
@@ -11,17 +11,13 @@ import {
 
 // Types and methods
 #derive(Eq)
-pub struct Query {
-  // private fields
-}
+type Query
 pub fn Query::found_in(Self, Searchable) -> Bool
 pub fn Query::occurrences(Self, String) -> Array[(Int32, Int32)]
 pub fn Query::parse(String) -> Self?
 
 #derive(Eq, Hash, @debug.Debug)
-pub struct Searchable {
-  // private fields
-}
+type Searchable
 pub fn Searchable::of(String) -> Self
 
 // Type aliases

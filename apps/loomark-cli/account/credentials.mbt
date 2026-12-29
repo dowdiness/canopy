@@ -39,8 +39,8 @@ fn Credentials::decode(json : Json) -> Credentials? {
 
 ///|
 /// The file that holds the credentials of this device's user.
-pub struct CredentialsFile {
-  priv folder : String
+struct CredentialsFile {
+  folder : String
 }
 
 ///|

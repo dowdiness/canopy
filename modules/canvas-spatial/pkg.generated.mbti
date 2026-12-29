@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/canvas-spatial"
 
 import {
@@ -21,9 +21,7 @@ pub(all) suberror ScaleError {
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub struct Drag[Id] {
-  // private fields
-}
+type Drag[Id]
 pub fn[Id] Drag::initial_ids(Self[Id]) -> Array[Id]
 pub fn[Id] Drag::positions_at(Self[Id], WorldPoint) -> Array[ItemPosition[Id]] raise CoordinateError
 pub fn[Id] Drag::start(positions~ : ReadOnlyArray[ItemPosition[Id]], pointer~ : WorldPoint) -> Self[Id]
@@ -36,32 +34,24 @@ pub struct ItemPosition[Id] {
 pub fn[Id] ItemPosition::from_id_and_point(id~ : Id, point~ : WorldPoint) -> Self[Id]
 
 #derive(Eq, @debug.Debug)
-pub struct Pan {
-  // private fields
-}
+type Pan
 pub fn Pan::start(viewport~ : Viewport, pointer~ : ScreenPoint) -> Self
 pub fn Pan::start_pointer(Self) -> ScreenPoint
 pub fn Pan::viewport_at(Self, ScreenPoint) -> Viewport raise CoordinateError
 
 #derive(Eq, @debug.Debug)
-pub struct Scale {
-  // private fields
-}
+type Scale
 pub fn Scale::from_double(value~ : Double) -> Self raise ScaleError
 pub fn Scale::to_double(Self) -> Double
 
 #derive(Eq, @debug.Debug)
-pub struct ScreenPoint {
-  // private fields
-}
+type ScreenPoint
 pub fn ScreenPoint::from_xy(x~ : Double, y~ : Double) -> Self raise CoordinateError
 pub fn ScreenPoint::x(Self) -> Double
 pub fn ScreenPoint::y(Self) -> Double
 
 #derive(Eq, @debug.Debug)
-pub struct Viewport {
-  // private fields
-}
+type Viewport
 pub fn Viewport::from_scale(origin~ : ScreenPoint, scale~ : Scale) -> Self
 pub fn Viewport::scale(Self) -> Scale
 pub fn Viewport::screen_origin(Self) -> ScreenPoint
@@ -70,9 +60,7 @@ pub fn Viewport::with_scale_around(Self, anchor~ : ScreenPoint, absolute_scale~ 
 pub fn Viewport::world_to_screen(Self, WorldPoint) -> ScreenPoint raise CoordinateError
 
 #derive(Eq, @debug.Debug)
-pub struct WorldPoint {
-  // private fields
-}
+type WorldPoint
 pub fn WorldPoint::from_xy(x~ : Double, y~ : Double) -> Self raise CoordinateError
 pub fn WorldPoint::x(Self) -> Double
 pub fn WorldPoint::y(Self) -> Double

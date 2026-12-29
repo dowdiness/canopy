@@ -1,5 +1,5 @@
 ///|
-struct RelayPeer {
+priv struct RelayPeer {
   peer_id : String
   send_fn : (Bytes) -> Unit
 }
@@ -9,8 +9,8 @@ struct RelayPeer {
 /// (e.g. `crypto.randomUUID()` in the CF Worker), but `RelayRoom` enforces
 /// membership validity itself: duplicate or empty peer IDs are rejected at
 /// `on_connect`, and messages from non-members are dropped by `on_message`.
-pub struct RelayRoom {
-  priv mut peers : Array[RelayPeer]
+struct RelayRoom {
+  mut peers : Array[RelayPeer]
 }
 
 ///|

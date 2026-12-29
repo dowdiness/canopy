@@ -196,14 +196,14 @@ fn ProviderResult::copy_result(self : ProviderResult) -> ProviderResult {
 /// This is the graph-visible contract consumed by an external driver. It does
 /// not contain credentials, clients, timers, tasks, or runtime handles.
 #derive(Debug, Eq)
-pub struct ProviderRequestDescriptor {
-  priv id : ProviderRequestId
-  priv target : CognitionKey
-  priv options : ProviderOptionProvenance
-  priv context : Array[ContextItem]
-  priv source_revisions : Array[ProviderSourceSnapshot]
-  priv dependencies : Array[CognitionKey]
-  priv dependency_fingerprint : ProviderDependencyFingerprint
+struct ProviderRequestDescriptor {
+  id : ProviderRequestId
+  target : CognitionKey
+  options : ProviderOptionProvenance
+  context : Array[ContextItem]
+  source_revisions : Array[ProviderSourceSnapshot]
+  dependencies : Array[CognitionKey]
+  dependency_fingerprint : ProviderDependencyFingerprint
 }
 
 ///|
@@ -282,13 +282,13 @@ pub fn ProviderRequestDescriptor::dependency_fingerprint(
 /// Completion validation will compare this data against the planned request;
 /// the descriptor itself is ordinary engine-agnostic data.
 #derive(Debug, Eq)
-pub struct ProviderResultDescriptor {
-  priv request_id : ProviderRequestId
-  priv target : CognitionKey
-  priv options : ProviderOptionProvenance
-  priv source_revisions : Array[ProviderSourceSnapshot]
-  priv dependency_fingerprint : ProviderDependencyFingerprint
-  priv result : ProviderResult
+struct ProviderResultDescriptor {
+  request_id : ProviderRequestId
+  target : CognitionKey
+  options : ProviderOptionProvenance
+  source_revisions : Array[ProviderSourceSnapshot]
+  dependency_fingerprint : ProviderDependencyFingerprint
+  result : ProviderResult
 }
 
 ///|
@@ -365,10 +365,10 @@ pub fn ProviderResultDescriptor::status(
 ///|
 /// Request status descriptor keyed by request id and target.
 #derive(Debug, Eq)
-pub struct ProviderStatusDescriptor {
-  priv request_id : ProviderRequestId
-  priv target : CognitionKey
-  priv status : ProviderRequestStatus
+struct ProviderStatusDescriptor {
+  request_id : ProviderRequestId
+  target : CognitionKey
+  status : ProviderRequestStatus
 }
 
 ///|

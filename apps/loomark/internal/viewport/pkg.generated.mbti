@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/loomark/internal/viewport"
 
 import {
@@ -32,9 +32,7 @@ pub struct ReadingAnchor {
   top : Double
 }
 
-pub struct SplitFollowing {
-  // private fields
-}
+type SplitFollowing
 pub fn SplitFollowing::disconnect(Self) -> Unit
 pub fn SplitFollowing::resync(Self) -> Unit
 
@@ -45,9 +43,7 @@ pub(all) enum TextPlacement {
   FollowPreview
 }
 
-pub struct TextPlacing {
-  // private fields
-}
+type TextPlacing
 pub fn TextPlacing::disconnect(Self) -> Unit
 pub fn TextPlacing::place(Self, TextPlacement) -> Unit
 

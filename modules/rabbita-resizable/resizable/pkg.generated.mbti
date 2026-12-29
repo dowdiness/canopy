@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/rabbita-resizable/resizable"
 
 import {
@@ -19,17 +19,13 @@ pub(all) struct Constraints {
   max_h : Double
 }
 
-type Drag
-
 pub(all) enum Edge {
   East
   South
   SouthEast
 }
 
-pub struct Model {
-  // private fields
-}
+type Model
 pub fn Model::container_attrs(Self) -> @html.Attrs
 pub fn Model::handle_attrs(Self, Edge, (Msg) -> @cmd.Cmd) -> @html.Attrs
 pub fn Model::height(Self) -> Double

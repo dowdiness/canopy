@@ -65,37 +65,37 @@ pub fn EphemeralStoreEvent::removed(
 }
 
 ///|
-struct EphemeralRecord {
+priv struct EphemeralRecord {
   value : EphemeralValue?
   clock : Int64
   updated_at : UInt64
 }
 
 ///|
-struct EphemeralLocalEntry {
+priv struct EphemeralLocalEntry {
   id : Int32
   callback : (Bytes) -> Bool
 }
 
 ///|
-struct EphemeralSubscriberEntry {
+priv struct EphemeralSubscriberEntry {
   id : Int32
   callback : (EphemeralStoreEvent) -> Bool
 }
 
 ///|
-pub struct EphemeralSubscription {
-  priv store : EphemeralStore
-  priv id : Int32
+struct EphemeralSubscription {
+  store : EphemeralStore
+  id : Int32
 }
 
 ///|
-pub struct EphemeralStore {
-  priv timeout_ms : UInt64
-  priv mut next_sub_id : Int32
-  priv mut states : Map[String, EphemeralRecord]
-  priv mut local_subs : Array[EphemeralLocalEntry]
-  priv mut subs : Array[EphemeralSubscriberEntry]
+struct EphemeralStore {
+  timeout_ms : UInt64
+  mut next_sub_id : Int32
+  mut states : Map[String, EphemeralRecord]
+  mut local_subs : Array[EphemeralLocalEntry]
+  mut subs : Array[EphemeralSubscriberEntry]
 }
 
 ///|

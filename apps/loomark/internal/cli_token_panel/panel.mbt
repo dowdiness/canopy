@@ -16,9 +16,9 @@ using @account_http {type TokenFailure}
 /// the visit that asked. A secret therefore cannot reappear after the panel is
 /// closed or the account changes.
 #derive(Eq)
-pub struct Panel {
-  priv visits : Int32
-  priv visit : Visit?
+struct Panel {
+  visits : Int32
+  visit : Visit?
 }
 
 ///|

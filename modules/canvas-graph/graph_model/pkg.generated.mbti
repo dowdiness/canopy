@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/canopy-canvas-graph/graph_model"
 
 import {
@@ -136,9 +136,7 @@ pub impl @json.FromJson for EdgeId
 pub impl @json.ToJson for EdgeId
 
 #derive(Eq, @debug.Debug)
-pub struct GraphOperation {
-  // private fields
-}
+type GraphOperation
 pub fn GraphOperation::GraphOperation(WorkflowAction) -> Self
 pub fn GraphOperation::action(Self) -> WorkflowAction
 pub fn GraphOperation::version(Self) -> Int32
@@ -170,9 +168,7 @@ pub(all) enum NodeKind {
 pub impl Show for NodeKind
 
 #derive(Eq, @debug.Debug)
-pub struct NodeSize {
-  // private fields
-}
+type NodeSize
 pub fn NodeSize::from_wh(width~ : Double, height~ : Double) -> Self raise NodeSizeError
 pub fn NodeSize::height(Self) -> Double
 pub fn NodeSize::width(Self) -> Double

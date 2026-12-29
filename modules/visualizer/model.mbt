@@ -9,27 +9,27 @@ pub(all) enum VisualNodeStatus {
 
 ///|
 /// A node in a renderer-neutral visualization graph.
-pub struct VisualNode {
-  priv id : String
-  priv label : String?
-  priv detail : String?
-  priv status : VisualNodeStatus
+struct VisualNode {
+  id : String
+  label : String?
+  detail : String?
+  status : VisualNodeStatus
 }
 
 ///|
 /// A directed edge in a renderer-neutral visualization graph.
-pub struct VisualEdge {
-  priv from : String
-  priv to : String
-  priv label : String?
+struct VisualEdge {
+  from : String
+  to : String
+  label : String?
 }
 
 ///|
 /// Renderer-neutral graph model consumed by the Graphviz and SVG renderers.
-pub struct VisualGraph {
-  priv id : String?
-  priv nodes : Array[VisualNode]
-  priv edges : Array[VisualEdge]
+struct VisualGraph {
+  id : String?
+  nodes : Array[VisualNode]
+  edges : Array[VisualEdge]
 }
 
 ///|

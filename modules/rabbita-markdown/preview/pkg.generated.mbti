@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/rabbita_markdown/preview"
 
 import {
@@ -14,19 +14,13 @@ pub fn observe_preview_layout(@dom.Element, () -> Unit) -> () -> Unit
 // Errors
 
 // Types and methods
-pub struct Event {
-  // private fields
-}
+type Event
 
 #derive(Eq)
-pub struct Input {
-  // private fields
-}
+type Input
 pub fn Input::Input(Int32, String) -> Self
 
-pub struct PreviewEngine {
-  // private fields
-}
+type PreviewEngine
 pub fn PreviewEngine::PreviewEngine() -> Self
 pub fn PreviewEngine::activate(Self, Input) -> (State, @cmd.Cmd)
 pub fn PreviewEngine::document_changed(Self, State, Input, @text_area.TextEdit, @cmd.Emit[Event]) -> (State, @cmd.Cmd)
@@ -34,9 +28,7 @@ pub fn PreviewEngine::request(Self, State, Input, @cmd.Emit[Event]) -> (State, @
 pub fn PreviewEngine::suspend(Self, State, Input) -> (State, @cmd.Cmd)
 pub fn PreviewEngine::update(Self, State, Input, Event, @cmd.Emit[Event]) -> (State, @cmd.Cmd)
 
-pub struct PreviewGeometry {
-  // private fields
-}
+type PreviewGeometry
 pub fn PreviewGeometry::measure(@dom.Element) -> Self?
 pub fn PreviewGeometry::offset_at(Self, Double) -> Int32
 pub fn PreviewGeometry::readable(Self) -> (Double, Double)
@@ -44,9 +36,7 @@ pub fn PreviewGeometry::scroll_by(Self, Double) -> Unit
 pub fn PreviewGeometry::top_of(Self, Int32) -> Double
 
 #derive(Eq)
-pub struct State {
-  // private fields
-}
+type State
 pub fn State::shows_blocks(Self) -> Bool
 pub fn State::view(Self, id? : String) -> @html.Html
 

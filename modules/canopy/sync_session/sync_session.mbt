@@ -65,13 +65,13 @@ pub fn SyncHost::SyncHost(
 
 ///|
 /// Sync-side state previously held directly on SyncEditor.
-pub struct SyncSession {
-  priv mut recovery : RecoveryContext?
-  priv mut recovery_epoch : Int32
-  priv mut status : SyncStatus
-  priv mut on_status_change : ((SyncStatus) -> Unit)?
-  priv mut watchdog_scheduler : ((Int32, Int32) -> Unit)?
-  priv mut watchdog_timeout_ms : Int32
+struct SyncSession {
+  mut recovery : RecoveryContext?
+  mut recovery_epoch : Int32
+  mut status : SyncStatus
+  mut on_status_change : ((SyncStatus) -> Unit)?
+  mut watchdog_scheduler : ((Int32, Int32) -> Unit)?
+  mut watchdog_timeout_ms : Int32
 }
 
 ///|

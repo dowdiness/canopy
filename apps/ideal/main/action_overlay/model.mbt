@@ -6,14 +6,14 @@ pub(all) enum OverlayMode {
 }
 
 ///|
-pub struct OverlayState {
-  priv mode : OverlayMode
-  priv actions : Array[@lambda_edits.Action]
-  priv kind : @ast.Term
-  priv error : OverlayError?
-  priv anchor_top : Int32
-  priv anchor_left : Int32
-  priv menu : @menu.Model
+struct OverlayState {
+  mode : OverlayMode
+  actions : Array[@lambda_edits.Action]
+  kind : @ast.Term
+  error : OverlayError?
+  anchor_top : Int32
+  anchor_left : Int32
+  menu : @menu.Model
 }
 
 ///|

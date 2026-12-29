@@ -31,9 +31,9 @@ pub const GENERATIVE_UI_MAX_STRING_LENGTH : Int32 = 8192
 /// Untrusted string attribute attached to a raw component.
 #valtype
 #derive(Debug, Eq)
-pub struct GenerativeUiRawAttribute {
-  priv name : String
-  priv value : String
+struct GenerativeUiRawAttribute {
+  name : String
+  value : String
 }
 
 ///|
@@ -133,10 +133,10 @@ fn GenerativeUiAggregation::from_string(
 /// Capabilities scoped to one host-owned data binding. Fields and selection
 /// keys cannot accidentally be combined with a different binding.
 #derive(Debug, Eq)
-pub struct GenerativeUiBindingCapabilities {
-  priv name : String
-  priv fields : Array[String]
-  priv selection_keys : Array[String]
+struct GenerativeUiBindingCapabilities {
+  name : String
+  fields : Array[String]
+  selection_keys : Array[String]
 }
 
 ///|
@@ -172,10 +172,10 @@ fn GenerativeUiBindingCapabilities::has_selection_key(
 /// Host-owned capabilities used to validate opaque references in a raw
 /// candidate. Empty allowlists intentionally mean "not available".
 #derive(Debug, Eq)
-pub struct GenerativeUiHostCapabilities {
-  priv bindings : Array[GenerativeUiBindingCapabilities]
-  priv filter_operators : Array[GenerativeUiFilterOperator]
-  priv aggregations : Array[GenerativeUiAggregation]
+struct GenerativeUiHostCapabilities {
+  bindings : Array[GenerativeUiBindingCapabilities]
+  filter_operators : Array[GenerativeUiFilterOperator]
+  aggregations : Array[GenerativeUiAggregation]
 }
 
 ///|
@@ -225,8 +225,8 @@ priv enum GenerativeUiCandidateContext {
 
 ///|
 /// Opaque validated candidate passed to the later renderer adapter.
-pub struct GenerativeUiCandidate {
-  priv root : GenerativeUiCandidateNode
+struct GenerativeUiCandidate {
+  root : GenerativeUiCandidateNode
 }
 
 ///|
@@ -266,10 +266,10 @@ pub(all) enum GenerativeUiDiagnosticKind {
 ///|
 /// Replayable structured diagnostic emitted by candidate validation.
 #derive(Debug, Eq)
-pub struct GenerativeUiDiagnostic {
-  priv path : String
-  priv kind : GenerativeUiDiagnosticKind
-  priv detail : String
+struct GenerativeUiDiagnostic {
+  path : String
+  kind : GenerativeUiDiagnosticKind
+  detail : String
 }
 
 ///|

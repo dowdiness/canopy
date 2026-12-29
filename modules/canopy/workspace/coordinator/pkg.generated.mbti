@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/canopy/workspace/coordinator"
 
 import {
@@ -33,9 +33,7 @@ pub(all) struct AbortReport {
 }
 pub impl Show for AbortReport
 
-pub struct Coordinator {
-  // private fields
-}
+type Coordinator
 pub fn Coordinator::destroy_editor(Self, EditorId) -> Result[Unit, AbortReport]
 pub fn Coordinator::new() -> Self
 pub fn[T] Coordinator::read_protected(Self, EditorId, ProtectedCell[T]) -> Result[T, AbortReport]
@@ -67,9 +65,7 @@ pub struct ProtectedRead {
   dispose : () -> Unit
 }
 
-pub struct WorkspaceCellHandle[T] {
-  // private fields
-}
+type WorkspaceCellHandle[T]
 pub fn[T] WorkspaceCellHandle::dispose(Self[T]) -> Unit
 pub fn[T] WorkspaceCellHandle::id(Self[T]) -> @types.CellId
 pub fn[T] WorkspaceCellHandle::read(Self[T]) -> Result[T, @types.ReadError]

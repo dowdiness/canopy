@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/rabbita_markdown/text_area"
 
 import {
@@ -13,13 +13,9 @@ import {
 // Errors
 
 // Types and methods
-pub struct InputEdit {
-  // private fields
-}
+type InputEdit
 
-pub struct TextArea {
-  // private fields
-}
+type TextArea
 pub fn TextArea::TextArea(String) -> Self
 pub fn TextArea::accepted(Self, String) -> Unit
 pub fn TextArea::admit(Self, InputEdit) -> TextEdit?

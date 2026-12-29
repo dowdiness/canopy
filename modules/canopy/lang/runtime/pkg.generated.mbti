@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/canopy/lang/runtime"
 
 import {
@@ -27,9 +27,7 @@ pub(all) enum EditResult {
   NoEdit
 }
 
-pub struct Language[T, Op, E] {
-  // private fields
-}
+type Language[T, Op, E]
 pub fn[T, Op, E] Language::Language(parse~ : (@diagnostic.SourceId, String, @cells.Runtime?) -> (@loom_reactive.Parser, @cells.Derived[T]), project~ : (@loom_reactive.Parser, @cells.Derived[T], @core.IdentityHintConsumer) -> (@cells.Derived[@core.ProjNode[T]?], @cells.Derived[Map[@core.NodeId, @core.ProjNode[T]]], @cells.Derived[@core.SourceMap], E), edit~ : (Op, EditContext[T]) -> EditResult raise @core.EditError, capabilities~ : (E) -> @editor.LanguageCapabilities[T]) -> Self[T, Op, E]
 pub fn[T, Op, E] Language::apply_edit(Self[T, Op, E], @editor.SyncEditor[T], Op, Int32) -> Result[Array[@core.SpanEdit], @core.EditError] raise Failure
 pub fn[T, Op, E] Language::build(Self[T, Op, E], String, capture_timeout_ms? : Int32, parent_runtime? : @cells.Runtime) -> (@editor.SyncEditor[T], E) raise

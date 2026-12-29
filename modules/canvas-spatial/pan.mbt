@@ -1,9 +1,9 @@
 ///|
 /// A pan gesture snapshot.
 #derive(Eq, Debug)
-pub struct Pan {
-  priv initial_viewport : Viewport
-  priv initial_pointer : ScreenPoint
+struct Pan {
+  initial_viewport : Viewport
+  initial_pointer : ScreenPoint
 }
 
 ///|

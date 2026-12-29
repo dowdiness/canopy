@@ -1,8 +1,8 @@
 ///|
 /// Opaque message carrying a completed I/O or timer response back to the store.
 #derive(Eq, Debug)
-pub struct Msg {
-  priv response : @core.Response
+struct Msg {
+  response : @core.Response
 }
 
 ///|
@@ -18,10 +18,10 @@ pub fn Msg::response(self : Msg) -> @core.Response {
 ///|
 /// Rabbita adapter that executes `IoEffect` values via injected drivers and
 /// routes completed `Response` values back into `Workspace::apply_response`.
-pub struct Store[S, T] {
-  priv storage : S
-  priv transport : T
-  priv autosave_delay_ms : Int32
+struct Store[S, T] {
+  storage : S
+  transport : T
+  autosave_delay_ms : Int32
 }
 
 ///|

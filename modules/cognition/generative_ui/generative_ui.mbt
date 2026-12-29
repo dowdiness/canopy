@@ -63,11 +63,11 @@ priv enum GenerativeUiInputBody {
 /// Provider-independent input envelope. Every event carries the generation
 /// identity, selected base revision, and sequence number, including cancel.
 #derive(Debug, Eq)
-pub struct GenerativeUiInput {
-  priv generation_id : GenerativeUiGenerationId
-  priv base_revision : GenerativeUiRevision
-  priv sequence : Int32
-  priv body : GenerativeUiInputBody
+struct GenerativeUiInput {
+  generation_id : GenerativeUiGenerationId
+  base_revision : GenerativeUiRevision
+  sequence : Int32
+  body : GenerativeUiInputBody
 }
 
 ///|
@@ -224,9 +224,9 @@ priv enum LifecycleState {
 ///|
 /// Pure request/generation lifecycle state. It owns ordering and terminal
 /// semantics, but no transport, parser, renderer, or DOM state.
-pub struct GenerativeUiLifecycle {
-  priv mut next_generation_id : Int32
-  priv mut state : LifecycleState
+struct GenerativeUiLifecycle {
+  mut next_generation_id : Int32
+  mut state : LifecycleState
 }
 
 ///|

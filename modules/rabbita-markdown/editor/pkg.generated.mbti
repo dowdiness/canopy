@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/rabbita_markdown/editor"
 
 import {
@@ -18,23 +18,15 @@ pub fn visibility_changed(@preview.PreviewEngine, @preview.State, Int32, String,
 // Errors
 
 // Types and methods
-pub struct EditorEvent {
-  // private fields
-}
+type EditorEvent
 
 #derive(Eq)
-pub struct EditorState {
-  // private fields
-}
+type EditorState
 pub fn EditorState::preview_shows_blocks(Self) -> Bool
 
-pub struct InputEdit {
-  // private fields
-}
+type InputEdit
 
-pub struct MarkdownEditor {
-  // private fields
-}
+type MarkdownEditor
 pub fn MarkdownEditor::MarkdownEditor(String) -> Self
 pub fn MarkdownEditor::accepted(Self, EditorState, Int32, String, @text_area.TextEdit, @cmd.Emit[EditorEvent]) -> (EditorState, @cmd.Cmd)
 pub fn MarkdownEditor::activate(Self, Int32, String, Mode, @cmd.Emit[EditorEvent]) -> (EditorState, @cmd.Cmd)

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/canopy/internal/markdown_runtime"
 
 import {
@@ -64,9 +64,7 @@ pub(all) enum PortableCommitOutcome {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct PortableCoordinateMap {
-  // private fields
-}
+type PortableCoordinateMap
 pub fn PortableCoordinateMap::project_edit(Self, @core.SpanEdit, Self) -> Result[@core.SpanEdit, PortableProjectionError]
 pub fn PortableCoordinateMap::project_offset(Self, Int32) -> Result[Int32, PortableProjectionError]
 pub fn PortableCoordinateMap::project_range(Self, Int32, Int32) -> Result[(Int32, Int32), PortableProjectionError]

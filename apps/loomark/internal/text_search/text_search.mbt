@@ -5,8 +5,8 @@
 ///|
 /// Text searched for ignoring case: trimmed, in lower case, and never empty.
 #derive(Eq)
-pub struct Query {
-  priv lower : String
+struct Query {
+  lower : String
 }
 
 ///|
@@ -21,8 +21,8 @@ pub fn Query::parse(text : String) -> Query? {
 ///|
 /// Text a query is matched against, in lower case.
 #derive(Eq, Hash, Debug)
-pub struct Searchable {
-  priv lower : String
+struct Searchable {
+  lower : String
 }
 
 ///|

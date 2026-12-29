@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/dom_boundary"
 
 import {
@@ -67,9 +67,7 @@ pub fn DomBoundaryError::message(Self) -> String
 pub impl Show for DomBoundaryError
 
 // Types and methods
-pub struct CustomEventSubscription {
-  // private fields
-}
+type CustomEventSubscription
 pub fn CustomEventSubscription::dispose(Self) -> Unit raise DomBoundaryError
 
 #derive(Eq, @debug.Debug)
@@ -97,9 +95,7 @@ pub(all) enum DomTarget {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct ElementMeasurement {
-  // private fields
-}
+type ElementMeasurement
 pub fn ElementMeasurement::offset_height(Self) -> Double
 pub fn ElementMeasurement::offset_width(Self) -> Double
 
@@ -119,9 +115,7 @@ pub(all) enum ScrollBlock {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct TextSelection {
-  // private fields
-}
+type TextSelection
 pub fn TextSelection::TextSelection(Int32, Int32, TextSelectionDirection) -> Self
 pub fn TextSelection::direction(Self) -> TextSelectionDirection
 pub fn TextSelection::end(Self) -> Int32
