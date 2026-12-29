@@ -2,32 +2,78 @@
 // devices change it too.
 
 ///|
-/// One document in the cloud.
 priv struct Server {
   /// Every revision in order. `None` is deleted.
-  texts : Array[String?]
+  documents : Map[(AccountId, DocumentId), Array[String?]]
   receipts : Map[OperationId, Double]
+  /// Who the server takes the browser for. All its tabs are one browser.
+  mut signed_in : AccountId?
 }
 
 ///|
-fn Server::accept(self : Server, operation : Operation) -> DeliveryResult raise {
+let other : AccountId = test_account("user-2")
+
+///|
+/// One document, whose latest revision is the last of these texts.
+fn Server::with_texts(texts : Array[String]) -> Server {
+  {
+    documents: Map([((me, one), texts.map(text => Some(text)))]),
+    receipts: Map([]),
+    signed_in: Some(me),
+  }
+}
+
+///|
+fn Server::text(self : Server, account : AccountId, id : DocumentId) -> String? {
+  self.documents
+  .get((account, id))
+  .bind(revisions => revisions.last())
+  .unwrap_or(None)
+}
+
+///|
+fn Server::accept(
+  self : Server,
+  account : AccountId,
+  id : DocumentId,
+  operation : Operation,
+) -> DeliveryResult raise {
   if self.receipts.get(operation.id) is Some(revision) {
     return Acknowledged(test_rev(revision))
   }
-  let revision = self.texts.length().to_double()
-  guard operation.change.base_revision().value() == revision &&
-    self.texts.last() is Some(Some(_)) else {
+  let revisions = self.documents.get_or_init((account, id), () => [])
+  let base = operation.change.base_revision().value()
+  guard base == revisions.length().to_double() &&
+    !(revisions.last() is Some(None)) else {
     return RevisionConflict
   }
-  self.texts.push(
+  revisions.push(
     match operation.change {
-      Save(_, text, _) => Some(text)
+      Create(text, _, ..) | Save(_, text, _) => Some(text)
       Delete(_) => None
-      Create(_, _, ..) | Move(_, _) => fail("not from these tabs")
+      Move(_, _) => fail("tabs do not move documents")
     },
   )
-  self.receipts[operation.id] = revision + 1.0
-  Acknowledged(test_rev(revision + 1.0))
+  self.receipts[operation.id] = base + 1.0
+  Acknowledged(test_rev(base + 1.0))
+}
+
+///|
+fn Server::document(
+  self : Server,
+  account : AccountId,
+  id : DocumentId,
+) -> RemoteDocument {
+  match self.documents.get((account, id)) {
+    None | Some([]) => Missing
+    Some([.., text] as revisions) => {
+      let revision = test_rev(revisions.length().to_double())
+      match text {
+        Some(text) => Present(revision, text, test_time(1.0), path=None)
+        None => Deleted(revision)
+      }
+    }
+  }
 }
 
 ///|
@@ -37,29 +83,59 @@ fn Server::answer(
   request : Request,
   lost~ : Bool,
 ) -> (() -> Unit raise) raise {
-  let revision = test_rev(self.texts.length().to_double())
-  let text = self.texts.last().unwrap()
   match request {
-    WhoAmI(done) => () => done(Resolved(me, "Alice"))
-    List(_, done) => {
-      let entry : RemoteEntry = match text {
-        Some(text) => Present(one, revision, text, test_time(1.0), path=None)
-        None => Deleted(one, revision)
+    WhoAmI(done) => {
+      let result : AccountResult = match self.signed_in {
+        _ if lost => AccountUnavailable
+        Some(account) => Resolved(account, "Alice")
+        None => SignedOut
       }
-      () => done(if lost { Unavailable } else { Discovered([entry]) })
+      () => done(result)
     }
-    Read(_, _, done) => {
-      let document : RemoteDocument = match text {
-        Some(text) => Present(revision, text, test_time(1.0), path=None)
-        None => Deleted(revision)
+    SignOut(done) => {
+      if !lost {
+        self.signed_in = None
       }
-      () => done(if lost { Unavailable } else { Found(document) })
+      () => done(!lost)
     }
-    Send(_, _, operation, done) => {
-      let result = self.accept(operation)
+    List(account, done) => {
+      let entries : Array[RemoteEntry] = []
+      for key in self.documents.keys() {
+        guard key.0 == account else { continue }
+        match self.document(account, key.1) {
+          Present(revision, text, time, path~) =>
+            entries.push(Present(key.1, revision, text, time, path~))
+          Deleted(revision) => entries.push(Deleted(key.1, revision))
+          Missing => ()
+        }
+      }
+      let result : DiscoveryResult = if lost {
+        Unavailable
+      } else if self.signed_in != Some(account) {
+        AccountChanged
+      } else {
+        Discovered(entries)
+      }
+      () => done(result)
+    }
+    Read(account, id, done) => {
+      let result : RemoteResult = if lost {
+        Unavailable
+      } else if self.signed_in != Some(account) {
+        AccountChanged
+      } else {
+        Found(self.document(account, id))
+      }
+      () => done(result)
+    }
+    Send(account, id, operation, done) => {
+      let result : DeliveryResult = if self.signed_in != Some(account) {
+        AccountChanged
+      } else {
+        self.accept(account, id, operation)
+      }
       () => done(if lost { Unavailable } else { result })
     }
-    SignOut(_) => fail("nobody signs out")
   }
 }
 
@@ -105,7 +181,7 @@ fn synced_tabs() -> Tabs raise {
 
 ///|
 test "a tab that knows a newer version leaves the change under way as it is" {
-  let server = { texts: [Some("v1"), Some("cloud\nv1")], receipts: Map([]), }
+  let server = Server::with_texts(["v1", "cloud\nv1"])
   let tabs = synced_tabs()
   let (a, b) = (tabs.tabs[0], tabs.tabs[1])
   a.device.recheck()
@@ -123,7 +199,7 @@ test "a tab that knows a newer version leaves the change under way as it is" {
   // The cloud refuses the change, and then the texts are compared.
   assert_true(a.outbox.writes.is_empty())
   tabs.exchange(server)
-  assert_eq(server.texts.last(), Some(Some("cloud\nv1\nb")))
+  assert_eq(server.text(me, one), Some("cloud\nv1\nb"))
   assert_eq(a.texts(), ["cloud\nv1\nb"])
   assert_eq(b.texts(), ["cloud\nv1\nb"])
 }
@@ -160,7 +236,7 @@ test "a download that the other tab finished first is over" {
   let tabs = Tabs::start(Map([]), 1, account=Resolved(me, "Alice"))
   let tab = tabs.tabs[0]
   tab.device.recheck()
-  let server = { texts: [Some("v1")], receipts: Map([]), }
+  let server = Server::with_texts(["v1"])
   while !tab.outbox.requests.is_empty() {
     server.answer(tab.outbox.requests.remove(0), lost=false)()
   }
@@ -179,7 +255,7 @@ test "a download that the other tab finished first is over" {
 test "a text that changes twice at once is told once" {
   let tabs = synced_tabs()
   let b = tabs.tabs[1]
-  let server = { texts: [Some("v1"), Some("cloud\nv1")], receipts: Map([]), }
+  let server = Server::with_texts(["v1", "cloud\nv1"])
   b.device.recheck()
   while !b.outbox.requests.is_empty() {
     server.answer(b.outbox.requests.remove(0), lost=false)()
@@ -196,47 +272,118 @@ test "a text that changes twice at once is told once" {
 }
 
 ///|
+/// Everything at rest, and the same in every tab, on the device and in the cloud.
+fn Tabs::check_at_rest(
+  self : Tabs,
+  server : Server,
+  account : AccountId,
+  why : () -> String,
+) -> Unit raise {
+  server.signed_in = Some(account)
+  self.settle()
+  // The person comes back to every tab, which finds what it did not hear of.
+  for tab in self.tabs {
+    self.show(tab)
+  }
+  self.exchange(server)
+  let stored = self.snapshot().records
+  for tab in self.tabs {
+    let docs = tab.device.documents()
+    assert_eq(
+      docs.length(),
+      stored.length(),
+      msg="not all are stored:\n" + why(),
+    )
+    for doc in docs {
+      let record = stored.iter().find_first(record => record.id == doc.id)
+      assert_eq(record.map(record => record.text), Some(doc.text), msg=why())
+      assert_true(doc.storing is Stored, msg="not stored:\n" + why())
+      guard doc.visible else { continue }
+      assert_false(doc.deleting, msg="a deletion gets stuck:\n" + why())
+      guard doc.sync is Some(sync) else { continue }
+      assert_true(sync is InSync, msg="\{Repr(sync)}:\n" + why())
+      assert_eq(server.text(account, doc.id), Some(doc.text), msg=why())
+    }
+  }
+}
+
+///|
 /// What a tab knows of the cloud and what it finds on the device may be of
-/// different ages, and requests may be under way in both tabs.
+/// different ages, and requests may be under way in both tabs. Tabs close, and
+/// the person signs out, or in as somebody else.
 test "tabs and other devices in random order come to one text" {
-  let mut conflicts = 0
-  for seed in 0..<3000 {
+  // How often something happened, or the test says nothing.
+  let mut others = 0
+  let mut merged = 0
+  let mut switched = 0
+  let mut linked = 0
+  for seed in 0..<1500 {
     let state = Ref(seed.reinterpret_as_uint() * 2654435761 + 1)
     let random = (bound : Int32) => {
       state.val = state.val * 1664525 + 1013904223
       ((state.val >> 8) % bound.reinterpret_as_uint()).reinterpret_as_int()
     }
     let deletes = seed % 3 == 0
-    let server = { texts: [Some("v1")], receipts: Map([]), }
+    let accounts = seed % 2 == 0
+    let server = Server::with_texts(["v1"])
+    server.documents[(me, two)] = [Some("far")]
     let tabs = synced_tabs()
     let answers : Array[Array[() -> Unit raise]] = [[], []]
     let log : Array[String] = []
-    let words : Array[String] = []
-    for _ in 0..<60 {
+    let why = () => "seed \{seed}:\n" + log.join("\n")
+    let mut count = 0
+    let word = () => {
+      count += 1
+      "w\{count}"
+    }
+    // Words that were stored somewhere: here or in the cloud.
+    let owed : @set.Set[String] = @set.Set([])
+    let kept = () => {
+      let texts = tabs.stored_texts()
+      for revisions in server.documents.values() {
+        texts.append(revisions.filter_map(text => text))
+      }
+      texts
+      .map(text => text.split("\n").map(line => line.to_owned()).collect())
+      .flatten()
+    }
+    for _ in 0..<80 {
       let at = random(2)
       let tab = tabs.tabs[at]
-      match random(16) {
-        0 | 1 | 2 if tab.text(one) is Some(text) => {
-          words.push("w\{words.length()}")
+      let seen = tab.device
+        .documents()
+        .filter(doc => doc.visible && !doc.deleting)
+      match random(20) {
+        0 | 1 | 2 if !seen.is_empty() => {
+          let doc = seen[random(seen.length())]
           let text = if random(2) == 0 {
-            "\{text}\n\{words.last().unwrap()}"
+            "\{doc.text}\n\{word()}"
           } else {
-            "\{words.last().unwrap()}\n\{text}"
+            "\{word()}\n\{doc.text}"
           }
-          log.push("\{at}: type \{text}")
-          tabs.type_text(tab, one, text)
+          log.push("\{at}: type into \{doc.id.value()} \{Repr(text)}")
+          tabs.type_text(tab, doc.id, text)
         }
         3 | 4 => {
           log.push("\{at}: pause")
           tab.pause()
         }
-        5 | 6 if !tab.outbox.writes.is_empty() =>
-          log.push("\{at}: write \{Repr(tabs.store(tab, ok=random(8) != 0))}")
-        7 | 8 if !tab.hints.is_empty() => {
-          log.push("\{at}: hears")
-          tab.hear()
+        5 | 6 | 7 if !tab.outbox.writes.is_empty() => {
+          let result = tabs.store(tab, ok=random(8) != 0)
+          if result is Found(_) {
+            merged += 1
+          }
+          log.push("\{at}: write \{Repr(result)}")
         }
-        9 | 10 | 11 if !tab.outbox.requests.is_empty() => {
+        8 | 9 if !tab.hints.is_empty() =>
+          if random(5) == 0 {
+            log.push("\{at}: a hint is lost")
+            ignore(tab.hints.remove(0))
+          } else {
+            log.push("\{at}: hears")
+            tab.hear()
+          }
+        10 | 11 | 12 if !tab.outbox.requests.is_empty() => {
           let request = tab.outbox.requests.remove(
             random(tab.outbox.requests.length()),
           )
@@ -244,40 +391,86 @@ test "tabs and other devices in random order come to one text" {
           log.push(
             "\{at}: " +
             (match request {
-              Send(_, _, operation, _) => "sends \{Repr(operation.change)}"
-              Read(_, _, _) => "reads"
-              _ => "asks"
+              Send(_, id, operation, _) =>
+                "sends \{id.value()} \{Repr(operation.change)}"
+              Read(_, id, _) => "reads \{id.value()}"
+              List(_, _) => "lists"
+              WhoAmI(_) => "asks who"
+              SignOut(_) => "signs out"
             }) +
             (if lost { ", in vain" } else { "" }),
           )
           answers[at].push(server.answer(request, lost~))
         }
-        12 | 13 if !answers[at].is_empty() => {
+        13 | 14 if !answers[at].is_empty() => {
           log.push("\{at}: an answer")
           answers[at].remove(random(answers[at].length()))()
         }
-        14 =>
-          if random(2) == 0 {
-            log.push("\{at}: recheck")
-            tab.device.recheck()
-          } else if tab.device
-            .documents()
-            .iter()
-            .any(doc => doc.sync is Some(Newer(..))) {
-            log.push("\{at}: accept")
-            tab.device.accept_newer(one)
-          }
         15 =>
-          if deletes && random(6) == 0 {
-            log.push("\{at}: delete")
-            tab.device.delete(one)
-          } else if server.texts.last() is Some(Some(text)) {
-            words.push("w\{words.length()}")
-            log.push("others add \{words.last().unwrap()}")
-            conflicts += 1
-            server.texts.push(Some("\{text}\n\{words.last().unwrap()}"))
+          match random(3) {
+            0 => {
+              log.push("\{at}: recheck")
+              tab.device.recheck()
+            }
+            1 =>
+              for doc in seen {
+                if doc.sync is Some(Newer(..)) {
+                  log.push("\{at}: accept \{doc.id.value()}")
+                  tab.device.accept_newer(doc.id)
+                }
+              }
+            _ => {
+              log.push("\{at}: open the far one")
+              tab.device.open(two)
+            }
+          }
+        16 =>
+          if deletes && random(4) == 0 && !seen.is_empty() {
+            let id = seen[random(seen.length())].id
+            log.push("\{at}: delete \{id.value()}")
+            tab.device.delete(id)
+          } else {
+            let id = if random(2) == 0 { one } else { two }
+            if server.text(me, id) is Some(text) {
+              let text = "\{text}\n\{word()}"
+              log.push("others change \{id.value()} to \{Repr(text)}")
+              others += 1
+              server.documents[(me, id)].push(Some(text))
+            }
+          }
+        17 if random(3) == 0 => {
+          log.push("\{at}: close and open")
+          answers[at].clear()
+          tab.hints.clear()
+          tab.outbox = Outbox::empty()
+          tab.device = Device::start(tabs.disk, tabs.ids, tab.outbox)
+        }
+        18 if random(2) == 0 => {
+          let id = (tabs.ids.document_id)()
+          log.push("\{at}: new \{id.value()}")
+          tab.device.create(id, word(), tabs.now())
+        }
+        18 =>
+          for doc in seen {
+            if doc.sync is None {
+              log.push("\{at}: sync \{doc.id.value()}")
+              linked += 1
+              tab.device.link_to_account(doc.id)
+            }
+          }
+        19 if accounts && random(3) == 0 =>
+          if random(2) == 0 {
+            log.push("\{at}: sign out")
+            tab.device.sign_out()
+          } else {
+            switched += 1
+            server.signed_in = Some(if random(2) == 0 { me } else { other })
+            log.push("signed in as \{Repr(server.signed_in)}")
           }
         _ => ()
+      }
+      for word in kept() {
+        owed.insert(word)
       }
     }
     for waiting in answers {
@@ -285,34 +478,24 @@ test "tabs and other devices in random order come to one text" {
         answer()
       }
     }
-    tabs.exchange(server)
-    let cloud = server.texts.last().unwrap()
-    for tab in tabs.tabs {
-      assert_eq(
-        tab.text(one),
-        cloud,
-        msg="seed \{seed}: a tab and the cloud differ:\n" + log.join("\n"),
-      )
-      for doc in tab.device.documents() {
-        assert_true(
-          doc.sync is Some(InSync) && doc.storing is Stored,
-          msg="seed \{seed}: \{Repr(doc.sync)}:\n" + log.join("\n"),
-        )
-      }
-    }
+    tabs.check_at_rest(server, me, why)
+    tabs.check_at_rest(server, other, why)
     if !deletes {
-      let lines = cloud
-        .unwrap()
-        .split("\n")
-        .map(line => line.to_owned())
-        .collect()
-      for word in words {
-        assert_true(
-          lines.contains(word),
-          msg="seed \{seed}: \{word} is lost:\n" + log.join("\n"),
-        )
+      let latest : Array[String] = tabs.stored_texts()
+      for key in server.documents.keys() {
+        if server.text(key.0, key.1) is Some(text) {
+          latest.push(text)
+        }
+      }
+      let lines = latest
+        .map(text => text.split("\n").map(line => line.to_owned()).collect())
+        .flatten()
+      for word in owed {
+        assert_true(lines.contains(word), msg="\{word} is lost, " + why())
       }
     }
   }
-  assert_true(conflicts > 1000)
+  for happened in [others, merged, switched, linked] {
+    assert_true(happened > 300, msg="only \{happened}")
+  }
 }

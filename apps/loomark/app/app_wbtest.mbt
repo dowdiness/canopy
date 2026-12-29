@@ -1195,10 +1195,22 @@ test "the text of another tab waits until an IME composition ends" {
   session.answer(Written(test_id(1), Found(Some(stored))))
   assert_eq(session.model.active_text(), text)
   assert_eq(session.model.held.length(), 1)
-  let held = session.model.held[0]
-  session.send(CompositionEnded(before.generation))
-  assert_true(session.model.held.is_empty())
-  session.send(Sync(held))
+  // The end of the composition brings back what was held.
+  let emitted : Array[Msg] = []
+  let (model, _, _) = update_with_io(
+    session.model,
+    CompositionEnded(before.generation),
+    test_emit().map(msg => {
+      emitted.push(msg)
+      msg
+    }),
+    test_editor(),
+    ids=test_generator,
+  )
+  session.model = model
+  assert_true(model.held.is_empty())
+  guard! emitted is [Sync(_) as held]
+  session.send(held)
   assert_eq(session.model.active_text(), "above\n\{text}")
   // The text area stays, and the caret with it.
   guard session.model.page is Editing(after) else { fail("no editor") }
