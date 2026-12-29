@@ -65,6 +65,7 @@ fn Doc::unknown(id : DocumentId) -> Doc {
     id,
     wanted: None,
     stored: None,
+    untouched: None,
     cloud: Unknown,
     writing: Idle,
     stale: false,
@@ -80,6 +81,7 @@ fn Doc::from_stored(record : Record) -> Doc {
     ..Doc::unknown(record.id),
     wanted: Some(record),
     stored: Some(record),
+    untouched: Some(record),
     cloud: match record.baseline() {
       Missing => Read(Missing)
       Present(revision, text, changed_at) =>
@@ -91,7 +93,11 @@ fn Doc::from_stored(record : Record) -> Doc {
 ///|
 /// A new document that is not stored yet.
 fn Doc::unsaved(id : DocumentId, text : String, changed_at : ChangeTime) -> Doc {
-  { ..Doc::from_stored(Record::on_device(id, text, changed_at)), stored: None, }
+  {
+    ..Doc::from_stored(Record::on_device(id, text, changed_at)),
+    stored: None,
+    untouched: None,
+  }
 }
 
 ///|

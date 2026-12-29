@@ -272,6 +272,179 @@ test "a text that changes twice at once is told once" {
 }
 
 ///|
+/// Answer what the tab asks now and what follows from the answers.
+fn Server::serve(self : Server, tab : Tab) -> Unit raise {
+  while !tab.outbox.requests.is_empty() {
+    self.answer(tab.outbox.requests.remove(0), lost=false)()
+  }
+}
+
+///|
+test "what a tab took from the cloud is not taken twice when it finds a write" {
+  // The tab typed before it took the new version over.
+  let server = Server::with_texts(["v1", "v1\nphone"])
+  let tabs = synced_tabs()
+  let (a, b) = (tabs.tabs[0], tabs.tabs[1])
+  tabs.type_text(b, one, "v1\nb")
+  b.device.recheck()
+  server.serve(b)
+  tabs.type_text(a, one, "a\nv1")
+  a.pause()
+  assert_eq(tabs.store(a), Done)
+  b.pause()
+  assert_eq(b.text(one), Some("v1\nphone\nb"))
+  assert_true(tabs.store(b) is Found(_))
+  assert_eq(b.text(one), Some("a\nv1\nb"))
+  tabs.exchange(server)
+  assert_eq(server.text(me, one), Some("a\nv1\nphone\nb"))
+}
+
+///|
+test "a version that the person accepted is not taken twice either" {
+  // The write of the other tab is found after the click, or was under way.
+  for hears_first in [false, true] {
+    let server = Server::with_texts(["v1", "v1\nphone"])
+    let tabs = synced_tabs()
+    let (a, b) = (tabs.tabs[0], tabs.tabs[1])
+    a.device.recheck()
+    server.serve(a)
+    tabs.type_text(b, one, "v1\nb")
+    b.pause()
+    assert_eq(tabs.store(b), Done)
+    if hears_first {
+      a.hear()
+    }
+    a.device.accept_newer(one)
+    assert_eq(a.text(one), Some("v1\nphone"))
+    tabs.exchange(server)
+    assert_eq(server.text(me, one), Some("v1\nphone\nb"))
+  }
+}
+
+///|
+test "a version that the person accepts during a write is not taken twice" {
+  let server = Server::with_texts(["v1", "v1\nphone"])
+  let tabs = synced_tabs()
+  let (a, b) = (tabs.tabs[0], tabs.tabs[1])
+  a.device.recheck()
+  server.serve(a)
+  a.device.respond(ChangedElsewhere(one))
+  a.device.accept_newer(one)
+  assert_eq(tabs.store(a), Done)
+  tabs.type_text(b, one, "v1\nb")
+  b.pause()
+  assert_eq(tabs.store(b), Done)
+  assert_true(tabs.store(a) is Found(_))
+  tabs.exchange(server)
+  assert_eq(server.text(me, one), Some("v1\nphone\nb"))
+}
+
+///|
+test "text that goes on in a document deleted elsewhere takes the cloud once" {
+  let server = Server::with_texts(["v1", "v1\nphone"])
+  let tabs = synced_tabs()
+  let (a, b) = (tabs.tabs[0], tabs.tabs[1])
+  tabs.type_text(b, one, "b\nv1")
+  b.device.recheck()
+  server.serve(b)
+  a.device.delete(one)
+  assert_eq(tabs.store(a), Done)
+  b.pause()
+  assert_eq(b.text(one), Some("b\nv1\nphone"))
+  assert_true(tabs.store(b) is Found(_))
+  tabs.exchange(server)
+  assert_eq(server.text(me, one), Some("b\nv1\nphone"))
+}
+
+///|
+test "two tabs that download different versions have one text" {
+  for typed in [false, true] {
+    let server = Server::with_texts(["v1"])
+    server.documents[(me, two)] = [Some("far\nline")]
+    let tabs = synced_tabs()
+    let (a, b) = (tabs.tabs[0], tabs.tabs[1])
+    a.device.recheck()
+    server.serve(a)
+    a.device.open(two)
+    server.serve(a)
+    server.documents[(me, two)].push(Some("far\nline\nphone"))
+    b.device.recheck()
+    server.serve(b)
+    b.device.open(two)
+    server.serve(b)
+    if typed {
+      tabs.type_text(b, two, "b\nfar\nline\nphone")
+    }
+    tabs.exchange(server)
+    let expected = if typed {
+      "b\nfar\nline\nphone"
+    } else {
+      "far\nline\nphone"
+    }
+    assert_eq(server.text(me, two), Some(expected))
+    assert_eq(a.text(two), Some(expected))
+    assert_eq(b.text(two), Some(expected))
+  }
+}
+
+///|
+test "two tabs that write into a deleted document keep its lines once" {
+  let tabs = Tabs::start(local_disk(one, "v1"), 3)
+  let (a, b, c) = (tabs.tabs[0], tabs.tabs[1], tabs.tabs[2])
+  c.device.delete(one)
+  assert_eq(tabs.store(c), Done)
+  for typed in [(a, "a\nv1"), (b, "v1\nb")] {
+    tabs.type_text(typed.0, one, typed.1)
+    typed.0.pause()
+    assert_eq(tabs.store(typed.0), Found(None))
+  }
+  tabs.settle()
+  assert_eq(tabs.stored_texts(), ["a\nv1\nb"])
+}
+
+///|
+test "a document that stayed after a deletion can be given to an account" {
+  let server = Server::with_texts([])
+  server.documents.clear()
+  let tabs = Tabs::start(
+    local_disk(one, "v1"),
+    2,
+    account=Resolved(me, "Alice"),
+  )
+  let (a, b) = (tabs.tabs[0], tabs.tabs[1])
+  tabs.type_text(b, one, "v1 b")
+  a.device.delete(one)
+  assert_eq(tabs.store(a), Done)
+  b.pause()
+  assert_eq(tabs.store(b), Found(None))
+  assert_eq(tabs.store(b), Done)
+  // Only this tab is still open.
+  ignore(tabs.tabs.remove(0))
+  b.device.link_to_account(one)
+  for _ in 0..<4 {
+    tabs.settle()
+    server.serve(b)
+  }
+  assert_eq(server.text(me, one), Some("v1 b"))
+}
+
+///|
+test "a deletion that was not sent yet is not sent when text is typed" {
+  let server = Server::with_texts(["v1"])
+  let tabs = synced_tabs()
+  let (a, b) = (tabs.tabs[0], tabs.tabs[1])
+  tabs.type_text(b, one, "v1\nb")
+  a.device.delete(one)
+  assert_eq(tabs.store(a), Done)
+  // The deletion has not reached the server.
+  a.outbox.requests.clear()
+  b.pause()
+  assert_true(tabs.store(b) is Found(_))
+  tabs.exchange(server)
+  assert_eq(server.documents[(me, one)], [Some("v1"), Some("v1\nb")])
+}
+
+///|
 /// Everything at rest, and the same in every tab, on the device and in the cloud.
 fn Tabs::check_at_rest(
   self : Tabs,
@@ -297,6 +470,9 @@ fn Tabs::check_at_rest(
     for doc in docs {
       let record = stored.iter().find_first(record => record.id == doc.id)
       assert_eq(record.map(record => record.text), Some(doc.text), msg=why())
+      // Every line was written once.
+      let lines = doc.text.split("\n").collect()
+      assert_eq(@set.Set(lines).length(), lines.length(), msg=doc.text + why())
       assert_true(doc.storing is Stored, msg="not stored:\n" + why())
       guard doc.visible else { continue }
       assert_false(doc.deleting, msg="a deletion gets stuck:\n" + why())

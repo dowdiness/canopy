@@ -142,6 +142,9 @@ pub struct Doc {
   priv wanted : Record?
   /// What is on this device for certain.
   priv stored : Record?
+  /// What `wanted` would be if the person had done nothing since then: what is
+  /// stored, with what was taken from the cloud.
+  priv untouched : Record?
   priv cloud : Cloud
   /// The one write under way, or the one that failed; `None` in it removes.
   priv writing : Progress[Record?]

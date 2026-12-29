@@ -159,7 +159,13 @@ fn Workspace::written(
   guard doc.writing is Running(record) else { return Transition::pure(self) }
   match result {
     Done => {
-      let written = { ..doc, stored: record, writing: Idle, }
+      let untouched = match record {
+        // A version of the cloud that the person accepted meanwhile is newer.
+        Some(record) if record.pending() is Some(_) ||
+          record.baseline() == doc.baseline() => Some(record)
+        _ => doc.untouched
+      }
+      let written = { ..doc, stored: record, untouched, writing: Idle, }
       let is_removed = record is None && written.is_gone()
       let state = self.with_doc(
         if is_removed {

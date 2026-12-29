@@ -52,7 +52,7 @@ fn Workspace::keep_downloaded(self : Workspace, id : DocumentId) -> Workspace {
     ..Record::on_device(id, text, changed_at),
     replica: Some({ account, baseline, pending: None, }),
   }
-  self.with_doc({ ..doc, wanted: Some(record), })
+  self.with_doc({ ..doc, wanted: Some(record), untouched: Some(record), })
 }
 
 ///|
@@ -64,13 +64,27 @@ fn Workspace::compare(self : Workspace, id : DocumentId) -> Workspace {
     doc.wanted is Some(record) &&
     record.pending() is None &&
     doc.typing is None &&
+    // What is being written is not what the text would be compared with then.
+    !(doc.writing is Running(_)) &&
     // A deletion that cannot be stored is undone.
     doc.is_deleting() == doc.is_tombstone() &&
     doc.is_behind() &&
     doc.cloud is Read(cloud) else {
     return self
   }
-  self.with_doc({ ..doc, wanted: Some(record.compared_with(cloud)), })
+  let wanted = record.compared_with(cloud)
+  let untouched = match (cloud, doc.untouched) {
+    _ if wanted.baseline() == record.baseline() => doc.untouched
+    // Both are changed in the same way.
+    (Present(_, theirs, _, ..), Some(untouched)) if wanted.deleting ==
+      record.deleting => {
+      let base = record.baseline().text()
+      Some({ ..untouched, text: merge(base~, mine=untouched.text, theirs~), })
+    }
+    (Present(_, text, _, ..), _) => Some({ ..wanted, text, })
+    _ => doc.untouched
+  }
+  self.with_doc({ ..doc, wanted: Some(wanted), untouched, })
 }
 
 ///|

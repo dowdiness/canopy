@@ -84,6 +84,8 @@ still be consumed, but cannot navigate without a current sign-in waiting for it.
 - **What the device has** (`stored`): the record that this tab last saw there. Other tabs store the same documents, so there may be another one by now.
 - **What the cloud has** (`cloud`): the newest that is known of it. The list tells only the revision and the first lines, so the text is read when it is needed.
 
+It also keeps what the document would be if the person had done nothing since the last write (`untouched`): what is stored, with what was taken from the cloud. The difference to `wanted` is what the person did in this tab, and only that is done to a record of another tab.
+
 Beside them it keeps what is under way or failed: at most one write and one request per document.
 
 An event, such as an edit or an answer, only changes these facts. `advance` in [`next_step.mbt`](../../../modules/sync-store/core/next_step.mbt) then compares the copies and starts what makes them equal; nothing else starts a write, a change or a read, except the first download of a document, which the application asks for. What the screen shows (`Saved`, `Sending`, `UpdateAvailable` and so on) is computed from the facts and never stored.
@@ -102,7 +104,7 @@ A document can change in two places at once: in two tabs of one browser, or on t
 
 1. **Three texts are compared:** what both sides last agreed on, the text here, and the text there. If only one side changed, its text counts.
 2. **Different lines are both kept.** Of a line that both changed, the one here counts, so the line that is being written never changes on the screen. **The other version of that line is lost.** Neighboring lines count as one change if their number changed too. Two insertions in one place are both kept, first theirs.
-3. **Writing counts more than deleting.** If one tab deletes a document and another has text in it that is not stored yet, the document stays. For a deletion in the cloud, the person decides.
+3. **Writing counts more than deleting.** If one tab deletes a document and another has text in it that is not stored yet, the document stays, and a deletion that was not sent yet is not sent. For a deletion in the cloud, the person decides.
 4. **When:** For the cloud, after an HTTP 409, or when the list shows a newer revision and there are unsent edits. Without unsent edits, `Open update` offers the newer text. Another tab's text is shown without asking, because it is the same person on the same device. While a change has no answer, the document is not read: the text in the cloud may be that change, or somebody may have taken it back. The change is sent again first, and its answer tells.
 5. **On the screen:** `Replaced` tells the application that the mounted document has another text. The text area stays, and the caret keeps its line (`moved_place`); the browser forgets its undo history. During an IME composition, what would replace the text waits until the composition ends.
 
