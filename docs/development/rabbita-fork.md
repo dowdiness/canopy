@@ -19,10 +19,10 @@ follow the normal Canopy PR and CI workflow.
 
 - **Fork:** [`dowdiness/rabbita`](https://github.com/dowdiness/rabbita)
 - **Upstream:** [`moonbit-community/rabbita`](https://github.com/moonbit-community/rabbita)
-- **Downstream branch:** `canopy/moonbit-rc3`, which adds two commits to `canopy/upstream-0.17.2-rc1`, one clearing the warnings of MoonBit 1.0.0-rc2 and one those of 1.0.0-rc3, reviewed against the new `canopy/rebase-20261128` line seeded at upstream. The earlier RC1 and RC2 branches, dated rebase branches and `main` remain unchanged so older pins stay reachable.
+- **Downstream branch:** `canopy/moonbit-rc3`, which adds commits to `canopy/upstream-0.17.2-rc1` that clear the warnings of MoonBit 1.0.0-rc2 and 1.0.0-rc3, reviewed against the new `canopy/rebase-20261128` line seeded at upstream. The earlier RC1 and RC2 branches, dated rebase branches and `main` remain unchanged so older pins stay reachable.
 - **Upstream base:** `99d91eaf648eddaaa1ede5f94d90159cc77cd1d5` (upstream `main`, 2026-11-27)
-- **Pinned commit:** `43e82030d62cdb38279569e09eb80fe06867bc05`
-- **Pin tag:** `canopy-moonbit-rc3-43e82030d62c`; `canopy-worker-20261004` identifies the earlier Worker binding pin.
+- **Pinned commit:** `440f0d080778b861d4abe406232719485a38743d`
+- **Pin tag:** `canopy-moonbit-rc3-440f0d080778`; `canopy-worker-20261004` identifies the earlier Worker binding pin.
 - **History:** 27 previous downstream/compatibility commits replayed on the new upstream base, followed by the popup-focus and toast-test correction and the removed-dialog fix; no merge commits. Historical commits are not individually validated; the integration tip is the validation unit.
 - **Canopy submodule:** `deps/rabbita`
 
