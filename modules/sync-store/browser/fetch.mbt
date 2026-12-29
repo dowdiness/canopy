@@ -1,7 +1,7 @@
 ///|
-pub struct FetchTransport {
-  priv origin : String
-  priv account_header : String
+struct FetchTransport {
+  origin : String
+  account_header : String
 }
 
 ///|

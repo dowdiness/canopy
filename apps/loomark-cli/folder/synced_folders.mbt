@@ -1,7 +1,7 @@
 ///|
 /// The folders this device syncs, and what it remembers about each.
-pub struct SyncedFolders {
-  priv base : String
+struct SyncedFolders {
+  base : String
 }
 
 ///|

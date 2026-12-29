@@ -35,18 +35,18 @@ pub(all) enum TextSelectionDirection {
 ///|
 /// An immutable half-open text selection measured in UTF-16 code units.
 #derive(Debug, Eq)
-pub struct TextSelection {
-  priv start : Int32
-  priv end : Int32
-  priv direction : TextSelectionDirection
+struct TextSelection {
+  start : Int32
+  end : Int32
+  direction : TextSelectionDirection
 }
 
 ///|
 /// A detached element measurement in CSS pixels.
 #derive(Debug, Eq)
-pub struct ElementMeasurement {
-  priv offset_width : Double
-  priv offset_height : Double
+struct ElementMeasurement {
+  offset_width : Double
+  offset_height : Double
 }
 
 ///|
@@ -100,8 +100,8 @@ priv type DomEventSubscriptionHandle
 priv type DomElement
 
 ///|
-pub struct CustomEventSubscription {
-  priv handle : DomEventSubscriptionHandle
+struct CustomEventSubscription {
+  handle : DomEventSubscriptionHandle
 }
 
 ///|

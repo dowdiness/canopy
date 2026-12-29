@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/loomark/internal/account_http"
 
 import {
@@ -21,9 +21,7 @@ pub fn revoke_token(@protocol.AccountId, String, @cmd.Emit[Result[Unit, TokenFai
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub struct GoogleAuthorizationUrl {
-  // private fields
-}
+type GoogleAuthorizationUrl
 pub fn GoogleAuthorizationUrl::parse(String) -> Self?
 pub fn GoogleAuthorizationUrl::value(Self) -> String
 

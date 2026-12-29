@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/cognition/generative_ui"
 
 import {
@@ -33,14 +33,10 @@ pub(all) enum GenerativeUiAggregation {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct GenerativeUiBindingCapabilities {
-  // private fields
-}
+type GenerativeUiBindingCapabilities
 pub fn GenerativeUiBindingCapabilities::GenerativeUiBindingCapabilities(name~ : String, fields~ : ArrayView[String], selection_keys~ : ArrayView[String]) -> Self
 
-pub struct GenerativeUiCandidate {
-  // private fields
-}
+type GenerativeUiCandidate
 pub fn GenerativeUiCandidate::root(Self) -> GenerativeUiCandidateNode
 pub fn GenerativeUiCandidate::validate(raw~ : GenerativeUiRawNode, capabilities~ : GenerativeUiHostCapabilities) -> Result[Self, Array[GenerativeUiDiagnostic]]
 
@@ -60,9 +56,7 @@ pub struct GenerativeUiDataBinding(String)
 pub fn GenerativeUiDataBinding::to_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
-pub struct GenerativeUiDiagnostic {
-  // private fields
-}
+type GenerativeUiDiagnostic
 pub fn GenerativeUiDiagnostic::detail(Self) -> String
 pub fn GenerativeUiDiagnostic::kind(Self) -> GenerativeUiDiagnosticKind
 pub fn GenerativeUiDiagnostic::path(Self) -> String
@@ -114,9 +108,7 @@ pub struct GenerativeUiGenerationId(Int32)
 pub fn GenerativeUiGenerationId::to_int(Self) -> Int32
 
 #derive(Eq, @debug.Debug)
-pub struct GenerativeUiHostCapabilities {
-  // private fields
-}
+type GenerativeUiHostCapabilities
 pub fn GenerativeUiHostCapabilities::GenerativeUiHostCapabilities(bindings~ : ArrayView[GenerativeUiBindingCapabilities], filter_operators~ : ArrayView[GenerativeUiFilterOperator], aggregations~ : ArrayView[GenerativeUiAggregation]) -> Self
 
 #derive(Eq, @debug.Debug)
@@ -128,9 +120,7 @@ pub(all) enum GenerativeUiIgnoreReason {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct GenerativeUiInput {
-  // private fields
-}
+type GenerativeUiInput
 pub fn GenerativeUiInput::cancel(generation_id~ : GenerativeUiGenerationId, base_revision~ : GenerativeUiRevision, sequence~ : Int32) -> Self
 pub fn GenerativeUiInput::chunk(generation_id~ : GenerativeUiGenerationId, base_revision~ : GenerativeUiRevision, sequence~ : Int32, payload~ : String) -> Self
 pub fn GenerativeUiInput::finalize(generation_id~ : GenerativeUiGenerationId, base_revision~ : GenerativeUiRevision, sequence~ : Int32) -> Self
@@ -142,9 +132,7 @@ pub(all) enum GenerativeUiInputLimit {
   SourceLength
 }
 
-pub struct GenerativeUiLifecycle {
-  // private fields
-}
+type GenerativeUiLifecycle
 pub fn GenerativeUiLifecycle::GenerativeUiLifecycle() -> Self
 pub fn GenerativeUiLifecycle::base_revision(Self) -> GenerativeUiRevision?
 pub fn GenerativeUiLifecycle::candidate_source(Self) -> String
@@ -171,9 +159,7 @@ pub(all) enum GenerativeUiPhase {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct GenerativeUiRawAttribute {
-  // private fields
-}
+type GenerativeUiRawAttribute
 pub fn GenerativeUiRawAttribute::GenerativeUiRawAttribute(name~ : String, value~ : String) -> Self
 
 #derive(Eq, @debug.Debug)
@@ -197,9 +183,7 @@ pub(all) enum GenerativeUiRejection {
   ApplyRevisionMismatch(expected~ : GenerativeUiRevision, received~ : GenerativeUiRevision)
 }
 
-pub struct GenerativeUiReplaySource {
-  // private fields
-}
+type GenerativeUiReplaySource
 pub fn GenerativeUiReplaySource::GenerativeUiReplaySource(events~ : ArrayView[GenerativeUiInput]) -> Self
 pub fn GenerativeUiReplaySource::is_exhausted(Self) -> Bool
 pub fn GenerativeUiReplaySource::next(Self) -> GenerativeUiInput?

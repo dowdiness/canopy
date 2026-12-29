@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/loomark/internal/recent_documents"
 
 import {
@@ -44,9 +44,7 @@ pub(all) enum OpeningStatus {
   Retryable
 }
 
-pub struct RecentDocumentsFeature {
-  // private fields
-}
+type RecentDocumentsFeature
 pub fn RecentDocumentsFeature::dialog(Self) -> @rabbita.Val[@html.Html]
 pub fn RecentDocumentsFeature::navigation(Self) -> @rabbita.Val[@html.Html]
 

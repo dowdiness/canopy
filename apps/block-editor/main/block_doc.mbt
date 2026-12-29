@@ -11,8 +11,8 @@ pub let root_block_id : @container.TreeNodeId = @container.root_id
 ///
 /// Wraps a `Document` for block hierarchy and per-block text content.
 /// Block ordering delegates to the tree CRDT's fractional indexing.
-pub struct BlockDoc {
-  priv tree : @container.Document
+struct BlockDoc {
+  tree : @container.Document
 }
 
 ///|

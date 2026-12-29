@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/canopy/lang/lambda/companion"
 
 import {
@@ -44,9 +44,7 @@ pub fn structural_edit_op_to_tree_edit(String, @core.NodeId) -> @edits.TreeEditO
 // Errors
 
 // Types and methods
-pub struct LambdaCompanion {
-  // private fields
-}
+type LambdaCompanion
 pub fn LambdaCompanion::clear_stale_pattern_analysis(Self, @analysis.SourceSnapshot) -> Unit
 pub fn LambdaCompanion::dispose_analysis_attachment(Self) -> Unit
 pub fn LambdaCompanion::escalation_memo(Self) -> @cells.Derived[Array[@eval.EvalResult]]
@@ -64,9 +62,7 @@ pub(all) struct ReachableFailureAttribution {
   summary : String
 }
 
-pub struct ReachableFailureReview {
-  // private fields
-}
+type ReachableFailureReview
 pub fn ReachableFailureReview::attribution(Self) -> ReachableFailureAttribution
 pub fn ReachableFailureReview::diff(Self) -> @scope.FailureDiff
 pub fn ReachableFailureReview::edits(Self) -> Array[@core.SpanEdit]

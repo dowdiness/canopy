@@ -4,9 +4,9 @@ pub using @text_area {type TextEdit}
 ///|
 /// A Markdown editing component. The host owns accepted text and the selected
 /// mode; this component owns native input and incremental preview work.
-pub struct MarkdownEditor {
-  priv area : @text_area.TextArea
-  priv engine : @preview.PreviewEngine
+struct MarkdownEditor {
+  area : @text_area.TextArea
+  engine : @preview.PreviewEngine
 }
 
 ///|
@@ -19,19 +19,19 @@ pub fn MarkdownEditor::MarkdownEditor(id : String) -> MarkdownEditor {
 
 ///|
 #derive(Eq)
-pub struct EditorState {
-  priv preview : @preview.State
+struct EditorState {
+  preview : @preview.State
 }
 
 ///|
-pub struct EditorEvent {
-  priv preview : @preview.Event
+struct EditorEvent {
+  preview : @preview.Event
 }
 
 ///|
 /// A native input awaiting admission against this editor's current document.
-pub struct InputEdit {
-  priv input : @text_area.InputEdit
+struct InputEdit {
+  input : @text_area.InputEdit
 }
 
 ///|

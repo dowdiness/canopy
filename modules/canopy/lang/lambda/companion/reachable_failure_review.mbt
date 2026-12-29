@@ -12,10 +12,10 @@ pub(all) struct ReachableFailureAttribution {
 ///|
 /// A detached before/after scope-failure review for one applied Lambda edit.
 /// The agent host is the consumer; this is deliberately not an audit schema.
-pub struct ReachableFailureReview {
-  priv attribution_value : ReachableFailureAttribution
-  priv edits_value : Array[@core.SpanEdit]
-  priv diff_value : @lambda_scope.FailureDiff
+struct ReachableFailureReview {
+  attribution_value : ReachableFailureAttribution
+  edits_value : Array[@core.SpanEdit]
+  diff_value : @lambda_scope.FailureDiff
 }
 
 ///|

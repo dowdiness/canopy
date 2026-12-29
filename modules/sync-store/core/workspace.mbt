@@ -1,13 +1,13 @@
 ///|
 #derive(Eq, Debug)
-pub struct Workspace {
-  priv session : Session
+struct Workspace {
+  session : Session
   /// Every document that is known, also those that only the cloud has and those
   /// that were deleted there.
-  priv docs : @sorted_map.SortedMap[DocumentId, Doc]
-  priv catalog_status : CatalogStatus
+  docs : @sorted_map.SortedMap[DocumentId, Doc]
+  catalog_status : CatalogStatus
   /// For the next request, timer or account check.
-  priv next_number : Int32
+  next_number : Int32
 }
 
 ///|

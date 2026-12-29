@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/loomark/internal/text_lines"
 
 import {
@@ -38,9 +38,7 @@ pub enum SelectedLines {
   Span(first~ : Int32, last~ : Int32)
 }
 
-pub struct TextLines {
-  // private fields
-}
+type TextLines
 pub fn TextLines::TextLines(String) -> Self
 #alias("_[_]")
 pub fn TextLines::at(Self, Int32) -> String

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/rabbita-menu/menu"
 
 import {
@@ -13,9 +13,7 @@ pub fn scrim_attrs(@cmd.Cmd) -> @html.Attrs
 
 // Types and methods
 #derive(Eq)
-pub struct Model {
-  // private fields
-}
+type Model
 pub fn Model::focus_cmd(Self) -> @cmd.Cmd
 pub fn Model::focus_cmd_within(Self, root_id~ : String) -> @cmd.Cmd
 pub fn Model::item_attrs(Self, Int32, (Msg) -> @cmd.Cmd) -> @html.Attrs

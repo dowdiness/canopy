@@ -70,8 +70,8 @@ pub fn CliToken::is_usable(self : CliToken, at~ : Instant) -> Bool {
 /// The text the CLI holds. It has no Debug or ToJson, so it cannot be logged
 /// or serialized by accident.
 #derive(Eq)
-pub struct Secret {
-  priv text : String
+struct Secret {
+  text : String
 }
 
 ///|

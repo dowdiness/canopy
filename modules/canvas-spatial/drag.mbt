@@ -18,9 +18,9 @@ pub fn[Id] ItemPosition::from_id_and_point(
 ///|
 /// A drag gesture snapshot.
 #derive(Eq, Debug)
-pub struct Drag[Id] {
-  priv initial_positions : Array[ItemPosition[Id]]
-  priv initial_pointer : WorldPoint
+struct Drag[Id] {
+  initial_positions : Array[ItemPosition[Id]]
+  initial_pointer : WorldPoint
 }
 
 ///|

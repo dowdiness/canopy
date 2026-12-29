@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/loomark_doc/ops"
 
 import {
@@ -53,9 +53,7 @@ pub(all) struct EditRequest {
 }
 
 #derive(Eq, Hash, @debug.Debug)
-pub struct MatchPattern {
-  // private fields
-}
+type MatchPattern
 pub fn MatchPattern::as_str(Self) -> String
 pub fn MatchPattern::parse(String) -> Self?
 
@@ -74,9 +72,7 @@ pub struct ScopeContent {
 }
 
 #derive(Eq, Hash, @debug.Debug)
-pub struct ScopeId {
-  // private fields
-}
+type ScopeId
 pub fn ScopeId::as_str(Self) -> String
 pub fn ScopeId::doc() -> Self
 pub fn ScopeId::parse(String) -> Self?
@@ -88,9 +84,7 @@ pub enum ScopeKind {
   Section(depth~ : Int32, title~ : String)
 }
 
-pub struct Snapshot {
-  // private fields
-}
+type Snapshot
 pub fn Snapshot::apply_edit(Self, EditRequest) -> EditOutcome raise EditRefusal
 pub fn Snapshot::diagnostics(Self) -> ReadOnlyArray[DiagnosticItem]
 pub fn Snapshot::from_bytes(Bytes) -> Self raise EditRefusal
@@ -102,9 +96,7 @@ pub fn Snapshot::source(Self) -> String
 pub fn Snapshot::source_hash(Self) -> SourceHash
 
 #derive(Eq, Hash, @debug.Debug)
-pub struct SourceHash {
-  // private fields
-}
+type SourceHash
 pub fn SourceHash::as_str(Self) -> String
 pub fn SourceHash::parse(String) -> Self?
 

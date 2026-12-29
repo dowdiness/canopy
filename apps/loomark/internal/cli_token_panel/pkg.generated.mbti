@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/loomark/internal/cli_token_panel"
 
 import {
@@ -18,9 +18,7 @@ type Event
 pub fn Event::open(@protocol.AccountId) -> Self
 
 #derive(Eq)
-pub struct Panel {
-  // private fields
-}
+type Panel
 pub fn Panel::Panel() -> Self
 pub fn Panel::closed(Self) -> Self
 pub fn Panel::is_open(Self) -> Bool

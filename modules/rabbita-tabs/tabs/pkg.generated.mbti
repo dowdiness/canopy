@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/rabbita-tabs/tabs"
 
 import {
@@ -12,9 +12,7 @@ pub fn tablist_attrs(label~ : String) -> @html.Attrs
 // Errors
 
 // Types and methods
-pub struct Model {
-  // private fields
-}
+type Model
 pub fn Model::focus_cmd(Self) -> @cmd.Cmd
 pub fn Model::nav_target(Self, String) -> Int32?
 pub fn Model::new(id~ : String, tab_count~ : Int32, selected~ : Int32) -> Self

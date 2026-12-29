@@ -8,9 +8,9 @@ const PREVIEW_QUIET_MS : Int32 = 24
 /// the activation and text from which one Preview operation was requested; it
 /// is not a request identity or a second text authority.
 #derive(Eq)
-pub struct Input {
-  priv generation : Int32
-  priv document_text : String
+struct Input {
+  generation : Int32
+  document_text : String
 }
 
 ///|
@@ -39,9 +39,9 @@ priv enum Phase {
 ///|
 /// Preview demand and presentation state retained in the Rabbita Model.
 #derive(Eq)
-pub struct State {
-  priv phase : Phase
-  priv demanded : Bool
+struct State {
+  phase : Phase
+  demanded : Bool
 }
 
 ///|
@@ -55,8 +55,8 @@ priv enum EventKind {
 
 ///|
 /// Opaque completion from Preview commands back into the Rabbita update loop.
-pub struct Event {
-  priv kind : EventKind
+struct Event {
+  kind : EventKind
 }
 
 ///|

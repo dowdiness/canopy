@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/loomark/server/internal/document_store"
 
 import {
@@ -11,9 +11,7 @@ import {
 // Errors
 
 // Types and methods
-pub struct AccountDocuments {
-  // private fields
-}
+type AccountDocuments
 pub fn AccountDocuments::AccountDocuments(@d1.Database, @protocol.AccountId) -> Self
 pub async fn AccountDocuments::commit(Self, @protocol.DocumentId, @protocol.Operation) -> ChangeOutcome
 pub async fn AccountDocuments::open(Self, @protocol.DocumentId) -> @protocol.RemoteDocument

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/canopy/lang/lambda/alpha"
 
 import {
@@ -23,9 +23,7 @@ pub fn reify(AlphaTerm, ReifyPolicy) -> @ast.Term
 
 // Types and methods
 #derive(Eq)
-pub struct AlphaKey {
-  // private fields
-}
+type AlphaKey
 pub impl Hash for AlphaKey
 
 #derive(Eq, Hash)

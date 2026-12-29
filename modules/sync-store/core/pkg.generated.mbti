@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/sync_store/core"
 
 import {
@@ -178,9 +178,7 @@ pub(all) struct Transition {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct Workspace {
-  // private fields
-}
+type Workspace
 pub fn Workspace::accept_remote(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::apply_response(Self, Response, ids~ : IdGen) -> Transition
 pub fn Workspace::begin_logout(Self) -> Transition

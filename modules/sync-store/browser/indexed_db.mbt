@@ -1,7 +1,7 @@
 ///|
 /// Keeps every document under its ID in one object store.
-pub struct IndexedDbStorage {
-  priv db_name : String
+struct IndexedDbStorage {
+  db_name : String
 }
 
 ///|

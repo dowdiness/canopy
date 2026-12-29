@@ -14,9 +14,9 @@ pub(all) enum TextPlacement {
 }
 
 ///|
-pub struct SplitFollowing {
-  priv resync : () -> Unit
-  priv disconnect : () -> Unit
+struct SplitFollowing {
+  resync : () -> Unit
+  disconnect : () -> Unit
 }
 
 ///|
@@ -30,9 +30,9 @@ pub fn SplitFollowing::disconnect(self : Self) -> Unit {
 }
 
 ///|
-pub struct TextPlacing {
-  priv place : (TextPlacement) -> Unit
-  priv disconnect : () -> Unit
+struct TextPlacing {
+  place : (TextPlacement) -> Unit
+  disconnect : () -> Unit
 }
 
 ///|

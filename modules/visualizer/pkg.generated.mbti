@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/visualizer"
 
 import {
@@ -47,22 +47,16 @@ pub struct RecomputeSnapshotNode {
   verified_at : @types.Revision
 }
 
-pub struct RecomputeTap {
-  // private fields
-}
+type RecomputeTap
 pub fn RecomputeTap::attach(@cells.Runtime) -> Self raise Failure
 pub fn RecomputeTap::detach(Self) -> Unit
 pub fn RecomputeTap::drain_events(Self) -> Array[RecomputeRecord]
 pub fn RecomputeTap::snapshot(Self) -> RecomputeSnapshot
 
-pub struct VisualEdge {
-  // private fields
-}
+type VisualEdge
 pub fn VisualEdge::VisualEdge(String, String, label? : String) -> Self
 
-pub struct VisualGraph {
-  // private fields
-}
+type VisualGraph
 pub fn VisualGraph::VisualGraph(id? : String) -> Self
 pub fn VisualGraph::add_edge(Self, VisualEdge) -> Unit
 pub fn VisualGraph::add_node(Self, VisualNode) -> Unit
@@ -70,9 +64,7 @@ pub fn VisualGraph::to_dot(Self) -> String
 pub fn VisualGraph::to_svg(Self) -> String
 pub fn VisualGraph::to_svg_with_config(Self, @svg.SvgConfig) -> String
 
-pub struct VisualNode {
-  // private fields
-}
+type VisualNode
 pub fn VisualNode::VisualNode(String, label? : String, detail? : String, status? : VisualNodeStatus) -> Self
 
 pub(all) enum VisualNodeStatus {

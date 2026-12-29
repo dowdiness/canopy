@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/canopy/relay"
 
 // Values
@@ -9,11 +9,7 @@ pub fn encode_peer_left(String) -> Bytes
 // Errors
 
 // Types and methods
-type RelayPeer
-
-pub struct RelayRoom {
-  // private fields
-}
+type RelayRoom
 pub fn RelayRoom::new() -> Self
 pub fn RelayRoom::on_connect(Self, String, (Bytes) -> Unit) -> Bool
 pub fn RelayRoom::on_disconnect(Self, String) -> Unit

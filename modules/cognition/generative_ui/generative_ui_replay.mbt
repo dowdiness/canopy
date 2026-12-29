@@ -2,9 +2,9 @@
 /// Deterministic, provider-independent replay of fixed generative-UI input
 /// envelopes. The source owns only an immutable event log and a replay cursor;
 /// lifecycle and renderer policy stay with their respective owners.
-pub struct GenerativeUiReplaySource {
-  priv events : Array[GenerativeUiInput]
-  priv mut cursor : Int32
+struct GenerativeUiReplaySource {
+  events : Array[GenerativeUiInput]
+  mut cursor : Int32
 }
 
 ///|

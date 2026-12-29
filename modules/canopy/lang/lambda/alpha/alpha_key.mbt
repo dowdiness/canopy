@@ -31,8 +31,8 @@ enum AlphaKeyRepr {
 /// The internal representation is private so future hash-consing/egraph work can
 /// change the encoding without changing callers.
 #derive(Eq)
-pub struct AlphaKey {
-  priv repr : AlphaKeyRepr
+struct AlphaKey {
+  repr : AlphaKeyRepr
 }
 
 ///|

@@ -6,8 +6,8 @@
 /// nodes before evaluating insertion indexes. The model is session-owned by
 /// the JSX adapter and is only advanced after a real DOM apply succeeds.
 #derive(Debug, Eq)
-pub struct DryRunModel {
-  priv children : Array[DryRunNode]
+struct DryRunModel {
+  children : Array[DryRunNode]
 }
 
 ///|

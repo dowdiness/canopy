@@ -1,7 +1,7 @@
 ///|
 #derive(Eq, Debug)
-pub struct GoogleAuthorizationUrl {
-  priv value : String
+struct GoogleAuthorizationUrl {
+  value : String
 }
 
 ///|

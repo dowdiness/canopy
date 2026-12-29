@@ -140,11 +140,11 @@ priv struct EditorRegistration {
 }
 
 ///|
-pub struct Coordinator {
-  priv runtime : @incr.Runtime
-  priv editors : @hashmap.HashMap[Int32, EditorRegistration]
-  priv deps : @hashmap.HashMap[@incr.CellId, Array[(EditorId, @incr.CellId)]]
-  priv next_id : Ref[Int32]
+struct Coordinator {
+  runtime : @incr.Runtime
+  editors : @hashmap.HashMap[Int32, EditorRegistration]
+  deps : @hashmap.HashMap[@incr.CellId, Array[(EditorId, @incr.CellId)]]
+  next_id : Ref[Int32]
 }
 
 ///|

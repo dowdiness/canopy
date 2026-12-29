@@ -17,9 +17,9 @@ pub(all) suberror MarkdownEditorError {
 /// Sentinel-free evidence retained when receipt construction is interrupted
 /// after the document version has advanced.
 #derive(Eq, Debug)
-pub struct MarkdownCommittedEvidence {
-  priv before : String
-  priv after : String?
+struct MarkdownCommittedEvidence {
+  before : String
+  after : String?
 }
 
 ///|
@@ -56,20 +56,20 @@ pub enum MarkdownBlockKind {
 ///|
 /// Immutable, façade-owned snapshot of one supported top-level block.
 #derive(Eq, Debug)
-pub struct MarkdownBlockSnapshot {
-  priv node_id : MarkdownNodeId
-  priv kind : MarkdownBlockKind
-  priv text : String
-  priv source_start : Int32
-  priv source_end : Int32
-  priv text_start : Int32
-  priv text_end : Int32
-  priv marker_start : Int32?
-  priv marker_end : Int32?
-  priv fence_open_start : Int32?
-  priv fence_open_end : Int32?
-  priv fence_close_start : Int32?
-  priv fence_close_end : Int32?
+struct MarkdownBlockSnapshot {
+  node_id : MarkdownNodeId
+  kind : MarkdownBlockKind
+  text : String
+  source_start : Int32
+  source_end : Int32
+  text_start : Int32
+  text_end : Int32
+  marker_start : Int32?
+  marker_end : Int32?
+  fence_open_start : Int32?
+  fence_open_end : Int32?
+  fence_close_start : Int32?
+  fence_close_end : Int32?
 }
 
 ///|
@@ -161,8 +161,8 @@ pub(all) suberror MarkdownArchiveOpenLimitsError {
 ///
 /// All dimensions are required so archive restore cannot silently inherit the
 /// limits chosen for untrusted peer traffic.
-pub struct MarkdownArchiveOpenLimits {
-  priv limits : @sync.Limits
+struct MarkdownArchiveOpenLimits {
+  limits : @sync.Limits
 }
 
 ///|
@@ -270,8 +270,8 @@ pub(all) enum MarkdownAdmitReport {
 ///|
 /// Opaque identity of a projected Markdown node.
 #derive(Eq, Debug)
-pub struct MarkdownNodeId {
-  priv value : @core.NodeId
+struct MarkdownNodeId {
+  value : @core.NodeId
 }
 
 ///|
@@ -282,9 +282,9 @@ pub fn MarkdownNodeId::key(self : Self) -> String {
 ///|
 /// Immutable logical selection inside one editable block.
 #derive(Eq, Debug)
-pub struct MarkdownBlockSelection {
-  priv node_id : MarkdownNodeId
-  priv offset : Int32
+struct MarkdownBlockSelection {
+  node_id : MarkdownNodeId
+  offset : Int32
 }
 
 ///|
@@ -312,9 +312,9 @@ pub(all) suberror MarkdownDocumentUtf16SelectionError {
 /// `anchor` and `head` are document-level UTF-16 code-unit offsets. Their
 /// order preserves direction; range operations use their ordered bounds.
 #derive(Eq, Debug)
-pub struct MarkdownDocumentUtf16Selection {
-  priv anchor : Int32
-  priv head : Int32
+struct MarkdownDocumentUtf16Selection {
+  anchor : Int32
+  head : Int32
 }
 
 ///|
@@ -367,9 +367,9 @@ pub(all) enum MarkdownEditRequest {
 ///|
 /// Immutable, façade-owned projection summary.
 #derive(Eq, Debug)
-pub struct MarkdownProjectionSnapshot {
-  priv root_id : MarkdownNodeId?
-  priv node_ids : @vector.Vector[MarkdownNodeId]
+struct MarkdownProjectionSnapshot {
+  root_id : MarkdownNodeId?
+  node_ids : @vector.Vector[MarkdownNodeId]
 }
 
 ///|
@@ -387,10 +387,10 @@ pub fn MarkdownProjectionSnapshot::node_ids(
 ///|
 /// An immutable source snapshot detached from the editor implementation.
 #derive(Eq, Debug)
-pub struct MarkdownDocumentSnapshot {
-  priv source : String
-  priv projection : MarkdownProjectionSnapshot
-  priv blocks : @vector.Vector[MarkdownBlockSnapshot]
+struct MarkdownDocumentSnapshot {
+  source : String
+  projection : MarkdownProjectionSnapshot
+  blocks : @vector.Vector[MarkdownBlockSnapshot]
 }
 
 ///|
@@ -460,8 +460,8 @@ priv struct PortableDocumentSnapshot {
 /// never "is the same document" — two different histories can share a
 /// frontier, so continuation is decided by `MarkdownDocumentHistory` instead.
 #derive(Eq, Debug)
-pub struct MarkdownDocumentVersion {
-  priv value : @text.Version
+struct MarkdownDocumentVersion {
+  value : @text.Version
 }
 
 ///|
@@ -481,8 +481,8 @@ pub fn MarkdownDocumentVersion::to_json_string(
 /// be carried here — they belong to an outer envelope this façade does not
 /// define. Keeping the payload opaque is what stops that envelope from being
 /// skipped once one exists.
-pub struct MarkdownDocumentHistory {
-  priv message : @text.SyncMessage
+struct MarkdownDocumentHistory {
+  message : @text.SyncMessage
 }
 
 ///|
@@ -547,8 +547,8 @@ pub(all) enum MarkdownCommitOrigin {
 /// is relative to the source produced by every preceding transform. Applying
 /// the ordered sequence yields the receipt's post-commit snapshot source.
 #derive(Eq, Debug)
-pub struct MarkdownTextTransform {
-  priv change : @core.SpanEdit
+struct MarkdownTextTransform {
+  change : @core.SpanEdit
 }
 
 ///|
@@ -573,13 +573,13 @@ pub fn MarkdownTextTransform::inserted(self : Self) -> String {
 /// reported independently through the before/after versions: when they differ,
 /// `history` is exactly the opaque increment since `before_version`; when they
 /// are equal, `history` is absent and `transforms` is empty.
-pub struct MarkdownCommitReceipt {
-  priv result : MarkdownCommitResult
-  priv before_version : MarkdownDocumentVersion
-  priv after_version : MarkdownDocumentVersion
-  priv origin : MarkdownCommitOrigin
-  priv history : MarkdownDocumentHistory?
-  priv transforms : @vector.Vector[MarkdownTextTransform]
+struct MarkdownCommitReceipt {
+  result : MarkdownCommitResult
+  before_version : MarkdownDocumentVersion
+  after_version : MarkdownDocumentVersion
+  origin : MarkdownCommitOrigin
+  history : MarkdownDocumentHistory?
+  transforms : @vector.Vector[MarkdownTextTransform]
 }
 
 ///|
@@ -623,8 +623,8 @@ pub fn MarkdownCommitReceipt::transforms(
 
 ///|
 /// Opaque, headless Markdown editor façade.
-pub struct MarkdownEditor {
-  priv editor : @editor.SyncEditor[@md_markdown.Node]
+struct MarkdownEditor {
+  editor : @editor.SyncEditor[@md_markdown.Node]
 }
 
 ///|

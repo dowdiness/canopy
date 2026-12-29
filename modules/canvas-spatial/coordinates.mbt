@@ -6,9 +6,9 @@ fn finite_coordinate(value : Double) -> Bool {
 ///|
 /// A point in canvas-local screen coordinates.
 #derive(Eq, Debug)
-pub struct ScreenPoint {
-  priv x : Double
-  priv y : Double
+struct ScreenPoint {
+  x : Double
+  y : Double
 }
 
 ///|
@@ -38,9 +38,9 @@ pub fn ScreenPoint::y(self : ScreenPoint) -> Double {
 ///|
 /// A point in canvas world coordinates.
 #derive(Eq, Debug)
-pub struct WorldPoint {
-  priv x : Double
-  priv y : Double
+struct WorldPoint {
+  x : Double
+  y : Double
 }
 
 ///|
@@ -70,8 +70,8 @@ pub fn WorldPoint::y(self : WorldPoint) -> Double {
 ///|
 /// A finite, strictly positive viewport scale.
 #derive(Eq, Debug)
-pub struct Scale {
-  priv value : Double
+struct Scale {
+  value : Double
 }
 
 ///|

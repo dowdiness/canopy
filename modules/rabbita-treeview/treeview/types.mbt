@@ -69,8 +69,8 @@ fn expanded_value(expansion : Expansion) -> String? {
 /// passed in per render. `Model` carries just the id prefix so the
 /// container's `aria-activedescendant` and each row's `id` stay internally
 /// consistent (mirrors `modules/rabbita-tabs`' private `tab_button_id`).
-pub struct Model {
-  priv id : String
+struct Model {
+  id : String
 }
 
 ///|

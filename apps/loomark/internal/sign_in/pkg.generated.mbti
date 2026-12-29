@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/loomark/internal/sign_in"
 
 import {
@@ -55,14 +55,10 @@ pub(all) enum Readiness {
 }
 
 #derive(Eq)
-pub struct Request {
-  // private fields
-}
+type Request
 
 #derive(Eq)
-pub struct SignIn {
-  // private fields
-}
+type SignIn
 pub fn SignIn::SignIn() -> Self
 pub fn SignIn::blocks_editing(Self) -> Bool
 pub fn SignIn::update(Self, Event, Readiness) -> Transition

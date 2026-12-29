@@ -1,10 +1,10 @@
 ///|
 #derive(Debug)
-pub struct Packer {
-  priv width : Int32
-  priv max_height : Int32?
-  priv mut skyline : Array[Node]
-  priv mut used_height : Int32
+struct Packer {
+  width : Int32
+  max_height : Int32?
+  mut skyline : Array[Node]
+  mut used_height : Int32
 }
 
 ///|

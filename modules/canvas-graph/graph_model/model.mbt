@@ -219,9 +219,9 @@ pub(all) suberror NodeSizeError {
 ///|
 #valtype
 #derive(Debug, Eq)
-pub struct NodeSize {
-  priv width : Double
-  priv height : Double
+struct NodeSize {
+  width : Double
+  height : Double
 }
 
 ///|
@@ -337,9 +337,9 @@ pub impl Show for WorkflowAction with fn output(self, logger) {
 /// action payload for this first extraction; this envelope is the
 /// replay/serialization boundary.
 #derive(Debug, Eq)
-pub struct GraphOperation {
-  priv version : Int32
-  priv action : WorkflowAction
+struct GraphOperation {
+  version : Int32
+  action : WorkflowAction
 }
 
 ///|

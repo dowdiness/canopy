@@ -14,12 +14,12 @@ priv enum SidebarMessage {
 }
 
 ///|
-pub struct SidebarScope {
-  priv collapsed : Bool
-  priv mobile_open : Bool
-  priv toggle_collapsed : @cmd.Cmd
-  priv toggle_mobile : @cmd.Cmd
-  priv close_mobile : @cmd.Cmd
+struct SidebarScope {
+  collapsed : Bool
+  mobile_open : Bool
+  toggle_collapsed : @cmd.Cmd
+  toggle_mobile : @cmd.Cmd
+  close_mobile : @cmd.Cmd
 }
 
 ///|
@@ -66,9 +66,9 @@ fn merge_styles(parts : Array[String], extra : Array[String]) -> Array[String] {
 }
 
 ///|
-pub struct SidebarProviderState {
-  priv state : @rabbita.Val[SidebarState]
-  priv emit : @cmd.Emit[SidebarMessage]
+struct SidebarProviderState {
+  state : @rabbita.Val[SidebarState]
+  emit : @cmd.Emit[SidebarMessage]
 }
 
 ///|

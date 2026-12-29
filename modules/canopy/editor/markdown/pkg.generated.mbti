@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/canopy/editor/markdown"
 
 import {
@@ -57,9 +57,7 @@ pub(all) enum MarkdownArchiveLimitDimension {
   ParentsPerOperation
 }
 
-pub struct MarkdownArchiveOpenLimits {
-  // private fields
-}
+type MarkdownArchiveOpenLimits
 pub fn MarkdownArchiveOpenLimits::MarkdownArchiveOpenLimits(max_encoded_bytes~ : Int32, max_decoded_operations~ : Int32, max_pending_operations~ : Int32, max_parents_per_operation~ : Int32) -> Self raise MarkdownArchiveOpenLimitsError
 
 #derive(Eq, @debug.Debug)
@@ -72,16 +70,12 @@ pub enum MarkdownBlockKind {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct MarkdownBlockSelection {
-  // private fields
-}
+type MarkdownBlockSelection
 pub fn MarkdownBlockSelection::node_id(Self) -> MarkdownNodeId
 pub fn MarkdownBlockSelection::offset(Self) -> Int32
 
 #derive(Eq, @debug.Debug)
-pub struct MarkdownBlockSnapshot {
-  // private fields
-}
+type MarkdownBlockSnapshot
 pub fn MarkdownBlockSnapshot::fence_close_range(Self) -> (Int32, Int32)?
 pub fn MarkdownBlockSnapshot::fence_open_range(Self) -> (Int32, Int32)?
 pub fn MarkdownBlockSnapshot::key(Self) -> String
@@ -97,9 +91,7 @@ pub(all) enum MarkdownCommitOrigin {
   Local
 }
 
-pub struct MarkdownCommitReceipt {
-  // private fields
-}
+type MarkdownCommitReceipt
 pub fn MarkdownCommitReceipt::after_version(Self) -> MarkdownDocumentVersion
 pub fn MarkdownCommitReceipt::before_version(Self) -> MarkdownDocumentVersion
 pub fn MarkdownCommitReceipt::history(Self) -> MarkdownDocumentHistory?
@@ -114,31 +106,23 @@ pub(all) enum MarkdownCommitResult {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct MarkdownCommittedEvidence {
-  // private fields
-}
+type MarkdownCommittedEvidence
 pub fn MarkdownCommittedEvidence::after(Self) -> String?
 pub fn MarkdownCommittedEvidence::before(Self) -> String
 
-pub struct MarkdownDocumentHistory {
-  // private fields
-}
+type MarkdownDocumentHistory
 pub fn MarkdownDocumentHistory::from_json_string(String) -> Self raise MarkdownHistoryCodecError
 pub fn MarkdownDocumentHistory::to_json_string(Self) -> String
 pub impl Eq for MarkdownDocumentHistory
 
 #derive(Eq, @debug.Debug)
-pub struct MarkdownDocumentSnapshot {
-  // private fields
-}
+type MarkdownDocumentSnapshot
 pub fn MarkdownDocumentSnapshot::blocks(Self) -> @vector.Vector[MarkdownBlockSnapshot]
 pub fn MarkdownDocumentSnapshot::projection(Self) -> MarkdownProjectionSnapshot
 pub fn MarkdownDocumentSnapshot::source(Self) -> String
 
 #derive(Eq, @debug.Debug)
-pub struct MarkdownDocumentUtf16Selection {
-  // private fields
-}
+type MarkdownDocumentUtf16Selection
 pub fn MarkdownDocumentUtf16Selection::MarkdownDocumentUtf16Selection(MarkdownDocumentSnapshot, anchor~ : Int32, head~ : Int32) -> Self raise MarkdownDocumentUtf16SelectionError
 pub fn MarkdownDocumentUtf16Selection::anchor(Self) -> Int32
 pub fn MarkdownDocumentUtf16Selection::head(Self) -> Int32
@@ -148,9 +132,7 @@ pub fn MarkdownDocumentUtf16Selection::range_end(Self) -> Int32
 pub fn MarkdownDocumentUtf16Selection::range_start(Self) -> Int32
 
 #derive(Eq, @debug.Debug)
-pub struct MarkdownDocumentVersion {
-  // private fields
-}
+type MarkdownDocumentVersion
 pub fn MarkdownDocumentVersion::to_json_string(Self) -> String raise @text.TextError
 
 #derive(Eq, @debug.Debug)
@@ -166,9 +148,7 @@ pub(all) enum MarkdownEditRequest {
   MergeWithPrevious(node_id~ : MarkdownNodeId)
 }
 
-pub struct MarkdownEditor {
-  // private fields
-}
+type MarkdownEditor
 pub fn MarkdownEditor::MarkdownEditor(agent_id~ : String, source~ : String) -> Self raise
 pub fn MarkdownEditor::admit(Self, MarkdownDocumentHistory) -> MarkdownAdmitReport raise
 pub fn MarkdownEditor::commit(Self, MarkdownEditRequest) -> Result[MarkdownCommitResult, MarkdownEditorError] raise
@@ -181,9 +161,7 @@ pub fn MarkdownEditor::snapshot(Self) -> MarkdownDocumentSnapshot raise Failure
 pub fn MarkdownEditor::version(Self) -> MarkdownDocumentVersion
 
 #derive(Eq, @debug.Debug)
-pub struct MarkdownNodeId {
-  // private fields
-}
+type MarkdownNodeId
 pub fn MarkdownNodeId::key(Self) -> String
 
 #derive(Eq, @debug.Debug)
@@ -202,16 +180,12 @@ pub enum MarkdownProjectionObservationPhase {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct MarkdownProjectionSnapshot {
-  // private fields
-}
+type MarkdownProjectionSnapshot
 pub fn MarkdownProjectionSnapshot::node_ids(Self) -> @vector.Vector[MarkdownNodeId]
 pub fn MarkdownProjectionSnapshot::root_id(Self) -> MarkdownNodeId?
 
 #derive(Eq, @debug.Debug)
-pub struct MarkdownTextTransform {
-  // private fields
-}
+type MarkdownTextTransform
 pub fn MarkdownTextTransform::delete_len(Self) -> Int32
 pub fn MarkdownTextTransform::inserted(Self) -> String
 pub fn MarkdownTextTransform::start(Self) -> Int32

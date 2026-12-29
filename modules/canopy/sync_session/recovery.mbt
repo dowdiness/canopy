@@ -14,7 +14,7 @@ let max_retries_after_initial : Int32 = 3
 ///|
 /// Per-peer recovery state. Tracks the failed message, retry count,
 /// and buffered messages from the recovering peer.
-struct RecoveryContext {
+priv struct RecoveryContext {
   peer_id : String
   pending_msg : @text.SyncMessage
   deferred : Array[@text.SyncMessage]

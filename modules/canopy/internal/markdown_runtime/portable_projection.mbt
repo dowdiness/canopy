@@ -14,10 +14,10 @@ pub enum PortableProjectionError {
 /// An immutable canonical-to-portable coordinate projection. Its canonical
 /// source and private hidden ranges remain inside the Markdown runtime.
 #derive(Debug, Eq)
-pub struct PortableCoordinateMap {
-  priv canonical : String
-  priv portable : String
-  priv hidden : Array[@core.Range]
+struct PortableCoordinateMap {
+  canonical : String
+  portable : String
+  hidden : Array[@core.Range]
 }
 
 ///|

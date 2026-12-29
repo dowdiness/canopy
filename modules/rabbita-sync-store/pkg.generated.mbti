@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "dowdiness/rabbita-sync-store"
 
 import {
@@ -13,15 +13,11 @@ import {
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub struct Msg {
-  // private fields
-}
+type Msg
 pub fn Msg::from_response(@core.Response) -> Self
 pub fn Msg::response(Self) -> @core.Response
 
-pub struct Store[S, T] {
-  // private fields
-}
+type Store[S, T]
 pub fn[S, T] Store::Store(storage~ : S, transport~ : T, autosave_delay_ms~ : Int32) -> Self[S, T]
 pub fn[S : @core.StorageDriver, T] Store::open(Self[S, T], @cmd.Emit[Msg]) -> @cmd.Cmd
 pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::run(Self[S, T], Array[@core.IoEffect], @cmd.Emit[Msg]) -> @cmd.Cmd
