@@ -98,3 +98,39 @@ test "every place of every text has a place in every other" {
     }
   }
 }
+
+///|
+test "among many changes insertions in one place keep their order" {
+  for lines in 1..<40 {
+    for place in 0..<lines {
+      let mine : Array[String] = []
+      let theirs : Array[String] = []
+      let both : Array[String] = []
+      for i in 0..<lines {
+        if i == place {
+          mine.push("M")
+          theirs.push("T")
+          both.append(["T", "M"])
+        }
+        // An insertion beside a rewritten line would be a part of it.
+        let rewritten = i < place - 1 || i > place
+        mine.push(if rewritten && i % 2 == 0 { "\{i}m" } else { "\{i}" })
+        theirs.push(if rewritten && i % 2 == 1 { "\{i}t" } else { "\{i}" })
+        both.push(
+          if !rewritten {
+            "\{i}"
+          } else if i % 2 == 0 {
+            "\{i}m"
+          } else {
+            "\{i}t"
+          },
+        )
+      }
+      let base = Array::makei(lines, i => "\{i}").join("\n")
+      assert_eq(
+        merge(base=Some(base), mine=mine.join("\n"), theirs=theirs.join("\n")),
+        both.join("\n"),
+      )
+    }
+  }
+}

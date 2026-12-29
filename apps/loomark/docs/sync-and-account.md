@@ -48,7 +48,7 @@ and Sign out on both desktop and mobile. A local document keeps its explicit
 Sync action when eligible. There is no Account heading or signed-out label.
 
 The footer remains the home for routine local saving feedback. The menu shows
-only saving failures, sync failures, conflicts, pending remote deletion, and
+only saving failures, sync failures, pending remote deletion, and
 available update actions. A sync failure says **Saved on this device.
 Sync failed.** only when the current text is locally stored; otherwise it says
 **Sync failed.** Replica persistence failures retain **Retry saving** even after
@@ -272,4 +272,4 @@ built CLI with a browser and two folders:
 moon test --target native apps/loomark-cli/folder
 ```
 
-Integration tests verify Worker lifecycle, request replay, conflict branching, and multi-account isolation against local D1 and Better Auth mock sessions without requiring live Google credentials.
+Integration tests verify Worker lifecycle, request replay, conflicts, and multi-account isolation against local D1 and Better Auth mock sessions without requiring live Google credentials.

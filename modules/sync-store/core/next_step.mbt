@@ -1,14 +1,15 @@
 ///|
 /// Compare the copies of a document and start what follows: at most one write and
-/// one request. Nothing else starts them.
+/// one request. Nothing else starts them. Tell if this gives the person another
+/// text than `before`.
 fn Workspace::advance(
   self : Workspace,
   id : DocumentId,
   ids~ : IdGen,
+  before~ : Doc = self.doc(id),
 ) -> Transition {
-  self
-  .keep_downloaded(id)
-  .compare(id)
+  let state = self.keep_downloaded(id).compare(id)
+  Transition::of(state, events=state.doc(id).told_after(before))
   .and_then(state => state.write(id, ids~))
   .and_then(state => state.ask(id))
 }
@@ -55,18 +56,21 @@ fn Workspace::keep_downloaded(self : Workspace, id : DocumentId) -> Workspace {
 }
 
 ///|
-fn Workspace::compare(self : Workspace, id : DocumentId) -> Transition {
+/// Take over what the cloud has, if that needs no decision of the person. Until
+/// the answer to a change, that change may be a part of it.
+fn Workspace::compare(self : Workspace, id : DocumentId) -> Workspace {
   let doc = self.doc(id)
   guard self.account_for(doc) is Some(_) &&
     doc.wanted is Some(record) &&
+    record.pending() is None &&
     doc.typing is None &&
     // A deletion that cannot be stored is undone.
     doc.is_deleting() == doc.is_tombstone() &&
     doc.is_behind() &&
     doc.cloud is Read(cloud) else {
-    return Transition::pure(self)
+    return self
   }
-  self.replace_text(doc, { ..doc, wanted: Some(record.compared_with(cloud)), })
+  self.with_doc({ ..doc, wanted: Some(record.compared_with(cloud)), })
 }
 
 ///|
@@ -119,8 +123,6 @@ fn Workspace::ask(self : Workspace, id : DocumentId) -> Transition {
   match doc.wanted.bind(Record::pending) {
     Some(operation) if doc.stored.bind(Record::pending) == Some(operation) =>
       self.request(id, number => Send(account, id, operation, number))
-    // Until the answer to a change, it may or may not be in the cloud, so the
-    // text there could not be compared.
     None if doc.is_behind() && !(doc.cloud is Read(_)) =>
       self.request(id, number => Read(account, id, number))
     _ => Transition::pure(self)

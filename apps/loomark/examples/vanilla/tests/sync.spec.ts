@@ -17,6 +17,7 @@ import {
   openDocuments,
   openRemote,
   openWelcome,
+  WELCOME_PATTERN,
   readStoredDocumentTexts,
   type SyncAccount,
   type SyncHarness,
@@ -281,7 +282,7 @@ test("a file moved elsewhere disturbs neither typing nor deletion", async () => 
   await expect.poll(read).toEqual({ id, revision: 5, text: null, deleted: true })
 })
 
-test("divergent browser edits preserve the local branch and expose the remote branch", async () => {
+test("of a line that two devices changed, the one being written counts, and no document is added", async () => {
   const baseline = "# Shared baseline\n"
   const phoneText = "# Phone branch\nオフラインの編集\n"
   const pcText = "# PC branch\nサーバー側の編集\n"
@@ -294,8 +295,6 @@ test("divergent browser edits preserve the local branch and expose the remote br
   const pcPage = pc.pages()[0] ?? await pc.newPage()
   await openRemote(pcPage, "Shared baseline", baseline)
 
-  // Show the rows before composition starts; inspecting recovery must not blur IME.
-  await openDocuments(phonePage)
   await phone.setOffline(true)
   const phoneEditor = phonePage.getByRole("textbox", { name: "Text" })
   await phoneEditor.evaluate(element => {
@@ -326,11 +325,13 @@ test("divergent browser edits preserve the local branch and expose the remote br
 
   await phone.setOffline(false)
   await phonePage.locator(".loomark-footer").getByRole("button", { name: "Retry sync" }).click()
+  await expect.poll(async () => {
+    const response = await phonePage.request.get(`${ORIGIN}/api/documents/${id}`, {
+      headers: { "X-Loomark-Account": account.id },
+    })
+    return response.json()
+  }, { timeout: 20_000 }).toMatchObject({ id, revision: 3, text: composingText })
   await expect(phoneEditor).toHaveValue(composingText)
-  await expect(phonePage.getByRole("button", { name: "PC branch", exact: true }))
-    .toBeVisible({ timeout: 20_000 })
-  await expect(phonePage.getByRole("button", { name: "Phone branch", exact: true }))
-    .toBeVisible()
   await expect.poll(() => phoneEditor.evaluate(element => (
     element === (globalThis as typeof globalThis & {
       __conflictTextArea?: HTMLTextAreaElement
@@ -344,11 +345,20 @@ test("divergent browser edits preserve the local branch and expose the remote br
   await nextRender(phonePage)
   await phoneEditor.press("Control+z")
   await expect(phoneEditor).toHaveValue(phoneText)
-  await nextRender(phonePage)
-  await phonePage.getByRole("button", { name: "Phone branch", exact: true }).click()
-  await expect(phoneEditor).toHaveValue(phoneText)
-  await phonePage.getByRole("button", { name: "PC branch", exact: true }).click()
-  await expect(phoneEditor).toHaveValue(pcText)
+  await expect.poll(async () => {
+    const response = await phonePage.request.get(`${ORIGIN}/api/documents/${id}`, {
+      headers: { "X-Loomark-Account": account.id },
+    })
+    return response.json()
+  }, { timeout: 20_000 }).toMatchObject({ id, revision: 4, text: phoneText })
+  // A device looks at the cloud when the person comes back to it.
+  await pcPage.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+  await pcPage.getByRole("button", { name: "Open update", exact: true }).click()
+  await expect(pcPage.getByRole("textbox", { name: "Text" })).toHaveValue(phoneText, { timeout: 20_000 })
+  expect(await readStoredDocumentTexts(phonePage)).toEqual([phoneText])
+  // This browser also has its welcome document.
+  expect((await readStoredDocumentTexts(pcPage)).filter(text => !WELCOME_PATTERN.test(text)))
+    .toEqual([phoneText])
 })
 
 test("switching accounts hides retained replicas and isolates guessed identities", async () => {

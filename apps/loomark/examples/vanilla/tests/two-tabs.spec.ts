@@ -160,3 +160,37 @@ test("a document that is deleted in one tab stays when the other writes into it"
   await type(b, "end", " one")
   await expect.poll(() => storedTexts(b)).toEqual([TEXT.replace("end", "end one")])
 })
+
+test("a text that arrives before the editor is drawn is shown", async ({ context }) => {
+  const [a, b] = await twoTabs(context)
+  await b.bringToFront()
+  const toggle = b.getByRole("button", { name: "Toggle documents" })
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click()
+  await b.getByRole("button", { name: "New document", exact: true }).first().click()
+  await expect(textOf(b)).not.toHaveValue(TEXT)
+  const former = await textOf(b).elementHandle()
+  // A tab in the background draws nothing until it is shown.
+  await b.getByRole("button", { name: "Shared", exact: true }).evaluate(async button => {
+    const page = globalThis as typeof globalThis & { __draw?: () => Promise<void> }
+    const draw = window.requestAnimationFrame.bind(window)
+    const waiting: FrameRequestCallback[] = []
+    window.requestAnimationFrame = callback => waiting.push(callback)
+    page.__draw = () => {
+      window.requestAnimationFrame = draw
+      waiting.forEach(callback => draw(callback))
+      return new Promise(resolve => draw(() => draw(() => resolve())))
+    }
+    // What was to be drawn before is drawn.
+    await new Promise(resolve => draw(() => draw(resolve)))
+    ;(button as HTMLElement).click()
+  })
+  await type(a, "end", " more")
+  const text = TEXT.replace("end", "end more")
+  await expect.poll(() => storedTexts(a)).toContain(text)
+  await b.waitForTimeout(500)
+  expect(await former!.evaluate(element => element.isConnected)).toBe(true)
+  await b.evaluate(() =>
+    (globalThis as typeof globalThis & { __draw?: () => Promise<void> }).__draw!())
+  expect(await former!.evaluate(element => element.isConnected)).toBe(false)
+  await expect(textOf(b)).toHaveValue(text)
+})

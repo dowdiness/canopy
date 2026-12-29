@@ -278,8 +278,8 @@ reflection implementation-defined ([File System Standard](https://fs.spec.whatwg
   implementation-defined reflection require explicit admission and recovery.
 - **Topology/conflicts:** multiple tabs can overlap, but browser transactions
   are not a causal collaboration protocol. Without coordination, stale writes
-  can overwrite or recreate records, as Loomark's context explicitly warns
-  ([CONTEXT](../../apps/loomark/CONTEXT.md#uncoordinated-tabs)).
+  can overwrite or recreate records, as Loomark's context explicitly warned
+  at the time ([CONTEXT](../../apps/loomark/CONTEXT.md)).
 - **Identity/history:** application records can retain stable IDs and history;
   browser origin identity is not a document identity portable to another app or
   device.

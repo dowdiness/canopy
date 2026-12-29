@@ -15,9 +15,17 @@ fn text_shown(record : Record?) -> String? {
 /// `mine` is what the person has in this tab. There is always one: what was
 /// written, here or there, counts more than a deletion.
 ///
-/// What is kept about the cloud is always taken from `theirs`. An operation that
-/// only this tab decided on was never sent, because nothing stored it.
+/// What is kept about the cloud is taken from `theirs`, unless only this tab gave
+/// the document to an account. An operation that only this tab decided on was
+/// never sent, because nothing stored it.
 fn reconcile(base : Record?, mine : Record?, theirs : Record?) -> Record? {
+  let theirs = theirs.map(theirs => {
+    let replica = match theirs.replica {
+      None => mine.bind(mine => mine.with_pending(None).replica)
+      replica => replica
+    }
+    { ..theirs, replica, }
+  })
   let was = text_shown(base)
   let here = text_shown(mine)
   let there = text_shown(theirs)
@@ -42,34 +50,38 @@ fn reconcile(base : Record?, mine : Record?, theirs : Record?) -> Record? {
 }
 
 ///|
-/// Go on from what is stored, as if this tab had just read it. What is known
-/// of the cloud stays. A request for another operation than the stored one
-/// has no answer that counts any more.
+/// Go on from what is stored, as if this tab had just read it. What this tab
+/// knows of the cloud stays if it is newer. A request that nothing needs any more
+/// has no answer that counts.
 fn Doc::following(self : Doc, theirs : Record?) -> Doc {
-  let same_operation = self.stored.bind(Record::pending) ==
-    theirs.bind(Record::pending)
-  let doc = {
-    ..self,
-    wanted: theirs,
-    stored: theirs,
-    writing: Idle,
-    asking: if same_operation {
-      self.asking
-    } else {
-      Idle
-    },
-  }
-  match theirs {
-    None => { ..doc, cloud: Unknown, asking: Idle, }
+  let cloud : Cloud = match theirs {
+    None => Unknown
     Some(record) =>
       match record.baseline() {
-        Present(revision, text, changed_at) =>
-          doc.learn(Read(Present(revision, text, changed_at, path=None)))
-        Missing if self.wanted is None && self.cloud is Unknown =>
-          { ..doc, cloud: Read(Missing), }
-        Missing => doc
+        Missing if self.wanted is None && self.cloud is Unknown => Read(Missing)
+        Missing => self.cloud
+        Present(revision, text, changed_at) => {
+          let is_newer = match self.cloud.revision() {
+            Some(known) => known > revision
+            // The cloud has something else than this baseline.
+            None =>
+              self.cloud is Unknown &&
+              self.baseline().revision() == Some(revision)
+          }
+          if is_newer {
+            self.cloud
+          } else {
+            Read(Present(revision, text, changed_at, path=None))
+          }
+        }
       }
   }
+  let doc = { ..self, wanted: theirs, stored: theirs, cloud, writing: Idle, }
+  let pending = theirs.bind(Record::pending)
+  let is_needed = self.stored.bind(Record::pending) == pending &&
+    theirs is Some(_) &&
+    (pending is Some(_) || doc.is_behind())
+  { ..doc, asking: if is_needed { self.asking } else { Idle }, }
 }
 
 ///|
@@ -82,26 +94,20 @@ fn Workspace::found(
 ) -> Transition {
   let wanted = reconcile(doc.stored, doc.wanted, theirs)
   self
-  .replace_text(doc, { ..doc.following(theirs), wanted, })
-  .and_then(state => state.advance(doc.id, ids~))
+  .with_doc({ ..doc.following(theirs), wanted, })
+  .advance(doc.id, ids~, before=doc)
 }
 
 ///|
-/// Tell when the document has another text now than the Editor shows, or was
-/// about to be deleted and stays.
-fn Workspace::replace_text(
-  self : Workspace,
-  before : Doc,
-  after : Doc,
-) -> Transition {
-  let events : Array[Event] = match
-    (text_shown(before.wanted), text_shown(after.wanted)) {
-    (Some(old), Some(new)) if old != new => [Replaced(after.id)]
+/// The document has another text now than the Editor shows, or was about to be
+/// deleted and stays.
+fn Doc::told_after(self : Doc, before : Doc) -> Array[Event] {
+  match (text_shown(before.wanted), text_shown(self.wanted)) {
+    (Some(old), Some(new)) if old != new => [Replaced(self.id)]
     (None, Some(_)) if before.is_deleting() && !before.is_tombstone() =>
-      [NotRemoved(after.id)]
+      [NotRemoved(self.id)]
     _ => []
   }
-  Transition::of(self.with_doc(after), events~)
 }
 
 ///|

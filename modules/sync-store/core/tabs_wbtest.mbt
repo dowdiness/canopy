@@ -254,6 +254,14 @@ test "three records decide what the document is now" {
     synced("v1 b", 2.0, None),
   )
   assert_eq(reconcile(base, deleted(base), theirs), deleted(theirs))
+  // Only this tab gave the document to an account.
+  let linked = Some({
+    ..v1.unwrap(),
+    replica: Some({ account: me, baseline: Missing, pending: None, }),
+  })
+  guard! reconcile(v1, linked, record("v1 a")) is Some(both)
+  assert_eq(both.text, "v1 a")
+  assert_eq(both.replica, linked.unwrap().replica)
 }
 
 ///|
@@ -499,8 +507,6 @@ test "tabs in random order lose no word that a tab showed as stored" {
     // Words that a tab showed as stored, and no deletion took.
     let owed : Array[String] = []
     let released : Array[String] = []
-    // Words that a tab had not stored when it closed.
-    let forgotten : Array[String] = []
     // By tab, the words typed into it since it opened.
     let typed : Array[Array[String]] = [[], [], []]
     let mut words = 0
@@ -572,11 +578,6 @@ test "tabs in random order lose no word that a tab showed as stored" {
         }
         15 if random(3) == 0 => {
           log.push("\{at}: close and open")
-          for word in typed[at] {
-            if !owed.contains(word) {
-              forgotten.push(word)
-            }
-          }
           typed[at].clear()
           tabs.reopen(tab)
         }
@@ -615,7 +616,6 @@ test "tabs in random order lose no word that a tab showed as stored" {
           log.join("\n"),
       )
     }
-    ignore(forgotten)
     for tab in tabs.tabs {
       assert_true(tab.all_stored(), msg="seed \{seed}: not stored")
       assert_eq(

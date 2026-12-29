@@ -423,7 +423,7 @@ separate from explicit Markdown Import, Export, and backup.
 _Avoid_: archive, backup, file storage
 
 **Autosave**:
-Saving the current Document text after input is quiet for 250 ms and IME
+Saving the current Document text after input is quiet for 300 ms and IME
 composition has ended.
 _Avoid_: periodic backup, manual save
 

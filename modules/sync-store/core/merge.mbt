@@ -59,20 +59,50 @@ fn Hunk::clashes(self : Hunk, other : Hunk) -> Bool {
 }
 
 ///|
+/// The hunks of both sides in the order of the base. Of those that clash, only
+/// `mine` stay. In one place, `theirs` come first.
+fn both_sides(mine : Array[Hunk], theirs : Array[Hunk]) -> Array[Hunk] {
+  let both : Array[Hunk] = []
+  let mut next = 0
+  // Hunks of `mine` before this one end before the next of `theirs` starts.
+  let mut near = 0
+  for hunk in theirs {
+    while near < mine.length() && mine[near].end < hunk.start {
+      near += 1
+    }
+    let mut at = near
+    while at < mine.length() &&
+          mine[at].start <= hunk.end &&
+          !mine[at].clashes(hunk) {
+      at += 1
+    }
+    if at < mine.length() && mine[at].start <= hunk.end {
+      continue
+    }
+    while next < mine.length() &&
+          (mine[next].start, mine[next].end) < (hunk.start, hunk.end) {
+      both.push(mine[next])
+      next += 1
+    }
+    both.push(hunk)
+  }
+  both.append(mine[next:])
+  both
+}
+
+///|
 /// The text with what both sides changed about `base`, line by line. Of a line
 /// that both changed, `mine` counts. Of two insertions in one place, `theirs`
 /// comes first. Without a base, all lines of both are new.
 fn merge(base~ : String?, mine~ : String, theirs~ : String) -> String {
   let base = base.map_or([], lines_of)
-  let mine = hunks(base, lines_of(mine))
-  let theirs = hunks(base, lines_of(theirs)).filter(hunk => {
-    !mine.any(own => own.clashes(hunk))
-  })
-  let both = [..theirs, ..mine]
-  both.sort_by_key(hunk => (hunk.start, hunk.end))
   let merged : Array[StringView] = []
   let mut next = 0
-  for hunk in both {
+  for
+    hunk in both_sides(
+      hunks(base, lines_of(mine)),
+      hunks(base, lines_of(theirs)),
+    ) {
     merged.append(base[next:hunk.start])
     merged.append(hunk.lines)
     next = hunk.end
