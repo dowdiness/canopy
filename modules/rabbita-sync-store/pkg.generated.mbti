@@ -4,6 +4,7 @@ package "dowdiness/rabbita-sync-store"
 import {
   "dowdiness/sync_store/core",
   "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/sub",
   "moonbitlang/core/debug",
 }
 
@@ -19,6 +20,7 @@ pub fn Msg::response(Self) -> @core.Response
 
 type Store[S, T]
 pub fn[S, T] Store::Store(storage~ : S, transport~ : T, autosave_delay_ms~ : Int32) -> Self[S, T]
+pub fn[S : @core.StorageDriver, T] Store::changes(Self[S, T], @cmd.Emit[Msg]) -> @sub.Sub
 pub fn[S : @core.StorageDriver, T] Store::open(Self[S, T], @cmd.Emit[Msg]) -> @cmd.Cmd
 pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::run(Self[S, T], Array[@core.IoEffect], @cmd.Emit[Msg]) -> @cmd.Cmd
 

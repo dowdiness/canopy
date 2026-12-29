@@ -143,6 +143,32 @@ fn caret_at_start_after_render() -> Cmd {
 }
 
 ///|
+/// Do what gives the text area another text, and put the selection and the
+/// scroll position back.
+fn keeping_caret(before~ : String, after~ : String, replace : Cmd) -> Cmd {
+  @cmd.custom_cmd(scheduler => {
+    guard editor_text_area() is Some(area) else {
+      scheduler.add(replace)
+      return
+    }
+    let start = area.get_selection_start()
+    let end = area.get_selection_end()
+    let element = @dom.IsElement::as_element(area)
+    let top = element.get_scroll_top()
+    scheduler.add(replace)
+    scheduler.add(
+      @cmd.custom_cmd(_ => {
+        area.set_selection_range(
+          @sync_core.moved_place(start, before~, after~),
+          @sync_core.moved_place(end, before~, after~),
+        )
+        element.set_scroll_top(top)
+      }),
+    )
+  })
+}
+
+///|
 fn load_writing_face(
   window : @dom.Window,
   faces : @browser.FontFaceSet,

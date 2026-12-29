@@ -414,8 +414,13 @@ pub fn TextArea::initialize(
 
 ///|
 /// Restore a rejected edit on an existing textarea before the next native
-/// input task. Activation still uses initialize, after its node is mounted.
+/// input task. Activation still uses initialize, after its node is mounted. If
+/// that has not happened yet, it writes this text.
 pub fn TextArea::restore(self : TextArea, text : String) -> @cmd.Cmd {
+  if self.pending_restore is Some(_) {
+    self.pending_restore = Some(text)
+    return @cmd.none
+  }
   self.state = Idle
   self.restore_version += 1
   self.pending_restore = Some(text)

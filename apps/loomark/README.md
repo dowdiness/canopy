@@ -49,7 +49,7 @@ Loomark gives you a quiet place to write, read, and return to your thoughts:
 ### 🛡️ Freedom & Optional Sync
 - **Zero Lock-In:** Import any standard UTF-8 Markdown file cleanly. Export your current note as a `.md` file with one click at any time.
 - **Opt-In Cloud Sync:** Sign in with Google to sync individual documents across devices when you choose. Sync is explicitly chosen per document, never forced on your private notes.
-- **Explicit Conflict Recovery:** If offline edits diverge across devices, Loomark never silently overwrites your work. Divergent edits fork safely into local **Recovery documents**.
+- **Edits Come Together:** When you edit a document in two tabs or on two devices, changes to different lines are both kept. If both changed the same line, the line where you are writing counts, and the other version of it is replaced.
 
 ---
 
@@ -129,5 +129,5 @@ moon test --target js -p dowdiness/loomark/server/internal/access dowdiness/loom
 - **[Product Vocabulary & Behavior Contract (CONTEXT.md)](CONTEXT.md)** — Canonical terms, UI states, and product design rules.
 - **[Introduction page (public/about/)](public/about/index.html)** — Static English landing page served at `/about/`. Its opening section embeds the real editor from `/`, which opens empty there instead of with the Welcome document.
 - **[Technical Architecture (docs/architecture.md)](docs/architecture.md)** — Rabbita structure, incremental parser, viewport mechanics, and DOM lifecycle.
-- **[Sync and Account Architecture (docs/sync-and-account.md)](docs/sync-and-account.md)** — Causal replicas, authentication, and conflict recovery.
+- **[Sync and Account Architecture (docs/sync-and-account.md)](docs/sync-and-account.md)** — Causal replicas, authentication, and conflicts.
 - **[Production Release Runbook (docs/production.md)](docs/production.md)** — Cloudflare deployment, database migrations, and validation.

@@ -133,7 +133,7 @@ fn replay_opening(
         }
       }
       let get_count = log.filter(e => e is Read(_, _, _)).length()
-      let put_count = log.filter(e => e is Write(_, _)).length()
+      let put_count = log.filter(e => e is Write(_, ..)).length()
       assert_eq(
         (i, event, get_count),
         (i, event, if expected_effect is Get { 1 } else { 0 }),
@@ -148,7 +148,7 @@ fn replay_opening(
       let next = if event is Body1 {
         let (committed, _) = update(
           next,
-          Sync(@sync_store.Msg::from_response(Written(remote, true))),
+          Sync(@sync_store.Msg::from_response(Written(remote, Done))),
           emit,
           editor,
         )

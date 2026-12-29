@@ -105,15 +105,7 @@ fn Scene::asks(self : Scene) -> Bool {
 fn Scene::store(self : Scene, ok~ : Bool = true) -> String raise {
   guard !self.outbox.writes.is_empty() else { fail("nothing is written") }
   let write = self.outbox.writes.remove(0)
-  if ok {
-    for change in write.changes {
-      match change {
-        (key, Some(value)) => self.disk[key] = value
-        (key, None) => self.disk.remove(key)
-      }
-    }
-  }
-  (write.done)(ok)
+  (write.done)(write.finish(self.disk, ok~))
   write.what
 }
 
@@ -173,17 +165,6 @@ fn Scene::news(self : Scene) -> Array[News] {
   let news = self.outbox.news.copy()
   self.outbox.news.clear()
   news
-}
-
-///|
-/// "mine" and "theirs" both follow "v1", and the device just found out.
-fn Scene::in_conflict() -> Scene raise {
-  let scene = Scene::start(1.0, 1.0)
-  scene.type_and_store("mine")
-  (scene.take_send().1)(RevisionConflict)
-  scene.store_all()
-  scene.take_read()(found(2.0, "theirs"))
-  scene
 }
 
 ///|
@@ -376,56 +357,34 @@ test "accepting takes the newest version" {
 }
 
 ///|
-test "typing instead of taking the newer version is a conflict" {
+test "typing instead of taking the newer version keeps the typed line" {
   let scene = Scene::start(2.0, 1.0)
   scene.take_read()(found(2.0, "theirs"))
   scene.type_text("mine")
-  assert_true(scene.news().is_empty())
   scene.pause()
-  assert_true(scene.news() is [Forked(..)])
   scene.store_all()
-  assert_eq(scene.kept(), ["mine", "theirs"])
+  assert_eq(scene.kept(), ["mine"])
+  // It replaces the newer version, and no other.
+  let (operation, done) = scene.take_send()
+  assert_true(operation.change is Save(base, "mine", _) && base.value() == 2.0)
+  done(Acknowledged(test_rev(3.0)))
+  scene.store_all()
+  assert_eq(scene.kept(), ["mine"])
   assert_true(scene.doc(one).sync is Some(InSync))
 }
 
 ///|
-test "the original is not written before its recovery document, whatever happens" {
-  let scene = Scene::in_conflict()
-  assert_eq(scene.device.texts(), ["mine", "theirs"])
-  assert_eq(scene.store(ok=false), "save mine")
-  scene.device.recheck()
-  scene.account(Resolved(me, "Alice"))
-  assert_eq(scene.store(ok=false), "save mine")
-  scene.list(3.0, 1.0)
-  assert_true(scene.outbox.writes.is_empty())
-  assert_false(scene.asks())
-  assert_true(scene.device.documents().all(doc => doc.storing is WriteFailed))
-  assert_eq(scene.kept(), ["mine"])
-  // Trying the original again starts with the recovery document.
-  scene.device.retry_save(one)
-  assert_eq(scene.store(), "save mine")
-  assert_eq(scene.kept(), ["mine", "mine"])
-  assert_eq(scene.store(), "save theirs")
-  assert_eq(scene.kept(), ["mine", "theirs"])
-  // Only now the newer revision counts.
-  assert_true(scene.asks())
-}
-
-///|
-test "a second conflict waits until the first is stored" {
-  let scene = Scene::in_conflict()
-  scene.type_text("mine too")
-  scene.list_again(3.0, 1.0)
-  scene.pause()
-  assert_false(scene.asks())
-  assert_eq(scene.outbox.writes.map(write => write.what), ["save mine"])
+test "lines that only the cloud changed arrive in the text that is typed" {
+  let scene = Scene::start(1.0, 1.0)
+  scene.type_and_store("v1\nmine")
+  (scene.take_send().1)(RevisionConflict)
   scene.store_all()
-  assert_eq(scene.kept(), ["mine", "mine too"])
-  scene.take_read()(found(3.0, "theirs too"))
-  assert_eq(scene.store(), "save mine too")
-  assert_eq(scene.kept(), ["mine", "mine too", "mine too"])
+  scene.take_read()(found(2.0, "theirs above\nv1"))
   scene.store_all()
-  assert_eq(scene.kept(), ["mine", "mine too", "theirs too"])
+  assert_eq(scene.kept(), ["theirs above\nv1\nmine"])
+  assert_true(
+    scene.take_send().0.change is Save(_, "theirs above\nv1\nmine", _),
+  )
 }
 
 ///|
@@ -447,41 +406,6 @@ test "a document that the cloud lost is created there again" {
   scene.take_read()(Found(Missing))
   scene.store_all()
   assert_true(scene.take_send().0.change is Create("v1", _, ..))
-}
-
-///|
-test "the original goes on when its recovery document is deleted unstored" {
-  let scene = Scene::in_conflict()
-  guard scene.news() is [Forked(recovery~, ..)] else { fail("no conflict") }
-  ignore(scene.store(ok=false))
-  scene.device.delete(recovery)
-  assert_true(scene.news() is [Deleted(_)])
-  assert_eq(scene.store(), "save theirs")
-  assert_eq(scene.kept(), ["theirs"])
-}
-
-///|
-test "what is typed while a recovery document is stored is kept too" {
-  for id in [one, (test_ids().document_id)()] {
-    let scene = Scene::in_conflict()
-    scene.device.type_text(id, "more", test_time(300.0))
-    scene.pause()
-    scene.store_all()
-    let kept = scene.kept()
-    assert_true(kept.contains("more"))
-    assert_eq(kept.contains("theirs"), id != one)
-    assert_eq(kept.contains("mine"), id == one)
-  }
-}
-
-///|
-test "once the text went to a recovery document, nothing is left to accept" {
-  let scene = Scene::in_conflict()
-  scene.device.accept_newer(one)
-  scene.store_all()
-  scene.device.accept_newer(one)
-  scene.store_all()
-  assert_eq(scene.kept(), ["mine", "theirs"])
 }
 
 ///|
@@ -731,10 +655,8 @@ test "what a deletion meets in the cloud" {
   assert_eq(scene.take_send().0.change, Delete(BaseRevision::parse(2.0)))
   // Somebody edited it, so it comes back.
   assert_eq(after(None, present(2.0, "theirs")).kept(), ["theirs"])
-  // With what was typed before.
-  assert_eq(after(Some("mine"), present(2.0, "theirs")).kept(), [
-    "mine", "theirs",
-  ])
+  // What was typed before the deletion was deleted with it.
+  assert_eq(after(Some("mine"), present(2.0, "theirs")).kept(), ["theirs"])
   // Somebody else deleted it too.
   assert_true(after(None, Deleted(test_rev(2.0))).disk.is_empty())
 }
@@ -764,17 +686,16 @@ test "a deletion that is not stored does not take an update" {
 }
 
 ///|
-test "no recovery document is made while the person is typing" {
+test "nothing is merged while the person is typing" {
   let scene = Scene::start(2.0, 1.0)
   let read = scene.take_read()
-  scene.type_text("m")
-  read(found(2.0, "theirs"))
+  scene.type_text("v1\nm")
+  read(found(2.0, "theirs\nv1"))
   scene.list_again(2.0, 1.0)
-  assert_true(scene.news().is_empty())
+  assert_eq(scene.doc(one).text, "v1\nm")
   assert_true(scene.outbox.writes.is_empty())
   scene.pause()
-  assert_true(scene.news() is [Forked(_, ..)])
-  assert_eq(scene.store(), "save m")
+  assert_eq(scene.store(), "save theirs\nv1\nm")
 }
 
 ///|
@@ -880,7 +801,7 @@ test "a document that somebody deleted stays until the person agrees" {
 }
 
 ///|
-test "a change that somebody took back is a conflict with newer typing" {
+test "newer typing counts when somebody took back the change before it" {
   let scene = Scene::start(1.0, 1.0)
   scene.type_and_store("first")
   (scene.take_send().1)(Unavailable)
@@ -892,7 +813,7 @@ test "a change that somebody took back is a conflict with newer typing" {
   scene.store_all()
   scene.take_read()(found(3.0, "v1"))
   scene.store_all()
-  assert_eq(scene.kept(), ["second", "v1"])
+  assert_eq(scene.kept(), ["second"])
 }
 
 ///|

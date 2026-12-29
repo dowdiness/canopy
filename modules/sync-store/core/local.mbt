@@ -88,16 +88,7 @@ pub fn Workspace::retry(
   id : DocumentId,
   ids~ : IdGen,
 ) -> Transition {
-  let documents = match self.unsaved_recovery(id) {
-    Some(recovery) => [recovery, id]
-    None => [id]
-  }
-  documents
-  .iter()
-  .fold(init=self, (state, id) => {
-    state.with_doc({ ..state.doc(id).retried(), typing: None, })
-  })
-  .advance_each(documents, ids~)
+  self.with_doc({ ..self.doc(id).retried(), typing: None, }).advance(id, ids~)
 }
 
 ///|
@@ -105,7 +96,7 @@ pub fn Workspace::retry(
 pub fn Workspace::flush_all(self : Self, ids~ : IdGen) -> Transition {
   let unsaved = self
     .docs()
-    .filter(doc => !(self.save_state(doc) is Saved))
+    .filter(doc => !(doc.save_state() is Saved))
     .map(doc => doc.id)
     .collect()
   unsaved
@@ -161,27 +152,38 @@ fn Transition::telling_deletions(
 fn Workspace::written(
   self : Workspace,
   id : DocumentId,
-  ok : Bool,
+  result : WriteResult,
   ids~ : IdGen,
 ) -> Transition {
   let doc = self.doc(id)
   guard doc.writing is Running(record) else { return Transition::pure(self) }
-  if ok {
-    let written = { ..doc, stored: record, writing: Idle, }
-    let is_removed = record is None && written.is_gone()
-    let state = self.with_doc(
-      if is_removed {
-        { ..written, wanted: None, }
-      } else {
-        written
-      },
-    )
-    return state.advance_each([id, ..state.waiting_for(id)], ids~)
+  match result {
+    Done => {
+      let untouched = match record {
+        // A version of the cloud that the person accepted meanwhile is newer.
+        Some(record) if record.pending() is Some(_) ||
+          record.baseline() == doc.baseline() => Some(record)
+        _ => doc.untouched
+      }
+      let written = { ..doc, stored: record, untouched, writing: Idle, }
+      let is_removed = record is None && written.is_gone()
+      let state = self.with_doc(
+        if is_removed {
+          { ..written, wanted: None, }
+        } else {
+          written
+        },
+      )
+      state.advance(id, ids~)
+    }
+    Found(theirs) => self.found(doc, theirs, ids~)
+    Failed => {
+      let (failed, events) = doc.with_failed_write(record)
+      Transition::of(self.with_doc(failed), events~).and_then(state => {
+        state.advance(id, ids~)
+      })
+    }
   }
-  let (failed, events) = doc.with_failed_write(record)
-  Transition::of(self.with_doc(failed), events~).and_then(state => {
-    state.advance(id, ids~)
-  })
 }
 
 ///|

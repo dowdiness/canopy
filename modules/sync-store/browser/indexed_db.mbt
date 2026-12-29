@@ -1,15 +1,42 @@
 ///|
-/// Keeps every document under its ID in one object store.
+/// Keeps every document under its ID in one object store, and tells the other
+/// tabs of the same browser what it changed.
 struct IndexedDbStorage {
   db_name : String
+  channel : Channel
 }
 
 ///|
 pub fn IndexedDbStorage::IndexedDbStorage(
   db_name~ : String,
 ) -> IndexedDbStorage {
-  { db_name, }
+  { db_name, channel: Channel::open(db_name), }
 }
+
+///|
+/// Reaches every other tab that has the same database.
+#external
+priv type Channel
+
+///|
+extern "js" fn Channel::open(name : String) -> Channel =
+  #| name => new BroadcastChannel(`${name}/documents`)
+
+///|
+extern "js" fn Channel::tell(channel : Channel, key : String) -> Unit =
+  #| (channel, key) => channel.postMessage(key)
+
+///|
+/// The function gets the keys that the other tabs tell. The answer ends it.
+extern "js" fn Channel::listen(
+  channel : Channel,
+  heard : (String) -> Unit,
+) -> () -> Unit =
+  #| (channel, heard) => {
+  #|   const listener = event => { if (typeof event.data === "string") heard(event.data); };
+  #|   channel.addEventListener("message", listener);
+  #|   return () => channel.removeEventListener("message", listener);
+  #| }
 
 ///|
 #external
@@ -63,23 +90,47 @@ extern "js" fn Database::read_all(
   #| }).finally(() => db.close())
 
 ///|
-/// Without a record, what is stored under the key is removed. What is there and
-/// is no record moves to a key of its own first.
+/// What a write found under its key, and whether that was what it expected.
+#external
+priv type Outcome
+
+///|
+extern "js" fn Outcome::is_expected(outcome : Outcome) -> Bool =
+  #| outcome => outcome.expected
+
+///|
+/// Nothing, or the one entry.
+extern "js" fn Outcome::found(outcome : Outcome) -> FixedArray[Entry] =
+  #| outcome => outcome.found
+
+///|
+/// Look what is under the key, and only if `is_expected` says so of it, put
+/// the record there, or remove what is there if there is no record, in the same
+/// transaction. `nothing_expected` answers for an empty key. Without `changes`
+/// it only looks. What is there and is no record moves to a key of its own first.
 extern "js" fn Database::write(
   db : Database,
   key : String,
   record : String?,
+  changes : Bool,
+  nothing_expected : Bool,
+  is_expected : (Entry) -> Bool,
   is_record : (Entry) -> Bool,
-) -> @js_async.Promise[Unit] =
-  #| (db, key, record, is_record) => new Promise((resolve, reject) => {
+) -> @js_async.Promise[Outcome] =
+  #| (db, key, record, changes, nothing_expected, is_expected, is_record) => new Promise((resolve, reject) => {
   #|   const writing = db.transaction("documents", "readwrite");
-  #|   writing.oncomplete = () => resolve();
+  #|   let outcome;
+  #|   writing.oncomplete = () => resolve(outcome);
   #|   writing.onabort = () => reject(writing.error);
   #|   const store = writing.objectStore("documents");
   #|   const reading = store.get(key);
   #|   reading.onsuccess = () => {
   #|     const value = reading.result;
-  #|     if (value !== undefined && !is_record([key, value]))
+  #|     const found = value === undefined ? [] : [[key, value]];
+  #|     const expected = value === undefined ? nothing_expected : is_expected(found[0]);
+  #|     outcome = { expected, found };
+  #|     if (!expected || !changes) return;
+  #|     if (value !== undefined && !is_record(found[0]))
   #|       store.add(value, `unreadable/${key}/${crypto.randomUUID()}`);
   #|     if (record === undefined) store.delete(key); else store.put(record, key);
   #|   };
@@ -116,15 +167,38 @@ pub impl @core.StorageDriver for IndexedDbStorage with fn open(self) {
 pub impl @core.StorageDriver for IndexedDbStorage with fn write(
   self,
   id,
-  record,
+  expected~,
+  record~,
 ) {
-  open_database(self.db_name)
-  .wait()
-  .write(id.value(), record.map(@core.Record::encode), entry => {
-    entry.record() is Some(_)
-  })
-  .wait() catch {
-    _ => return false
+  let changes = record != expected
+  let outcome = open_database(self.db_name)
+    .wait()
+    .write(
+      id.value(),
+      record.map(@core.Record::encode),
+      changes,
+      expected is None,
+      entry => entry.record() == expected,
+      entry => entry.record() is Some(_),
+    )
+    .wait() catch {
+      _ => return Failed
+    }
+  guard outcome.is_expected() else {
+    return Found(outcome.found().get(0).bind(Entry::record))
   }
-  true
+  if changes {
+    self.channel.tell(id.value())
+  }
+  Done
+}
+
+///|
+pub impl @core.StorageDriver for IndexedDbStorage with fn watch(self, changed) {
+  self.channel.listen(key => {
+    let id = Some(@protocol.DocumentId::parse(key)) catch { _ => None }
+    if id is Some(id) {
+      changed(id)
+    }
+  })
 }

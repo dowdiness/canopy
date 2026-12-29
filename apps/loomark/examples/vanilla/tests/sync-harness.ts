@@ -15,7 +15,7 @@ import {
 } from "./model/sync-probe.mjs"
 
 export const ORIGIN = "http://127.0.0.1:4327"
-const WELCOME_PATTERN = /^# Welcome to Loomark\n/
+export const WELCOME_PATTERN = /^# Welcome to Loomark\n/
 
 export type SyncAccount = "primary" | "secondary"
 export { decodeStoredReplica, type LocalDocumentStorage, type StoredReplica }

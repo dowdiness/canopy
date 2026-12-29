@@ -290,7 +290,9 @@ pub fn Workspace::accept_remote(
   match doc.cloud {
     Read(Present(revision, text, changed_at, ..)) => {
       let wanted = Some(record.with_cloud(revision, text, changed_at))
-      self.with_doc({ ..doc, wanted, }).retry(id, ids~)
+      self
+      .with_doc({ ..doc.retried(), wanted, untouched: wanted, typing: None, })
+      .advance(id, ids~, before=doc)
     }
     _ => self.want_deleted(doc, record, ids~)
   }

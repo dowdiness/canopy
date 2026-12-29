@@ -10,6 +10,8 @@ import {
   openDocuments,
   openRemote,
   openWelcome,
+  WELCOME_PATTERN,
+  readStoredDocumentTexts,
   watchChaosPage,
   type SyncHarness,
 } from "./sync-harness"
@@ -323,10 +325,11 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
     }
   })
 
-  test("two-device conflict under delayed and failing PUT preserves both branches", async () => {
-    const baseline = "# Conflict chaos baseline\n"
-    const deviceAText = "# Device A delayed branch\n"
-    const deviceBText = "# Device B fast winner\n"
+  test("changes of two devices to different lines are both kept under delayed and failing PUT", async () => {
+    const baseline = "# Conflict chaos baseline\n\none\n\ntwo\n"
+    const deviceAText = "# Conflict chaos baseline\n\none from A\n\ntwo\n"
+    const deviceBText = "# Conflict chaos baseline\n\none\n\ntwo from B\n"
+    const bothTexts = "# Conflict chaos baseline\n\none from A\n\ntwo from B\n"
 
     const deviceA = await openChaosPage(harness, "chaos-conflict-a")
     const deviceB = await openChaosPage(harness, "chaos-conflict-b", { reset: false })
@@ -371,12 +374,18 @@ export function registerSyncChaosTests(harness: SyncHarness): void {
       }).toMatchObject({ id, revision: 2, text: deviceBText })
 
       await retryA.click()
-      await openDocuments(deviceA.page)
-      await expect(deviceA.page.getByRole("button", { name: "Device B fast winner", exact: true }))
-        .toBeVisible({ timeout: 20_000 })
-      await expect(deviceA.page.getByRole("button", { name: "Device A delayed branch", exact: true }))
-        .toBeVisible()
-      await expect(deviceA.page.getByRole("textbox", { name: "Text" })).toHaveValue(deviceAText)
+      await expect(deviceA.page.getByRole("textbox", { name: "Text" }))
+        .toHaveValue(bothTexts, { timeout: 20_000 })
+      await expectSynced(deviceA.page, id)
+      // A device looks at the cloud when the person comes back to it.
+      await deviceB.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      await deviceB.page.getByRole("button", { name: "Open update", exact: true }).click()
+      await expect(deviceB.page.getByRole("textbox", { name: "Text" }))
+        .toHaveValue(bothTexts, { timeout: 20_000 })
+      for (const { page } of [deviceA, deviceB]) {
+        expect((await readStoredDocumentTexts(page)).filter(text => !WELCOME_PATTERN.test(text)))
+          .toEqual([bothTexts])
+      }
 
       expect(faultA.stats()).toEqual([
         expect.objectContaining({ rule: "conflict-a-503-once", injected: 1 }),

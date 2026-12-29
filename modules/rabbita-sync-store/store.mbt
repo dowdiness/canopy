@@ -57,10 +57,16 @@ pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::run(
   let transport = self.transport
   for eff in effects {
     match eff {
-      Write(id, record) =>
+      Write(id, expected~, record~) =>
         cmds.push(
-          @cmd.perform(ok => emit({ response: Written(id, ok), }), async fn() noraise {
-            storage.write(id, record)
+          @cmd.perform(result => emit({ response: Written(id, result), }), async fn() noraise {
+            storage.write(id, expected~, record~)
+          }),
+        )
+      Reread =>
+        cmds.push(
+          @cmd.perform(stored => emit({ response: Reread(stored), }), async fn() noraise {
+            storage.open()
           }),
         )
       ResolveAccount(check) =>
@@ -106,4 +112,32 @@ pub fn[S : @core.StorageDriver, T : @core.TransportDriver] Store::run(
     }
   }
   @cmd.batch(cmds)
+}
+
+///|
+priv suberror Watching {
+  Watching(@cmd.Emit[Msg])
+}
+
+///|
+/// Hear what other tabs store, for as long as the subscription is there.
+pub fn[S : @core.StorageDriver, T] Store::changes(
+  self : Store[S, T],
+  emit : @cmd.Emit[Msg],
+) -> @sub.Sub {
+  let storage = self.storage
+  @sub.custom_sub("sync-store.changes", Local, Watching(emit), (
+    payload,
+    scheduler,
+  ) => {
+    guard payload is Watching(emit) else { return None }
+    let mut emit = emit
+    let stop = storage.watch(id => {
+      scheduler.queue_command(emit({ response: ChangedElsewhere(id), }))
+    })
+    Some({
+      unload: _ => stop(),
+      update_tagger: next => if next is Watching(next) { emit = next },
+    })
+  })
 }

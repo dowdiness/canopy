@@ -61,9 +61,12 @@ fn Workspace::doc(self : Workspace, id : DocumentId) -> Doc {
 
 ///|
 fn Workspace::with_doc(self : Workspace, doc : Doc) -> Workspace {
+  // Also while it is being looked at whether the device has it.
   let is_known = doc
     is ({ wanted: Some(_), .. }
-    | { cloud: Listed(_, _, _) | Read(Present(_, _, _, ..) | Deleted(_)), .. })
+    | { cloud: Listed(_, _, _) | Read(Present(_, _, _, ..) | Deleted(_)), .. }
+    | { writing: Running(_), .. }
+    | { stale: true, .. })
   {
     ..self,
     docs: if is_known {
@@ -131,7 +134,7 @@ pub fn Workspace::visible_docs(self : Self) -> Array[ListedDoc] {
           changed_at,
           remote_only,
           deleting: doc.is_deleting(),
-          saved: remote_only || self.save_state(doc) is Saved,
+          saved: remote_only || doc.save_state() is Saved,
         },
       ),
     )
@@ -141,27 +144,9 @@ pub fn Workspace::visible_docs(self : Self) -> Array[ListedDoc] {
 }
 
 ///|
-/// A document that waits for its recovery document is stored as far as that one.
-pub fn Workspace::save_state(self : Self, doc : Doc) -> SaveState {
-  if self.unsaved_recovery(doc.id) is Some(recovery) {
-    return self.save_state(self.doc(recovery))
-  }
-  let record = doc.to_store()
-  if doc.writing is Running(_) {
-    Saving
-  } else if doc.stored == record {
-    Saved
-  } else if doc.writing == Failed(record) {
-    SaveFailed
-  } else {
-    Saving
-  }
-}
-
-///|
 /// Of all documents together.
 pub fn Workspace::overall_save_state(self : Self) -> SaveState {
-  let states = self.docs().map(doc => self.save_state(doc)).collect()
+  let states = self.docs().map(doc => doc.save_state()).collect()
   if states.contains(SaveFailed) {
     SaveFailed
   } else if states.contains(Saving) {

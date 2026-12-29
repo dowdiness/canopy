@@ -99,8 +99,8 @@ restores the target to retryable availability. Loomark does not duplicate that
 lifecycle with a watchdog, probe, or Unknown outcome. A reload performs a full
 scan and reconstructs durable truth.
 
-Uncoordinated browser tabs remain outside this guarantee. A later write from
-another tab may recreate a document deleted in this tab. Malformed,
+A tab that is still writing in a document keeps it when another tab deletes it
+([Sync and account](../../apps/loomark/docs/sync-and-account.md)). Malformed,
 unsupported, and otherwise unavailable records are not Delete document targets
 and remain preserved.
 

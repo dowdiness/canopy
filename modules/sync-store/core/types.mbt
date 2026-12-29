@@ -142,17 +142,19 @@ pub struct Doc {
   priv wanted : Record?
   /// What is on this device for certain.
   priv stored : Record?
+  /// What `wanted` would be if the person had done nothing since then: what is
+  /// stored, with what was taken from the cloud.
+  priv untouched : Record?
   priv cloud : Cloud
   /// The one write under way, or the one that failed; `None` in it removes.
   priv writing : Progress[Record?]
+  /// Somebody else may have stored something since the last write here began.
+  priv stale : Bool
   /// The one request under way, or the one that failed, by its number.
   priv asking : Progress[Int32]
   priv refused_text : String?
   /// The timer of the last edit, by its number, until it elapses.
   priv typing : Int32?
-  /// The document that got the text which was here. As long as it was never
-  /// stored, the record of this one is all that keeps that text.
-  priv waits_for : DocumentId?
 }
 
 ///|
@@ -185,8 +187,11 @@ pub enum SyncPhase {
 /// Drivers can execute every variant without inspecting `Workspace`.
 #derive(Eq, Debug)
 pub(all) enum IoEffect {
-  /// Without a record, what is stored of the document is removed.
-  Write(DocumentId, Record?)
+  /// Put `record` where `expected` is, or tell what is there instead. No record
+  /// is nothing stored. If both are the same, this only looks.
+  Write(DocumentId, expected~ : Record?, record~ : Record?)
+  /// Read again everything that is stored.
+  Reread
   ResolveAccount(Int32)
   SignOut
   Discover(AccountId, Int32)
@@ -202,12 +207,24 @@ pub enum Event {
   /// With what is stored but unreadable.
   Opened(Map[String, String])
   StorageUnavailable
-  Forked(DocumentId, DocumentId)
   /// A deletion that was asked for here took the document from the list.
   Deleted(DocumentId)
-  /// The deletion could not be stored, so the document stays.
+  /// The deletion could not be stored, or the document was edited elsewhere
+  /// meanwhile, so the document stays.
   NotRemoved(DocumentId)
+  /// The document has another text now, from another tab or from the cloud.
+  Replaced(DocumentId)
   LogoutCompleted(Bool)
+}
+
+///|
+/// How a write ended.
+#derive(Eq, Debug)
+pub(all) enum WriteResult {
+  Done
+  /// Something else was there than the writer had seen, and stays: this.
+  Found(Record?)
+  Failed
 }
 
 ///|
@@ -215,7 +232,11 @@ pub enum Event {
 #derive(Eq, Debug)
 pub(all) enum Response {
   Opened(Stored?)
-  Written(DocumentId, Bool)
+  Written(DocumentId, WriteResult)
+  /// Another tab says that it stored something of this document.
+  ChangedElsewhere(DocumentId)
+  /// `None` when it could not be read.
+  Reread(Stored?)
   AutosaveElapsed(DocumentId, Int32)
   AccountResolved(Int32, AccountResult)
   LogoutCompleted(Bool)

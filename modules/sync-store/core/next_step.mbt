@@ -1,14 +1,15 @@
 ///|
 /// Compare the copies of a document and start what follows: at most one write and
-/// one request. Nothing else starts them.
+/// one request. Nothing else starts them. Tell if this gives the person another
+/// text than `before`.
 fn Workspace::advance(
   self : Workspace,
   id : DocumentId,
   ids~ : IdGen,
+  before~ : Doc = self.doc(id),
 ) -> Transition {
-  let compared = self.keep_downloaded(id).compare(id, ids~)
-  guard compared.workspace.unsaved_recovery(id) is None else { return compared }
-  compared
+  let state = self.keep_downloaded(id).compare(id)
+  Transition::of(state, events=state.doc(id).told_after(before))
   .and_then(state => state.write(id, ids~))
   .and_then(state => state.ask(id))
 }
@@ -32,19 +33,6 @@ fn Workspace::advance_all(self : Workspace, ids~ : IdGen) -> Transition {
 }
 
 ///|
-/// The recovery document that has to be stored before this document may change
-/// anywhere.
-fn Workspace::unsaved_recovery(
-  self : Workspace,
-  id : DocumentId,
-) -> DocumentId? {
-  self.doc(id).waits_for.filter(recovery => {
-    let { wanted, stored, .. } = self.doc(recovery)
-    wanted is Some(_) && stored is None
-  })
-}
-
-///|
 /// The account that may be asked about this document now.
 fn Workspace::account_for(self : Workspace, doc : Doc) -> AccountId? {
   self.current_account().filter(account => doc.account() == Some(account))
@@ -64,38 +52,39 @@ fn Workspace::keep_downloaded(self : Workspace, id : DocumentId) -> Workspace {
     ..Record::on_device(id, text, changed_at),
     replica: Some({ account, baseline, pending: None, }),
   }
-  self.with_doc({ ..doc, wanted: Some(record), })
+  self.with_doc({ ..doc, wanted: Some(record), untouched: Some(record), })
 }
 
 ///|
-fn Workspace::compare(
-  self : Workspace,
-  id : DocumentId,
-  ids~ : IdGen,
-) -> Transition {
+/// Take over what the cloud has, if that needs no decision of the person. Until
+/// the answer to a change, that change may be a part of it.
+fn Workspace::compare(self : Workspace, id : DocumentId) -> Workspace {
   let doc = self.doc(id)
   guard self.account_for(doc) is Some(_) &&
     doc.wanted is Some(record) &&
+    record.pending() is None &&
     doc.typing is None &&
+    // What is being written is not what the text would be compared with then.
+    !(doc.writing is Running(_)) &&
     // A deletion that cannot be stored is undone.
     doc.is_deleting() == doc.is_tombstone() &&
     doc.is_behind() &&
     doc.cloud is Read(cloud) else {
-    return Transition::pure(self)
+    return self
   }
-  match record.compare_with(cloud) {
-    Same(record) =>
-      Transition::pure(self.with_doc({ ..doc, wanted: Some(record), }))
-    Conflict(original) => {
-      let recovery = (ids.document_id)()
-      let state = self
-        .with_doc(Doc::unsaved(recovery, record.text, record.changed_at))
-        .with_doc({ ..doc, wanted: Some(original), waits_for: Some(recovery), })
-      Transition::of(state, events=[Forked(id, recovery)]).and_then(state => {
-        state.advance(recovery, ids~)
-      })
+  let wanted = record.compared_with(cloud)
+  let untouched = match (cloud, doc.untouched) {
+    _ if wanted.baseline() == record.baseline() => doc.untouched
+    // Both are changed in the same way.
+    (Present(_, theirs, _, ..), Some(untouched)) if wanted.deleting ==
+      record.deleting => {
+      let base = record.baseline().text()
+      Some({ ..untouched, text: merge(base~, mine=untouched.text, theirs~), })
     }
+    (Present(_, text, _, ..), _) => Some({ ..wanted, text, })
+    _ => doc.untouched
   }
+  self.with_doc({ ..doc, wanted: Some(wanted), untouched, })
 }
 
 ///|
@@ -121,33 +110,22 @@ fn Workspace::write(
     doc
   }
   let record = doc.to_store()
-  if record != doc.stored {
-    if doc.writing == Failed(record) {
+  if record != doc.stored || doc.stale {
+    if doc.writing == Failed(record) && !doc.stale {
       return Transition::pure(self.with_doc(doc))
     }
-    return Transition::of(self.with_doc({ ..doc, writing: Running(record), }), io=[
-      Write(id, record),
-    ])
+    return Transition::of(
+      self.with_doc({ ..doc, writing: Running(record), stale: false, }),
+      io=[Write(id, expected=doc.stored, record~)],
+    )
   }
   // It was deleted before it was ever stored.
   if record is None && doc.wanted is Some(_) {
-    let state = self.with_doc({ ..doc, wanted: None, writing: Idle, })
-    return state.advance_each(state.waiting_for(id), ids~)
+    return Transition::pure(
+      self.with_doc({ ..doc, wanted: None, writing: Idle, }),
+    )
   }
   Transition::pure(self)
-}
-
-///|
-/// The documents that wait until this one is stored.
-fn Workspace::waiting_for(
-  self : Workspace,
-  id : DocumentId,
-) -> Array[DocumentId] {
-  self.docs
-  .values()
-  .filter(doc => doc.waits_for == Some(id))
-  .map(doc => doc.id)
-  .collect()
 }
 
 ///|
@@ -159,8 +137,6 @@ fn Workspace::ask(self : Workspace, id : DocumentId) -> Transition {
   match doc.wanted.bind(Record::pending) {
     Some(operation) if doc.stored.bind(Record::pending) == Some(operation) =>
       self.request(id, number => Send(account, id, operation, number))
-    // Until the answer to a change, it may or may not be in the cloud, so the
-    // text there could not be compared.
     None if doc.is_behind() && !(doc.cloud is Read(_)) =>
       self.request(id, number => Read(account, id, number))
     _ => Transition::pure(self)

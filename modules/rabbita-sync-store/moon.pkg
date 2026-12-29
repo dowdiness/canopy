@@ -1,6 +1,7 @@
 import {
   "dowdiness/sync_store/core",
   "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/sub",
 }
 
 supported_targets = "js+native"
