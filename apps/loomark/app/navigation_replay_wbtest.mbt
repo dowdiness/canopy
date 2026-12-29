@@ -223,7 +223,7 @@ fn replay_navigation(
           ),
         )
         // A read that is under way goes on.
-        assert_false(log.iter().any(e => e is (Read(_, _, _) | Write(_, _))))
+        assert_false(log.iter().any(e => e is (Read(_, _, _) | Write(_, ..))))
       }
       OtherAccount => {
         send(VisibilityChanged(false))
@@ -278,14 +278,14 @@ fn replay_navigation(
             ),
           ),
         )
-        send(Sync(@sync_store.Msg::from_response(Written(a, true))))
+        send(Sync(@sync_store.Msg::from_response(Written(a, Done))))
       }
       Delete => {
         guard model.page is Editing(editing) else { fail("mounted doc") }
         let mounted = editing.id()
         send(IndexDeleteRequested(mounted))
         send(DeleteConfirmed(mounted))
-        send(Sync(@sync_store.Msg::from_response(Written(mounted, true))))
+        send(Sync(@sync_store.Msg::from_response(Written(mounted, Done))))
         assert_true(
           model.page is Editing(page) &&
           page.id() != mounted &&

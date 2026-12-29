@@ -248,7 +248,7 @@ fn Session77::announces(self : Self, msg : Msg, id : DocumentId) -> Bool raise {
 
 ///|
 test "the index announces what was deleted here, once it is gone" {
-  let written = Sync(@sync_store.Msg::from_response(Written(test_id(2), true)))
+  let written = Sync(@sync_store.Msg::from_response(Written(test_id(2), Done)))
   // From a card, or from the list beside the index.
   for ask in [IndexDeleteRequested(test_id(2)), DeleteRequested(test_id(2))] {
     let session = Session77::start()
@@ -287,14 +287,14 @@ test "signing out or a deletion elsewhere is not announced as a deletion" {
   let session = Session77::start()
   session.visit(far)
   session.downloaded()
-  session.answer(Written(far, true))
+  session.answer(Written(far, Done))
   session.send(UrlChanged(test_url("https://loomark.test/#/")))
   session.send(IndexDeleteRequested(far))
   session.send(DeleteConfirmed(far))
   assert_true(session.model.workspace.is_listed(far))
   assert_false(session.announces(LogoutRequested, far))
   assert_false(session.model.workspace.is_listed(far))
-  let written = Sync(@sync_store.Msg::from_response(Written(far, true)))
+  let written = Sync(@sync_store.Msg::from_response(Written(far, Done)))
   assert_false(session.announces(written, far))
 }
 
@@ -332,11 +332,11 @@ test "a stored deletion is announced before the cloud confirms it" {
   let session = Session77::start()
   session.visit(far)
   session.downloaded()
-  session.answer(Written(far, true))
+  session.answer(Written(far, Done))
   session.send(UrlChanged(test_url("https://loomark.test/#/")))
   session.send(IndexDeleteRequested(far))
   session.send(DeleteConfirmed(far))
-  let written = Sync(@sync_store.Msg::from_response(Written(far, true)))
+  let written = Sync(@sync_store.Msg::from_response(Written(far, Done)))
   assert_true(session.announces(written, far))
   assert_true(session.model.workspace.find(far) is Some(_))
 }

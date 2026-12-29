@@ -7,7 +7,7 @@ Loomark pairs local-first IndexedDB persistence with an optional cloud sync serv
 - For deployment and production verification, see [production.md](production.md).
 - For the full document map, see [Documentation Index](README.md).
 
-This guide details how Loomark coordinates authentication, background replication, causal consistency, and divergence recovery without disrupting active editing.
+This guide details how Loomark coordinates authentication, background replication, causal consistency, and conflicts without disrupting active editing.
 
 ---
 
@@ -16,7 +16,7 @@ This guide details how Loomark coordinates authentication, background replicatio
 1. [System Boundary and Responsibilities](#1-system-boundary-and-responsibilities)
 2. [Google Sign-In and Page Departure Lifecycle](#2-google-sign-in-and-page-departure-lifecycle)
 3. [Document State and the Next Step](#3-document-state-and-the-next-step)
-4. [Conflict Handling and Divergence Recovery](#4-conflict-handling-and-divergence-recovery)
+4. [Conflicts](#4-conflicts)
 5. [Network Protocol and Invariants](#5-network-protocol-and-invariants)
 6. [API Access and CLI Tokens](#6-api-access-and-cli-tokens)
 7. [Synced Folders](#7-synced-folders)
@@ -49,7 +49,7 @@ Sync action when eligible. There is no Account heading or signed-out label.
 
 The footer remains the home for routine local saving feedback. The menu shows
 only saving failures, sync failures, conflicts, pending remote deletion, and
-available recovery or update actions. A sync failure says **Saved on this device.
+available update actions. A sync failure says **Saved on this device.
 Sync failed.** only when the current text is locally stored; otherwise it says
 **Sync failed.** Replica persistence failures retain **Retry saving** even after
 logout or when account lookup is unavailable. Account lookup failures retain
@@ -81,7 +81,7 @@ still be consumed, but cannot navigate without a current sign-in waiting for it.
 [`modules/sync-store/core`](../../../modules/sync-store/core) decides everything about storing and synchronizing. It knows up to three copies of each document (`Doc` in `types.mbt`), also of those that only the cloud has:
 
 - **What the person wants** (`wanted`): the text, its Change time, whether they deleted it, and for a document of an account the baseline and the change that is being sent. The baseline is the last revision and text that the device and the cloud agreed on.
-- **What the device has** (`stored`): the record that is stored for certain.
+- **What the device has** (`stored`): the record that this tab last saw there. Other tabs store the same documents, so there may be another one by now.
 - **What the cloud has** (`cloud`): the newest that is known of it. The list tells only the revision and the first lines, so the text is read when it is needed.
 
 Beside them it keeps what is under way or failed: at most one write and one request per document.
@@ -89,19 +89,24 @@ Beside them it keeps what is under way or failed: at most one write and one requ
 An event, such as an edit or an answer, only changes these facts. `advance` in [`next_step.mbt`](../../../modules/sync-store/core/next_step.mbt) then compares the copies and starts what makes them equal; nothing else starts a write, a change or a read, except the first download of a document, which the application asks for. What the screen shows (`Saved`, `Sending`, `UpdateAvailable` and so on) is computed from the facts and never stored.
 
 - **Stored record:** `Record` is what storage keeps, as JSON under the document's ID. What cannot be read, such as what an earlier version stored, stays in the database and keeps no document from opening. Notes tells how many such items there are and saves them to a file. A write to the key of one first moves it to `unreadable/<key>/<UUID>`, in the same transaction (`indexed_db.mbt`).
+- **Conditional write:** A write names the record that it replaces. Storage looks and writes in one transaction. If another tab stored something else meanwhile, storage leaves it and answers with it, and the core reconciles (section 4). After a write that changed something, the ID goes to the other tabs over a `BroadcastChannel`. A tab that hears it repeats its last write, which changes nothing unless something else is there. A tab that is shown again reads everything, to find what it did not hear of. Losing a message therefore never loses a text; it only delays what the tab shows.
 - **Store before sending:** A change becomes part of the record before it is sent, so a restart sends the same operation again. If that write fails, the change is not sent.
-- **Autosave:** Edits are stored 300 ms after the last one, or when the page is hidden. Until then nothing of the document is written, no new change is sent, and no recovery document is made. Returning to the stored text also restores its Change time, so nothing is written.
+- **Autosave:** Edits are stored 300 ms after the last one, or when the page is hidden. Until then nothing of the document is written, no new change is sent, and nothing is merged. Returning to the stored text also restores its Change time, so nothing is written.
 - **Retries:** A failed write or a missing answer is tried again at the autosave after the next edit, when the person asks for it, or when the account is checked again, and never in a loop.
 
 ---
 
-## 4. Conflict Handling and Divergence Recovery
+## 4. Conflicts
 
-When both the local device and the server receive independent edits, Loomark never silently overwrites either side. Instead, it branches:
+A document can change in two places at once: in two tabs of one browser, or on this device and in the cloud. Both cases follow one rule, and neither adds a document. The decisions are pure functions: `reconcile` for tabs, `Record::compared_with` for the cloud, and `merge` for the lines of both.
 
-1. **Divergence Detection:** After an HTTP 409, or when the list shows a newer revision, the client reads the document. It is a conflict if the cloud text differs both from the local text and from the last text both sides agreed on. If the cloud still has the agreed text, as after a move, only the revision is new: the client takes it over and sends the edit. While a change has no answer, the document is not read: the text in the cloud may be that change, or somebody may have taken it back. The change is sent again first, and its answer tells.
-2. **Recovery document:** The local text becomes a new document that is only on this device, and the original takes the cloud's text. The original is not stored, read or sent before the recovery document is stored, because its record on the device is all that keeps the text. A crash between the two writes leaves the old record, so the conflict is found again; there can then be two recovery documents with the same text, but never none.
-3. **Zero Interruption:** The editor continues in the recovery document at once. Selection, text composition, and native undo history stay mounted.
+1. **Three texts are compared:** what both sides last agreed on, the text here, and the text there. If only one side changed, its text counts.
+2. **Different lines are both kept.** Of a line that both changed, the one here counts, so the line that is being written never changes on the screen. **The other version of that line is lost.** Neighboring lines count as one change if their number changed too. Two insertions in one place are both kept, first theirs.
+3. **Writing counts more than deleting.** If one tab deletes a document and another has text in it that is not stored yet, the document stays. For a deletion in the cloud, the person decides.
+4. **When:** For the cloud, after an HTTP 409, or when the list shows a newer revision and there are unsent edits. Without unsent edits, `Open update` offers the newer text. Another tab's text is shown without asking, because it is the same person on the same device. While a change has no answer, the document is not read: the text in the cloud may be that change, or somebody may have taken it back. The change is sent again first, and its answer tells.
+5. **On the screen:** `Replaced` tells the application that the mounted document has another text. The text area stays, and the caret keeps its line (`moved_place`); the browser forgets its undo history. During an IME composition, what would replace the text waits until the composition ends.
+
+Every tab talks to the cloud by itself. A change is part of the stored record, so two tabs send the same operation, which the server accepts once.
 
 ### Synchronized Deletions
 
@@ -109,7 +114,7 @@ Deleting a synced document only changes what the person wants. The same steps th
 
 - The editor moves on to another document at once. Recent documents show the deletion until it is stored on this device. Until then a newer version is not taken over either. If the deletion cannot be stored, the document stays as it was, and the person is told.
 - A change that has no answer yet is resolved before the deletion is sent.
-- If the server refuses the deletion because the document has a newer revision, the document is read. The deletion is sent again when the text is still the one that was deleted here. A document that somebody edited comes back with their text, and edits that were never sent are kept in a recovery document.
+- If the server refuses the deletion because the document has a newer revision, the document is read. The deletion is sent again when the text is still the one that was deleted here. A document that somebody edited comes back with their text.
 - Once the cloud does not have the document any more, the client removes the record from the device.
 
 ---
@@ -133,7 +138,7 @@ Deleting a synced document only changes what the person wants. The same steps th
 ## 6. API Access and CLI Tokens
 
 A request comes either from a signed-in browser or from the holder of a
-[CLI token](../CONTEXT.md#5-multi-device-synchronization--conflict-recovery).
+[CLI token](../CONTEXT.md#5-multi-device-synchronization--conflicts).
 `identify_caller` in [`api.mbt`](../server/api/api.mbt) decides who asks, and
 `Caller::authorize` in [`access`](../server/internal/access/caller.mbt) what they
 may do:

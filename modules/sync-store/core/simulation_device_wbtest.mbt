@@ -76,8 +76,6 @@ fn Device::apply(self : Device, transition : Transition) -> Unit {
   self.workspace = transition.workspace
   for event in transition.events {
     match event {
-      Forked(original, recovery) =>
-        self.outbox.news.push(Forked(original~, recovery~))
       NotRemoved(id) => self.outbox.news.push(NotRemoved(id))
       Deleted(id) => self.outbox.news.push(Deleted(id))
       _ => ()
@@ -92,15 +90,18 @@ fn Device::apply(self : Device, transition : Transition) -> Unit {
 fn Device::perform(self : Device, effect : IoEffect) -> Unit {
   let { writes, requests, timers, .. } = self.outbox
   match effect {
-    Write(id, record) =>
+    Write(id, expected~, record~) =>
       writes.push({
         what: match record {
           Some(record) => "save \{record.text}"
           None => "remove \{id.value()}"
         },
-        changes: [(id.value(), record.map(Record::encode))],
-        done: ok => self.respond(Written(id, ok)),
+        key: id.value(),
+        expected: expected.map(Record::encode),
+        value: record.map(Record::encode),
+        done: result => self.respond(Written(id, result)),
       })
+    Reread => self.outbox.rereads.push(stored => self.respond(Reread(stored)))
     ScheduleAutosave(id, timer) =>
       timers.push(() => self.respond(AutosaveElapsed(id, timer)))
     ResolveAccount(check) =>
@@ -149,7 +150,7 @@ fn Device::documents(self : Device) -> Array[Seen] {
     text: doc.text(),
     visible: self.workspace.is_visible(doc),
     deleting: doc.is_deleting(),
-    storing: match self.workspace.save_state(doc) {
+    storing: match doc.save_state() {
       Saved => Stored
       Saving => NotYet
       SaveFailed => WriteFailed

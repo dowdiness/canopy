@@ -12,7 +12,7 @@ Before proposing UI changes, refactoring state machines, or adding features, ens
 2. [Editor Modes & Presentation](#2-editor-modes--presentation)
 3. [Recent Documents & Navigation](#3-recent-documents--navigation)
 4. [Storage, Durability & Autosave](#4-storage-durability--autosave)
-5. [Multi-Device Synchronization & Conflict Recovery](#5-multi-device-synchronization--conflict-recovery)
+5. [Multi-Device Synchronization & Conflicts](#5-multi-device-synchronization--conflicts)
 6. [Document Operations (Import, Export, Deletion)](#6-document-operations-import-export-deletion)
 
 ---
@@ -435,7 +435,7 @@ _Avoid_: recovery, automatic reset, save failure
 
 ---
 
-## 5. Multi-Device Synchronization & Conflict Recovery
+## 5. Multi-Device Synchronization & Conflicts
 
 **Synced document**:
 A Loomark document explicitly connected to the signed-in account. Its current
@@ -448,8 +448,9 @@ _Avoid_: cloud file, shared document
 A newer remote revision retained beside an unchanged Editing Document. Loomark
 does not apply it automatically. `Open update` is offered only while the action
 still names the current account, Replica revision, and unedited working copy.
-Opening it replaces the text once and starts a fresh native Undo history.
-_Avoid_: live update, automatic merge
+Opening it replaces the text once and starts a fresh native Undo history. If the
+person writes instead, the two become a Conflict.
+_Avoid_: live update
 
 **Remote deletion**:
 A server tombstone newer than the Editing Document's acknowledged revision.
@@ -457,13 +458,13 @@ Loomark keeps the current text visible until `Remove deleted document` is
 chosen. The action expires if its account, revision, or working copy changes.
 _Avoid_: local deletion, missing document
 
-**Recovery document**:
-A new local-only Loomark document created when local and remote text have both
-diverged. It retains the local branch under a fresh identity while the original
-identity follows the server branch. Creating it does not upload the recovery
-text. If the conflicted document is being edited, its TextArea, IME composition,
-selection, and native Undo continue under the recovery identity.
-_Avoid_: merged document, conflict marker, backup
+**Conflict**:
+Two sides changed a document since they last agreed on its text: two tabs, or
+this device and the cloud. Changes to different lines are both kept. Of a line
+that both changed, the one of the side that finds the conflict counts, which is
+where the person is writing. No document is added. A Synced folder handles it in
+its own way.
+_Avoid_: divergence, recovery document
 
 **Synced folder**:
 A folder of Markdown files that `loomark sync` keeps the same as the documents
@@ -496,10 +497,11 @@ What a CLI token may do with Synced documents: `read`, or `read_write`, which
 includes deleting them.
 _Avoid_: role, permission level
 
-**Uncoordinated tabs**:
-Separate browser tabs editing Loomark without shared operation ordering. A later
-Browser storage write may overwrite Saved text or recreate a deleted document.
-_Avoid_: synchronized tabs, collaborative sessions
+**Tabs**:
+Tabs of one browser share its documents. What one tab stores appears in the
+others by itself, and a tab never overwrites what it has not seen. Changes that
+meet are a Conflict.
+_Avoid_: uncoordinated tabs, collaborative sessions
 
 ---
 

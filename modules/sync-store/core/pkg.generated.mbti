@@ -8,6 +8,7 @@ import {
 }
 
 // Values
+pub fn moved_place(Int32, before~ : String, after~ : String) -> Int32
 
 // Errors
 
@@ -50,6 +51,7 @@ pub struct Doc {
 }
 pub fn Doc::account(Self) -> @protocol.AccountId?
 pub fn Doc::is_deleting(Self) -> Bool
+pub fn Doc::save_state(Self) -> SaveState
 pub fn Doc::sync_phase(Self) -> SyncPhase?
 pub fn Doc::text(Self) -> String
 
@@ -64,9 +66,9 @@ pub enum DownloadState {
 pub enum Event {
   Opened(Map[String, String])
   StorageUnavailable
-  Forked(@protocol.DocumentId, @protocol.DocumentId)
   Deleted(@protocol.DocumentId)
   NotRemoved(@protocol.DocumentId)
+  Replaced(@protocol.DocumentId)
   LogoutCompleted(Bool)
 }
 
@@ -81,7 +83,8 @@ pub impl Compare for IndexKey
 
 #derive(Eq, @debug.Debug)
 pub(all) enum IoEffect {
-  Write(@protocol.DocumentId, Record?)
+  Write(@protocol.DocumentId, expected~ : Record?, record~ : Record?)
+  Reread
   ResolveAccount(Int32)
   SignOut
   Discover(@protocol.AccountId, Int32)
@@ -128,7 +131,9 @@ pub(all) struct Replica {
 #derive(Eq, @debug.Debug)
 pub(all) enum Response {
   Opened(Stored?)
-  Written(@protocol.DocumentId, Bool)
+  Written(@protocol.DocumentId, WriteResult)
+  ChangedElsewhere(@protocol.DocumentId)
+  Reread(Stored?)
   AutosaveElapsed(@protocol.DocumentId, Int32)
   AccountResolved(Int32, AccountResult)
   LogoutCompleted(Bool)
@@ -200,11 +205,18 @@ pub fn Workspace::is_visible(Self, Doc) -> Bool
 pub fn Workspace::link_to_account(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::overall_save_state(Self) -> SaveState
 pub fn Workspace::recheck_account(Self) -> Transition
+pub fn Workspace::reread(Self) -> Transition
 pub fn Workspace::retry(Self, @protocol.DocumentId, ids~ : IdGen) -> Transition
 pub fn Workspace::retry_account(Self) -> Transition
-pub fn Workspace::save_state(Self, Doc) -> SaveState
 pub fn Workspace::session(Self) -> Session
 pub fn Workspace::visible_docs(Self) -> Array[ListedDoc]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WriteResult {
+  Done
+  Found(Record?)
+  Failed
+}
 
 // Type aliases
 pub using @protocol {type AccountId}
@@ -238,7 +250,8 @@ pub using @protocol {type SavedRevision}
 // Traits
 pub(open) trait StorageDriver {
   async fn open(Self) -> Stored? noraise
-  async fn write(Self, @protocol.DocumentId, Record?) -> Bool noraise
+  async fn write(Self, @protocol.DocumentId, expected~ : Record?, record~ : Record?) -> WriteResult noraise
+  fn watch(Self, (@protocol.DocumentId) -> Unit) -> () -> Unit
 }
 
 pub(open) trait TransportDriver {

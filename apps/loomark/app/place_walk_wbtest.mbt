@@ -253,7 +253,9 @@ fn Walk::reply(self : Walk, index : Int32, works~ : Bool) -> Unit raise {
   let effect = self.io.remove(index)
   let account = self.account
   let response : @sync_core.Response = match effect {
-    Write(id, _) => Written(id, works)
+    Write(id, ..) => Written(id, if works { Done } else { Failed })
+    // This is the only tab, so it finds nothing new.
+    Reread => Reread(None)
     ScheduleAutosave(id, timer) => AutosaveElapsed(id, timer)
     ResolveAccount(check) =>
       AccountResolved(

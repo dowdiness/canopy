@@ -12,7 +12,7 @@ priv struct SyncStatusInput {
 ///|
 /// `None` for a blank document that nobody typed into yet.
 fn active_save_state(model : Model) -> SaveState? {
-  model.active_doc().map(doc => model.workspace.save_state(doc))
+  model.active_doc().map(doc => doc.save_state())
 }
 
 ///|

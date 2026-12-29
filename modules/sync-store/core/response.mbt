@@ -13,7 +13,11 @@ pub fn Workspace::apply_response(
       { ..transition, events: [Opened(unreadable), ..transition.events], }
     }
     Opened(None) => Transition::of(self, events=[StorageUnavailable])
-    Written(id, ok) => self.written(id, ok, ids~)
+    Written(id, result) => self.written(id, result, ids~)
+    ChangedElsewhere(id) => self.changed_elsewhere([id], ids~)
+    Reread(Some({ records, .. })) =>
+      self.changed_elsewhere(self.differing_from(records), ids~)
+    Reread(None) => Transition::pure(self)
     AutosaveElapsed(id, timer) => self.autosave_elapsed(id, timer, ids~)
     AccountResolved(check, result) => self.account_resolved(check, result, ids~)
     LogoutCompleted(ok) =>

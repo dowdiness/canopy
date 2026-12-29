@@ -6,9 +6,9 @@ fn Workspace::advance(
   id : DocumentId,
   ids~ : IdGen,
 ) -> Transition {
-  let compared = self.keep_downloaded(id).compare(id, ids~)
-  guard compared.workspace.unsaved_recovery(id) is None else { return compared }
-  compared
+  self
+  .keep_downloaded(id)
+  .compare(id)
   .and_then(state => state.write(id, ids~))
   .and_then(state => state.ask(id))
 }
@@ -29,19 +29,6 @@ fn Workspace::advance_each(
 ///|
 fn Workspace::advance_all(self : Workspace, ids~ : IdGen) -> Transition {
   self.advance_each(self.docs.keys().collect(), ids~)
-}
-
-///|
-/// The recovery document that has to be stored before this document may change
-/// anywhere.
-fn Workspace::unsaved_recovery(
-  self : Workspace,
-  id : DocumentId,
-) -> DocumentId? {
-  self.doc(id).waits_for.filter(recovery => {
-    let { wanted, stored, .. } = self.doc(recovery)
-    wanted is Some(_) && stored is None
-  })
 }
 
 ///|
@@ -68,11 +55,7 @@ fn Workspace::keep_downloaded(self : Workspace, id : DocumentId) -> Workspace {
 }
 
 ///|
-fn Workspace::compare(
-  self : Workspace,
-  id : DocumentId,
-  ids~ : IdGen,
-) -> Transition {
+fn Workspace::compare(self : Workspace, id : DocumentId) -> Transition {
   let doc = self.doc(id)
   guard self.account_for(doc) is Some(_) &&
     doc.wanted is Some(record) &&
@@ -83,19 +66,7 @@ fn Workspace::compare(
     doc.cloud is Read(cloud) else {
     return Transition::pure(self)
   }
-  match record.compare_with(cloud) {
-    Same(record) =>
-      Transition::pure(self.with_doc({ ..doc, wanted: Some(record), }))
-    Conflict(original) => {
-      let recovery = (ids.document_id)()
-      let state = self
-        .with_doc(Doc::unsaved(recovery, record.text, record.changed_at))
-        .with_doc({ ..doc, wanted: Some(original), waits_for: Some(recovery), })
-      Transition::of(state, events=[Forked(id, recovery)]).and_then(state => {
-        state.advance(recovery, ids~)
-      })
-    }
-  }
+  self.replace_text(doc, { ..doc, wanted: Some(record.compared_with(cloud)), })
 }
 
 ///|
@@ -121,33 +92,22 @@ fn Workspace::write(
     doc
   }
   let record = doc.to_store()
-  if record != doc.stored {
-    if doc.writing == Failed(record) {
+  if record != doc.stored || doc.stale {
+    if doc.writing == Failed(record) && !doc.stale {
       return Transition::pure(self.with_doc(doc))
     }
-    return Transition::of(self.with_doc({ ..doc, writing: Running(record), }), io=[
-      Write(id, record),
-    ])
+    return Transition::of(
+      self.with_doc({ ..doc, writing: Running(record), stale: false, }),
+      io=[Write(id, expected=doc.stored, record~)],
+    )
   }
   // It was deleted before it was ever stored.
   if record is None && doc.wanted is Some(_) {
-    let state = self.with_doc({ ..doc, wanted: None, writing: Idle, })
-    return state.advance_each(state.waiting_for(id), ids~)
+    return Transition::pure(
+      self.with_doc({ ..doc, wanted: None, writing: Idle, }),
+    )
   }
   Transition::pure(self)
-}
-
-///|
-/// The documents that wait until this one is stored.
-fn Workspace::waiting_for(
-  self : Workspace,
-  id : DocumentId,
-) -> Array[DocumentId] {
-  self.docs
-  .values()
-  .filter(doc => doc.waits_for == Some(id))
-  .map(doc => doc.id)
-  .collect()
 }
 
 ///|

@@ -114,9 +114,12 @@ pub fn app() -> Val[Html] {
           }
         },
         subscriptions=(current, emit) => {
-          subscriptions(
-            current, emit, window, font_faces, fonts, viewport_subscription,
-          )
+          @sub.batch([
+            store.changes(emit.map(m => Sync(m))),
+            subscriptions(
+              current, emit, window, font_faces, fonts, viewport_subscription,
+            ),
+          ])
         },
       )
       (view(model, emit, editor), () => emit(NotificationFocusReturn))

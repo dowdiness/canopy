@@ -36,6 +36,8 @@ priv struct Model {
   workspace : Workspace
   /// What this browser stores but Loomark cannot read, under its key.
   unreadable : Map[String, String]
+  /// What would change the text under an IME composition. It goes on afterwards.
+  held : Array[@sync_store.Msg]
   place : Place
   confirming : Confirmation?
   /// The Document index, kept while the Editor is in front so Back returns

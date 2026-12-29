@@ -11,9 +11,13 @@ pub(all) struct Stored {
 pub(open) trait StorageDriver {
   /// `None` when the browser gives no storage.
   async fn open(Self) -> Stored? noraise
-  /// Without a record, what is stored of the document is removed. What is
+  /// Put `record` where `expected` is, in one step with looking whether it is
+  /// there, and tell the other tabs. No record is nothing stored. What is
   /// unreadable is never lost.
-  async fn write(Self, DocumentId, Record?) -> Bool noraise
+  async fn write(Self, DocumentId, expected~ : Record?, record~ : Record?) -> WriteResult noraise
+  /// Call the function whenever another tab has stored something of a document.
+  /// The answer ends it.
+  fn watch(Self, (DocumentId) -> Unit) -> () -> Unit
 }
 
 ///|

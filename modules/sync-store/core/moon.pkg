@@ -1,5 +1,8 @@
 import {
   "dowdiness/sync_store/protocol",
+  "moonbitlang/core/cmp",
+  "moonbitlang/core/diff",
   "moonbitlang/core/immut/sorted_map",
   "moonbitlang/core/json",
+  "moonbitlang/core/set",
 }

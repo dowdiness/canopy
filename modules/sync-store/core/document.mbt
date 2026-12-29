@@ -67,10 +67,10 @@ fn Doc::unknown(id : DocumentId) -> Doc {
     stored: None,
     cloud: Unknown,
     writing: Idle,
+    stale: false,
     asking: Idle,
     refused_text: None,
     typing: None,
-    waits_for: None,
   }
 }
 
@@ -234,6 +234,20 @@ fn Doc::could_not_decide(self : Doc) -> Bool {
 }
 
 ///|
+pub fn Doc::save_state(self : Self) -> SaveState {
+  let record = self.to_store()
+  if self.writing is Running(_) {
+    Saving
+  } else if self.stored == record {
+    Saved
+  } else if self.writing == Failed(record) {
+    SaveFailed
+  } else {
+    Saving
+  }
+}
+
+///|
 pub fn Doc::sync_phase(self : Self) -> SyncPhase? {
   guard self.wanted is Some({ replica: Some({ pending, .. }), .. } as record) else {
     return None
@@ -293,31 +307,29 @@ fn Doc::retried(self : Doc) -> Doc {
 }
 
 ///|
-priv enum Comparison {
-  Same(Record)
-  /// Both sides changed the text. The record now has the text of the cloud, and
-  /// the text of the person needs a document of its own.
-  Conflict(Record)
-}
-
-///|
-/// Compare what the person has with a newer version of the cloud.
-fn Record::compare_with(self : Record, cloud : RemoteDocument) -> Comparison {
+/// What the person has after comparing it with a newer version of the cloud.
+fn Record::compared_with(self : Record, cloud : RemoteDocument) -> Record {
   match cloud {
-    Missing => Same(self.with_baseline(Missing))
+    Missing => self.with_baseline(Missing)
     // The person decides about it.
-    Deleted(_) => Same(self)
-    Present(revision, text, changed_at, ..) =>
-      if text == self.text || self.baseline().text() == Some(text) {
-        Same(self.with_baseline(Present(revision, text, changed_at)))
-      } else if self.has_unsent_text() {
-        Conflict(self.with_cloud(revision, text, changed_at))
+    Deleted(_) => self
+    Present(revision, text, changed_at, ..) => {
+      let newer = Baseline::Present(revision, text, changed_at)
+      let base = self.baseline().text()
+      if text == self.text || base == Some(text) {
+        self.with_baseline(newer)
       } else if self.deleting {
         // Somebody edited what was deleted here, so it comes back.
-        Same(self.with_cloud(revision, text, changed_at))
+        self.with_cloud(revision, text, changed_at)
+      } else if self.has_unsent_text() {
+        {
+          ..self.with_baseline(newer),
+          text: merge(base~, mine=self.text, theirs=text),
+        }
       } else {
         // The person decides when to take it.
-        Same(self)
+        self
       }
+    }
   }
 }

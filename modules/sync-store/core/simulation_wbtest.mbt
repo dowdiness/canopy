@@ -1,5 +1,5 @@
 // Browsers and a made-up server, with typing, undo, deletion, new documents,
-// recovery documents, accepted versions, opening documents of the cloud, moves and
+// conflicts, accepted versions, opening documents of the cloud, moves and
 // edits by others, sign-out and another account, local writes that fail, refused
 // changes, lost answers, answers out of order and crashes, in random order.
 //
@@ -58,6 +58,8 @@ priv struct Outbox {
   /// Reach the server, and the answers the device, in any order.
   requests : Array[Request]
   timers : Array[() -> Unit raise]
+  /// Wait for everything that is stored.
+  rereads : Array[(Stored?) -> Unit raise]
   /// What the person is told.
   news : Array[News]
 }
@@ -65,9 +67,36 @@ priv struct Outbox {
 ///|
 priv struct Write {
   what : String
-  /// By key; `None` removes.
-  changes : Array[(String, String?)]
-  done : (Bool) -> Unit raise
+  key : String
+  /// What has to be under the key for the write to happen; `None` is nothing.
+  expected : String?
+  /// `None` removes.
+  value : String?
+  done : (WriteResult) -> Unit raise
+}
+
+///|
+/// What the storage does with a write, in one step.
+fn Write::finish(
+  self : Write,
+  disk : Map[String, String],
+  ok~ : Bool,
+) -> WriteResult raise {
+  guard ok else { return Failed }
+  let found = disk.get(self.key)
+  guard found == self.expected else {
+    return Found(
+      match found {
+        Some(stored) => Some(Record::decode(stored))
+        None => None
+      },
+    )
+  }
+  match self.value {
+    Some(value) => disk[self.key] = value
+    None => disk.remove(self.key)
+  }
+  Done
 }
 
 ///|
@@ -86,7 +115,6 @@ priv enum Request {
 
 ///|
 priv enum News {
-  Forked(original~ : DocumentId, recovery~ : DocumentId)
   Opened(DocumentId)
   Deleted(DocumentId)
   /// It could not be deleted.
@@ -139,9 +167,8 @@ priv struct Browser {
   mut opening : DocumentId?
   /// The newest revisions that the list showed. Nothing older may be opened.
   listed : Map[DocumentId, Double]
-  /// By recovery document.
-  originals : Map[DocumentId, DocumentId]
-  mut forks : Int32
+  /// Both the person and somebody else changed a document.
+  mut conflicts : Int32
   mut opened : Int32
   /// The last write but one.
   mut write_failed : Bool
@@ -151,7 +178,7 @@ priv struct Browser {
 
 ///|
 fn Outbox::empty() -> Outbox {
-  { writes: [], requests: [], timers: [], news: [], }
+  { writes: [], requests: [], timers: [], rereads: [], news: [], }
 }
 
 ///|
@@ -194,8 +221,7 @@ fn Simulation::start(seed : Int32, browsers~ : Int32) -> Simulation raise {
       kept: Map([(id, "v1")]),
       opening: None,
       listed: Map([]),
-      originals: Map([]),
-      forks: 0,
+      conflicts: 0,
       opened: 0,
       write_failed: false,
       leaving: (None, []),
@@ -238,17 +264,6 @@ fn Simulation::restart(self : Simulation, browser : Browser) -> Unit raise {
   browser.listed.clear()
   browser.leaving = (None, [])
   browser.device = Device::start(browser.disk, self.ids, browser.outbox)
-  // Without the recovery document, its text is still in the original.
-  for recovery, original in browser.originals {
-    if browser.seen(recovery) is None &&
-      browser.kept.get(recovery) is Some(text) &&
-      browser.seen(original) is Some(doc) &&
-      doc.text == text {
-      browser.kept.remove(recovery)
-      browser.kept[original] = text
-    }
-  }
-  browser.originals.clear()
   browser.wanted.clear()
   browser.typed.clear()
   for id, text in browser.kept {
@@ -297,26 +312,6 @@ fn Simulation::look(self : Simulation, browser : Browser) -> Unit raise {
   )
   while !browser.outbox.news.is_empty() {
     match browser.outbox.news.remove(0) {
-      Forked(original~, recovery~) => {
-        self.note(browser, "recovery \{recovery.value()}")
-        // Recovery documents belong to no account, so whoever uses the browser
-        // sees them.
-        assert_true(browser.seen(original).unwrap().visible)
-        browser.forks += 1
-        browser.originals[recovery] = original
-        if browser.wanted.get(original) is Some(text) {
-          browser.wanted[recovery] = text
-          browser.wanted.remove(original)
-        }
-        if browser.typed.get(original) is Some(texts) {
-          browser.typed[recovery] = texts
-          browser.typed.remove(original)
-          if browser.kept.get(original) is Some(text) {
-            browser.kept[recovery] = text
-          }
-        }
-        browser.kept.remove(original)
-      }
       Opened(id) => {
         self.note(browser, "opened \{id.value()}")
         assert_eq(browser.opening, Some(id))
@@ -336,17 +331,11 @@ fn Simulation::look(self : Simulation, browser : Browser) -> Unit raise {
         browser.opened += 1
       }
       // The person is told that the document is still there.
-      NotRemoved(id) => {
-        // Its text may have gone to a recovery document at once.
-        let holder = match browser.outbox.news.get(0) {
-          Some(Forked(original~, recovery~)) if original == id => recovery
-          _ => id
-        }
-        if browser.seen(holder) is Some({ deleting: false, text, .. }) {
+      NotRemoved(id) =>
+        if browser.seen(id) is Some({ deleting: false, text, .. }) {
           browser.wanted[id] = text
           browser.typed[id] = [text]
         }
-      }
       Deleted(id) =>
         assert_false(
           browser.device.workspace.is_listed(id) ||
@@ -382,15 +371,9 @@ fn Browser::type_text(self : Browser, id : DocumentId, text : String) -> Unit {
 fn Simulation::written(self : Simulation, browser : Browser) -> Unit raise {
   let docs = self.reloaded(browser).documents()
   for id in [..browser.typed.keys(), ..browser.kept.keys()] {
-    // A write of the original may still have been under way.
-    let stored_as = if docs.any(doc => doc.id == id) {
-      id
-    } else {
-      browser.originals.get(id).unwrap_or(id)
-    }
     let text = docs
       .iter()
-      .find_first(doc => doc.id == stored_as && !doc.deleting)
+      .find_first(doc => doc.id == id && !doc.deleting)
       .map(doc => doc.text)
     let typed = browser.typed.get_or_default(id, [])
     if text is Some(text) && typed.contains(text) {
@@ -425,16 +408,11 @@ fn Simulation::write(
 ) -> Unit raise {
   let write = browser.outbox.writes.remove(0)
   self.note(browser, if ok { write.what } else { "\{write.what} fails" })
-  if ok {
-    for change in write.changes {
-      match change {
-        (key, Some(value)) => browser.disk[key] = value
-        (key, None) => browser.disk.remove(key)
-      }
-    }
-  }
+  let result = write.finish(browser.disk, ok~)
+  // Nobody else writes to the storage of this browser.
+  assert_false(result is Found(_), msg="the device does not know its storage")
   self.written(browser)
-  (write.done)(ok)
+  (write.done)(result)
   self.look(browser)
 }
 
@@ -597,6 +575,12 @@ fn Simulation::answer(
       () => {
         self.note(browser, "read \{id.value()} \{Repr(result)}")
         done(result)
+        if result is Found(Present(_, text, _, ..)) &&
+          browser.seen(id) is Some(doc) &&
+          doc.text != text &&
+          !(doc.sync is Some(Newer(..))) {
+          browser.conflicts += 1
+        }
       }
     }
     Send(account, id, operation, done) => {
@@ -968,7 +952,6 @@ test "while others only move the documents, every device change reaches the clou
     let browser = simulation.browsers[0]
     try {
       simulation.run(others_edit=false)
-      assert_eq(browser.forks, 0, msg="needless recovery")
       for id in [simulation.id, simulation.far] {
         guard browser.wanted.get(id) is Some(wanted) else { continue }
         guard browser.seen(id) is Some(doc) else {
@@ -996,19 +979,19 @@ test "while others only move the documents, every device change reaches the clou
 ///|
 test "while others edit too, no typed text is lost and no document gets stuck" {
   for browsers in [1, 2] {
-    let mut recoveries = 0
+    let mut conflicts = 0
     for seed in first_seed..<(first_seed + runs) {
       let simulation = Simulation::start(seed, browsers~)
       try {
         simulation.run(others_edit=true)
         simulation.check_nothing_lost()
         for browser in simulation.browsers {
-          recoveries += browser.forks
+          conflicts += browser.conflicts
         }
       } catch {
         error => fail("seed \{seed}: \{simulation.log.join(", ")}: \{error}")
       }
     }
-    assert_true(recoveries * 40 > runs, msg="only \{recoveries} recoveries")
+    assert_true(conflicts * 40 > runs, msg="only \{conflicts} conflicts")
   }
 }

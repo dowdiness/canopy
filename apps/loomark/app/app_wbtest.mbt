@@ -196,10 +196,12 @@ test "editing, autosave, and save completion update the save state" {
     emit,
     editor,
   )
-  guard io is [Write(_, Some(_))] else { abort("expected a local write") }
+  guard io is [Write(_, record=Some(_), ..)] else {
+    abort("expected a local write")
+  }
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
+    Sync(@sync_store.Msg::from_response(Written(test_id(1), Done))),
     emit,
     editor,
   )
@@ -480,7 +482,7 @@ test "a deletion from a card stays on the index" {
   )
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
+    Sync(@sync_store.Msg::from_response(Written(test_id(1), Done))),
     emit,
     editor,
   )
@@ -499,7 +501,7 @@ test "a deletion from a card stays on the index" {
   assert_true(model.workspace.is_listed(test_id(1)))
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
+    Sync(@sync_store.Msg::from_response(Written(test_id(1), Done))),
     emit,
     editor,
   )
@@ -552,10 +554,12 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     ids~,
   )
   assert_eq(model.active_doc().bind(doc => doc.account()), Some(acct))
-  guard io is [Write(_, Some(_))] else { abort("expected a local write") }
+  guard io is [Write(_, record=Some(_), ..)] else {
+    abort("expected a local write")
+  }
   let (model, _, io) = update_with_io(
     model,
-    Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
+    Sync(@sync_store.Msg::from_response(Written(test_id(1), Done))),
     emit,
     editor,
     ids~,
@@ -573,10 +577,12 @@ test "sync lifecycle: link to account, deliver, and accept remote update" {
     emit,
     editor,
   )
-  guard io is [Write(_, Some(_))] else { abort("expected a local write") }
+  guard io is [Write(_, record=Some(_), ..)] else {
+    abort("expected a local write")
+  }
   let (model, _) = update(
     model,
-    Sync(@sync_store.Msg::from_response(Written(test_id(1), true))),
+    Sync(@sync_store.Msg::from_response(Written(test_id(1), Done))),
     emit,
     editor,
   )
@@ -699,7 +705,7 @@ test "a link to a document of another account goes to the index" {
   let session = Session77::start()
   session.visit(far)
   session.downloaded()
-  session.answer(Written(far, true))
+  session.answer(Written(far, Done))
   session.visit(test_id(1))
   session.send(VisibilityChanged(false))
   session.switch_account()
@@ -1093,7 +1099,7 @@ test "a link to a document that is being deleted waits for the end of it" {
     session.send(IndexDeleteRequested(test_id(2)))
     session.send(DeleteConfirmed(test_id(2)))
     session.visit(test_id(2))
-    session.answer(Written(test_id(2), ok))
+    session.answer(Written(test_id(2), if ok { Done } else { Failed }))
     if ok {
       assert_true(session.model.place is Index(None))
     } else {
@@ -1174,4 +1180,27 @@ test "a link waits for a list that is being read again" {
     AccountResolved(session.check, Resolved(test_account(1), "Alice")),
   )
   assert_eq(session.model.place.waits_for(), Some(new))
+}
+
+///|
+test "the text of another tab waits until an IME composition ends" {
+  let session = Session77::start()
+  session.send(DocumentSelected(test_id(1)))
+  guard session.model.page is Editing(before) else { fail("no editor") }
+  let text = session.model.active_text()
+  guard! session.model.workspace.find(test_id(1)) is Some(_)
+  let stored = device_record(test_id(1), "above\n\{text}", test_time(5000.0))
+  session.answer(ChangedElsewhere(test_id(1)))
+  session.send(CompositionStarted(before.generation))
+  session.answer(Written(test_id(1), Found(Some(stored))))
+  assert_eq(session.model.active_text(), text)
+  assert_eq(session.model.held.length(), 1)
+  let held = session.model.held[0]
+  session.send(CompositionEnded(before.generation))
+  assert_true(session.model.held.is_empty())
+  session.send(Sync(held))
+  assert_eq(session.model.active_text(), "above\n\{text}")
+  // The text area stays, and the caret with it.
+  guard session.model.page is Editing(after) else { fail("no editor") }
+  assert_eq(after.generation, before.generation)
 }
